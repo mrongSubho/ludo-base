@@ -69,6 +69,7 @@ const MATRIX = {
     'chips/escrow-balance':   { methods: ['GET'], auth: 'session', resource: 'self', serviceRole: true },
 
     // ── Free matches sync & history ───────────────────────────────────────
+    'matches/active':         { methods: ['GET'], auth: 'session', resource: 'self', serviceRole: true },
     'matches/history':        { methods: ['GET'], auth: 'session', resource: 'self', serviceRole: true },
     'matches/unsynced':       { methods: ['GET'], auth: 'session', resource: 'self', serviceRole: true },
     'matches/sync-confirm':   { methods: ['POST'], auth: 'session', resource: 'self', serviceRole: true },

@@ -71,6 +71,15 @@ import { getDemoExhibitionByRoomCode } from '@/lib/arena/demoArenas';
 import type { ArenaDirectoryRoom } from '@/lib/arena/types';
 import { buildStreamMessage } from '@/lib/matchProof';
 import { isSeatPermanentlyLocked } from '@/lib/afkPolicy';
+import {
+  clearActiveOnlineMatch,
+  isKickedMatchDismissed,
+  markKickedMatchDismissed,
+  readActiveOnlineMatch,
+} from '@/lib/activeMatchStorage';
+import { RejoinMatchModal } from './components/RejoinMatchModal';
+import type { ActiveMatchSummary } from './api/matches/active/route';
+import { RoomClient } from '@/lib/netcode/roomClient';
 import { useToast } from './components/Toast';
 
 // ─── User Profile Dashboard (slides in from right) ───────────────────────────
@@ -355,6 +364,8 @@ export default function Page() {
   const [boardSeed, setBoardSeed] = useState<{ players: Player[]; colorCorner: any; isBotMatch: boolean } | null>(null);
   const [boardInstanceKey, setBoardInstanceKey] = useState(0);
   const [pendingRematchSearch, setPendingRematchSearch] = useState<PendingRematchSearch | null>(null);
+  const [pendingRejoinMatch, setPendingRejoinMatch] = useState<ActiveMatchSummary | null>(null);
+  const checkedActiveMatchForRef = useRef<string | null>(null);
   // First-run setup (per device): theme + tokens before the lobby.
   const [onboarded, setOnboarded] = useState<boolean>(() => hasOnboarded());
 
@@ -608,6 +619,136 @@ export default function Page() {
   const closeTab = () => setActiveTab(null);
   const [burnOpen, setBurnOpen] = useState(false);
   const toggle = (tab: Tab) => setActiveTab(prev => prev === tab ? null : tab);
+
+  // Clear persisted active match ID once a match concludes.
+  useEffect(() => {
+    if (gameState?.matchId && (gameState?.winner || gameState?.abortReason)) {
+      clearActiveOnlineMatch(gameState.matchId);
+    }
+  }, [gameState?.matchId, gameState?.winner, gameState?.abortReason]);
+
+  // Boot-time active match check: surface Rejoin / Kicked popup before lobby play on reload/reopen.
+  useEffect(() => {
+    if (!isConnected || !onboarded || isGuest || appState !== 'dashboard') return;
+    const lowAddr = address?.toLowerCase() || '';
+    if (!lowAddr) return;
+    const sid = peekAppSession();
+    if (!sid) return;
+    if (checkedActiveMatchForRef.current === `${lowAddr}:${sid}`) return;
+    checkedActiveMatchForRef.current = `${lowAddr}:${sid}`;
+
+    let cancelled = false;
+    const hintMatchId = readActiveOnlineMatch();
+    const qs = new URLSearchParams({ walletAddress: lowAddr });
+    if (hintMatchId) qs.set('matchId', hintMatchId);
+
+    void fetch(`/api/matches/active?${qs.toString()}`, {
+      headers: {
+        Authorization: `Bearer ${sid}`,
+        'x-session-id': sid,
+      },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { activeMatch?: ActiveMatchSummary | null } | null) => {
+        if (cancelled) return;
+        const found = data?.activeMatch ?? null;
+        if (!found) {
+          if (hintMatchId) clearActiveOnlineMatch(hintMatchId);
+          return;
+        }
+        if (found.seatStatus === 'kicked' && isKickedMatchDismissed(found.matchId)) {
+          clearActiveOnlineMatch(found.matchId);
+          return;
+        }
+        setPendingRejoinMatch(found);
+      })
+      .catch(() => {
+        // Non-fatal: dashboard stays usable if the check fails.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isConnected, onboarded, isGuest, appState, address, peekAppSession]);
+
+  const handleRejoinActiveMatch = useCallback((match: ActiveMatchSummary) => {
+    setPendingRejoinMatch(null);
+    setSelectedMode(match.gameMode);
+    setPlayerCount(match.playerCount);
+    setIsBotMatch(false);
+    if (match.initialBoardConfig?.players?.length && match.initialBoardConfig?.colorCorner) {
+      setBoardSeed({
+        players: match.initialBoardConfig.players as Player[],
+        colorCorner: match.initialBoardConfig.colorCorner,
+        isBotMatch: false,
+      });
+    }
+    connectRoom(match.matchId);
+    setAppState('game');
+  }, [connectRoom]);
+
+  const handleDismissKickedModal = useCallback((match: ActiveMatchSummary) => {
+    markKickedMatchDismissed(match.matchId);
+    clearActiveOnlineMatch(match.matchId);
+    setPendingRejoinMatch(null);
+  }, []);
+
+  const handleExitActiveMatch = useCallback(async (match: ActiveMatchSummary) => {
+    markKickedMatchDismissed(match.matchId);
+    clearActiveOnlineMatch(match.matchId);
+    try {
+      const sid = peekAppSession();
+      if (sid) {
+        const authRes = await fetch('/api/auth/match', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${sid}`,
+            'x-session-id': sid,
+          },
+          body: JSON.stringify({ matchId: match.matchId, as: 'match' }),
+        });
+        if (authRes.ok) {
+          const authData = (await authRes.json().catch(() => ({}))) as { token?: string; ticket?: string };
+          await new Promise<void>((resolve) => {
+            const client = new RoomClient({
+              matchId: match.matchId,
+              ticket: authData.ticket,
+              inBandToken: authData.token,
+              onState: () => {},
+              onStatusChange: (st) => {
+                if (st === 'connected') {
+                  void Promise.race([
+                    client.sendIntent('CMD_LEAVE_MATCH', {}),
+                    new Promise((r) => setTimeout(r, 1500)),
+                  ]).finally(() => {
+                    client.disconnect();
+                    resolve();
+                  });
+                }
+              },
+              onError: () => {
+                client.disconnect();
+                resolve();
+              },
+              onReconnectExhausted: () => {
+                client.disconnect();
+                resolve();
+              },
+            });
+            client.connect();
+            setTimeout(() => {
+              client.disconnect();
+              resolve();
+            }, 3000);
+          });
+        }
+      }
+    } catch {
+      // Best-effort server leave; local dismissal already completed.
+    }
+    setPendingRejoinMatch(null);
+  }, [peekAppSession]);
 
   // REA-16: re-check whenever identity flips — wallet connect, disconnect, OR
   // guest mode. The old effect fired only on `isConnected`, so a returning guest
@@ -1042,6 +1183,15 @@ export default function Page() {
               <main className="dash-main pb-safe-footer px-safe">
                 <NoticeStrip className="mb-2" />
                 <SessionAuthBanner className="mb-2" />
+
+                {pendingRejoinMatch && (
+                  <RejoinMatchModal
+                    activeMatch={pendingRejoinMatch}
+                    onRejoin={handleRejoinActiveMatch}
+                    onExitMatch={handleExitActiveMatch}
+                    onDismissKicked={handleDismissKickedModal}
+                  />
+                )}
 
                 <GameLobby
                   gameMode={selectedMode as any}

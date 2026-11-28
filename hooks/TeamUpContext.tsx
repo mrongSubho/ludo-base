@@ -16,6 +16,7 @@ import { useMatchStates } from '@/hooks/useMatchStates';
 import { sanitizeGameStateForWire } from '@/lib/wireSanitize';
 import { createPeerInstance } from '@/lib/peerFactory';
 import { RoomClient } from '@/lib/netcode/roomClient';
+import { clearActiveOnlineMatch, saveActiveOnlineMatch } from '@/lib/activeMatchStorage';
 import { isRoomError, type RoomErrorCode, type RoomIntentResult } from '@/lib/roomCodes';
 import { INITIAL_GAME_STATE as ENGINE_INIT, calculateNextPosition } from '@/lib/gameLogic';
 import { clearShieldsOnTurnChange } from '@/lib/engine/core';
@@ -347,7 +348,8 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
     }, []);
 
     const connectRoom = useCallback((matchId: string, seedPayload?: unknown) => {
-        if (!matchId || matchId === 'local') return;
+        if (!matchId || matchId === 'local' || matchId.startsWith('local-')) return;
+        saveActiveOnlineMatch(matchId);
         if (roomClientRef.current) {
             if (lastRoomMatchIdRef.current === matchId) return;
             roomClientRef.current.disconnect();
@@ -1651,6 +1653,7 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
     }, [isHost, setLobbyState, lobbyStateRef, broadcastLobbyAction]);
 
     const leaveGame = useCallback(() => {
+        clearActiveOnlineMatch();
         destroyPeer();
         // TU-4: drop the room socket so a stale authority cannot outlive the match.
         teardownRoom();

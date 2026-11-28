@@ -6,6 +6,15 @@ import { INITIAL_GAME_STATE } from '../lib/gameLogic';
 import { assignCornersForShape } from '../lib/boardLayout';
 import { sanitizeGameStateForWire } from '../lib/wireSanitize';
 import { AnimationBarrier, estimateTransitionDurationMs } from '../lib/animationBarrier';
+import {
+    ACTIVE_MATCH_STORAGE_KEY,
+    DISMISSED_KICKED_STORAGE_KEY,
+    saveActiveOnlineMatch,
+    readActiveOnlineMatch,
+    clearActiveOnlineMatch,
+    markKickedMatchDismissed,
+    isKickedMatchDismissed,
+} from '../lib/activeMatchStorage';
 import type { GameState, PlayerColor } from '../lib/types';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
@@ -239,5 +248,54 @@ describe('Gameplay Stall, Dice Face Desync & Home-Base Roll-6 Regression Gate', 
 
         const boardSrc = read('app/components/Board.tsx');
         assert.match(boardSrc, /corners=\{\['BL', 'BR'\]\}[\s\S]*?centerSlot=\{/);
+    });
+
+    it('persists active online matchId, ignores local matches, tracks dismissed kicked popups, and wires /api/matches/active rejoin modal', () => {
+        const store = new Map<string, string>();
+        const g = globalThis as unknown as { window?: unknown };
+        const prevWin = g.window;
+        g.window = {
+            localStorage: {
+                getItem: (k: string) => store.get(k) ?? null,
+                setItem: (k: string, v: string) => { store.set(k, v); },
+                removeItem: (k: string) => { store.delete(k); },
+            },
+        };
+        try {
+            saveActiveOnlineMatch('local-123');
+            assert.equal(readActiveOnlineMatch(), null, 'local matches must never persist for online rejoin');
+
+            saveActiveOnlineMatch('match-uuid-999');
+            assert.equal(store.get(ACTIVE_MATCH_STORAGE_KEY), 'match-uuid-999');
+            assert.equal(readActiveOnlineMatch(), 'match-uuid-999');
+
+            clearActiveOnlineMatch('other-match');
+            assert.equal(readActiveOnlineMatch(), 'match-uuid-999');
+            clearActiveOnlineMatch('match-uuid-999');
+            assert.equal(readActiveOnlineMatch(), null);
+
+            assert.equal(isKickedMatchDismissed('match-kicked-1'), false);
+            markKickedMatchDismissed('match-kicked-1');
+            assert.equal(isKickedMatchDismissed('match-kicked-1'), true);
+            assert.ok(store.has(DISMISSED_KICKED_STORAGE_KEY));
+        } finally {
+            if (prevWin === undefined) delete g.window;
+            else g.window = prevWin;
+        }
+
+        const routeSrc = read('app/api/matches/active/route.ts');
+        assert.match(routeSrc, /requireSessionWallet\(request,\s*\{\s*scope:\s*'app'/);
+        assert.match(routeSrc, /seatStatus:\s*kicked\s*\?\s*'kicked'\s*:\s*tier1\s*\?\s*'tier1_afk'\s*:\s*'active'/);
+
+        const modalSrc = read('app/components/RejoinMatchModal.tsx');
+        assert.match(modalSrc, /Rejoin Match/);
+        assert.match(modalSrc, /Exit Match/);
+        assert.match(modalSrc, /Permanent Bot Takeover/);
+        assert.match(modalSrc, /Close/);
+
+        const pageSrc = read('app/page.tsx');
+        assert.match(pageSrc, /\/api\/matches\/active/);
+        assert.match(pageSrc, /<RejoinMatchModal/);
+        assert.match(pageSrc, /CMD_LEAVE_MATCH/);
     });
 });
