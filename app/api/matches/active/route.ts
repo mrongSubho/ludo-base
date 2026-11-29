@@ -18,6 +18,7 @@ export interface ActiveMatchSummary {
         players: NonNullable<GameState['initialBoardConfig']>['players'];
         colorCorner: ColorCorner;
     };
+    isOffline?: boolean;
     serverNow: number;
 }
 

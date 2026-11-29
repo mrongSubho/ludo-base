@@ -73,9 +73,12 @@ import { buildStreamMessage } from '@/lib/matchProof';
 import { isSeatPermanentlyLocked } from '@/lib/afkPolicy';
 import {
   clearActiveOnlineMatch,
+  clearOfflineMatchSnapshot,
   isKickedMatchDismissed,
   markKickedMatchDismissed,
+  offlineSnapshotToActiveSummary,
   readActiveOnlineMatch,
+  readOfflineMatchSnapshot,
 } from '@/lib/activeMatchStorage';
 import { RejoinMatchModal } from './components/RejoinMatchModal';
 import type { ActiveMatchSummary } from './api/matches/active/route';
@@ -365,6 +368,7 @@ export default function Page() {
   const [boardInstanceKey, setBoardInstanceKey] = useState(0);
   const [pendingRematchSearch, setPendingRematchSearch] = useState<PendingRematchSearch | null>(null);
   const [pendingRejoinMatch, setPendingRejoinMatch] = useState<ActiveMatchSummary | null>(null);
+  const [resumedOfflineState, setResumedOfflineState] = useState<import('@/lib/types').GameState | null>(null);
   const checkedActiveMatchForRef = useRef<string | null>(null);
   // First-run setup (per device): theme + tokens before the lobby.
   const [onboarded, setOnboarded] = useState<boolean>(() => hasOnboarded());
@@ -627,44 +631,58 @@ export default function Page() {
     }
   }, [gameState?.matchId, gameState?.winner, gameState?.abortReason]);
 
-  // Boot-time active match check: surface Rejoin / Kicked popup before lobby play on reload/reopen.
+  // Boot-time active match check: surface Rejoin / Kicked popup for BOTH offline and online matches.
   useEffect(() => {
-    if (!isConnected || !onboarded || isGuest || appState !== 'dashboard') return;
+    if (!isConnected || !onboarded || appState !== 'dashboard') return;
     const lowAddr = address?.toLowerCase() || '';
-    if (!lowAddr) return;
-    const sid = peekAppSession();
-    if (!sid) return;
-    if (checkedActiveMatchForRef.current === `${lowAddr}:${sid}`) return;
-    checkedActiveMatchForRef.current = `${lowAddr}:${sid}`;
+    const sid = isGuest ? null : peekAppSession();
+    const checkKey = `${lowAddr}:${sid ?? 'offline'}:${isGuest ? '1' : '0'}`;
+    if (checkedActiveMatchForRef.current === checkKey) return;
+    checkedActiveMatchForRef.current = checkKey;
 
     let cancelled = false;
-    const hintMatchId = readActiveOnlineMatch();
-    const qs = new URLSearchParams({ walletAddress: lowAddr });
-    if (hintMatchId) qs.set('matchId', hintMatchId);
 
-    void fetch(`/api/matches/active?${qs.toString()}`, {
-      headers: {
-        Authorization: `Bearer ${sid}`,
-        'x-session-id': sid,
-      },
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { activeMatch?: ActiveMatchSummary | null } | null) => {
-        if (cancelled) return;
-        const found = data?.activeMatch ?? null;
-        if (!found) {
-          if (hintMatchId) clearActiveOnlineMatch(hintMatchId);
-          return;
-        }
-        if (found.seatStatus === 'kicked' && isKickedMatchDismissed(found.matchId)) {
-          clearActiveOnlineMatch(found.matchId);
-          return;
-        }
-        setPendingRejoinMatch(found);
+    // 1. Offline match snapshot (instant, works for both wallet and guest users)
+    const offlineSnap = readOfflineMatchSnapshot();
+    if (offlineSnap) {
+      const offlineSummary = offlineSnapshotToActiveSummary(offlineSnap);
+      if (offlineSummary.seatStatus === 'kicked' && isKickedMatchDismissed(offlineSummary.matchId)) {
+        clearOfflineMatchSnapshot();
+      } else {
+        setPendingRejoinMatch(offlineSummary);
+      }
+    }
+
+    // 2. Online active match check (when authenticated with an app session)
+    if (!isGuest && lowAddr && sid) {
+      const hintMatchId = readActiveOnlineMatch();
+      const qs = new URLSearchParams({ walletAddress: lowAddr });
+      if (hintMatchId) qs.set('matchId', hintMatchId);
+
+      void fetch(`/api/matches/active?${qs.toString()}`, {
+        headers: {
+          Authorization: `Bearer ${sid}`,
+          'x-session-id': sid,
+        },
       })
-      .catch(() => {
-        // Non-fatal: dashboard stays usable if the check fails.
-      });
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { activeMatch?: ActiveMatchSummary | null } | null) => {
+          if (cancelled) return;
+          const found = data?.activeMatch ?? null;
+          if (!found) {
+            if (hintMatchId) clearActiveOnlineMatch(hintMatchId);
+            return;
+          }
+          if (found.seatStatus === 'kicked' && isKickedMatchDismissed(found.matchId)) {
+            clearActiveOnlineMatch(found.matchId);
+            return;
+          }
+          setPendingRejoinMatch(found);
+        })
+        .catch(() => {
+          // Non-fatal: dashboard stays usable if the check fails.
+        });
+    }
 
     return () => {
       cancelled = true;
@@ -673,6 +691,28 @@ export default function Page() {
 
   const handleRejoinActiveMatch = useCallback((match: ActiveMatchSummary) => {
     setPendingRejoinMatch(null);
+    if (match.isOffline) {
+      const snap = readOfflineMatchSnapshot();
+      if (!snap) {
+        toast('Offline match snapshot expired.', 'error');
+        return;
+      }
+      setSelectedMode(snap.gameMode);
+      setPlayerCount(snap.playerCount);
+      setIsBotMatch(snap.isBotMatch);
+      setBotDifficulty(snap.botDifficulty);
+      setBoardSeed({
+        players: snap.players as Player[],
+        colorCorner: snap.colorCorner,
+        isBotMatch: snap.isBotMatch,
+      });
+      setResumedOfflineState(snap.gameState);
+      setBoardInstanceKey((k) => k + 1);
+      setAppState('game');
+      return;
+    }
+
+    setResumedOfflineState(null);
     setSelectedMode(match.gameMode);
     setPlayerCount(match.playerCount);
     setIsBotMatch(false);
@@ -685,16 +725,27 @@ export default function Page() {
     }
     connectRoom(match.matchId);
     setAppState('game');
-  }, [connectRoom]);
+  }, [connectRoom, toast]);
 
   const handleDismissKickedModal = useCallback((match: ActiveMatchSummary) => {
     markKickedMatchDismissed(match.matchId);
-    clearActiveOnlineMatch(match.matchId);
+    if (match.isOffline) {
+      clearOfflineMatchSnapshot();
+      setResumedOfflineState(null);
+    } else {
+      clearActiveOnlineMatch(match.matchId);
+    }
     setPendingRejoinMatch(null);
   }, []);
 
   const handleExitActiveMatch = useCallback(async (match: ActiveMatchSummary) => {
     markKickedMatchDismissed(match.matchId);
+    if (match.isOffline) {
+      clearOfflineMatchSnapshot();
+      setResumedOfflineState(null);
+      setPendingRejoinMatch(null);
+      return;
+    }
     clearActiveOnlineMatch(match.matchId);
     try {
       const sid = peekAppSession();
@@ -844,6 +895,8 @@ export default function Page() {
         });
       }
 
+      clearOfflineMatchSnapshot();
+      setResumedOfflineState(null);
       setBoardSeed({ players, colorCorner: cc, isBotMatch: effectiveIsBotMatch });
       setAppState('game');
       return;
@@ -948,6 +1001,8 @@ export default function Page() {
       }
     }
     leaveGame();
+    clearOfflineMatchSnapshot();
+    setResumedOfflineState(null);
     setBoardSeed(null);
     setAppState('dashboard');
   }, [isHost, mySeatAlreadyLocked, roomAuthority, sendRoomIntent, gameState, lobbyState, address, signMessageAsync, leaveGame]);
@@ -1485,6 +1540,7 @@ export default function Page() {
                     onOpenProfile={(addr) => setSelectedProfileAddress(addr)}
                     initialPlayers={boardSeed?.players ?? gameState?.initialBoardConfig?.players}
                     initialColorCorner={boardSeed?.colorCorner ?? gameState?.initialBoardConfig?.colorCorner}
+                    initialGameState={resumedOfflineState ?? undefined}
                     wager={betAmount}
                     poolId={
                       matchPoolAddress() && roomId

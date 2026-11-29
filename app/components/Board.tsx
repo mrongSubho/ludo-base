@@ -107,6 +107,7 @@ export default function Board({
     onOpenProfile,
     initialPlayers,
     initialColorCorner,
+    initialGameState,
     spectatorMode = false,
     externalGameState,
     wager = 0,
@@ -125,6 +126,7 @@ export default function Board({
     onOpenProfile?: (address: string) => void;
     initialPlayers?: Player[];
     initialColorCorner?: ColorCorner;
+    initialGameState?: import('@/lib/types').GameState;
     spectatorMode?: boolean;
     externalGameState?: import('@/lib/types').GameState;
     wager?: number;
@@ -288,7 +290,8 @@ export default function Board({
         colorCorner,
         pathCells,
         setBoardConfig,
-        wager
+        wager,
+        initialGameState,
     });
 
     const authoritativeGameState = (spectatorMode && externalGameState) ? externalGameState : engine.gameState;

@@ -9,9 +9,15 @@ import { AnimationBarrier, estimateTransitionDurationMs } from '../lib/animation
 import {
     ACTIVE_MATCH_STORAGE_KEY,
     DISMISSED_KICKED_STORAGE_KEY,
+    OFFLINE_MATCH_STORAGE_KEY,
     saveActiveOnlineMatch,
     readActiveOnlineMatch,
     clearActiveOnlineMatch,
+    saveOfflineMatchSnapshot,
+    readOfflineMatchSnapshot,
+    clearOfflineMatchSnapshot,
+    offlineSnapshotToActiveSummary,
+    sanitizeResumedOfflineState,
     markKickedMatchDismissed,
     isKickedMatchDismissed,
 } from '../lib/activeMatchStorage';
@@ -295,7 +301,91 @@ describe('Gameplay Stall, Dice Face Desync & Home-Base Roll-6 Regression Gate', 
 
         const pageSrc = read('app/page.tsx');
         assert.match(pageSrc, /\/api\/matches\/active/);
+        assert.match(pageSrc, /readOfflineMatchSnapshot/);
         assert.match(pageSrc, /<RejoinMatchModal/);
         assert.match(pageSrc, /CMD_LEAVE_MATCH/);
+    });
+
+    it('persists, summarizes, and safely hydrates offline match snapshots across browser reload (active, Tier-1 AFK, expired kick, mid-hop landing)', () => {
+        const store = new Map<string, string>();
+        const g = globalThis as unknown as { window?: unknown };
+        const prevWin = g.window;
+        g.window = {
+            localStorage: {
+                getItem: (k: string) => store.get(k) ?? null,
+                setItem: (k: string, v: string) => { store.set(k, v); },
+                removeItem: (k: string) => { store.delete(k); },
+            },
+        };
+        try {
+            const cc = assignCornersForShape('1v1');
+            const now = 1_700_000_000_000;
+            const players = [
+                { name: 'You', level: 1, avatar: '🎮', color: 'green' as const, position: 'bottom-left' as const, isAi: false },
+                { name: 'Claude', level: 18, avatar: '/avatars/claude.png', color: 'yellow' as const, position: 'top-right' as const, isAi: true },
+            ];
+            const state = makeState({
+                matchId: 'local-offline-1',
+                gameMode: 'power',
+                playerCount: '1v1',
+                currentPlayer: 'green',
+                gamePhase: 'landing',
+                isRolling: true,
+                diceValue: 4,
+                positions: { green: [38, -1, -1, -1], red: [-1, -1, -1, -1], yellow: [12, -1, -1, -1], blue: [-1, -1, -1, -1] },
+                afkStats: {
+                    ...INITIAL_GAME_STATE.afkStats,
+                    green: {
+                        ...INITIAL_GAME_STATE.afkStats.green,
+                        mode: 'afk_random_bot',
+                        isAutoPlaying: true,
+                        afkTriggers: 2,
+                        afkWindowMs: 300_000,
+                        afkDeadlineAt: now + 180_000,
+                    },
+                },
+            });
+
+            saveOfflineMatchSnapshot({
+                matchId: 'local-offline-1',
+                gameMode: 'power',
+                playerCount: '1v1',
+                isBotMatch: true,
+                botDifficulty: 'pro',
+                players,
+                colorCorner: cc,
+                gameState: state,
+                savedAt: now,
+            });
+            assert.ok(store.has(OFFLINE_MATCH_STORAGE_KEY));
+
+            const loaded = readOfflineMatchSnapshot(now + 1000);
+            assert.ok(loaded);
+            assert.equal(loaded!.gameState.positions.green[0], 38);
+
+            // Within reclaim window -> tier1_afk + isOffline
+            const summaryLive = offlineSnapshotToActiveSummary(loaded!, now + 60_000);
+            assert.equal(summaryLive.isOffline, true);
+            assert.equal(summaryLive.seatStatus, 'tier1_afk');
+            assert.equal(summaryLive.afkTriggers, 2);
+
+            // Past reclaim deadline -> automatically transitions to kicked
+            const summaryExpired = offlineSnapshotToActiveSummary(loaded!, now + 200_000);
+            assert.equal(summaryExpired.seatStatus, 'kicked');
+            assert.equal(summaryExpired.kickReason, 'afk_timeout');
+
+            // Mid-hop 'landing' + isRolling=true recovers cleanly to 'rolling' + isRolling=false
+            const resumed = sanitizeResumedOfflineState(loaded!.gameState, now + 5000);
+            assert.equal(resumed.isRolling, false);
+            assert.equal(resumed.gamePhase, 'rolling');
+            assert.equal(resumed.diceValue, null);
+            assert.equal(resumed.positions.green[0], 38);
+
+            clearOfflineMatchSnapshot();
+            assert.equal(readOfflineMatchSnapshot(now + 1000), null);
+        } finally {
+            if (prevWin === undefined) delete g.window;
+            else g.window = prevWin;
+        }
     });
 });

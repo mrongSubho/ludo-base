@@ -32,6 +32,11 @@ import { resetNetCounters } from '@/lib/netcode/counters';
 import { shouldFlushServerState } from '@/lib/netcode/flushGate';
 import { computeAuthority, resolveMatchAuthorityMode, type MatchAuthorityMode } from '@/lib/netcode/authorityGate';
 import { hostActionForIntent } from '@/lib/hostIntent';
+import {
+    clearOfflineMatchSnapshot,
+    sanitizeResumedOfflineState,
+    saveOfflineMatchSnapshot,
+} from '@/lib/activeMatchStorage';
 
 // Specialized Hooks
 import { useGameActions } from './useGameActions';
@@ -66,6 +71,7 @@ interface UseGameEngineProps {
         colorCorner: ColorCorner;
     }>>;
     wager?: number;
+    initialGameState?: GameState;
 }
 
 export function useGameEngine({
@@ -78,6 +84,7 @@ export function useGameEngine({
     pathCells,
     setBoardConfig,
     wager = 0,
+    initialGameState,
 }: UseGameEngineProps) {
     const [lxpGain, setLxpGain] = useState<number | null>(null);
     // Effective identity (wallet or guest id) — guests must resolve as the
@@ -122,10 +129,22 @@ export function useGameEngine({
         getRoomServerNow,
     } = useTeamUpContext();
 
+    const offlineMatchIdRef = useRef<string>(
+        initialGameState?.matchId || `local-${Date.now().toString(36)}`,
+    );
+
     const [localGameState, setLocalGameState] = useState<GameState>(() => {
         const now = Date.now();
+        if (initialGameState) {
+            return {
+                ...sanitizeResumedOfflineState(initialGameState, now),
+                matchId: initialGameState.matchId || offlineMatchIdRef.current,
+            };
+        }
         return {
             ...INITIAL_GAME_STATE,
+            matchId: offlineMatchIdRef.current,
+            isStarted: true,
             afkStats: createInitialAfkStatsMap(),
             positions: createInitialPositions(colorCorner, gameMode),
             gameMode,
@@ -427,6 +446,79 @@ export function useGameEngine({
 
     const localStateRef = useRef<GameState>(localGameState);
     localStateRef.current = localGameState;
+
+    // Persist active offline match snapshot so reload / browser close can show Rejoin Match modal.
+    useEffect(() => {
+        if (matchAuthorityMode !== 'offline' || isNetworkedMatch) return;
+        if (localGameState.winner || localGameState.abortReason || localGameState.status === 'finished') {
+            clearOfflineMatchSnapshot();
+            return;
+        }
+        saveOfflineMatchSnapshot({
+            matchId: localGameState.matchId || offlineMatchIdRef.current,
+            gameMode,
+            playerCount,
+            isBotMatch,
+            botDifficulty,
+            players: initialPlayers,
+            colorCorner,
+            gameState: localGameState,
+            savedAt: Date.now(),
+        });
+    }, [
+        matchAuthorityMode,
+        isNetworkedMatch,
+        gameMode,
+        playerCount,
+        isBotMatch,
+        botDifficulty,
+        initialPlayers,
+        colorCorner,
+        localGameState.matchId,
+        localGameState.currentPlayer,
+        localGameState.gamePhase,
+        localGameState.diceValue,
+        localGameState.positions,
+        localGameState.afkStats,
+        localGameState.winner,
+        localGameState.abortReason,
+        localGameState.status,
+        localGameState.playerPowers,
+        localGameState.powerTiles,
+        localGameState.activeShields,
+        localGameState.activeTraps,
+        localGameState.activeBoost,
+        localGameState.boostPendingDice,
+        localGameState.consecutiveSixes,
+    ]);
+
+    useEffect(() => {
+        if (matchAuthorityMode !== 'offline' || isNetworkedMatch) return;
+        const flushOffline = () => {
+            const cur = localStateRef.current;
+            if (cur.winner || cur.abortReason || cur.status === 'finished') {
+                clearOfflineMatchSnapshot();
+                return;
+            }
+            saveOfflineMatchSnapshot({
+                matchId: cur.matchId || offlineMatchIdRef.current,
+                gameMode,
+                playerCount,
+                isBotMatch,
+                botDifficulty,
+                players: initialPlayers,
+                colorCorner,
+                gameState: cur,
+                savedAt: Date.now(),
+            });
+        };
+        window.addEventListener('pagehide', flushOffline);
+        window.addEventListener('beforeunload', flushOffline);
+        return () => {
+            window.removeEventListener('pagehide', flushOffline);
+            window.removeEventListener('beforeunload', flushOffline);
+        };
+    }, [matchAuthorityMode, isNetworkedMatch, gameMode, playerCount, isBotMatch, botDifficulty, initialPlayers, colorCorner]);
 
     const cancelAfk = useCallback((color: PlayerColor) => {
         const seatAfk = localStateRef.current.afkStats?.[color];
