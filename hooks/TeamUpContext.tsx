@@ -12,7 +12,7 @@ import { useBettingController } from '@/hooks/useBettingController';
 import { useAppSession } from '@/hooks/useAppSession';
 import { useMatchStates } from '@/hooks/useMatchStates';
 import { RoomClient } from '@/lib/netcode/roomClient';
-import { clearActiveOnlineMatch, saveActiveOnlineMatch } from '@/lib/activeMatchStorage';
+import { clearActiveOnlineMatch, readActiveOnlineMatch, saveActiveOnlineMatch } from '@/lib/activeMatchStorage';
 import { isRoomError, type RoomErrorCode, type RoomIntentResult } from '@/lib/roomCodes';
 import { INITIAL_GAME_STATE } from '@/lib/gameLogic';
 import { filterProfanity } from '@/lib/profanity';
@@ -816,7 +816,15 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
             idempotencyKey: idemKey,
         });
         if (!ok || !data.lobbyState) {
-            return null;
+            const error = typeof data.error === 'string' ? data.error : 'LOBBY_CREATE_FAILED';
+            if (error === 'PLAYER_ALREADY_IN_MATCH') {
+                const activeRoomCode =
+                    typeof data.activeRoomCode === 'string' && data.activeRoomCode
+                        ? ` (room ${data.activeRoomCode})`
+                        : '';
+                throw new Error(`You already have an active match${activeRoomCode}. Rejoin or exit it before creating another room.`);
+            }
+            throw new Error(`Could not create TeamUp room (${error}).`);
         }
         const serverLobby = data.lobbyState as Record<string, unknown>;
         applyServerLobbyState(serverLobby, 'forming');
@@ -1197,8 +1205,12 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
 
     const leaveGame = useCallback(() => {
         const leavingLobby = lobbyStateRef.current;
-        if (leavingLobby?.matchId && (roomPhase === 'forming' || leavingLobby.lifecycleStatus === 'forming')) {
-            void postLobbyApi('/api/lobby/leave', { matchId: leavingLobby.matchId }, true).catch(() => {});
+        const leavingMatchId =
+            leavingLobby?.matchId ||
+            gameStateRef.current.matchId ||
+            (roomStatus === 'failed' ? readActiveOnlineMatch() : null);
+        if (leavingMatchId) {
+            void postLobbyApi('/api/lobby/leave', { matchId: leavingMatchId }, true).catch(() => {});
         }
         clearActiveOnlineMatch();
         // TU-4: drop the room socket so a stale authority cannot outlive the match.
@@ -1237,7 +1249,7 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
                 body: JSON.stringify({ walletAddress: myAddress, sessionId, status: 'Online' })
             }) : null);
         }
-    }, [teardownRoom, setIsHost, setIsLobbyConnected, setRoomId, setGameState, setLobbyState, setParticipants, myAddress, roomPhase, postLobbyApi, processedActionIds]);
+    }, [teardownRoom, setIsHost, setIsLobbyConnected, setRoomId, setGameState, setLobbyState, setParticipants, myAddress, roomStatus, postLobbyApi, processedActionIds]);
 
     const acceptInvite = useCallback(() => {
         if (!pendingInvite) return;

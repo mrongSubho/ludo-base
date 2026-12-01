@@ -2,10 +2,9 @@
 
 **Authoritative schema inventory, security model, and migration register for Ludo 3077.**
 
-- **Canonical migration count:** 55 migrations (`supabase/migrations/`)
-- **Total managed tables:** 70 tables (`69` in `public`, `1` in `realtime`)
-- **Distinct SQL functions across migrations:** 47 (`40` callable `SECURITY DEFINER` RPCs, `1` `SECURITY INVOKER` column-default helper, `6` trigger functions; `check:schema` validates `66` total function definitions across the migration chain)
-- **Schema verification status:** Clean across static contract gates (`npm run check:schema` — 55 migrations / 66 function defs, `npm run check:rls` — 55 migrations); live database validation runs with `LUDO_SCHEMA_DB_URL` via `npm run db:migrate:verify`.
+- **Canonical migration count:** 63 migrations (`supabase/migrations/`)
+- **Total managed tables:** 73 tables (`72` in `public`, `1` in `realtime`)
+- **Schema verification status:** Clean across static & remote contract gates (`npm run check:schema` — 63 migrations / 94 function defs, `npm run check:rls` — 63 migrations, `npm run check:migrations` — 63 local migrations, all applied remotely); live Postgres constraint tests run with `LUDO_SCHEMA_DB_URL` via `npm run db:migrate:verify`.
 
 ---
 
@@ -19,7 +18,7 @@
 
 ---
 
-## 2. Table Inventory (70 Tables)
+## 2. Table Inventory (73 Tables)
 
 ### 2.1 Identity, Authentication & Sessions
 | Table | Origin Migration | Purpose | RLS & Grants / Notes |
@@ -30,12 +29,15 @@
 | `public.wallet_links` | `202609250001_wallet_links` | Multi-wallet links and primary wallet mappings | RLS enabled; service-role only |
 | `public.push_subscriptions` | `202609280001_push_subscriptions` | Web push notification subscription endpoints and auth keys | RLS enabled; service-role only |
 | `public.app_sessions` | `00000000000000_baseline` | Legacy v1 app sessions (kept for dual-read backwards compatibility) | RLS enabled; service-role only |
+| `public.player_consents` | `202611270002_wave5_player_consents` | Wallet compliance attestations (18+, ToS/Privacy `v1`, EU/DMA, geo/telemetry opt-in) | RLS enabled; service-role only |
 
 ### 2.2 Game Engine, Matches & Lifecycle
 | Table | Origin Migration | Purpose | Key Columns / Constraints |
 |---|---|---|---|
-| `public.matches` | `00000000000000_baseline` | Authoritative match headers, mode, status, and room owner | Added: `finished_at`, `host_proven`, `game_mode_code`, `match_shape`, `room_owner` |
-| `public.match_seats` | `202610220002_match_seats` | Canonical server-assigned `(match_id, color, wallet_address, seat_index)` seat roster | RLS enabled; client SELECT granted; unique `(match_id, wallet_address)` |
+| `public.matches` | `00000000000000_baseline` | Authoritative match headers, mode, status, and room owner | Added: `finished_at`, `host_proven`, `game_mode_code`, `match_shape`, `room_owner`; S1 lifecycle cols (`lifecycle_status`, `version`, `origin`, `join_policy`, `entry_fee`, `ranked`, `join_deadline_at`, `expires_at`, `started_at`, `aborted_at`, `abort_reason`) + transition trigger |
+| `public.match_seats` | `202610220002_match_seats` | Canonical server-assigned `(match_id, color, wallet_address, seat_index)` seat roster | RLS enabled; client SELECT granted; `seat_kind` (`202611270001`), `seat_status`/`ready`/`joined_at`/`ready_at`/`left_at`/`invite_id` & one-active-human-seat partial unique index (`202612020001`) |
+| `public.match_outbox` | `202612020001_durable_matchmaking_lifecycle` | Durable outbox for vault/room side-effects (`pending`, `processing`, `completed`, `failed`, `dead_letter`) | RLS enabled; service-role only; `dedup_key` unique |
+| `public.idempotency_keys` | `202612020001_durable_matchmaking_lifecycle` | HTTP/RPC idempotency cache scoped by `(scope, actor_wallet, idempotency_key)` with 24h TTL | RLS enabled; service-role only |
 | `public.match_states` | `00000000000000_baseline` | Current authoritative state snapshot, board tokens, turn, and CAS `seq` | Added: `room_version` (`1`=legacy, `2`=Durable Object room) |
 | `public.match_rolls` | `00000000000000_baseline` | Minted dice rolls with server CSPRNG, turn seq binding, and consumption status | `status IN ('open', 'consumed', 'passed')`, `seat_color`, unique `(match_id, turn_seq)` |
 | `public.match_moves` | `00000000000000_baseline` | Historical journal of validated moves, token movements, and CAS sequence | Indexed by `(match_id, seq)` |
@@ -144,7 +146,7 @@
 - `public.arena_vault_roll_prize(p_wallet, p_claim_id)`: Rolls a claimable prize straight into `arena_vault_accounts` at 0 gas.
 - `public.arena_vault_settle_match(p_match_id, p_winners, p_shares_bps, p_rake_bps)`: Distributes committed wager pot (default 5% rake) to winner claim vouchers.
 - `public.arena_vault_place_spectator_bet(p_player, p_match_id, p_bet_type, p_bet_value, p_amount, p_action_id)`: Advisory-locked pari-mutuel spectator stake debit from `arena_vault_accounts` (`202611190001`), enforcing fixed window closure, anti-self-bet, and idempotency.
-- `public.arena_vault_settle_spectator_bets(p_match_id, p_winning_values, p_rake_bps)`: Opposed pari-mutuel settlement (5% rake capped at losing pool) to `arena_vault_claims`; unopposed winners receive 100% `match_refund` (`0%` rake); unopposed losers forfeit to House Pool.
+- `public.arena_vault_refund_match(p_match_id)`: Advisory-locked atomic 100% CHIPS refund for committed stakes on dead/expired `'joining'` or aborted matches (`202611260002`).
 
 ### 3.3 Legacy CHIPS Escrow & Marketplace
 - `public.chips_escrow_touch(p_wallet)`
@@ -165,9 +167,9 @@
 - `public.clan_credit_treasury_donation(p_clan_id, p_amount, p_reason, p_ref)`: Atomic clan treasury credit + ledger entry (`202611180001`).
 - `public.clan_match_war_calls(p_call_a_id, p_call_b_id)`: Advisory-locked matching of two searching clan war calls into `clan_wars` (`202611180001`).
 
-### 3.5 Matchmaking, Tournaments, Missions & Infrastructure
-- `public.join_matchmaking(p_player_id, p_game_mode, p_match_type, p_wager, p_wager_min, p_wager_max)`: Shape-aware matching (`1v1`, `2v2`, `4P`), filters `expires_at > now()`, writes `match_seats` on match creation (`202610240001`).
-- `public.join_matchmaking_hybrid(p_player_id, p_game_mode, p_match_type, p_wager, p_wager_min, p_wager_max, p_room_code)`: Hybrid party fill with 30s lease TTL and shape-aware seat assignment (`202610240001`).
+### 3.5 Matchmaking, Unified Lobbies, Tournaments, Missions & Infrastructure
+- `public.mm_join_queue(...)`, `public.mm_join_hybrid(...)`, `public.mm_cancel_ticket(...)`, `public.mm_backfill_bots(...)`, `public.mm_ack_joining(...)`: Transactional matchmaking RPCs (`202612020002`, extended `202612020003`) enforcing strict free/paid isolation (`(p_wager = 0)`), exact wager parity, idempotency keys, one active ticket/seat per wallet, and DO room admission (`mm_ack_joining`). Legacy `join_matchmaking` / `join_matchmaking_hybrid` wrap `mm_*` for compatibility.
+- `public.lobby_shape_colors(p_match_shape)`, `public.lobby_shape_roles(p_match_shape)`, `public.lobby_build_state(p_match_id, p_include_secret)`, `public.lobby_create(...)`, `public.lobby_join(...)`, `public.lobby_leave(...)`, `public.lobby_kick(...)`, `public.lobby_update_options(...)`, `public.lobby_set_ready(...)`, `public.lobby_start_match(...)`, `public.clan_war_get_or_create_match(...)`: Server-owned `'forming'` TeamUp & Clan War lobby formation RPCs (`202612020003`) with `ArenaVault` escrow locking/releasing and atomic transition to `'joining'`.
 - `public.join_tournament(p_tournament_id, p_wallet)`
 - `public.get_chain_indexer_cursor(p_chain_id)` / `public.update_chain_indexer_cursor(p_chain_id, p_last_block)`
 - `public.next_mission_voucher_nonce(p_wallet)`
@@ -175,14 +177,19 @@
 - `public.mark_conversation_read(p_conversation_id, p_wallet)`
 - `public.random_pilot_avatar()`: `SECURITY INVOKER` helper returning one of 18 random pilot portrait IDs (`avatar:pilot-*`) for default player rows (`202611220001`).
 
-### 3.6 Scheduled Cleanup & Retention (Cron Invocations)
+### 3.6 Scheduled Cleanup, Reconciler & Retention (Cron Invocations)
+- `public.reconcile_match_lifecycle(p_batch_limit)`: Bounded (`1..200`, default `50`) 2-minute cron sweeper (`*/2 * * * *`) expiring overdue `'forming'` / `'reserved'` / `'joining'` matches, stale matchmaking tickets & invites, releasing/refunding `ArenaVault` stakes, and dead-lettering exhausted `match_outbox` rows (`202612020004`).
 - `public.cleanup_matchmaking_queue()`
 - `public.cleanup_stale_data()`
 - `public.cleanup_auth_challenges(p_keep_hours)`
 - `public.cleanup_sessions(p_keep_days)`
 - `public.cleanup_match_room_events(p_keep_days)`
 
-### 3.7 Trigger Functions (6 Data Invariants)
+### 3.7 Trigger Functions (10 Data Invariants)
+- `public.matches_enforce_lifecycle_transition()`: Enforces valid `matches.lifecycle_status` state machine transitions (`forming -> reserved/joining/active/aborted/expired -> finished`) (`202612020001`).
+- `public.sync_seats_on_match_terminal()`: Releases active/joining seats when a match transitions to `finished`, `aborted`, or `expired` (`202612020001`).
+- `public.sync_match_lifecycle_from_state()`: Synchronizes `matches.lifecycle_status` when authoritative `match_states` transitions to active/winner/aborted (`202612020001`).
+- `public.matchmaking_queue_enforce_transition()`: Enforces valid queue ticket status transitions (`202612020001`).
 - `public.block_coins_mutation()`: Enforces permanent freeze on `players.coins`.
 - `public.prevent_client_player_tampering()`: Guards system-controlled player columns against direct writes.
 - `public.messages_restrict_columns()`: Guarantees immutable sender, receiver, and ciphertext on DMs.
@@ -194,7 +201,7 @@
 
 ## 4. Grant & Security Posture (DB-09 + Extensions)
 
-1. **Default-Deny RLS:** Enabled across **100% of managed tables (`70/70`)**.
+1. **Default-Deny RLS:** Enabled across **100% of managed tables (`73/73`)**.
 2. **Narrow Client `SELECT` Grants:** Only **7 tables** allow `anon` / `authenticated` `SELECT`:
    - `players`: explicitly enumerated non-sensitive columns (including `is_public, allow_requests` from `202611200001`; excludes `coins`, `ecdh_pubkey`)
    - `live_matches`: narrow 6 public columns (`202609300015`; secret hashes excluded)
@@ -204,7 +211,7 @@
 
 ---
 
-## 5. Chronological Migration Register (55 Migrations)
+## 5. Chronological Migration Register (63 Migrations)
 
 | # | Timestamp & Name | Category | Scope / Key Changes |
 |---|---|---|---|
@@ -263,3 +270,11 @@
 | 53 | `202611190001_spectator_parimutuel_vault.sql` | Spectator Bets | `arena_vault_place_spectator_bet` & `arena_vault_settle_spectator_bets` pari-mutuel Vault RPCs |
 | 54 | `202611200001_profile_privacy.sql` | Privacy | Adds `players.is_public` & `players.allow_requests` with client SELECT grant |
 | 55 | `202611220001_default_random_pilot_avatar.sql` | Identity | `random_pilot_avatar()`, `assign_default_pilot_avatar()` trigger & backfill across 18 portraits |
+| 56 | `202611260001_commit_roll_receipt.sql` | Server Auth | Extends `match_commit_action` with atomic `match_rolls` receipt persistence |
+| 57 | `202611260002_arena_vault_refund_match.sql` | ArenaVault | Adds `arena_vault_refund_match(p_match_id)` 100% refund RPC for dead/aborted matches |
+| 58 | `202611270001_wave4_matchmaking_and_seat_kind.sql` | Matchmaking | Adds `match_seats.seat_kind` (`human` \| `bot`) and updates `join_matchmaking*` |
+| 59 | `202611270002_wave5_player_consents.sql` | Compliance | Adds `player_consents` table for 18+, ToS, EU/DMA, geo, and telemetry opt-in |
+| 60 | `202612020001_durable_matchmaking_lifecycle.sql` | Matchmaking (S1) | Durable `matches`/`match_seats`/`matchmaking_queue`/`game_invites` lifecycle cols, partial unique active-seat index, `match_outbox`, `idempotency_keys`, & 4 lifecycle triggers |
+| 61 | `202612020002_transactional_matchmaking_rpcs.sql` | Matchmaking (S2) | Transactional `mm_join_queue`, `mm_join_hybrid`, `mm_cancel_ticket`, `mm_backfill_bots`, `mm_ack_joining` + `join_matchmaking*` wrappers |
+| 62 | `202612020003_unified_lobby_rpcs.sql` | Unified Lobby (S3) | Transactional `'forming'` lobby RPCs (`lobby_*`, `clan_war_get_or_create_match`) & hybrid forming-row promotion |
+| 63 | `202612020004_reconcile_match_lifecycle.sql` | Ops Reconciler (S6) | Partial reconciliation indexes & bounded cron sweeper `reconcile_match_lifecycle(p_batch_limit)` |

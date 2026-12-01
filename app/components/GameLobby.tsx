@@ -1167,7 +1167,6 @@ export default function GameLobby({
                                     void vault.releaseMatchStake(key);
                                     const msg = err instanceof Error ? err.message : undefined;
                                     toast(msg || 'Match fee approval required to host a paid room.', 'error');
-                                    leaveGame();
                                 } finally {
                                     hostCreationInFlightRef.current = false;
                                 }

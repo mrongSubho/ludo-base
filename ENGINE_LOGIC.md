@@ -14,18 +14,19 @@ This document is the primary technical reference for all core systems, game rule
 
 ## 2. Architecture [The Network & Room Layer]
 
-### 2.1 Matchmaking & Server-Owned Lobbies (S0–S5)
-Match formation prioritizes server-coordinated pairing and deterministic seating before entering a room:
-- **Queue & Hybrid Fill (`join_matchmaking` / `join_matchmaking_hybrid`):**
-  - Shape-aware Postgres RPCs (`1v1`, `2v2`, `4P`) protected by advisory locks and **30s ticket lease TTLs** (`expires_at > now()`, renewed by status polling and reaped by cron).
-  - Legacy `EdgeServerClient` & client host-hash elections are retired (`S2`–`S5`); all online queues and lobbies terminate on transactional Postgres RPCs and `MatchRoom` DO.
-- **Deterministic Canonical Seating (`assign_match_seats` & `match_seats`):**
-  - On match formation, Postgres sorts participating wallets under explicit `"C"` ASCII collation and persists `match_seats(match_id, color, wallet_address, seat_index)`.
-  - Each player's Session v2 token can carry `seat_color` (`202610220003`), preventing one participant from issuing actions for another seat.
-- **Lobby Doors & Secrets (`lobby_join_policies`):**
-  - Every lobby declares a door: `matchmaking` (requires ticket `validation_token`), `invite` (requires server-minted `?s=` room secret and accepted friendship), or `open` (casual code join / hybrid open-fill after `allowOpenJoins()`).
-- **Zero-Popup Paid Wagers (`ArenaVault`):**
-  - Quick Match and TeamUp wagers reserve funds via `arena_vault_reserve` prior to queue/room entry (`ensureVaultAndReserve`). When vault credit covers the stake, entry executes at **0 gas**; otherwise `SignWaitModal` prompts only the deficit deposit (`wager - vaultBalance`). Cancelling an unmatched search or closing an unstarted room returns the reserve via `arena_vault_release` at 0 gas.
+### 2.1 Matchmaking, Unified Lobbies & Lifecycle (S0–S6)
+Match formation executes strictly via server-owned Postgres transactions and Cloudflare `MatchRoom` DO admission:
+- **Transactional Matchmaking (`mm_join_queue` / `mm_join_hybrid` / `mm_cancel_ticket` / `mm_backfill_bots`):**
+  - Shape-aware Postgres RPCs (`1v1`, `2v2`, `4P`) protected by advisory locks, `idempotency_keys`, strict paid/free isolation (`(p_wager = 0)` + exact wager parity, with `widenWagerBand` clamped `>= 500`), **30s ticket lease TTLs** (`expires_at > now()`, renewed by status polling), and DO admission tracking (`mm_ack_joining`).
+  - Legacy `EdgeServerClient`, client host-hash elections, and PeerJS fallback formation are permanently retired (`S2`–`S5`, gated by `npm run check:no-p2p`).
+- **Unified `'forming'` TeamUp & Clan War Lobbies (`/api/lobby/*`, `/api/clans/war/fixture`):**
+  - Custom lobbies, invites, and Clan War fixtures live on `public.matches` (`lifecycle_status = 'forming'`, `room_secret`, `lobby_version`) mutated transactionally via `lobby_create`, `lobby_join`, `lobby_leave`, `lobby_kick`, `lobby_update_options`, `lobby_set_ready`, `lobby_start_match`, and `clan_war_get_or_create_match`, broadcasting `lobby_refresh` frames over `MatchRoom` DO (`roomPhase: 'forming' | 'joining' | 'active' | 'terminal'`).
+- **Reload / Browser-Reopen Rejoin (`GET /api/matches/active`, `RejoinMatchModal`):**
+  - Active or forming seats persist across reloads/reopens (`lib/activeMatchStorage.ts`) and hydrate cleanly into the TeamUp lobby, live `MatchRoom` board, or persistent kicked-seat alert.
+- **Zero-Popup Paid Wagers (`ArenaVault`) & Operational Reconciler (`S6`):**
+  - Match wagers reserve/commit/refund through `arena_vault_reserve`, `arena_vault_commit_match`, `arena_vault_release`, and `arena_vault_refund_match` (`chips/lobby-ticket` returns `410`). Cloudflare Worker cron (`*/2 * * * *`) invokes bounded `reconcile_match_lifecycle(p_batch_limit)` (`src/reconciler.ts`) and `RateLimitDO` guards `/api/matchmaking/*`, `/api/lobby/*`, `/api/messages`, `/api/social/moderation`, `/api/auth/*`, `/api/match/start`, and `/api/chips/*`.
+- **Single-Socket Epoch Fencing & Dev Sidecar:**
+  - `MatchRoomCore` enforces last-authenticated-socket-wins (`4001` / `SESSION_SUPERSEDED`), and local dev (`npm run dev:room`) runs real `MatchRoomCore` instances via `scripts/dev-room-server.ts`.
 
 ### 2.2 Transport Hierarchy & Relay Safety (`TU-1`)
 - **Primary Authority (MatchRoom WebSocket):** Whenever `/api/room/:matchId/ws` is connected, `roomAuthority` is active (`hooks/useGameActions.ts`). Clients emit lightweight validated intents (`REQUEST_ROLL`, `REQUEST_MOVE`, `REQUEST_POWER`) and adopt server-broadcast state snapshots.

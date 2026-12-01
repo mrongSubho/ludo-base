@@ -624,7 +624,7 @@ Coins are frozen (`202609300001`) and CHIPS became the only money. Rewards had b
 | Phase 6 exit | — | 2026-10-13 | **PASS** — DB-22 closed; 154/154 findings closed or signed off |
 | October 2026 review | — | 2026-10-21 | **PASS** — 14 findings closed with behavioral gates; 16 backlog items tracked; DB migrated; 485 tests green |
 | Server Authority Migration (P0–P6) | — | 2026-10-18 | **PASS** — Cloudflare MatchRoom DO authority, session v2, atomic commits via `match_commit_action`, edge retired |
-| Server-Owned Lobby Migration (S0–S5) | — | 2026-10-22 | **PASS** — MatchRoom DO self-seeding, `match_seats`, session `seat_color` binding, P2P formation retired, 523 tests green |
+| Server-Owned Matchmaking & Lobby Migration (S0–S6) | — | 2026-12-02 | **PASS** — Transactional matchmaking & unified `'forming'` lobby RPCs (`202612020001`–`202612020004` pushed remotely), MatchRoom `roomPhase` & `4001` epoch fencing, PeerJS/P2P/MatchPool permanently retired (`check:no-p2p`), bounded 2m cron reconciler + `RateLimitDO`, `761` tests + production build green |
 | **Wagered + 2v2 play** | owner | 2026-10-11 | **Ship-rule condition met** — Phase 0–2 closed on 2026-10-11, which is what the rule required; whether wagered play is enabled is an owner call (the arming pair is deployed and verified on Sepolia) |
 
 | Clans & 3N Wars (`ClanClaim`) | — | 2026-11-17 | **PASS** — `ClanClaim.sol` live on Base Sepolia; direct on-chain creation + `depositWarStake` buy-in; hardened atomic RPCs & `clan-war-*` realtime (`202611180001`) |
@@ -837,5 +837,6 @@ Coins are frozen (`202609300001`) and CHIPS became the only money. Rewards had b
 - **Complete P2P / PeerJS / MatchPool Retirement (S5):**
   - Removed `'p2p'` from `MatchAuthorityMode` (`lib/netcode/authorityGate.ts`, `useGameActions`, `useGameEngine`), uninstalled `peerjs` & `@types/peerjs`, deleted `hooks/usePeerChat.ts`, `hooks/useCompetitiveConnection.ts`, `hooks/useLobbyManager.ts`, `lib/peerFactory.ts`, `lib/teamup/*`, `PaidPoolJoinButton.tsx`, `SettlePoolButton.tsx`, `TeamUpWrapper.tsx`, retired `/api/chips/lobby-ticket` (`410`), and enforced via repo-wide `scripts/check-no-p2p-formation.mjs` (`npm run check:no-p2p`).
 - **Operational Readiness (S6):**
-  - Added bounded `public.reconcile_match_lifecycle(p_batch_limit)` cron (`*/2 * * * *`) in `src/worker.ts` & `wrangler.jsonc`, expanded `RateLimitDO` coverage across `/api/matchmaking/` & `/api/lobby/`, and gated with `scripts/s1`–`scripts/s6` suites.
+  - Added bounded `public.reconcile_match_lifecycle(p_batch_limit)` cron (`*/2 * * * *`) in `src/worker.ts` / `src/reconciler.ts` & `wrangler.jsonc`, expanded `RateLimitDO` coverage across `/api/matchmaking/` & `/api/lobby/`, and gated with `scripts/s1`–`scripts/s6` suites.
+  - Applied `202612020001`–`202612020004` remotely (`npm run check:migrations` clean across `63` migrations); `npm test` (`761 pass / 0 fail / 16 skipped`), `test:golden`, `test:engine-diff`, `test:netcode`, `test:protocol`, `test:hooks`, `typecheck`, `lint`, and `next build --webpack` verified green.
 

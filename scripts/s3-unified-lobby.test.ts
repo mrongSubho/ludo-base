@@ -264,6 +264,7 @@ describe('S3 Unified TeamUp & MatchRoomCore forming phase', () => {
             const guest = '0xbbbb000000000000000000000000000000000002';
             const outsider = '0xcccc000000000000000000000000000000000003';
             let matchId: string | null = null;
+            let rehostMatchId: string | null = null;
             try {
                 const createRes = await client.query(
                     `SELECT public.lobby_create($1, $2, '1v1', 'power', 0, 'invite', 'idem-s3-1') AS res`,
@@ -315,9 +316,25 @@ describe('S3 Unified TeamUp & MatchRoomCore forming phase', () => {
                 );
                 assert.equal(started.rows[0].res.ok, true);
                 assert.equal(started.rows[0].res.lifecycleStatus, 'joining');
+
+                // Exiting after room creation releases the host seat for a new room.
+                const left = await client.query(
+                    `SELECT public.lobby_leave($1, $2::uuid, NULL) AS res`,
+                    [host, matchId],
+                );
+                assert.equal(left.rows[0].res.ok, true);
+                const rehost = await client.query(
+                    `SELECT public.lobby_create($1, $2, '1v1', 'power', 0, 'invite', 'idem-s3-rehost') AS res`,
+                    [host, 'RM-S3DB2'],
+                );
+                assert.equal(rehost.rows[0].res.ok, true);
+                rehostMatchId = rehost.rows[0].res.matchId;
             } finally {
                 if (matchId) {
                     await client.query(`DELETE FROM public.matches WHERE id = $1::uuid`, [matchId]);
+                }
+                if (rehostMatchId) {
+                    await client.query(`DELETE FROM public.matches WHERE id = $1::uuid`, [rehostMatchId]);
                 }
                 await client.end();
             }
