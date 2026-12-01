@@ -1,41 +1,119 @@
 import { NextResponse } from 'next/server';
-import { requireAppSession, serviceDb, ensurePlayerRow } from '@/lib/serverAuth';
+import { requireAppSession, requireSession, serviceDb } from '@/lib/serverAuth';
+import { checkRateLimitShared } from '@/lib/rateLimitShared';
+import { rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import { isBlockedBetween } from '@/lib/moderation';
 
-/** Host → guest invite insert (service role; wallet RLS cannot do this). Host-session gated. */
 export async function POST(request: Request) {
     try {
-        const body = await request.json();
-        const roomCode = String(body.roomCode || '').trim().toUpperCase();
-        const host = String(body.hostAddress || '').trim().toLowerCase();
-        const guest = String(body.guestAddress || '').trim().toLowerCase();
-        if (!roomCode || !host || !guest) {
-            return NextResponse.json({ error: 'roomCode, hostAddress, guestAddress required' }, { status: 400 });
+        const body = await request.json().catch(() => ({})) as Record<string, unknown>;
+        const session = await requireSession(request, 'app', 'lobby.manage');
+        const wallet =
+            session?.wallet ||
+            (body.hostAddress && body.sessionId
+                ? await requireAppSession(body.hostAddress, body.sessionId)
+                : null);
+
+        if (!wallet) {
+            return NextResponse.json({ error: 'Unauthorized: valid app session required' }, { status: 401 });
         }
-        const wallet = await requireAppSession(body.hostAddress, body.sessionId);
-        if (!wallet || wallet !== host) {
-            return NextResponse.json({ error: 'Invalid host session' }, { status: 401 });
+
+        const limit = await checkRateLimitShared(rateKey('lobby:invite', wallet), 20, 60_000);
+        if (!limit.ok) {
+            return NextResponse.json(
+                { error: 'Too many invite requests', retryAfter: limit.retryAfterSec },
+                { status: 429, headers: rateLimitHeaders(limit) },
+            );
         }
+
+        const guestAddress = typeof body.guestAddress === 'string' ? body.guestAddress.trim().toLowerCase() : '';
+        const matchIdInput = typeof body.matchId === 'string' && body.matchId.trim() ? body.matchId.trim() : null;
+        const roomCodeInput = typeof body.roomCode === 'string' && body.roomCode.trim() ? body.roomCode.trim().toUpperCase() : null;
+
+        if (!guestAddress) {
+            return NextResponse.json({ error: 'guestAddress required' }, { status: 400 });
+        }
+        if (!matchIdInput && !roomCodeInput) {
+            return NextResponse.json({ error: 'matchId or roomCode required' }, { status: 400 });
+        }
+
         const db = serviceDb();
-        if (await isBlockedBetween(db, host, guest)) {
+
+        // Bind invite strictly to an active 'forming' match where sender holds an active seat
+        let matchQuery = db
+            .from('matches')
+            .select('id, room_code, match_shape, game_mode, entry_fee, lifecycle_status, metadata, expires_at')
+            .eq('lifecycle_status', 'forming');
+
+        if (matchIdInput) {
+            matchQuery = matchQuery.eq('id', matchIdInput);
+        } else if (roomCodeInput) {
+            matchQuery = matchQuery.eq('room_code', roomCodeInput);
+        }
+
+        const { data: matchRow } = await matchQuery.maybeSingle();
+        if (!matchRow) {
+            return NextResponse.json({ error: 'Forming lobby not found' }, { status: 404 });
+        }
+
+        const { data: senderSeat } = await db
+            .from('match_seats')
+            .select('color, seat_status')
+            .eq('match_id', matchRow.id)
+            .ilike('wallet_address', wallet)
+            .in('seat_status', ['reserved', 'joined'])
+            .maybeSingle();
+
+        if (!senderSeat) {
+            return NextResponse.json({ error: 'Sender is not seated in this forming lobby' }, { status: 403 });
+        }
+
+        if (await isBlockedBetween(db, wallet, guestAddress)) {
             return NextResponse.json({ error: 'Cannot invite a blocked player' }, { status: 403 });
         }
-        // A guest who's never connected has no players row yet — provision
-        // before the FK-checked insert, or every first-time invite 500s.
-        const provErr = await ensurePlayerRow(guest);
-        if (provErr) return NextResponse.json({ error: provErr }, { status: 400 });
-        const { error } = await db.from('game_invites').insert({
-            room_code: roomCode,
-            host_address: host,
-            guest_address: guest,
-            match_type: body.matchType || null,
-            entry_fee: body.entryFee ?? 0,
-            status: 'pending',
-            validation_token: body.validationToken ?? null,
+
+        const metadata = (matchRow.metadata || {}) as Record<string, unknown>;
+        const roomSecret = typeof metadata.roomSecret === 'string' ? metadata.roomSecret : null;
+        const requestedColor =
+            body.seatColor === 'green' || body.seatColor === 'red' || body.seatColor === 'yellow' || body.seatColor === 'blue'
+                ? body.seatColor
+                : null;
+        const expiresAt = new Date(Date.now() + 5 * 60_000).toISOString();
+
+        await db
+            .from('players')
+            .upsert({ wallet_address: guestAddress }, { onConflict: 'wallet_address', ignoreDuplicates: true });
+
+        const { data: inserted, error } = await db
+            .from('game_invites')
+            .insert({
+                match_id: matchRow.id,
+                room_code: matchRow.room_code || roomCodeInput || '',
+                host_address: wallet,
+                guest_address: guestAddress,
+                match_type: matchRow.match_shape || (typeof body.matchType === 'string' ? body.matchType : '2v2'),
+                entry_fee: Number(matchRow.entry_fee ?? 0),
+                status: 'pending',
+                seat_color: requestedColor,
+                validation_token: roomSecret || (typeof body.validationToken === 'string' ? body.validationToken : null),
+                expires_at: expiresAt,
+            })
+            .select('id, match_id, room_code, expires_at')
+            .single();
+
+        if (error) {
+            return NextResponse.json({ error: error.message }, { status: 400 });
+        }
+
+        return NextResponse.json({
+            ok: true,
+            inviteId: inserted?.id,
+            matchId: matchRow.id,
+            roomCode: matchRow.room_code,
+            expiresAt,
         });
-        if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-        return NextResponse.json({ success: true });
     } catch (err) {
-        return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+        const msg = err instanceof Error ? err.message : 'Failed to send invite';
+        return NextResponse.json({ error: msg }, { status: 400 });
     }
 }

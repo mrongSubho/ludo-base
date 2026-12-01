@@ -826,3 +826,16 @@ Coins are frozen (`202609300001`) and CHIPS became the only money. Rewards had b
 - **Economy Hydration, Season Claim & Onboarding Polish (`app/api/marketplace/inventory/route.ts`, `lib/inventory.ts`, `app/components/ClaimHubSheet.tsx`, `app/components/TutorialOverlay.tsx`):**
   - Hydrated `chips_marketplace_purchases` into `MarketplacePanel.tsx` on open, introduced `tokens-orb-prism` (`300 CHIPS`), mounted `useSeasonClaim("1")` inside `ClaimHubSheet.tsx` and retired orphaned `MerkleClaimPanel.tsx`, shipped a 4-step `TutorialOverlay` completing the `tutorial` track, and derived match `playtime` minutes server-side (`1..60`) from match start timestamps.
 
+---
+
+## Part XII — Server-Owned Matchmaking, Unified Lobby & PeerJS Retirement (S0–S6)
+
+- **ADR & Schema Lifecycle (`docs/architecture/adr-003-server-owned-matchmaking.md`, `supabase/migrations/202612020001`–`202612020004`):**
+  - Extended `public.matches` (`lifecycle_status: 'forming' | 'reserved' | 'joining' | 'active' | 'finished' | 'aborted' | 'expired'`, `room_code`, `join_policy`, `room_secret`, `join_deadline_at`, `lobby_version`), `match_seats` (partial unique one-active-human-seat index), `matchmaking_queue` (paid/free strict isolation `p_wager = 0` + exact wager parity), `match_outbox`, `idempotency_keys`, and `/api/matches/active` reload/rejoin support.
+- **Transactional Matchmaking & Unified TeamUp (`mm_join_queue`, `mm_join_hybrid`, `lobby_*`, `clan_war_get_or_create_match`):**
+  - Replaced client host-hash elections and PeerJS lobby state with Postgres transactional RPCs (`/api/matchmaking/{join,cancel,status,backfill-bots}`, `/api/lobby/{create,join,leave,kick,options,ready,start}`, `/api/clans/war/fixture`), `MatchRoomCore` `roomPhase` + superseded socket fencing (`4001` / `SESSION_SUPERSEDED`) + `mm_ack_joining` admission, and real `MatchRoomCore` local dev sidecar (`scripts/dev-room-server.ts`).
+- **Complete P2P / PeerJS / MatchPool Retirement (S5):**
+  - Removed `'p2p'` from `MatchAuthorityMode` (`lib/netcode/authorityGate.ts`, `useGameActions`, `useGameEngine`), uninstalled `peerjs` & `@types/peerjs`, deleted `hooks/usePeerChat.ts`, `hooks/useCompetitiveConnection.ts`, `hooks/useLobbyManager.ts`, `lib/peerFactory.ts`, `lib/teamup/*`, `PaidPoolJoinButton.tsx`, `SettlePoolButton.tsx`, `TeamUpWrapper.tsx`, retired `/api/chips/lobby-ticket` (`410`), and enforced via repo-wide `scripts/check-no-p2p-formation.mjs` (`npm run check:no-p2p`).
+- **Operational Readiness (S6):**
+  - Added bounded `public.reconcile_match_lifecycle(p_batch_limit)` cron (`*/2 * * * *`) in `src/worker.ts` & `wrangler.jsonc`, expanded `RateLimitDO` coverage across `/api/matchmaking/` & `/api/lobby/`, and gated with `scripts/s1`–`scripts/s6` suites.
+

@@ -1,7 +1,7 @@
-/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars -- legacy types; tracked burn-down */
+/* eslint-disable @typescript-eslint/no-explicit-any -- legacy RPC response casts; tracked burn-down */
  
 import { NextResponse } from 'next/server';
-import { requireAppSession, serviceDb } from '@/lib/serverAuth';
+import { requireAppSession, requireSessionWallet, serviceDb } from '@/lib/serverAuth';
 import { rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import { checkRateLimitShared } from '@/lib/rateLimitShared';
 import { complianceErrorResponse, requirePaidPlayCompliance } from '@/lib/compliance';
@@ -75,9 +75,28 @@ export async function POST(request: Request) {
             slotsNeeded: number;
             partyWallets?: string[];
             isHybrid: boolean;
+            ranked?: boolean;
+            idempotencyKey?: string;
         };
         let playerId = body.playerId;
-        const { sessionId, gameMode, matchType, wager, wagerMin, wagerMax, roomCode, slotsNeeded, partyWallets, isHybrid } = body;
+        const {
+            sessionId,
+            gameMode,
+            matchType,
+            wager,
+            wagerMin,
+            wagerMax,
+            roomCode,
+            slotsNeeded,
+            partyWallets,
+            isHybrid,
+            ranked,
+        } = body;
+        const idempotencyKey =
+            request.headers.get('x-idempotency-key') ||
+            request.headers.get('idempotency-key') ||
+            body.idempotencyKey ||
+            undefined;
 
         if (!playerId || !gameMode || !matchType) {
             return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
@@ -87,13 +106,28 @@ export async function POST(request: Request) {
         if (!ALLOWED_MODES.has(gameMode) || !ALLOWED_TYPES.has(matchType)) {
             return NextResponse.json({ error: 'Invalid gameMode or matchType' }, { status: 400 });
         }
-        const wallet = await requireAppSession(playerId, sessionId);
+
+        const numericWager = Number(wager ?? 0);
+        if (!Number.isFinite(numericWager) || numericWager < 0) {
+            return NextResponse.json({ error: 'Invalid wager amount' }, { status: 400 });
+        }
+        // S2 Paid/free isolation gate before reaching SQL
+        if (
+            (numericWager === 0 && ((wagerMin !== undefined && Number(wagerMin) > 0) || (wagerMax !== undefined && Number(wagerMax) > 0))) ||
+            (numericWager > 0 && wagerMin !== undefined && Number(wagerMin) === 0)
+        ) {
+            return NextResponse.json(
+                { error: 'Paid and free queue bands cannot mix.', code: 'WAGER_ISOLATION_VIOLATION' },
+                { status: 400 },
+            );
+        }
+
+        const wallet =
+            (await requireSessionWallet(request, { scope: 'app', expectedWallet: playerId })) ||
+            (await requireAppSession(playerId, sessionId));
         if (!wallet) return NextResponse.json({ error: 'Invalid session' }, { status: 401 });
         playerId = wallet;
 
-        // SA-5: the join heartbeat runs every 5s per searching player, so this is
-        // the one queue endpoint where an in-process budget is not a budget at all
-        // (it multiplies by instance count). Shared counter, keyed per wallet.
         const shared = await checkRateLimitShared(rateKey('mm:join', wallet), 30, 60_000);
         if (!shared.ok) {
             return NextResponse.json(
@@ -104,7 +138,7 @@ export async function POST(request: Request) {
 
         const effectiveWager = Math.max(
             0,
-            ...[wager, wagerMin, wagerMax].map((v) => Number(v || 0)).filter((n) => Number.isFinite(n)),
+            ...[numericWager, wagerMin, wagerMax].map((v) => Number(v || 0)).filter((n) => Number.isFinite(n)),
         );
         if (effectiveWager > 0) {
             const compliance = await requirePaidPlayCompliance(request, wallet, 'paidPools');
@@ -113,10 +147,17 @@ export async function POST(request: Request) {
             }
         }
 
-        console.log('📡 [Matchmaking] Player joining queue...', { playerId, gameMode, matchType, wager, wagerMin, wagerMax, roomCode, isHybrid });
+        console.log('📡 [Matchmaking] Player joining queue...', {
+            playerId,
+            gameMode,
+            matchType,
+            wager: numericWager,
+            roomCode,
+            isHybrid,
+            ranked: Boolean(ranked),
+        });
 
-        // Hybrid party fill: host advertises a room, guests match straight into it.
-        // slotsNeeded is host-side bookkeeping only (the host tracks its seats).
+        // Hybrid party fill: transactional SQL RPC (mm_join_hybrid).
         if (isHybrid) {
             const cleanPartyWallets = Array.isArray(partyWallets)
                 ? Array.from(
@@ -131,90 +172,88 @@ export async function POST(request: Request) {
                 typeof slotsNeeded === 'number' && Number.isFinite(slotsNeeded) && slotsNeeded > 0
                     ? Math.floor(slotsNeeded)
                     : undefined;
-            const { data, error } = await supabase.rpc('join_matchmaking_hybrid', {
+            const { data, error } = await supabase.rpc('mm_join_hybrid', {
                 p_player_id: playerId,
                 p_game_mode: gameMode,
                 p_match_type: matchType,
-                p_wager: wager || 0,
+                p_wager: numericWager,
                 p_wager_min: wagerMin ?? undefined,
                 p_wager_max: wagerMax ?? undefined,
                 p_room_code: roomCode || undefined,
                 ...(normalizedSlotsNeeded !== undefined ? { p_slots_needed: normalizedSlotsNeeded } : {}),
                 ...(cleanPartyWallets.length > 0 ? { p_party_wallets: cleanPartyWallets } : {}),
+                p_ranked: Boolean(ranked),
+                ...(idempotencyKey ? { p_idempotency_key: idempotencyKey } : {}),
             });
 
             if (error) {
-                console.error('❌ [Matchmaking] Hybrid RPC Error:', error);
-                return NextResponse.json({ error: error.message }, { status: 500 });
+                const msg = error.message || '';
+                console.error('❌ [Matchmaking] Hybrid RPC Error:', msg);
+                const status = msg.includes('VAULT_COMMIT_INCOMPLETE') || msg.includes('INSUFFICIENT_VAULT') ? 402 : 500;
+                return NextResponse.json({ error: msg }, { status });
             }
 
             console.log('✅ [Matchmaking] Hybrid RPC Result:', data);
             const hybridResult = await withCallerToken(supabase, playerId, data);
-            if (hybridResult?.status === 'matched') {
-                if (hybridResult.match_id && Array.isArray(hybridResult.participants)) {
-                    try {
-                        const { commitMatchStakes } = await import('@/lib/arenaVaultService');
-                        const keys = [
-                            ...(hybridResult.room_code ? [`room:${hybridResult.room_code}`] : []),
-                            ...hybridResult.participants.map((p: string) => `qm:${String(p || '').toLowerCase()}`),
-                        ];
-                        await commitMatchStakes({ matchKeys: keys, matchId: String(hybridResult.match_id) });
-                    } catch (e) {
-                        console.warn('⚠️ [Matchmaking] Vault commit warning:', e);
-                    }
-                }
+            if (hybridResult?.status === 'matched' && hybridResult.match_id) {
                 const guest = String(hybridResult.guest_id || '').toLowerCase();
                 if (guest) {
                     void supabase.channel(`matchm-player-${guest}`).send({
                         type: 'broadcast',
                         event: 'match-found',
-                        payload: { matchId: hybridResult.match_id, roomCode: hybridResult.room_code }
+                        payload: { matchId: hybridResult.match_id }
                     }).catch(() => {});
                 }
+                await supabase
+                    .from('match_outbox')
+                    .update({ status: 'completed', completed_at: new Date().toISOString() })
+                    .eq('dedup_key', `match_found_hint:${hybridResult.match_id}`);
             }
             return NextResponse.json(hybridResult);
         }
 
-        // Call the atomic join RPC
-        const { data, error } = await supabase.rpc('join_matchmaking', {
+        // Atomic queue join + symmetric match formation + ArenaVault stake commit
+        const { data, error } = await supabase.rpc('mm_join_queue', {
             p_player_id: playerId,
             p_game_mode: gameMode,
             p_match_type: matchType,
-            p_wager: wager || 0,
-            p_wager_min: wagerMin,
-            p_wager_max: wagerMax
+            p_wager: numericWager,
+            p_wager_min: wagerMin ?? undefined,
+            p_wager_max: wagerMax ?? undefined,
+            p_ranked: Boolean(ranked),
+            ...(idempotencyKey ? { p_idempotency_key: idempotencyKey } : {}),
         });
 
         if (error) {
-            console.error('❌ [Matchmaking] RPC Error:', error);
-            return NextResponse.json({ error: error.message }, { status: 500 });
+            const msg = error.message || '';
+            console.error('❌ [Matchmaking] RPC Error:', msg);
+            if (msg.includes('INSUFFICIENT_VAULT')) {
+                return NextResponse.json({ error: 'Insufficient Match Vault balance', code: 'INSUFFICIENT_VAULT' }, { status: 402 });
+            }
+            if (msg.includes('VAULT_COMMIT_INCOMPLETE') || msg.includes('MATCH_ALREADY_COMMITTED')) {
+                return NextResponse.json({ error: 'Stake reservation unavailable for match', code: 'VAULT_COMMIT_INCOMPLETE' }, { status: 409 });
+            }
+            return NextResponse.json({ error: msg }, { status: 500 });
         }
 
         console.log('✅ [Matchmaking] RPC Result:', data);
         const resultData = await withCallerToken(supabase, playerId, data);
-        if (resultData?.status === 'matched' && Array.isArray(resultData.participants)) {
-            if (resultData.match_id) {
-                try {
-                    const { commitMatchStakes } = await import('@/lib/arenaVaultService');
-                    const keys = [
-                        ...(resultData.room_code ? [`room:${resultData.room_code}`] : []),
-                        ...resultData.participants.map((p: string) => `qm:${String(p || '').toLowerCase()}`),
-                    ];
-                    await commitMatchStakes({ matchKeys: keys, matchId: String(resultData.match_id) });
-                } catch (e) {
-                    console.warn('⚠️ [Matchmaking] Vault commit warning:', e);
-                }
-            }
+        if (resultData?.status === 'matched' && Array.isArray(resultData.participants) && resultData.match_id) {
             for (const p of resultData.participants) {
                 const addr = String(p || '').toLowerCase();
                 if (addr && addr !== playerId.toLowerCase()) {
                     void supabase.channel(`matchm-player-${addr}`).send({
                         type: 'broadcast',
                         event: 'match-found',
-                        payload: { matchId: resultData.match_id, roomCode: resultData.room_code }
+                        // Non-authoritative hint only: never carry secrets or roster truth
+                        payload: { matchId: resultData.match_id }
                     }).catch(() => {});
                 }
             }
+            await supabase
+                .from('match_outbox')
+                .update({ status: 'completed', completed_at: new Date().toISOString() })
+                .eq('dedup_key', `match_found_hint:${resultData.match_id}`);
         }
         return NextResponse.json(resultData);
     } catch (err: any) {

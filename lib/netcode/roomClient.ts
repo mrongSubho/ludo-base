@@ -30,6 +30,8 @@ export interface RoomClientConfig {
   pingIntervalMs?: number;
   pongTimeoutMs?: number;
   onState: (state: GameState, seq: number, lastIntentId?: string, resync?: boolean) => void;
+  onLobby?: (lobby: Record<string, unknown>, roomPhase: 'forming' | 'joining' | 'active' | 'terminal') => void;
+  onSuperseded?: (err: RoomError) => void;
   onEvents?: (events: MatchEvent[], seq: number) => void;
   onStatusChange?: (status: RoomConnectionStatus) => void;
   onRejected?: (err: RoomError) => void;
@@ -108,6 +110,8 @@ export class RoomClient {
 
   private callbacks: {
     onState: (state: GameState, seq: number, lastIntentId?: string, resync?: boolean) => void;
+    onLobby?: (lobby: Record<string, unknown>, roomPhase: 'forming' | 'joining' | 'active' | 'terminal') => void;
+    onSuperseded?: (err: RoomError) => void;
     onEvents?: (events: MatchEvent[], seq: number) => void;
     onStatusChange?: (status: RoomConnectionStatus) => void;
     onRejected?: (err: RoomError) => void;
@@ -310,11 +314,23 @@ export class RoomClient {
       this.callbacks.onError?.(event);
     };
 
-    activeSocket.onclose = () => {
+    activeSocket.onclose = (event: CloseEvent) => {
       if (this.ws !== activeSocket) return;
       this.stopHeartbeat();
       this.detachSocketHandlers(activeSocket);
       this.ws = null;
+      const superseded = event?.code === 4001 || event?.reason === 'SESSION_SUPERSEDED';
+      if (superseded) {
+        this.reconnectHalted = true;
+        this.lastDisconnectReason = DisconnectReason.SESSION_SUPERSEDED;
+        const supErr = new RoomError('SESSION_SUPERSEDED', 'Connected from a newer session', {
+          roomInstance: this.roomInstance ?? undefined,
+        });
+        this.rejectAllPending(supErr);
+        this.setStatus('disconnected');
+        this.callbacks.onSuperseded?.(supErr);
+        return;
+      }
       this.rejectAllPending(
         new RoomError('SOCKET_CLOSED', 'Room socket closed', {
           roomInstance: this.roomInstance ?? undefined,
@@ -546,6 +562,11 @@ export class RoomClient {
       this.seatColor = (msg.seat as string) || null;
       this.setStatus('connected');
 
+      if (msg.lobby && typeof msg.lobby === 'object') {
+        const phase = (msg.roomPhase as 'forming' | 'joining' | 'active' | 'terminal') || 'forming';
+        this.callbacks.onLobby?.(msg.lobby as Record<string, unknown>, phase);
+      }
+
       const serverSeq = typeof msg.seq === 'number' ? msg.seq : 0;
       if (serverSeq >= this.knownSeq && msg.state) {
         this.knownSeq = serverSeq;
@@ -557,6 +578,12 @@ export class RoomClient {
         this.pendingResync = false;
         this.callbacks.onState(state, serverSeq, undefined, true);
       }
+      return;
+    }
+
+    if (type === 'lobby' && msg.lobby && typeof msg.lobby === 'object') {
+      const phase = (msg.roomPhase as 'forming' | 'joining' | 'active' | 'terminal') || 'forming';
+      this.callbacks.onLobby?.(msg.lobby as Record<string, unknown>, phase);
       return;
     }
 
@@ -663,6 +690,12 @@ export class RoomClient {
 
       if (code === 'PROTOCOL_MISMATCH') {
         this.haltOnFatalProtocolOrAuth('protocol', roomErr);
+      }
+
+      if (code === 'SESSION_SUPERSEDED') {
+        this.reconnectHalted = true;
+        this.lastDisconnectReason = DisconnectReason.SESSION_SUPERSEDED;
+        this.callbacks.onSuperseded?.(roomErr);
       }
 
       this.callbacks.onRejected?.(roomErr);
@@ -785,6 +818,18 @@ export class RoomClient {
         payload,
       })
     );
+    return true;
+  }
+
+  /**
+   * Request that the room re-pull lobby roster and lifecycle status from Postgres
+   * and broadcast the latest canonical `lobby` (and `state` if started) frame.
+   */
+  public sendLobbyRefresh(): boolean {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      return false;
+    }
+    this.ws.send(JSON.stringify({ v: ROOM_PROTOCOL_VERSION, t: 'lobby_refresh' }));
     return true;
   }
 

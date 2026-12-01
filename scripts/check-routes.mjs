@@ -52,20 +52,22 @@ const MATRIX = {
     'match/stream':           { methods: ['POST'], auth: 'signature', resource: 'owner', serviceRole: true },
 
     // ── Lobbies ───────────────────────────────────────────────────────────
+    'lobby/create':           { methods: ['POST'], auth: 'session', resource: 'self', serviceRole: true },
+    'lobby/join':             { methods: ['POST'], auth: 'session', resource: 'self', serviceRole: true },
+    'lobby/leave':            { methods: ['POST'], auth: 'session', resource: 'self', serviceRole: true },
+    'lobby/kick':             { methods: ['POST'], auth: 'session', resource: 'host', serviceRole: true },
+    'lobby/options':          { methods: ['POST'], auth: 'session', resource: 'host', serviceRole: true },
+    'lobby/ready':            { methods: ['POST'], auth: 'session', resource: 'self', serviceRole: true },
+    'lobby/start':            { methods: ['POST'], auth: 'session', resource: 'host', serviceRole: true },
     'lobby/invite':           { methods: ['POST'], auth: 'session', resource: 'host', serviceRole: true },
     'lobby/invites':          { methods: ['GET'],          auth: 'session', resource: 'self', serviceRole: true },
-    // SEC-12: CLOSED 2026-10-06 — a session is required and the wallet comes
-    // from the verified session (route.ts:55/150/187). Left starred until then;
-    // reconciled 2026-10-13.
-    'lobby/join':             { methods: ['POST', 'GET', 'DELETE'], auth: 'session', resource: 'self', serviceRole: true },
-    // SEC-12: the host declares the door, and only for a room it already hosts
-    // (the route re-checks room ownership rather than trusting `resource`).
-    'lobby/policy':           { methods: ['POST'], auth: 'session', resource: 'host', serviceRole: true },
+    // Retired in S3: policy now lives directly on matches.join_policy via /api/lobby/create & /api/lobby/options.
+    'lobby/policy':           { methods: ['POST'], auth: 'retired', resource: 'none', serviceRole: false },
 
     // ── Chips / settlement ────────────────────────────────────────────────
     'chips/settle/propose':   { methods: ['POST', 'PUT'], auth: 'session', resource: 'host', serviceRole: true },
     'chips/settle/relay':     { methods: ['POST'], auth: 'session', resource: 'self', serviceRole: true },
-    'chips/lobby-ticket':     { methods: ['POST'], auth: 'session', resource: 'host', serviceRole: true },
+    'chips/lobby-ticket':     { methods: ['POST'], auth: 'retired', resource: 'none', serviceRole: false },
     'chips/escrow-balance':   { methods: ['GET'], auth: 'session', resource: 'self', serviceRole: true },
 
     // ── Free matches sync & history ───────────────────────────────────────

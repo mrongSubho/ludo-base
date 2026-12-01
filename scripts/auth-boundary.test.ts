@@ -425,12 +425,13 @@ test('CRY-03: the messages route refuses plaintext', () => {
     assert.match(src, /typeof content !== 'string' \|\| !isSealedBox/);
 });
 
-test('CRY-02: peer-supplied metadata is not spread into a rendered message', () => {
-    const src = code('hooks/usePeerChat.ts');
-    assert.doesNotMatch(src, /\.\.\.data\.metadata/, 'a peer must not set fields on what the UI renders');
-    // The fields are set explicitly instead.
-    assert.match(src, /sender_id: senderWallet/);
-    assert.match(src, /receiver_id: address\.toLowerCase\(\)/);
+test('CRY-02 / S5: legacy usePeerChat P2P DM hook is retired; E2EE /api/messages never spreads untrusted metadata', () => {
+    assert.equal(existsSync(join(root, 'hooks/usePeerChat.ts')), false, 'hooks/usePeerChat.ts must be deleted in S5');
+    const dataActions = code('hooks/useDataActions.ts');
+    const gameData = code('hooks/GameDataContext.tsx');
+    assert.doesNotMatch(dataActions, /\.\.\.data\.metadata|usePeerChat|peerjs|p2pSent/);
+    assert.doesNotMatch(gameData, /usePeerChat|peerjs|isP2PActive/);
+    assert.match(dataActions, /\/api\/messages/);
 });
 
 test('CRY-06: fresh identities are non-extractable and regen is surfaced', async () => {

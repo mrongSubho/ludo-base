@@ -54,8 +54,18 @@ export interface RoomJoinedFrame {
   seat: string | null;
   wallet: string | null;
   seq: number;
+  roomPhase?: 'forming' | 'joining' | 'active' | 'terminal';
   hasState: boolean;
   state?: GameState;
+  lobby?: Record<string, unknown> | null;
+}
+
+export interface RoomLobbyFrame {
+  v: number;
+  roomInstance: string;
+  t: 'lobby';
+  roomPhase: 'forming' | 'joining' | 'active' | 'terminal';
+  lobby: Record<string, unknown>;
 }
 
 export interface RoomStateFrame {

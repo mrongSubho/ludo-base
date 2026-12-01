@@ -41,8 +41,11 @@ test('backfill-bots route enforces free-only guards (no wagers, ranked, clanWar,
     assert.match(src, /arena_match_stakes/);
     assert.match(src, /status:\s*403/);
     assert.match(src, /code:\s*'BOT_BACKFILL_FREE_ONLY'/);
-    assert.match(src, /host_proven:\s*false/);
-    assert.match(src, /seat_kind:\s*idx\s*<\s*humanWallets\.length\s*\?\s*'human'\s*:\s*'bot'/);
+    assert.match(src, /rpc\('mm_backfill_bots'/);
+    const sqlSrc = read('supabase/migrations/202612020002_transactional_matchmaking_rpcs.sql');
+    assert.match(sqlSrc, /CREATE OR REPLACE FUNCTION public\.mm_backfill_bots/);
+    assert.match(sqlSrc, /'human'/);
+    assert.match(sqlSrc, /'bot'/);
 
     // Triple route registration
     assert.match(read('scripts/check-routes.mjs'), /'matchmaking\/backfill-bots'/);

@@ -1,63 +1,117 @@
 #!/usr/bin/env node
 /**
- * check:no-p2p-formation gate (Phase S4)
+ * S5 Repo-Wide P2P / PeerJS / Legacy Pool Retirement Gate
  *
- * Verifies that legacy P2P formation mechanisms are completely removed from
- * gameplay code in hooks/ and app/:
- * - seatGuestPlayer
- * - JOIN_REQUEST
- * - resolveRoomHost
+ * Enforces that online match formation, lobby orchestration, DMs, and wagering
+ * never import or fall back to PeerJS, legacy P2P lobby/intent helpers, or
+ * retired MatchPool ticket / EdgeClient modules.
  */
 
-import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
 
-const bannedPatterns = [
-  { name: 'seatGuestPlayer', pattern: /\bseatGuestPlayer\b/ },
-  { name: 'JOIN_REQUEST', pattern: /\bJOIN_REQUEST\b/ },
+const ROOT = process.cwd();
+const SCAN_DIRS = ['app', 'hooks', 'lib', 'src'];
+const EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.mjs', '.cjs']);
+
+const RETIRED_FILES = [
+    'hooks/usePeerChat.ts',
+    'hooks/useCompetitiveConnection.ts',
+    'hooks/useLobbyManager.ts',
+    'app/components/TeamUp/TeamUpWrapper.tsx',
+    'app/components/PaidPoolJoinButton.tsx',
+    'app/components/SettlePoolButton.tsx',
+    'lib/peerFactory.ts',
+    'lib/teamup/peerjs-gameplay.ts',
+    'lib/teamup/fallback-connection.ts',
+    'lib/teamup/edge-server-client.ts',
+    'lib/teamup/edge-server-singleton.ts',
+    'scripts/edge-client.test.ts',
 ];
 
-const bannedClientPatterns = [
-  { name: 'resolveRoomHost', pattern: /\bresolveRoomHost\b/ },
+const BANNED_PATTERNS = [
+    { label: 'peerjs import/module', re: /\bfrom\s+['"]peerjs['"]|\bimport\(\s*['"]peerjs['"]\s*\)|esm\.sh\/peerjs/ },
+    { label: 'legacy hostGame', re: /\bhostGame\b/ },
+    { label: 'legacy joinGame', re: /\bjoinGame\b/ },
+    { label: 'legacy initQuickLobby', re: /\binitQuickLobby\b/ },
+    { label: 'legacy hostQuickLobby', re: /\bhostQuickLobby\b/ },
+    { label: 'legacy broadcastLobbyAction', re: /\bbroadcastLobbyAction\b/ },
+    { label: 'P2P authority mode', re: /matchAuthorityMode\s*===\s*['"]p2p['"]|\bMatchAuthorityMode\b[\s\S]{0,60}['"]p2p['"]/ },
+    { label: 'usePeerChat', re: /\busePeerChat\b/ },
+    { label: 'useCompetitiveConnection', re: /\buseCompetitiveConnection\b/ },
+    { label: 'useLobbyManager', re: /\buseLobbyManager\b/ },
+    { label: 'TeamUpWrapper', re: /\bTeamUpWrapper\b/ },
+    { label: 'PaidPoolJoinButton', re: /\bPaidPoolJoinButton\b/ },
+    { label: 'SettlePoolButton', re: /\bSettlePoolButton\b/ },
+    { label: 'peerFactory', re: /\bpeerFactory\b/ },
+    { label: 'peerjs-gameplay', re: /peerjs-gameplay/ },
+    { label: 'fallback-connection', re: /fallback-connection/ },
+    { label: 'edge-server-client', re: /edge-server-client/ },
+    { label: 'edge-server-singleton', re: /edge-server-singleton/ },
 ];
 
-function scanDir(dir) {
-  let hasViolations = false;
-  const entries = readdirSync(dir);
-  for (const entry of entries) {
-    if (entry === 'node_modules' || entry === '.next') continue;
-    const fullPath = join(dir, entry);
-    const stat = statSync(fullPath);
-    if (stat.isDirectory()) {
-      if (scanDir(fullPath)) hasViolations = true;
-    } else if (entry.endsWith('.ts') || entry.endsWith('.tsx')) {
-      const content = readFileSync(fullPath, 'utf8');
-      for (const { name, pattern } of bannedPatterns) {
-        if (pattern.test(content)) {
-          console.error(`✗ P2P formation violation [${name}] in ${fullPath}`);
-          hasViolations = true;
+function stripComments(src) {
+    // Strip block and line comments for identifier checks while keeping URLs intact.
+    return src
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/^\s*\/\/.*$/gm, '');
+}
+
+function collectFiles(dir, out = []) {
+    if (!existsSync(dir)) return out;
+    for (const entry of readdirSync(dir)) {
+        const full = join(dir, entry);
+        const st = statSync(full);
+        if (st.isDirectory()) {
+            collectFiles(full, out);
+        } else {
+            const dot = entry.lastIndexOf('.');
+            if (dot >= 0 && EXTENSIONS.has(entry.slice(dot))) {
+                out.push(full);
+            }
         }
-      }
-      if (!fullPath.startsWith('app/api/')) {
-        for (const { name, pattern } of bannedClientPatterns) {
-          if (pattern.test(content)) {
-            console.error(`✗ P2P formation client violation [${name}] in ${fullPath}`);
-            hasViolations = true;
-          }
-        }
-      }
     }
-  }
-  return hasViolations;
+    return out;
 }
 
-const failedHooks = scanDir('hooks');
-const failedApp = scanDir('app');
+const failures = [];
 
-if (failedHooks || failedApp) {
-  console.error('\n❌ check:no-p2p-formation failed: legacy P2P formation found');
-  process.exit(1);
-} else {
-  console.log('✓ check:no-p2p-formation clean: zero P2P formation in hooks/ and app/');
-  process.exit(0);
+for (const rel of RETIRED_FILES) {
+    if (existsSync(join(ROOT, rel))) {
+        failures.push(`Retired S5 file still exists: ${rel}`);
+    }
 }
+
+const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+for (const dep of ['peerjs', '@types/peerjs']) {
+    if (pkg.dependencies?.[dep] || pkg.devDependencies?.[dep]) {
+        failures.push(`package.json still lists retired dependency: ${dep}`);
+    }
+}
+
+const lobbyTicketSrc = readFileSync(join(ROOT, 'app/api/chips/lobby-ticket/route.ts'), 'utf8');
+if (!/RETIRED_ENDPOINT/.test(lobbyTicketSrc) || !/status:\s*410/.test(lobbyTicketSrc)) {
+    failures.push('app/api/chips/lobby-ticket/route.ts must return 410 RETIRED_ENDPOINT');
+}
+
+for (const dir of SCAN_DIRS) {
+    for (const file of collectFiles(join(ROOT, dir))) {
+        const raw = readFileSync(file, 'utf8');
+        const rel = relative(ROOT, file);
+        const stripped = stripComments(raw);
+        for (const { label, re } of BANNED_PATTERNS) {
+            const target = label === 'peerjs import/module' ? raw : stripped;
+            if (re.test(target)) {
+                failures.push(`${rel}: matched banned P2P/S5 pattern (${label})`);
+            }
+        }
+    }
+}
+
+if (failures.length > 0) {
+    console.error('❌ [check:no-p2p] S5 retirement violations found:');
+    for (const f of failures) console.error('  -', f);
+    process.exit(1);
+}
+
+console.log('✅ [check:no-p2p] Zero PeerJS imports, P2P lobby/authority paths, or retired S5 modules remain.');

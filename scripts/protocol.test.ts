@@ -23,16 +23,11 @@ const code = (p: string) =>
 
 const good = (type: string, payload: unknown, intentId = 'i-1') => ({ type, payload, intentId });
 
-test('both transports run the same parser (no forked validation)', () => {
+test('S5: PeerJS and Supabase GAME_INTENT transports are retired; intents go to MatchRoom via roomClient', () => {
     const ctx = code('hooks/TeamUpContext.tsx');
-    // Supabase ingress.
-    assert.match(ctx, /if \(!isGameIntent\(action\)\)/);
-    // PeerJS ingress — the NET-09 fix. A second parser here (or none) is the
-    // exact regression this file exists to catch.
-    assert.match(ctx, /if \(!isGameIntent\(data\.action\)\)/);
-    // Both derive identity the same way.
-    const ids = ctx.match(/\.intentId \|\| /g) || [];
-    assert.ok(ids.length >= 2, 'both transports must fall back identically on identity');
+    assert.doesNotMatch(ctx, /handleGuestData|peerjs|from 'peerjs'/);
+    assert.match(ctx, /roomClientRef\.current\.sendIntent\(type, payload\)/);
+    assert.match(ctx, /STATE_VERBS\.has\(type\)/);
 });
 
 const hostile: Array<[string, unknown]> = [

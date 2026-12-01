@@ -454,15 +454,26 @@ export async function issueMatchSession(params: {
     const targetScope: SessionScope = params.scope || 'match';
     let assignedSeatColor: string | null = null;
 
-    // 2. If seat 'match' scope requested, verify membership in match_seats (closes SA-3)
+    // 2. If seat 'match' scope requested, verify membership in match_seats & joinable match lifecycle
     if (targetScope === 'match') {
-        const { data: seatRow } = await db
-            .from('match_seats')
-            .select('color')
-            .eq('match_id', params.matchId)
-            .ilike('wallet_address', parentSession.wallet_address)
-            .maybeSingle();
+        const [{ data: matchRow }, { data: seatRow }] = await Promise.all([
+            db
+                .from('matches')
+                .select('lifecycle_status')
+                .eq('id', params.matchId)
+                .maybeSingle(),
+            db
+                .from('match_seats')
+                .select('color, seat_status')
+                .eq('match_id', params.matchId)
+                .ilike('wallet_address', parentSession.wallet_address)
+                .in('seat_status', ['reserved', 'joined', 'joining', 'active'])
+                .maybeSingle(),
+        ]);
 
+        if (!matchRow || !['forming', 'reserved', 'joining', 'active'].includes(matchRow.lifecycle_status)) {
+            throw new Error('Wallet is not a participant (match is no longer active or joinable)');
+        }
         if (!seatRow || !seatRow.color) {
             throw new Error('Wallet is not a participant with an assigned seat in this match');
         }

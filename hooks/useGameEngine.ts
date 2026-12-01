@@ -163,7 +163,7 @@ export function useGameEngine({
         };
     });
 
-    // 3. Authority Logic & ADR-02 Strict Mode Partitioning ('room' | 'p2p' | 'offline')
+    // 3. Authority Logic & ADR-02 / S4 Strict Mode Partitioning ('room' | 'offline')
     const effectiveMatchId = networkGameState?.matchId || localGameState.matchId || null;
     const isLocalMatchId = !effectiveMatchId || effectiveMatchId === 'local' || effectiveMatchId.startsWith('local-');
     const latchedAuthorityRef = useRef<{ matchId: string; mode: MatchAuthorityMode } | null>(null);

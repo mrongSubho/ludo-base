@@ -18,7 +18,7 @@ This document is the primary technical reference for all core systems, game rule
 Match formation prioritizes server-coordinated pairing and deterministic seating before entering a room:
 - **Queue & Hybrid Fill (`join_matchmaking` / `join_matchmaking_hybrid`):**
   - Shape-aware Postgres RPCs (`1v1`, `2v2`, `4P`) protected by advisory locks and **30s ticket lease TTLs** (`expires_at > now()`, renewed by status polling and reaped by cron).
-  - Edge Server (`EdgeServerClient`, WebSocket `find_match`) remains supported with transparent failover to Supabase matchmaking RPCs.
+  - Legacy `EdgeServerClient` & client host-hash elections are retired (`S2`–`S5`); all online queues and lobbies terminate on transactional Postgres RPCs and `MatchRoom` DO.
 - **Deterministic Canonical Seating (`assign_match_seats` & `match_seats`):**
   - On match formation, Postgres sorts participating wallets under explicit `"C"` ASCII collation and persists `match_seats(match_id, color, wallet_address, seat_index)`.
   - Each player's Session v2 token can carry `seat_color` (`202610220003`), preventing one participant from issuing actions for another seat.
@@ -29,8 +29,8 @@ Match formation prioritizes server-coordinated pairing and deterministic seating
 
 ### 2.2 Transport Hierarchy & Relay Safety (`TU-1`)
 - **Primary Authority (MatchRoom WebSocket):** Whenever `/api/room/:matchId/ws` is connected, `roomAuthority` is active (`hooks/useGameActions.ts`). Clients emit lightweight validated intents (`REQUEST_ROLL`, `REQUEST_MOVE`, `REQUEST_POWER`) and adopt server-broadcast state snapshots.
-- **Public Relay Guard (`game-room-<roomCode>`):** Supabase Realtime Broadcast carries lobby sync, dual-path intents (`GAME_INTENT`), chat, emotes, and ACKs. State-bearing verbs (`START_GAME`, `ROLL_DICE`, `MOVE_TOKEN`, `TURN_SWITCH`, `ENGINE_STATE`, `POWER_HAND`) are **never** accepted from the public relay (`processGameAction(data, via)` admits them only when `via === 'peer'` on offline/local fallback paths).
-- **Guest Intent Dual-Path & Dedup:** Guests transmit intents over WebSocket/PeerJS + Supabase Broadcast using shared `intentId`s; LRU/TTL dedup stores (`lib/netcode/dedup.ts`) with monotonic high-water eviction reject replays.
+- **Public Relay Guard (`game-room-<roomCode>`):** Supabase Realtime Broadcast carries strictly non-authoritative ephemeral social events (chat, emotes, projectiles, rematch votes, spectator betting banners). All state-bearing and legacy intent verbs (`START_GAME`, `ROLL_DICE`, `MOVE_TOKEN`, `TURN_SWITCH`, `ENGINE_STATE`, `POWER_HAND`, `LOBBY_SYNC`, `GAME_ACTION`, `GAME_INTENT`) are unconditionally dropped by `processGameAction`.
+- **WebSocket Room Intents (`S4`/`S5`):** PeerJS and dual-path Supabase `GAME_INTENT` transports are permanently retired; online clients send intents strictly to `MatchRoom` DO over authenticated WebSocket (`RoomClient`), with `/api/matches/active` reload rejoin support.
 
 ### 2.3 Server Authority Architecture (`MatchRoom` Durable Object, P0–P6)
 - **Single Execution Context:** Cloudflare Durable Object (`src/room/MatchRoom.ts` / `src/room/MatchRoomCore.ts`) executes the synced engine (`src/room/engine.ts`), owns CSPRNG dice minting, verifies Session v2 seat authority, and commits state transitions atomically.

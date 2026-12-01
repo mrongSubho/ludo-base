@@ -88,14 +88,11 @@ test('the lobby ticket signs the shape, so it cannot be swapped after issuance',
 
 // ── static guards against the exact regressions ─────────────────────────────
 
-test('lobby-ticket no longer hardcodes gameMode 0', () => {
+test('S5: retired chips/lobby-ticket returns 410 RETIRED_ENDPOINT', () => {
     const route = read('app/api/chips/lobby-ticket/route.ts');
-    assert.doesNotMatch(route, /gameMode:\s*0\s*,/, 'must not hardcode gameMode');
-    assert.match(route, /gameMode:\s*gameModeCode/, 'must use the stored numeric mode');
-    assert.match(route, /shape:\s*shapeCode/, 'must sign the stored shape');
-    // The whole point of the fix: no silent fallback when the row lacks a value.
-    assert.match(route, /SHAPE_UNKNOWN/, 'must fail closed when shape is absent');
-    assert.match(route, /GAME_MODE_UNKNOWN/, 'must fail closed when game mode is absent');
+    assert.match(route, /RETIRED_ENDPOINT/);
+    assert.match(route, /status:\s*410/);
+    assert.doesNotMatch(route, /gameMode:\s*0/, 'must not contain legacy ticket minting');
 });
 
 test('MatchPool branches settlement on the declared shape, not on colours', () => {

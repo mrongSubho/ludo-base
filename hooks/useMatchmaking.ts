@@ -12,32 +12,28 @@ export type MatchmakingStatus = 'idle' | 'searching' | 'expanding' | 'timeout' |
 const FEE_PRESETS = [10_000_000, 5_000_000, 1_500_000, 1_000_000, 500_000, 100_000, 10_000, 1_000, 500, 0];
 
 /**
- * MM-3: widen a search band by exactly one preset in each direction.
- *
- * `expanding` used to be a label with nothing behind it: the ticket kept the
- * wager window it joined with, so the pool never grew and the prompt lied. One
- * step per side is deliberate — dropping straight to "any wager" would pair a
- * 1M table with a free one, which is a worse outcome than waiting.
- *
- * Returns null when the band is already as wide as it can get (free play), so
- * the caller does not restart a search that cannot widen.
+ * MM-3 / S2: step a search preset only within the PAID ladder (never crossing
+ * from a paid preset like 500 down into 0 free play). Returns null when at free (0)
+ * or lowest paid tier where cross-tier transitions require explicit user Vault action.
  */
 export function widenWagerBand(wager: number): { min: number; max?: number } | null {
     const idx = FEE_PRESETS.indexOf(wager);
-    if (idx < 0) return wager > 0 ? { min: 0 } : null;
-    if (idx === FEE_PRESETS.length - 1) return null; // already free
-    const min = FEE_PRESETS[Math.min(idx + 1, FEE_PRESETS.length - 1)];
+    if (idx < 0) return wager > 0 ? { min: Math.min(wager, 500) } : null;
+    if (idx === FEE_PRESETS.length - 1) return null; // already free (0)
+    const minPaidIdx = FEE_PRESETS.length - 2; // 500 CHIPS
+    const min = FEE_PRESETS[Math.min(idx + 1, minPaidIdx)];
     const max = idx === 0 ? undefined : FEE_PRESETS[idx - 1];
     return { min, max };
 }
 
-/**
- * Session-gated ticket poll shape (GET /api/matchmaking/status). The route
- *  returns `validation_token: string | null` — null for open rooms. */
+/** Session-gated ticket status + caller-scoped assignment (GET /api/matchmaking/status). */
 interface TicketStatus {
     status: string;
     match_id?: string | null;
     room_code?: string | null;
+    seat_color?: string | null;
+    lifecycle_status?: string | null;
+    join_deadline_at?: string | null;
     validation_token: string | null;
     players?: string[];
 }
@@ -63,9 +59,17 @@ interface UseMatchmakingProps {
     gameMode: string;
     matchType: string;
     wager: number;
+    ranked?: boolean;
     onMatchFound: (matchId: string, roomCode: string, isHost: boolean, validationToken?: string) => void;
-    /** Fired when host resolution degrades to the fallback (route failure). */
+    /** Fired when assignment resolution degrades to fallback (route failure). */
     onDegraded?: (matchId: string, cause: unknown) => void;
+}
+
+function makeIdempotencyKey(prefix: string): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return `${prefix}:${crypto.randomUUID()}`;
+    }
+    return `${prefix}:${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 export function useMatchmaking(props: UseMatchmakingProps) {
@@ -74,6 +78,7 @@ export function useMatchmaking(props: UseMatchmakingProps) {
         gameMode,
         matchType,
         wager,
+        ranked = false,
         onMatchFound,
         onDegraded
     } = props;
@@ -83,6 +88,8 @@ export function useMatchmaking(props: UseMatchmakingProps) {
     const [ticketId, setTicketId] = useState<string | null>(null);
     const [matchId, setMatchId] = useState<string | null>(null);
     const [roomCode, setRoomCode] = useState<string | null>(null);
+    const [seatColor, setSeatColor] = useState<string | null>(null);
+    const [joinDeadlineAt, setJoinDeadlineAt] = useState<string | null>(null);
     const [nearbyPools, setNearbyPools] = useState<{wager: number, waiters: number}[]>([]);
     const [searchTime, setSearchTime] = useState(0);
     const [maxSearchTime, setMaxSearchTime] = useState(30);
@@ -91,6 +98,7 @@ export function useMatchmaking(props: UseMatchmakingProps) {
 
     // --- Refs ---
     const ticketIdRef = useRef<string | null>(null);
+    const joinIdemKeyRef = useRef<string | null>(null);
     const searchStartTimeRef = useRef<number | null>(null);
     const maxSearchTimeRef = useRef(30);
     const lastSearchRef = useRef<string>('');
@@ -107,87 +115,25 @@ export function useMatchmaking(props: UseMatchmakingProps) {
     const matchDispatchedRef = useRef(false);
 
     /**
-     * Quick Match has no "room creator" — everyone searches independently.
-     * After pairing we still need ONE engine authority (P2P/Edge host role).
-     * Pick it deterministically from match_id + wallet so neither side is
-     * special for having queued first, and both clients agree without a race.
+     * S2: Caller-scoped server assignment (replaces client host-hash election).
+     * Never chooses or promotes a P2P host on the client.
      */
-    const resolveIsHost = useCallback(async (
-        matchId: string,
-        fallbackIsHost: boolean,
-        knownPlayers?: string[]
-    ): Promise<boolean> => {
-        const me = (playerId || '').toLowerCase();
-
-        // 1. If roster is already provided by match RPC or ticket status response, compute directly!
-        const filteredKnown = ((knownPlayers || []) as string[])
-            .map(p => String(p || '').toLowerCase())
-            .filter(Boolean);
-
-        if (filteredKnown.length > 0) {
-            const sorted = [...new Set(filteredKnown)].sort();
-            let h = 0;
-            for (let i = 0; i < matchId.length; i++) h = (h * 31 + matchId.charCodeAt(i)) >>> 0;
-            const authority = sorted[h % sorted.length];
-            return authority === me;
-        }
-
-        const markDegraded = (cause: unknown) => {
-            // Split-brain guard: silently returning the fallback lets two peers
-            // diverge with no surfaced error, so log loudly (matchId + cause)
-            // and expose the degraded state to the caller. Dispatch semantics
-            // are unchanged — the fallback is still returned.
-            console.error(`❌ [Matchmaking] Host resolution degraded for match ${matchId}, using fallback=${fallbackIsHost}:`, cause);
-            onDegradedRef.current?.(matchId, cause);
-        };
-        try {
-            // Owner-checked roster via the status route: matchmaking_queue
-            // player_ids are server-only under default-deny (anon reads go empty).
-            const sessionId = await ensureAppSession().catch(() => null);
-            const params = new URLSearchParams({ matchId });
-            if (playerId) params.set('walletAddress', playerId);
-            const headers = sessionAuthHeaders(sessionId);
-            const res = await fetch(`/api/matchmaking/status?${params.toString()}`, { headers });
-            if (!res.ok) { markDegraded(`status route failed: ${res.status}`); return fallbackIsHost; }
-            const data = await res.json();
-            const players = ((data?.players || []) as string[]).map(p => String(p || '').toLowerCase()).filter(Boolean);
-            if (players.length === 0) { markDegraded('empty roster'); return fallbackIsHost; }
-            // Stable pick: sort wallets, index by hash(matchId)
-            const sorted = [...new Set(players)].sort();
-            let h = 0;
-            for (let i = 0; i < matchId.length; i++) h = (h * 31 + matchId.charCodeAt(i)) >>> 0;
-            const authority = sorted[h % sorted.length];
-            return authority === me;
-        } catch (err) {
-            markDegraded(err);
-            return fallbackIsHost;
-        }
-    }, [playerId, ensureAppSession]);
-
     const dispatchMatch = useCallback(async (
         matchId: string,
         roomCode: string,
-        fallbackIsHost: boolean,
+        _unusedIsHost: boolean,
         validationToken?: string | null,
-        knownPlayers?: string[]
+        knownSeatColor?: string | null,
+        knownDeadlineAt?: string | null,
     ) => {
         if (matchDispatchedRef.current) return;
-        if (statusRef.current === 'matched' && matchDispatchedRef.current) return;
         matchDispatchedRef.current = true;
 
-        // MM-12: the `match-found` broadcast that announces a pairing is a PUBLIC
-        // topic (`matchm-player-<wallet>` is guessable), so it deliberately does
-        // not carry the `validation_token`. Dispatching straight from it left the
-        // guest holding no token, and the host's matchmaking door rejects a
-        // token-less join attempt — so the guest could never be seated and both
-        // devices sat on the Match! panel forever.
-        //
-        // The token is secret material, so it is resolved here from the
-        // session-gated status route rather than being broadcast. This also
-        // backfills the roster, which the broadcast omits too.
         let token = validationToken ?? null;
-        let players = knownPlayers;
-        if (!token || !players || players.length === 0) {
+        let resolvedSeat = knownSeatColor ?? null;
+        let resolvedDeadline = knownDeadlineAt ?? null;
+
+        if (!resolvedSeat || !token) {
             try {
                 const sessionId = await ensureAppSession().catch(() => null);
                 const params = new URLSearchParams({ matchId });
@@ -196,29 +142,23 @@ export function useMatchmaking(props: UseMatchmakingProps) {
                     headers: sessionAuthHeaders(sessionId),
                 });
                 if (res.ok) {
-                    const d = await res.json();
+                    const d = (await res.json()) as TicketStatus;
                     if (!token && d?.validation_token) token = d.validation_token;
-                    if ((!players || players.length === 0) && Array.isArray(d?.players)) {
-                        players = d.players.map((p: unknown) => String(p || '').toLowerCase()).filter(Boolean);
-                    }
+                    if (!resolvedSeat && d?.seat_color) resolvedSeat = d.seat_color;
+                    if (!resolvedDeadline && d?.join_deadline_at) resolvedDeadline = d.join_deadline_at;
+                } else {
+                    onDegradedRef.current?.(matchId, `status route failed: ${res.status}`);
                 }
-            } catch {
-                // Degrade to the fallback below rather than dispatching blind.
+            } catch (err) {
+                onDegradedRef.current?.(matchId, err);
             }
         }
 
-        const isHost = await resolveIsHost(matchId, fallbackIsHost, players);
-        console.log(`🎯 [Matchmaking] Dispatch match ${matchId} room=${roomCode} isHost=${isHost} token=${token ? 'yes' : 'MISSING'}`);
-        if (!token) {
-            // A matchmaking room cannot be entered without its credential. Say so
-            // loudly instead of letting the host silently reject the join.
-            console.error('❌ [Matchmaking] No validation_token resolved — the host will refuse this join');
-        }
-        // Single null→undefined boundary: the status route types the token as
-        // `string | null` (open rooms carry null); downstream only uses
-        // truthiness guards, so null and undefined behave identically.
-        onMatchFoundRef.current(matchId, roomCode, isHost, token ?? undefined);
-    }, [resolveIsHost, playerId, ensureAppSession]);
+        if (resolvedSeat) setSeatColor(resolvedSeat);
+        if (resolvedDeadline) setJoinDeadlineAt(resolvedDeadline);
+        console.log(`🎯 [Matchmaking] Server assignment match=${matchId} room=${roomCode} seat=${resolvedSeat || 'pending'}`);
+        onMatchFoundRef.current(matchId, roomCode, false, token ?? undefined);
+    }, [playerId, ensureAppSession]);
 
     // --- Synchronization Effects ---
     useEffect(() => {
@@ -288,15 +228,34 @@ export function useMatchmaking(props: UseMatchmakingProps) {
         console.log(`📡 [Matchmaking] cancelSearch called (allForPlayer: ${allForPlayer}, skipStateReset: ${skipStateReset})`);
         try {
             const sessionId = await ensureAppSession();
-            await fetch('/api/matchmaking/cancel', {
+            const cancelRes = await fetch('/api/matchmaking/cancel', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ 
+                headers: {
+                    'Content-Type': 'application/json',
+                    'x-idempotency-key': makeIdempotencyKey('cancel'),
+                },
+                body: JSON.stringify({
                     ticketId: allForPlayer ? null : currentTicketId,
                     playerId: playerId.toLowerCase(),
-                    sessionId
-                })
+                    sessionId,
+                }),
             });
+            const cancelData = await cancelRes.json().catch(() => null);
+            if (cancelRes.ok && cancelData?.raceLost && cancelData?.match_id) {
+                if (pollingRef.current) clearInterval(pollingRef.current);
+                setMatchId(cancelData.match_id);
+                setRoomCode(cancelData.room_code || '');
+                setStatus('matched');
+                void dispatchMatch(
+                    cancelData.match_id,
+                    cancelData.room_code || '',
+                    false,
+                    null,
+                    cancelData.seat_color,
+                    cancelData.join_deadline_at,
+                );
+                return;
+            }
         } catch (err) {
             console.error('❌ [Matchmaking] Failed to cancel search:', err);
         }
@@ -306,24 +265,24 @@ export function useMatchmaking(props: UseMatchmakingProps) {
             setTicketId(null);
             setMatchId(null);
             setRoomCode(null);
+            setSeatColor(null);
+            setJoinDeadlineAt(null);
             setStatus('idle');
+            joinIdemKeyRef.current = null;
             matchDispatchedRef.current = false;
             if (pollingRef.current) {
                 console.log('📡 [Matchmaking] Clearing polling timer');
                 clearInterval(pollingRef.current);
             }
-            lastSearchRef.current = ''; 
+            lastSearchRef.current = '';
         }
-    }, [playerId, ensureAppSession]);
+    }, [playerId, ensureAppSession, dispatchMatch]);
 
     const checkTicketStatus = useCallback(async (id: string) => {
         if (statusRef.current === 'matched') return;
         
         console.log(`📡 [Matchmaking] Checking status (ID: ${id})...`);
         try {
-            // Session-gated status route: validation_token is secret material
-            // (no anon column grant), so ticket polling must never read the
-            // queue directly from the browser.
             const sessionId = await ensureAppSession();
             const params = new URLSearchParams({ ticketId: id });
             if (playerId) params.set('walletAddress', playerId);
@@ -332,7 +291,7 @@ export function useMatchmaking(props: UseMatchmakingProps) {
             if (!res.ok) throw new Error(`Status route failed: ${res.status}`);
             const typedData = (await res.json()) as TicketStatus;
 
-            if (typedData?.status === 'matched' && typedData.match_id) {
+            if ((typedData?.status === 'matched' || typedData?.status === 'joining' || typedData?.status === 'joined') && typedData.match_id) {
                 console.log(`✅ [Matchmaking] Match found! ID: ${typedData.match_id}`);
                 if (pollingRef.current) clearInterval(pollingRef.current);
 
@@ -340,8 +299,14 @@ export function useMatchmaking(props: UseMatchmakingProps) {
                 setRoomCode(typedData.room_code || '');
                 setStatus('matched');
 
-                // Our ticket landing "matched" does NOT mean we host — resolve from queue order.
-                void dispatchMatch(typedData.match_id, typedData.room_code || '', false, typedData.validation_token, typedData.players);
+                void dispatchMatch(
+                    typedData.match_id,
+                    typedData.room_code || '',
+                    false,
+                    typedData.validation_token,
+                    typedData.seat_color,
+                    typedData.join_deadline_at,
+                );
             }
         } catch (err) {
             console.error('❌ [Matchmaking] Status check failed:', err);
@@ -409,10 +374,16 @@ export function useMatchmaking(props: UseMatchmakingProps) {
         const sessionId = await ensureAppSession();
         if (!sessionId) throw new Error('Wallet session required for matchmaking');
 
-        console.log('📡 [Matchmaking] Joining via Supabase RPC...');
+        const idemKey = joinIdemKeyRef.current ?? makeIdempotencyKey('join');
+        joinIdemKeyRef.current = idemKey;
+
+        console.log('📡 [Matchmaking] Joining via transactional RPC...');
         const response = await fetch('/api/matchmaking/join', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+                'Content-Type': 'application/json',
+                'x-idempotency-key': idemKey,
+            },
             body: JSON.stringify({
                 playerId: normalizedPlayerId,
                 sessionId,
@@ -420,7 +391,9 @@ export function useMatchmaking(props: UseMatchmakingProps) {
                 matchType,
                 wager,
                 wagerMin,
-                wagerMax
+                wagerMax,
+                ranked,
+                idempotencyKey: idemKey,
             })
         });
         if (!response.ok) {
@@ -447,28 +420,22 @@ export function useMatchmaking(props: UseMatchmakingProps) {
         const data = await response.json();
         console.log('📡 [Matchmaking] Join response:', data);
 
-        if (data.status === 'matched') {
+        if ((data.status === 'matched' || data.status === 'joining' || data.status === 'joined') && data.match_id) {
             console.log('✅ [Matchmaking] DIRECT MATCH found via RPC.');
             if (pollingRef.current) clearInterval(pollingRef.current);
-
-            // Signal matched peer(s) over Realtime broadcast immediately
-            for (const p of data.participants || []) {
-                const addr = String(p || '').toLowerCase();
-                if (addr && addr !== normalizedPlayerId) {
-                    void supabase.channel(`matchm-player-${addr}`).send({
-                        type: 'broadcast',
-                        event: 'match-found',
-                        payload: { matchId: data.match_id, roomCode: data.room_code }
-                    }).catch(() => {});
-                }
-            }
 
             setStatus('matched');
             setMatchId(data.match_id);
             setRoomCode(data.room_code || '');
 
-            // Direct RPC match: resolve host deterministically using participants roster.
-            void dispatchMatch(data.match_id, data.room_code || '', false, data.validation_token, data.participants);
+            void dispatchMatch(
+                data.match_id,
+                data.room_code || '',
+                false,
+                data.validation_token,
+                data.seat_color,
+                data.join_deadline_at,
+            );
             return true;
         }
         if (!data.ticket_id) throw new Error('Join returned neither match nor ticket');
@@ -477,7 +444,7 @@ export function useMatchmaking(props: UseMatchmakingProps) {
         setTicketId(data.ticket_id);
         checkTicketStatus(data.ticket_id);
         return false;
-    }, [playerId, gameMode, matchType, wager, checkTicketStatus, dispatchMatch, ensureAppSession]);
+    }, [playerId, gameMode, matchType, wager, ranked, checkTicketStatus, dispatchMatch, ensureAppSession]);
 
     // Poll heartbeat: check ticket status to detect matches.
     // Does NOT call joinSupabase (which would crash on unique constraint and miss status).
@@ -526,7 +493,10 @@ export function useMatchmaking(props: UseMatchmakingProps) {
 
         setMatchId(null);
         setRoomCode(null);
+        setSeatColor(null);
+        setJoinDeadlineAt(null);
         setError(null);
+        joinIdemKeyRef.current = makeIdempotencyKey('join');
         matchDispatchedRef.current = false;
 
         if (pollingRef.current) clearInterval(pollingRef.current);
@@ -569,11 +539,11 @@ export function useMatchmaking(props: UseMatchmakingProps) {
         }
     }, [playerId, gameMode, matchType, wager, cancelSearch, joinSupabase, heartbeatTick, isMatched]);
 
-    // MM-3: the timer effect fires before `startSearch` is in scope, so it calls
-    // through this ref. Re-issuing with a wider band is the whole point of the
-    // `expanding` status — previously the label changed and the ticket did not.
+    // Paid matches stay on their reserved stake tier until the user explicitly switches tiers
+    // in QuickMatchPanel (which adjusts ArenaVault atomically first).
     useEffect(() => {
         expandRef.current = () => {
+            if (wager > 0) return;
             const band = widenWagerBand(wager);
             if (!band) return;
             console.log('📡 [Matchmaking] Expanding wager band to', band);
@@ -620,7 +590,12 @@ export function useMatchmaking(props: UseMatchmakingProps) {
         setStatus('searching');
         lastSearchRef.current = criteria;
 
-        if (!skipPurge && pollingRef.current) clearInterval(pollingRef.current);
+        if (!skipPurge) {
+            joinIdemKeyRef.current = makeIdempotencyKey('hybrid');
+            if (pollingRef.current) clearInterval(pollingRef.current);
+        }
+        const idemKey = joinIdemKeyRef.current ?? makeIdempotencyKey('hybrid');
+        joinIdemKeyRef.current = idemKey;
         
         try {
             if (!skipPurge) {
@@ -631,7 +606,10 @@ export function useMatchmaking(props: UseMatchmakingProps) {
             if (!sessionId) throw new Error('Wallet session required for matchmaking');
             const response = await fetch('/api/matchmaking/join', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: {
+                    'Content-Type': 'application/json',
+                    'x-idempotency-key': idemKey,
+                },
                 body: JSON.stringify({
                     playerId,
                     sessionId,
@@ -643,12 +621,14 @@ export function useMatchmaking(props: UseMatchmakingProps) {
                     roomCode,
                     slotsNeeded,
                     partyWallets: normalizedParty.length > 0 ? normalizedParty : undefined,
-                    isHybrid: true
+                    isHybrid: true,
+                    ranked,
+                    ...(skipPurge ? {} : { idempotencyKey: idemKey }),
                 })
             });
             const data = await response.json();
 
-            if (data.status === 'matched') {
+            if ((data.status === 'matched' || data.status === 'joining' || data.status === 'joined') && data.match_id) {
                 console.log('✅ [Matchmaking] HYBRID MATCH found.');
                 if (pollingRef.current) clearInterval(pollingRef.current);
 
@@ -656,7 +636,14 @@ export function useMatchmaking(props: UseMatchmakingProps) {
                 setMatchId(data.match_id);
                 setRoomCode(data.room_code || '');
 
-                void dispatchMatch(data.match_id, data.room_code || '', false, data.validation_token, data.participants);
+                void dispatchMatch(
+                    data.match_id,
+                    data.room_code || '',
+                    false,
+                    data.validation_token,
+                    data.seat_color,
+                    data.join_deadline_at,
+                );
             } else {
                 ticketIdRef.current = data.ticket_id;
                 setTicketId(data.ticket_id);
@@ -675,7 +662,7 @@ export function useMatchmaking(props: UseMatchmakingProps) {
         } finally {
             isStartingRef.current = false;
         }
-    }, [playerId, gameMode, wager, cancelSearch, checkTicketStatus, fetchNearbyPools, dispatchMatch, ensureAppSession]);
+    }, [playerId, gameMode, wager, ranked, cancelSearch, checkTicketStatus, dispatchMatch, ensureAppSession]);
 
     // --- Subscription Effects ---
 
@@ -763,9 +750,10 @@ export function useMatchmaking(props: UseMatchmakingProps) {
     // --- Mounting Cleanup ---
 
     useEffect(() => {
+        const savedTimer = timerRef.current;
         return () => {
             if (pollingRef.current) clearInterval(pollingRef.current);
-            if (timerRef.current) clearInterval(timerRef.current);
+            if (savedTimer) clearInterval(savedTimer);
             
             if (statusRef.current !== 'matched' && (statusRef.current === 'searching' || statusRef.current === 'expanding')) {
                 console.log('📡 [Matchmaking] Component unmounting. Cancelling search...');
@@ -780,6 +768,8 @@ export function useMatchmaking(props: UseMatchmakingProps) {
         ticketId,
         matchId,
         roomCode,
+        seatColor,
+        joinDeadlineAt,
         nearbyPools,
         error,
         startSearch,

@@ -59,12 +59,11 @@ interface UseGameActionsProps {
      * TU-4: is the MatchRoom Durable Object the authority for this match?
      *
      * Supplied by `TeamUpContext` from the room socket state — true only while
-     * `/api/room/:matchId/ws` is open and connected. When true this hook sends
-     * intents and renders the room's broadcast; when false and in `'p2p'` mode,
-     * the P2P host is the authority and guests ask it via `sendIntent`.
+     * `/api/room/:matchId/ws` is open and connected. When false in `'room'` mode,
+     * online gameplay fails closed (never falling back to P2P or client dice).
      */
     roomAuthority: boolean;
-    /** ADR-02 strict mode partition: 'room' | 'p2p' | 'offline'. */
+    /** S4 strict mode partition: 'room' | 'offline'. */
     matchAuthorityMode?: MatchAuthorityMode;
     /** Send an intent to the room. Rejects when no room socket is open. */
     sendRoomIntent: (kind: string, payload?: unknown) => Promise<RoomIntentResult>;
@@ -455,15 +454,8 @@ export function useGameActions({
             return 'failed';
         }
 
-        // Strict ADR-02 partition: room-mode matches must never downgrade to P2P or local dice on transient drops.
+        // Strict ADR-02 / S4 partition: online room-mode matches fail closed on transient drops (no P2P/local fallback).
         if (matchAuthorityMode === 'room' && !roomAuthority) {
-            rollingRef.current = false;
-            return 'failed';
-        }
-
-        // Degraded fallback intent only in pure P2P mode when server room DO is not used.
-        if (matchAuthorityMode === 'p2p' && isLobbyConnected && !roomAuthority && !isRemote) {
-            sendIntent('REQUEST_ROLL', {});
             rollingRef.current = false;
             return 'failed';
         }
@@ -844,13 +836,8 @@ export function useGameActions({
             return;
         }
 
-        if (matchAuthorityMode === 'p2p' && isLobbyConnected && !roomAuthority) {
-            sendIntent('REQUEST_MOVE', { color, tokenIndex });
-            return;
-        }
-
         void moveToken(color, tokenIndex, current.diceValue);
-    }, [playerCount, isLobbyConnected, roomAuthority, sendIntent, moveToken, address, initialPlayers, matchAuthorityMode]);
+    }, [playerCount, roomAuthority, moveToken, address, initialPlayers, matchAuthorityMode]);
 
     // Immediate auto-move for room-authoritative seats when only 1 legal move exists
     // (covering normal rolls as well as Boost Step 1 and Step 2), deferred until

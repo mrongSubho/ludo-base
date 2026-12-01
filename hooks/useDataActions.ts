@@ -5,7 +5,6 @@ import { useCallback } from 'react';
 import { usePlayerSigner } from '@/hooks/usePlayerSigner';
 import { UserProfile, MessageData } from './GameDataContext';
 import { encryptForPeer, exportPublicKeyJwk, getOrCreateIdentityKey, takeIdentityRegenerated } from '@/lib/encryption';
-import { DataConnection, Peer } from 'peerjs';
 import { buildEcdhMessage, ecdhKeyFingerprint } from '@/lib/matchProof';
 import { useAppSession } from './useAppSession';
 import { showAuthPrompt } from '@/hooks/useAuthPrompt';
@@ -15,13 +14,9 @@ import { saveOutboxMessage, removeOutboxMessage, saveSentPlaintext } from '@/lib
 
 interface ActionProps {
     address: string | undefined;
-    peer: Peer | null;
-    connections: Record<string, DataConnection>;
-    profilesMap: Record<string, UserProfile>;
     setMessages: React.Dispatch<React.SetStateAction<MessageData[]>>;
     setMyProfile: React.Dispatch<React.SetStateAction<UserProfile | null>>;
     setRawConversations: React.Dispatch<React.SetStateAction<any[]>>;
-    setupConnectionListeners: (conn: DataConnection) => void;
 }
 
 /** Ensure our static ECDH pubkey is on the players row.
@@ -100,13 +95,9 @@ async function fetchPeerEcdhPubkey(peerId: string, sessionId: string | null, myA
 
 export const useDataActions = ({
     address,
-    peer,
-    connections,
-    profilesMap,
     setMessages,
     setMyProfile,
     setRawConversations,
-    setupConnectionListeners
 }: ActionProps) => {
     const player = usePlayerSigner();
     const signMessageAsync = player.signMessageAsync;
@@ -126,7 +117,6 @@ export const useDataActions = ({
                 lxp: 0,
                 rxp: 0,
                 coins: 1000,
-                peer_id: null
             };
             const merged = { ...base, ...updates };
             localStorage.setItem(`cache_profile_${lowerAddr}`, JSON.stringify(merged));
@@ -136,7 +126,6 @@ export const useDataActions = ({
         const persistedUpdates: Partial<UserProfile> = {};
         if (updates.username !== undefined) persistedUpdates.username = updates.username;
         if (updates.avatar_url !== undefined) persistedUpdates.avatar_url = updates.avatar_url;
-        if (updates.peer_id !== undefined) persistedUpdates.peer_id = updates.peer_id;
         if (Object.keys(persistedUpdates).length > 0) {
             // Profile save — never open wallet from a background update.
             void Promise.resolve(peekAppSession()).then(sessionId => {
@@ -149,7 +138,6 @@ export const useDataActions = ({
                         sessionId,
                         username: persistedUpdates.username,
                         avatarUrl: persistedUpdates.avatar_url,
-                        peerId: persistedUpdates.peer_id,
                     }),
                 });
             });
@@ -229,28 +217,7 @@ export const useDataActions = ({
 
             const encrypted = await encryptForPeer(lowerAddr, peerJwk, content);
 
-            // P2P Attempt
-            let p2pSent = false;
-            const targetProfile = profilesMap[targetId];
-            const targetPeerId = targetProfile?.peer_id;
-            let conn = targetPeerId ? connections[targetPeerId] : null;
-
-            if (!conn && peer && targetPeerId) {
-                conn = peer.connect(targetPeerId);
-                setupConnectionListeners(conn);
-                await new Promise(resolve => setTimeout(resolve, 1000));
-            }
-
-            if (conn && conn.open) {
-                conn.send({
-                    type: 'encrypted-message',
-                    payload: encrypted,
-                    metadata: { id: tempId, sender_id: lowerAddr, receiver_id: targetId }
-                });
-                p2pSent = true;
-            }
-
-            // Supabase Relay (carry session header per P0-11)
+            // Encrypted relay persistence (carry session header per P0-11)
             const response = await fetch('/api/messages', {
                 method: 'POST',
                 headers: {
@@ -271,7 +238,7 @@ export const useDataActions = ({
                 ? null
                 : new Error(failure?.detail || failure?.error || (response.status === 401 ? SEND_ERROR_MESSAGE.auth : SEND_ERROR_MESSAGE.db_write));
 
-            if (error && !p2pSent) {
+            if (error) {
                 failMessage(error?.message || SEND_ERROR_MESSAGE.server);
             } else {
                 removeOutboxMessage(lowerAddr, tempId);
@@ -318,7 +285,7 @@ export const useDataActions = ({
                 : SEND_ERROR_MESSAGE.network;
             failMessage(reason);
         }
-    }, [address, peer, connections, profilesMap, setMessages, setupConnectionListeners, ensureAppSession, signMessageAsync, player.mode]);
+    }, [address, setMessages, ensureAppSession, signMessageAsync, player.mode]);
 
     const markChatAsRead = useCallback(async (senderId: string) => {
         if (!address) return;

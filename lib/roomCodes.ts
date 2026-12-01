@@ -14,6 +14,7 @@ export enum DisconnectReason {
   AUTH_EXPIRED = 'AUTH_EXPIRED',           // 3006: Match/app session expired or rejected
   PROTOCOL_MISMATCH = 'PROTOCOL_MISMATCH', // 3007: Client/server protocol version mismatch
   CLIENT_DISCONNECT = 'CLIENT_DISCONNECT', // 3008: Intentional client disconnect
+  SESSION_SUPERSEDED = 'SESSION_SUPERSEDED', // 4001: Replaced by newer authenticated seat socket
 }
 
 export const ROOM_ERROR_CODES = [
@@ -36,6 +37,8 @@ export const ROOM_ERROR_CODES = [
   'SESSION_EXPIRED',
   'SEAT_TAKEN',
   'SEAT_KICKED',
+  'SESSION_SUPERSEDED',
+  'FORMING_NO_PLAY',
   'AUTOPILOT_MANUAL_DISABLED',
   'NOT_IN_MATCH',
   'MALFORMED_FRAME',

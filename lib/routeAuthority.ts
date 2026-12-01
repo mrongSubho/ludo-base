@@ -37,14 +37,20 @@ export const ROUTE_AUTHORITY_MAP: Record<string, RouteAuthorityEntry> = {
     'match/stream':           { methods: ['POST'], scope: 'signature', csrf: true, resource: 'owner', serviceRole: true },
 
     // ── Lobbies ───────────────────────────────────────────────────────────
+    'lobby/create':           { methods: ['POST'], scope: 'app', capability: 'lobby.manage', csrf: true, resource: 'self', serviceRole: true },
+    'lobby/join':             { methods: ['POST'], scope: 'app', capability: 'lobby.manage', csrf: true, resource: 'self', serviceRole: true },
+    'lobby/leave':            { methods: ['POST'], scope: 'app', capability: 'lobby.manage', csrf: true, resource: 'self', serviceRole: true },
+    'lobby/kick':             { methods: ['POST'], scope: 'app', capability: 'lobby.manage', csrf: true, resource: 'host', serviceRole: true },
+    'lobby/options':          { methods: ['POST'], scope: 'app', capability: 'lobby.manage', csrf: true, resource: 'host', serviceRole: true },
+    'lobby/ready':            { methods: ['POST'], scope: 'app', capability: 'lobby.manage', csrf: true, resource: 'self', serviceRole: true },
+    'lobby/start':            { methods: ['POST'], scope: 'app', capability: 'lobby.manage', csrf: true, resource: 'host', serviceRole: true },
     'lobby/invite':           { methods: ['POST'], scope: 'app', capability: 'lobby.manage', csrf: true, resource: 'host', serviceRole: true },
     'lobby/invites':          { methods: ['GET'],  scope: 'app', csrf: false, resource: 'self', serviceRole: true },
-    'lobby/join':             { methods: ['POST', 'GET', 'DELETE'], scope: 'app', csrf: true, resource: 'self', serviceRole: true },
-    'lobby/policy':           { methods: ['POST'], scope: 'app', capability: 'lobby.manage', csrf: true, resource: 'host', serviceRole: true },
+    'lobby/policy':           { methods: ['POST'], scope: 'retired', csrf: false, resource: 'none', serviceRole: false },
 
     // ── Chips / settlement ────────────────────────────────────────────────
     'chips/settle/propose':   { methods: ['POST', 'PUT'], scope: 'app', capability: 'bet.settle', csrf: true, resource: 'host', serviceRole: true },
-    'chips/lobby-ticket':     { methods: ['POST'], scope: 'app', csrf: true, resource: 'host', serviceRole: true },
+    'chips/lobby-ticket':     { methods: ['POST'], scope: 'retired', csrf: false, resource: 'none', serviceRole: false },
     'chips/escrow-balance':   { methods: ['GET'],  scope: 'app', csrf: false, resource: 'self', serviceRole: true },
 
     // ── Spectator betting ─────────────────────────────────────────────────

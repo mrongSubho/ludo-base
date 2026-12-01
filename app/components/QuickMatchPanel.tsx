@@ -7,7 +7,6 @@ import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAppSession } from '@/hooks/useAppSession';
 import { useTeamUpContext } from '@/hooks/TeamUpContext';
 import { getSoundEngine } from '@/lib/audio/SoundEngine';
-import { TeamUpWrapper } from './TeamUp/TeamUpWrapper';
 import { supabase } from '@/lib/supabase';
 import { getProgression } from '@/lib/progression';
 import { GamePanelShell } from './GamePanelShell';
@@ -348,17 +347,10 @@ export const QuickMatchPanel = ({
         onCancel();
     };
 
-    const handleExpandWager = (param: number | 'any') => {
+    const handleExpandWager = (param: number) => {
         setHasExpanded(true);
         setShowExpansionOptions(false);
         extendSearch(20);
-
-        if (param === 'any') {
-            setWagerRange({ min: 0, max: undefined });
-            console.log('[Matchmaking] Expanding search: any fee');
-            startSearch(0, undefined);
-            return;
-        }
 
         const fee = snapFee(param);
         const runExpand = async () => {
@@ -375,7 +367,7 @@ export const QuickMatchPanel = ({
             }
             setActiveWager(fee);
             setWagerRange({ min: fee, max: fee });
-            console.log(`[Matchmaking] Expanding search to preset ${fee}`);
+            console.log(`[Matchmaking] Switching search to preset ${fee}`);
             startSearch(fee, fee);
         };
         void runExpand().catch((err: unknown) => {
@@ -469,9 +461,8 @@ export const QuickMatchPanel = ({
                         </div>
                     </div>
 
-                    <TeamUpWrapper mode="quick" entryFee={wager}>
-                        <div className="flex flex-col items-center justify-center w-full h-full min-h-[280px] relative">
-                            {status !== 'matched' && (
+                    <div className="flex flex-col items-center justify-center w-full h-full min-h-[280px] relative">
+                        {status !== 'matched' && (
                                 <div className="relative w-64 h-64 md:w-72 md:h-72 flex items-center justify-center">
                                     {/* Subtle Outer Glow */}
                                     <div className="absolute inset-[-15%] bg-accent/5 blur-[60px] rounded-full pointer-events-none" />
@@ -592,8 +583,7 @@ export const QuickMatchPanel = ({
                                     </div>
                                 </div>
                             )}
-                        </div>
-                    </TeamUpWrapper>
+                    </div>
 
                     {/* Widen-the-search overlay */}
                     <AnimatePresence>
@@ -711,14 +701,16 @@ export const QuickMatchPanel = ({
                                             </div>
                                         )}
 
-                                        <Button
-                                            variant="secondary"
-                                            fullWidth
-                                            onClick={() => handleExpandWager('any')}
-                                            className="uppercase tracking-[0.2em]"
-                                        >
-                                            Match any fee
-                                        </Button>
+                                        {activeWager > 0 && (
+                                            <Button
+                                                variant="secondary"
+                                                fullWidth
+                                                onClick={() => handleExpandWager(0)}
+                                                className="uppercase tracking-[0.2em]"
+                                            >
+                                                Switch to Free (0 CHIPS)
+                                            </Button>
+                                        )}
                                         <Button
                                             variant="ghost"
                                             fullWidth

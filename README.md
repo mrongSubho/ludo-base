@@ -1,7 +1,7 @@
 # Ludo 3077: The Onchain Arena
 
 Ludo 3077 is a Next.js 16 App Router game with wallet authentication, offline
-bot matches, team play, Supabase-backed multiplayer, PeerJS handshakes, and
+bot matches, team play, server-owned matchmaking & TeamUp lobbies (Cloudflare MatchRoom DO + Supabase Postgres), and
 Farcaster-ready presentation. The lobby, board, and spectator views are
 states of the single-page shell in `app/page.tsx`.
 
@@ -25,12 +25,13 @@ states of the single-page shell in `app/page.tsx`.
 | Board geometry | `lib/boardLayout.ts` | Shared path, corner assignment, home lanes, and grid metadata |
 | Match trust | `lib/matchProof.ts`, `lib/matchRecorder.ts` | Canonical signed payloads and progression-only match records |
 | Secure DMs | `lib/encryption.ts` | ECDH P-256 sealed boxes with decrypt-only legacy support |
-| Edge functions | `supabase/functions/` | Server-side dice, move authorization, power actions, and bet settlement |
+| MatchRoom DO | `src/room/`, `src/worker.ts` | Single authoritative room state, turn clock, dice CSPRNG, and WebSocket fan-out |
+| Reconciler | `src/worker.ts` crons | Bounded Postgres lifecycle sweeper for expired lobbies, seats, stakes, and outbox |
 
-The host (or compute host) is authoritative for networked game state. Guest
-intents travel over both PeerJS and Supabase Broadcast and are deduplicated by
-intent/action IDs. Networked dice and moves are server-validated; offline
-matches keep the local engine path.
+The `MatchRoom` Durable Object is the sole authority for networked matches:
+clients send signed Session v2 intents over `/api/room/:matchId/ws` (`REQUEST_ROLL`,
+`REQUEST_MOVE`, `REQUEST_POWER`) and render server-committed `match_states`
+snapshots. Offline bot & pass-and-play matches keep the local engine path.
 
 ## UI themes
 

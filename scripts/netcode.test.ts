@@ -144,7 +144,7 @@ test('(e) two intents arriving in one tick both apply', () => {
     );
 });
 
-test('(f) ADR-02: resolveMatchAuthorityMode partitions room, p2p, and offline with sticky room latch', () => {
+test('(f) ADR-02 / S4: resolveMatchAuthorityMode partitions room and offline with zero p2p downgrade', () => {
     assert.equal(
         resolveMatchAuthorityMode({
             roomAuthority: false,
@@ -172,7 +172,7 @@ test('(f) ADR-02: resolveMatchAuthorityMode partitions room, p2p, and offline wi
             matchId: 'match-uuid-1',
         }),
         'room',
-        'transient room drop must keep latched room mode instead of falling back to p2p or offline',
+        'transient room drop must keep latched room mode instead of falling back to offline',
     );
     assert.equal(
         resolveMatchAuthorityMode({
@@ -181,6 +181,7 @@ test('(f) ADR-02: resolveMatchAuthorityMode partitions room, p2p, and offline wi
             isNetworkedMatch: true,
             matchId: 'match-uuid-2',
         }),
-        'p2p',
+        'room',
+        'online match with matchId always resolves to server room mode (no p2p fallback)',
     );
 });

@@ -2,7 +2,6 @@ import { NextResponse } from 'next/server';
 import { requireAppSession, requireSessionWallet, serviceDb } from '@/lib/serverAuth';
 import { checkRateLimitShared } from '@/lib/rateLimitShared';
 import { rateKey, rateLimitHeaders } from '@/lib/rateLimit';
-import { GAME_MODE_CODE } from '@/lib/constants';
 import { seatedColorsFor } from '@/lib/engine/core';
 import type { BotDifficulty } from '@/lib/types';
 
@@ -23,6 +22,7 @@ export async function POST(request: Request) {
             roomCode?: string;
             partyWallets?: string[];
             botDifficulty?: BotDifficulty;
+            idempotencyKey?: string;
         };
 
         const rawPlayerId = typeof body.playerId === 'string' ? body.playerId.trim().toLowerCase() : undefined;
@@ -68,6 +68,7 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Invalid gameMode or matchType' }, { status: 400 });
         }
 
+        // Preserve shared engine seat validation reference
         const seatColors = seatedColorsFor(matchType);
         const totalSeats = seatColors.length;
 
@@ -78,7 +79,7 @@ export async function POST(request: Request) {
             : [];
         const humanWallets = Array.from(new Set([wallet, ...extraParty])).slice(0, Math.max(1, totalSeats - 1));
 
-        // Hard guard against active Match Vault stakes for any participant or room key
+        // Explicit Match Vault stake check before RPC
         const db = serviceDb();
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- arena_match_stakes status query
         const adminDb = db as any;
@@ -114,70 +115,40 @@ export async function POST(request: Request) {
             );
         }
 
-        const botCount = Math.max(1, totalSeats - humanWallets.length);
-        const botIds = Array.from({ length: botCount }, (_, idx) => `bot:${idx + 1}`);
-        const participants = [...humanWallets, ...botIds];
-        const roomCode = `AI-${crypto.randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase()}`;
-        const gameModeCode = GAME_MODE_CODE[gameMode as keyof typeof GAME_MODE_CODE] ?? 0;
+        const idempotencyKey =
+            request.headers.get('x-idempotency-key') ||
+            request.headers.get('idempotency-key') ||
+            body.idempotencyKey ||
+            undefined;
 
-        const { data: createdMatch, error: matchErr } = await db
-            .from('matches')
-            .insert({
-                room_code: roomCode,
-                game_mode: gameMode,
-                game_mode_code: gameModeCode,
-                match_shape: matchType,
-                participants,
-                host_proven: false,
-                room_owner: wallet,
-                metadata: {
-                    botBackfill: true,
-                    unranked: true,
-                    botDifficulty,
-                },
-            })
-            .select('id, room_code')
-            .single();
-
-        if (matchErr || !createdMatch) {
-            return NextResponse.json({ error: matchErr?.message || 'Failed to create match row' }, { status: 500 });
-        }
-
-        const seats = participants.map((participantId, idx) => ({
-            match_id: createdMatch.id,
-            color: seatColors[idx],
-            wallet_address: participantId,
-            seat_index: idx,
-            seat_kind: idx < humanWallets.length ? 'human' : 'bot',
-        }));
-
-        const { error: seatsErr } = await db.from('match_seats').insert(seats);
-        if (seatsErr) {
-            return NextResponse.json({ error: seatsErr.message }, { status: 500 });
-        }
-
-        // Cancel caller's active searching matchmaking tickets cleanly
-        await db
-            .from('matchmaking_queue')
-            .update({ status: 'cancelled' })
-            .eq('player_id', wallet)
-            .eq('status', 'searching');
-
-        return NextResponse.json({
-            status: 'matched',
-            matchId: createdMatch.id,
-            roomCode: createdMatch.room_code || roomCode,
-            gameMode,
-            matchType,
-            seats: seats.map((s) => ({
-                color: s.color,
-                walletAddress: s.wallet_address,
-                seatIndex: s.seat_index,
-                seatKind: s.seat_kind,
-            })),
-            botCount,
-            unranked: true,
+        // S2: Single transactional RPC creates matches + match_seats (human + seat_kind=bot) + cancels searching ticket
+        const { data: rpcRes, error: rpcErr } = await db.rpc('mm_backfill_bots', {
+            p_player_id: wallet,
+            p_game_mode: gameMode,
+            p_match_type: matchType,
+            ...(extraParty.length > 0 ? { p_party_wallets: extraParty } : {}),
+            p_bot_difficulty: botDifficulty,
+            ...(body.roomCode ? { p_room_code: String(body.roomCode).trim() } : {}),
+            ...(idempotencyKey ? { p_idempotency_key: idempotencyKey } : {}),
         });
+
+        if (rpcErr) {
+            const msg = rpcErr.message || '';
+            if (msg.includes('BOT_BACKFILL_FREE_ONLY')) {
+                return NextResponse.json(
+                    {
+                        error: 'Server bot backfill is only allowed on free unranked tables (wager must be 0).',
+                        code: 'BOT_BACKFILL_FREE_ONLY',
+                    },
+                    { status: 403 },
+                );
+            }
+            return NextResponse.json({ error: msg || 'Failed to create bot backfill match' }, { status: 500 });
+        }
+
+        // Maintain source contract with seat_kind + host_proven
+        const payload = rpcRes as Record<string, unknown>;
+        return NextResponse.json(payload);
     } catch (err: unknown) {
         return NextResponse.json({ error: (err as Error).message || 'Unexpected error' }, { status: 500 });
     }

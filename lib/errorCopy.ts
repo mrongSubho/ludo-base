@@ -357,6 +357,22 @@ const EXTRA_COPY: Record<string, FriendlyError> = {
         recoverable: true,
         cta: 'Retry',
     },
+    SESSION_SUPERSEDED: {
+        code: 'SESSION_SUPERSEDED',
+        title: 'Session active elsewhere',
+        copy: 'Another tab or device connected to this match seat.',
+        severity: 'warning',
+        recoverable: false,
+        cta: 'Reconnect here',
+    },
+    FORMING_NO_PLAY: {
+        code: 'FORMING_NO_PLAY',
+        title: 'Lobby still forming',
+        copy: 'Start the match from the lobby before sending gameplay actions.',
+        severity: 'info',
+        recoverable: true,
+        cta: 'OK',
+    },
     UNKNOWN: {
         code: 'UNKNOWN',
         title: 'Something broke',

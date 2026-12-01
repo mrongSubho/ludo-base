@@ -6,83 +6,10 @@
 
 // @ts-expect-error: will be resolved by wrangler build against .open-next
 import openNextHandler from "../.open-next/worker.js";
+import { handleScheduledTrigger, shouldEdgeRateLimitMutation } from "./reconciler";
 
 export { MatchRoom } from "./room/MatchRoom";
 export { RateLimitDO } from "./rateLimit/RateLimitDO";
-
-async function invokeSupabaseRpc(
-  supabaseUrl: string,
-  serviceKey: string,
-  fnName: string,
-  params: Record<string, unknown> = {},
-): Promise<{ ok: boolean; status: number; text: string }> {
-  const url = `${supabaseUrl.replace(/\/+$/, '')}/rest/v1/rpc/${fnName}`;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'apikey': serviceKey,
-      'Authorization': `Bearer ${serviceKey}`,
-      'Content-Type': 'application/json',
-      'Prefer': 'return=representation',
-    },
-    body: JSON.stringify(params),
-  });
-  const text = await res.text();
-  return { ok: res.ok, status: res.status, text };
-}
-
-async function handleScheduledCleanups(event: ScheduledEvent, env: CloudflareEnv): Promise<void> {
-  const envMap = env as unknown as Record<string, string | undefined>;
-  const supabaseUrl = envMap.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = envMap.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-  if (!supabaseUrl || !serviceKey) {
-    console.warn('[cron] Supabase URL or service key missing; skipping cleanup trigger');
-    return;
-  }
-
-  console.log(`[cron] executing cleanup trigger (${event.cron} at ${event.scheduledTime})`);
-
-  // 1. Cleanup matchmaking queue
-  const queueRes = await invokeSupabaseRpc(supabaseUrl, serviceKey, 'cleanup_matchmaking_queue');
-  if (!queueRes.ok) {
-    console.error('[cron] cleanup_matchmaking_queue failed', queueRes.status, queueRes.text);
-  } else {
-    console.log('[cron] cleanup_matchmaking_queue ok');
-  }
-
-  // 2. Cleanup stale matchmaking / sessions data
-  const staleRes = await invokeSupabaseRpc(supabaseUrl, serviceKey, 'cleanup_stale_data');
-  if (!staleRes.ok) {
-    console.error('[cron] cleanup_stale_data failed', staleRes.status, staleRes.text);
-  } else {
-    console.log('[cron] cleanup_stale_data ok');
-  }
-
-  // 3. Retention: auth_challenges older than 24 hours
-  const authRes = await invokeSupabaseRpc(supabaseUrl, serviceKey, 'cleanup_auth_challenges', { p_keep_hours: 24 });
-  if (!authRes.ok) {
-    console.error('[cron] cleanup_auth_challenges failed', authRes.status, authRes.text);
-  } else {
-    console.log('[cron] cleanup_auth_challenges ok:', authRes.text);
-  }
-
-  // 4. Retention: sessions older than 30 days
-  const sessRes = await invokeSupabaseRpc(supabaseUrl, serviceKey, 'cleanup_sessions', { p_keep_days: 30 });
-  if (!sessRes.ok) {
-    console.error('[cron] cleanup_sessions failed', sessRes.status, sessRes.text);
-  } else {
-    console.log('[cron] cleanup_sessions ok:', sessRes.text);
-  }
-
-  // 5. Retention: match_room_events older than 30 days
-  const roomEventsRes = await invokeSupabaseRpc(supabaseUrl, serviceKey, 'cleanup_match_room_events', { p_keep_days: 30 });
-  if (!roomEventsRes.ok) {
-    console.error('[cron] cleanup_match_room_events failed', roomEventsRes.status, roomEventsRes.text);
-  } else {
-    console.log('[cron] cleanup_match_room_events ok:', roomEventsRes.text);
-  }
-}
 
 export default {
   async fetch(request: Request, env: CloudflareEnv, ctx: ExecutionContext): Promise<Response> {
@@ -105,16 +32,12 @@ export default {
       return env.MATCH_ROOM.get(id).fetch(request);
     }
 
-    // Distributed Rate Limiting (P13/G1, Rev 3 — F6):
-    // Sharded by `${colo}_${routeClass}_${ipPrefix}` and applied ONLY to high-value mutations
-    const method = request.method.toUpperCase();
-    const isMutation = method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
+    // Distributed Rate Limiting (P13/G1, Rev 3 — F6 + S6 expansion):
+    // Sharded by `${colo}_${routeClass}_${ipPrefix}` and applied to high-value mutations
+    // including auth, matchmaking, TeamUp lobby mutations, chips, DMs, and moderation.
     if (
-      isMutation &&
       env.RATE_LIMITER &&
-      (url.pathname.startsWith('/api/auth/') ||
-        url.pathname.startsWith('/api/match/start') ||
-        url.pathname.startsWith('/api/chips/'))
+      shouldEdgeRateLimitMutation(request.method, url.pathname)
     ) {
       const cf = (request as unknown as { cf?: { colo?: string } }).cf;
       const colo = cf?.colo || 'def';
@@ -149,6 +72,11 @@ export default {
   },
 
   async scheduled(event: ScheduledEvent, env: CloudflareEnv, ctx: ExecutionContext): Promise<void> {
-    ctx.waitUntil(handleScheduledCleanups(event, env));
+    ctx.waitUntil(
+      handleScheduledTrigger(
+        event,
+        env as unknown as Record<string, string | undefined>,
+      ).then(() => undefined),
+    );
   },
 };

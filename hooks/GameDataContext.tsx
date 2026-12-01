@@ -4,7 +4,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useMemo, ReactNode, useCallback } from 'react';
 import { useAccount } from 'wagmi';
 import { supabase } from '@/lib/supabase';
-import { Peer, DataConnection } from 'peerjs';
 import { decryptAnyMessage, exportPublicKeyJwk, getOrCreateIdentityKey } from '@/lib/encryption';
 import { clearOutboxForPeer, getSentPlaintext } from '@/lib/messageOutbox';
 import type { Json } from '@/types/database.types';
@@ -78,7 +77,6 @@ interface GameDataContextType {
     messages: MessageData[];
     conversations: Conversation[];
     totalUnreadCount: number;
-    isP2PActive: boolean;
 
     // Actions
     updateMyProfileOptimistic: (updates: Partial<UserProfile>) => void;
@@ -107,7 +105,6 @@ import { getProgression } from '@/lib/progression';
 import { useCurrentUser } from './useCurrentUser';
 import { useDataBoot } from './useDataBoot';
 import { useDataSync } from './useDataSync';
-import { usePeerChat } from './usePeerChat';
 import { useDataActions } from './useDataActions';
 import { useAppSession } from './useAppSession';
 import { usePlayerSigner } from './usePlayerSigner';
@@ -320,13 +317,6 @@ export const GameDataProvider = ({ children }: { children: ReactNode }) => {
         decryptStoredContent
     });
 
-    // 3. PeerJS Lifecycle Hook
-    const { isP2PActive, peer, connections, setupConnectionListeners } = usePeerChat({
-        address,
-        setMessages,
-        setMyProfile
-    });
-
     // 4. Data Actions Hook
     const {
         updateMyProfileOptimistic,
@@ -336,13 +326,9 @@ export const GameDataProvider = ({ children }: { children: ReactNode }) => {
         ensureEcdhPublished
     } = useDataActions({
         address,
-        peer,
-        connections,
-        profilesMap,
         setMessages,
         setMyProfile,
         setRawConversations,
-        setupConnectionListeners
     });
 
     // 5. DM Realtime Inbox Listener (updates inbox across entire app)
@@ -528,7 +514,6 @@ export const GameDataProvider = ({ children }: { children: ReactNode }) => {
         messages,
         conversations,
         totalUnreadCount,
-        isP2PActive,
         markThreadSeen,
         threadHasUnread,
         unreadThreadCount,
@@ -547,7 +532,6 @@ export const GameDataProvider = ({ children }: { children: ReactNode }) => {
         messages,
         conversations,
         totalUnreadCount,
-        isP2PActive,
         markThreadSeen,
         threadHasUnread,
         unreadThreadCount,

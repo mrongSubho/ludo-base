@@ -132,6 +132,8 @@ export type IntentKind =
   | 'CMD_PRESENCE'
   | 'CMD_LEAVE_MATCH';
 
+export type RoomLifecyclePhase = 'forming' | 'joining' | 'active' | 'terminal';
+
 export interface RoomSocketMeta {
   authenticated: boolean;
   wallet?: string;
@@ -140,6 +142,8 @@ export interface RoomSocketMeta {
   connectedAt: number;
   initialStateSentSeq?: number;
   supportsDelta?: boolean;
+  seatEpoch?: number;
+  superseded?: boolean;
 }
 
 export interface ScheduledTimer {
@@ -181,10 +185,13 @@ export class MatchRoomCore {
   private matchId: string = '';
   private seq: number = 0;
   private state: GameState | null = null;
+  private roomPhase: RoomLifecyclePhase = 'joining';
+  private lobbyState: Record<string, unknown> | null = null;
   private roomVersion: number = 1;
   private timerHeap: ScheduledTimer[] = [];
   private actionQueue: Promise<void> = Promise.resolve();
   private socketMeta: Map<WebSocket, RoomSocketMeta> = new Map();
+  private seatEpochCounters: Map<string, number> = new Map();
   private intentWindows: Map<WebSocket, number[]> = new Map();
   private socialWindows: Map<WebSocket, number[]> = new Map();
   private socialCooldowns: Map<WebSocket, number> = new Map();
@@ -568,11 +575,16 @@ export class MatchRoomCore {
     await this.ensureInitialized();
     const meta = this.getSocketMeta(ws);
     const wasSeat = Boolean(meta?.authenticated && meta.role === 'seat');
+    const wasSuperseded = Boolean(meta?.superseded);
     const seatColor = meta?.color as PlayerColor | undefined;
     this.socketMeta.delete(ws);
     this.intentWindows.delete(ws);
     this.socialWindows.delete(ws);
     this.socialCooldowns.delete(ws);
+
+    if (wasSuperseded || this.roomPhase === 'forming' || this.roomPhase === 'terminal') {
+      return;
+    }
 
     if (
       wasSeat &&
@@ -628,9 +640,41 @@ export class MatchRoomCore {
     }
   }
 
-  private async handleSeatConnect(seatColor?: string): Promise<void> {
+  private async ackSeatJoiningPostgres(wallet?: string): Promise<void> {
+    if (!wallet || !this.matchId) return;
+    if (this.roomPhase !== 'joining') return;
+    const { supabaseUrl, serviceKey } = this.getPostgresEnv();
+    if (!supabaseUrl || !serviceKey) return;
+    try {
+      const res = await fetch(`${supabaseUrl}/rest/v1/rpc/mm_ack_joining`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: serviceKey,
+          Authorization: `Bearer ${serviceKey}`,
+        },
+        body: JSON.stringify({
+          p_match_id: this.matchId,
+          p_wallet: wallet.toLowerCase(),
+        }),
+      });
+      if (!res.ok) return;
+      const body = (await res.json().catch(() => null)) as { lifecycle_status?: string; all_joined?: boolean } | null;
+      if (body?.lifecycle_status === 'active' || body?.all_joined === true) {
+        this.roomPhase = 'active';
+        await this.ctx.storage.put('roomPhase', 'active');
+      }
+    } catch {
+      // Non-fatal in local/test mocks or transient RPC hiccup
+    }
+  }
+
+  private async handleSeatConnect(seatColor?: string, seatWallet?: string): Promise<void> {
     if (!this.matchId) return;
     await this.cancelTimer(this.deadMatchTimerId(this.matchId));
+    if (seatWallet) {
+      await this.ackSeatJoiningPostgres(seatWallet);
+    }
     if (!seatColor) return;
     const color = seatColor as PlayerColor;
     await this.cancelTimer(this.disconnectGraceTimerId(this.matchId, color));
@@ -674,6 +718,152 @@ export class MatchRoomCore {
     }
   }
 
+  private getPostgresEnv(): { supabaseUrl?: string; serviceKey?: string } {
+    const supabaseUrl =
+      (this.env as unknown as Record<string, string>).NEXT_PUBLIC_SUPABASE_URL ||
+      process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const serviceKey =
+      (this.env as unknown as Record<string, string>).SUPABASE_SERVICE_ROLE_KEY ||
+      process.env.SUPABASE_SERVICE_ROLE_KEY;
+    return { supabaseUrl, serviceKey };
+  }
+
+  private sanitizeLobbyForSocket(lobby: Record<string, unknown>, ws: WebSocket): Record<string, unknown> {
+    const meta = this.getSocketMeta(ws);
+    if (meta?.authenticated && meta.role === 'seat') {
+      return lobby;
+    }
+    const { roomSecret: _stripped, ...rest } = lobby;
+    return rest;
+  }
+
+  private evictSupersededSeatSockets(newWs: WebSocket, meta: RoomSocketMeta): void {
+    if (!meta.authenticated || meta.role !== 'seat') return;
+    const seatKey = (meta.wallet || meta.color || '').toLowerCase();
+    if (!seatKey) return;
+    const nextEpoch = (this.seatEpochCounters.get(seatKey) ?? 0) + 1;
+    this.seatEpochCounters.set(seatKey, nextEpoch);
+    meta.seatEpoch = nextEpoch;
+    this.setSocketMeta(newWs, meta);
+
+    for (const sock of this.ctx.getWebSockets()) {
+      if (sock === newWs) continue;
+      const other = this.getSocketMeta(sock);
+      if (!other?.authenticated || other.role !== 'seat') continue;
+      const sameWallet = meta.wallet && other.wallet && other.wallet.toLowerCase() === meta.wallet.toLowerCase();
+      const sameColor = meta.color && other.color && other.color === meta.color;
+      if (!sameWallet && !sameColor) continue;
+
+      other.superseded = true;
+      this.setSocketMeta(sock, other);
+      try {
+        this.sendRejected(sock, 'SESSION_SUPERSEDED', 'Connected from a newer session');
+      } catch {
+        // Socket may already be closing
+      }
+      try {
+        sock.close(4001, 'SESSION_SUPERSEDED');
+      } catch {
+        // Ignore close error on already-closed sockets
+      }
+    }
+  }
+
+  private async fetchLobbyStateFromPostgres(matchId: string): Promise<{
+    lifecycleStatus: string | null;
+    lobby: Record<string, unknown> | null;
+  }> {
+    const { supabaseUrl, serviceKey } = this.getPostgresEnv();
+    if (!supabaseUrl || !serviceKey || !matchId) {
+      return { lifecycleStatus: null, lobby: null };
+    }
+    try {
+      const [matchRes, lobbyRes] = await Promise.all([
+        fetch(`${supabaseUrl}/rest/v1/matches?id=eq.${matchId}&select=lifecycle_status`, {
+          headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
+        }),
+        fetch(`${supabaseUrl}/rest/v1/rpc/lobby_build_state`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            apikey: serviceKey,
+            Authorization: `Bearer ${serviceKey}`,
+          },
+          body: JSON.stringify({ p_match_id: matchId, p_include_secret: true }),
+        }),
+      ]);
+
+      let lifecycleStatus: string | null = null;
+      if (matchRes.ok) {
+        const rows = (await matchRes.json()) as Array<{ lifecycle_status?: string }>;
+        if (Array.isArray(rows) && rows[0]?.lifecycle_status) {
+          lifecycleStatus = rows[0].lifecycle_status;
+        }
+      }
+      let lobby: Record<string, unknown> | null = null;
+      if (lobbyRes.ok) {
+        const data = await lobbyRes.json().catch(() => null);
+        if (data && typeof data === 'object' && !Array.isArray(data)) {
+          lobby = data as Record<string, unknown>;
+        }
+      }
+      return { lifecycleStatus, lobby };
+    } catch (err) {
+      console.warn('[MatchRoom] Failed to fetch lobby state:', err);
+      return { lifecycleStatus: null, lobby: null };
+    }
+  }
+
+  private async syncLobbyAndLifecycleFromPostgres(): Promise<void> {
+    if (!this.matchId) return;
+    const { lifecycleStatus, lobby } = await this.fetchLobbyStateFromPostgres(this.matchId);
+    if (lobby) {
+      this.lobbyState = lobby;
+      await this.ctx.storage.put('lobbyState', this.lobbyState);
+    }
+
+    const wasSeeded = Boolean(this.state);
+    if (lifecycleStatus === 'forming') {
+      this.roomPhase = 'forming';
+      await this.ctx.storage.put('roomPhase', 'forming');
+      await this.clearAllTimers();
+    } else if (lifecycleStatus === 'finished' || lifecycleStatus === 'aborted' || lifecycleStatus === 'expired') {
+      this.roomPhase = 'terminal';
+      await this.ctx.storage.put('roomPhase', 'terminal');
+      await this.clearAllTimers();
+    } else if (lifecycleStatus === 'reserved' || lifecycleStatus === 'joining' || lifecycleStatus === 'active') {
+      this.roomPhase = lifecycleStatus === 'active' ? 'active' : 'joining';
+      await this.ctx.storage.put('roomPhase', this.roomPhase);
+      if (!this.state) {
+        this.initialized = false;
+        await this.ensureInitialized(this.matchId);
+      }
+    }
+
+    for (const sock of this.ctx.getWebSockets()) {
+      try {
+        if (this.lobbyState) {
+          this.sendFrame(sock, {
+            t: 'lobby',
+            roomPhase: this.roomPhase,
+            lobby: this.sanitizeLobbyForSocket(this.lobbyState, sock),
+          });
+        }
+        if (!wasSeeded && this.state && (this.roomPhase === 'joining' || this.roomPhase === 'active')) {
+          this.sendFrame(sock, {
+            t: 'state',
+            seq: this.seq,
+            state: this.sanitizeForSocket(this.state, sock),
+            source: 'room_seed',
+            deadlineAt: this.getTurnDeadline(),
+          });
+        }
+      } catch {
+        // Socket closed mid-fanout
+      }
+    }
+  }
+
   /**
    * Initialize state from SQLite storage on first activation.
    *
@@ -711,11 +901,15 @@ export class MatchRoomCore {
     const storedState = await this.ctx.storage.get<GameState>('state');
     const storedVersion = await this.ctx.storage.get<number>('roomVersion');
     const storedTimers = await this.ctx.storage.get<ScheduledTimer[]>('timerHeap');
+    const storedPhase = await this.ctx.storage.get<RoomLifecyclePhase>('roomPhase');
+    const storedLobby = await this.ctx.storage.get<Record<string, unknown>>('lobbyState');
 
     if (storedSeq !== undefined) this.seq = storedSeq;
     if (storedState) this.state = storedState;
     if (storedVersion !== undefined) this.roomVersion = storedVersion;
     if (storedTimers) this.timerHeap = storedTimers;
+    if (storedPhase) this.roomPhase = storedPhase;
+    if (storedLobby) this.lobbyState = storedLobby;
 
     // S0: If state not cached in DO SQLite, restore from Postgres match_states
     if (!this.state && effectiveMatchId) {
@@ -776,7 +970,7 @@ export class MatchRoomCore {
       } else {
         try {
           const [matchRes, seatsRes] = await Promise.all([
-            fetch(`${supabaseUrl}/rest/v1/matches?id=eq.${effectiveMatchId}&select=match_shape,game_mode,metadata`, {
+            fetch(`${supabaseUrl}/rest/v1/matches?id=eq.${effectiveMatchId}&select=lifecycle_status,match_shape,game_mode,metadata`, {
               headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
             }),
             fetch(`${supabaseUrl}/rest/v1/match_seats?match_id=eq.${effectiveMatchId}&select=color,wallet_address,seat_index,seat_kind&order=seat_index.asc`, {
@@ -786,6 +980,7 @@ export class MatchRoomCore {
 
           if (matchRes.ok && seatsRes.ok) {
             const matchRows = (await matchRes.json()) as Array<{
+              lifecycle_status?: string;
               match_shape: string;
               game_mode: string;
               metadata?: { botDifficulty?: string; unranked?: boolean; botBackfill?: boolean } | null;
@@ -797,7 +992,23 @@ export class MatchRoomCore {
               seat_kind?: 'human' | 'bot';
             }>;
 
-            if (matchRows.length > 0 && seatsRows.length > 0) {
+            const lc = matchRows[0]?.lifecycle_status;
+            if (lc === 'forming') {
+              this.roomPhase = 'forming';
+              await this.ctx.storage.put('roomPhase', 'forming');
+              const { lobby } = await this.fetchLobbyStateFromPostgres(effectiveMatchId);
+              if (lobby) {
+                this.lobbyState = lobby;
+                await this.ctx.storage.put('lobbyState', this.lobbyState);
+              }
+              await this.clearAllTimers();
+            } else if (lc === 'finished' || lc === 'aborted' || lc === 'expired') {
+              this.roomPhase = 'terminal';
+              await this.ctx.storage.put('roomPhase', 'terminal');
+              await this.clearAllTimers();
+            } else if (matchRows.length > 0 && seatsRows.length > 0) {
+              this.roomPhase = lc === 'active' ? 'active' : 'joining';
+              await this.ctx.storage.put('roomPhase', this.roomPhase);
               const matchShape = (matchRows[0].match_shape || '4P') as '1v1' | '2v2' | '4P';
               const rawMode = matchRows[0].game_mode;
               const gameMode: EngineGameMode =
@@ -915,7 +1126,12 @@ export class MatchRoomCore {
         await this.scheduleTurnTimerForState(effectiveMatchId);
         await this.ctx.storage.put('state', this.state);
       }
-      if (this.countConnectedSeats() === 0 && !this.timerHeap.some((t) => t.kind === 'dead_match')) {
+      if (
+        this.roomPhase !== 'forming' &&
+        this.roomPhase !== 'terminal' &&
+        this.countConnectedSeats() === 0 &&
+        !this.timerHeap.some((t) => t.kind === 'dead_match')
+      ) {
         await this.scheduleTimer(
           this.deadMatchTimerId(effectiveMatchId),
           'dead_match',
@@ -988,7 +1204,8 @@ export class MatchRoomCore {
       this.setSocketMeta(server, meta);
 
       if (authenticated && initialRole === 'seat' && matchId) {
-        await this.handleSeatConnect(initialColor);
+        this.evictSupersededSeatSockets(server, meta);
+        await this.handleSeatConnect(initialColor, initialWallet);
       }
 
       // Legacy ?ticket= upgrade path: dispatch freshest sanitized state immediately.
@@ -1022,12 +1239,33 @@ export class MatchRoomCore {
       }
     }
 
+    if (url.pathname.endsWith('/lobby-sync') && request.method === 'POST') {
+      const { serviceKey } = this.getPostgresEnv();
+      const auth = request.headers.get('authorization') || '';
+      const token = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : '';
+      if (!serviceKey || token !== serviceKey) {
+        return new Response('Unauthorized', { status: 401 });
+      }
+      await this.syncLobbyAndLifecycleFromPostgres();
+      return Response.json(
+        {
+          ok: true,
+          matchId: this.matchId,
+          roomPhase: this.roomPhase,
+          hasState: !!this.state,
+          roomInstance,
+        },
+        { headers: { 'X-Room-Instance': roomInstance } }
+      );
+    }
+
     if (url.pathname.endsWith('/info')) {
       return Response.json(
         {
           ok: true,
           matchId: this.matchId,
           seq: this.seq,
+          roomPhase: this.roomPhase,
           roomVersion: this.roomVersion,
           protocolVersion: ROOM_PROTOCOL_VERSION,
           roomInstance,
@@ -1095,6 +1333,16 @@ export class MatchRoomCore {
       return;
     }
 
+    if (t === 'lobby_refresh') {
+      const meta = this.getSocketMeta(ws);
+      if (!meta?.authenticated) {
+        this.sendRejected(ws, 'NOT_AUTHORIZED', 'Authenticate before refreshing lobby state');
+        return;
+      }
+      await this.syncLobbyAndLifecycleFromPostgres();
+      return;
+    }
+
     // Seed frame (host, first activation only).
     // A fresh Durable Object has no board — `ensureInitialized` reads SQLite, which
     // is empty for a new match, so every intent would hit ROOM_NOT_READY. The host
@@ -1121,6 +1369,10 @@ export class MatchRoomCore {
         matchStartedAt: seeded.matchStartedAt ?? Date.now(),
       };
       this.seq = 0;
+      if (this.roomPhase === 'forming') {
+        this.roomPhase = 'active';
+        await this.ctx.storage.put('roomPhase', 'active');
+      }
 
       if (!this.isFinishedState(this.state) && this.matchId) {
         await this.scheduleTurnTimerForState(this.matchId);
@@ -1387,7 +1639,8 @@ export class MatchRoomCore {
     }
 
     if (meta.authenticated && meta.role === 'seat' && this.matchId) {
-      await this.handleSeatConnect(meta.color);
+      this.evictSupersededSeatSockets(ws, meta);
+      await this.handleSeatConnect(meta.color, meta.wallet);
     }
 
     // Acknowledge the join.
@@ -1408,8 +1661,20 @@ export class MatchRoomCore {
       seat: meta.color ?? null,
       wallet: meta.wallet ?? null,
       seq: this.seq,
+      roomPhase: this.roomPhase,
       hasState: !!this.state,
+      ...(this.roomPhase === 'forming' && this.lobbyState
+        ? { lobby: this.sanitizeLobbyForSocket(this.lobbyState, ws) }
+        : {}),
     });
+
+    if (this.roomPhase === 'forming' && this.lobbyState) {
+      this.sendFrame(ws, {
+        t: 'lobby',
+        roomPhase: this.roomPhase,
+        lobby: this.sanitizeLobbyForSocket(this.lobbyState, ws),
+      });
+    }
 
     // If client requested catch-up or has stale state
     if (this.state) {
@@ -1481,6 +1746,16 @@ export class MatchRoomCore {
         'NOT_AUTHORIZED',
         'Only authenticated seat holders may submit intents',
         { intentId }
+      );
+      return;
+    }
+
+    if (this.roomPhase === 'forming' && kind !== 'CMD_LEAVE_MATCH' && kind !== 'CMD_PRESENCE') {
+      this.sendRejected(
+        ws,
+        'FORMING_NO_PLAY',
+        'Match is still in forming lobby — wait for host to start',
+        { intentId, seq: this.seq }
       );
       return;
     }
@@ -2528,6 +2803,10 @@ export class MatchRoomCore {
 
   async alarm(): Promise<void> {
     await this.ensureInitialized();
+    if (this.roomPhase === 'forming' || this.roomPhase === 'terminal') {
+      await this.clearAllTimers();
+      return;
+    }
     const now = Date.now();
     const expired: ScheduledTimer[] = [];
     const remaining: ScheduledTimer[] = [];

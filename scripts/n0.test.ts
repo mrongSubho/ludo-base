@@ -1,10 +1,13 @@
 /**
- * N0 unit tests — peer factory pin + resync session proof.
+ * N0 / S5 unit tests — resync session proof & peerFactory/peerjs retirement.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { buildResyncRequest, isResyncRequest } from '../lib/netcode/resyncProof';
-import { peerServerConfig, resetPeerFactoryForTests } from '../lib/peerFactory';
+
+const root = join(import.meta.dirname ?? __dirname, '..');
 
 test('N0 resync requires session + actor', () => {
     const bad = buildResyncRequest({ matchId: 'm1', sessionId: undefined, actor: '0xabc' });
@@ -44,33 +47,12 @@ test('N0 isResyncRequest parse-or-drop', () => {
     assert.equal(isResyncRequest(null), false);
 });
 
-test('N0 peer factory config: no CDN; optional self-host', () => {
-    resetPeerFactoryForTests();
-    delete process.env.NEXT_PUBLIC_PEERJS_HOST;
-    const cloud = peerServerConfig();
-    assert.equal(cloud.host, undefined, 'cloud default must not hardcode a host');
-    assert.ok(cloud.config?.iceServers?.length);
-
-    process.env.NEXT_PUBLIC_PEERJS_HOST = 'peer.ludo.test';
-    process.env.NEXT_PUBLIC_PEERJS_PORT = '9443';
-    process.env.NEXT_PUBLIC_PEERJS_PATH = '/ludo';
-    process.env.NEXT_PUBLIC_PEERJS_KEY = 'k';
-    process.env.NEXT_PUBLIC_PEERJS_SECURE = '0';
-    const selfHosted = peerServerConfig();
-    assert.equal(selfHosted.host, 'peer.ludo.test');
-    assert.equal(selfHosted.port, 9443);
-    assert.equal(selfHosted.path, '/ludo');
-    assert.equal(selfHosted.secure, false);
-    delete process.env.NEXT_PUBLIC_PEERJS_HOST;
-    delete process.env.NEXT_PUBLIC_PEERJS_PORT;
-    delete process.env.NEXT_PUBLIC_PEERJS_PATH;
-    delete process.env.NEXT_PUBLIC_PEERJS_KEY;
-    delete process.env.NEXT_PUBLIC_PEERJS_SECURE;
-});
-
-test('N0 peerFactory source file has no esm.sh peerjs', async () => {
-    const { readFileSync } = await import('node:fs');
-    const src = readFileSync(new URL('../lib/peerFactory.ts', import.meta.url), 'utf8');
-    assert.ok(!src.includes('esm.sh/peerjs'), 'must not load peerjs from CDN');
-    assert.ok(src.includes("from 'peerjs'") || src.includes('import(\'peerjs\')'));
+test('N0 / S5: peerFactory and peerjs dependency are permanently retired', () => {
+    assert.equal(existsSync(join(root, 'lib/peerFactory.ts')), false, 'lib/peerFactory.ts must be deleted in S5');
+    const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
+        dependencies?: Record<string, string>;
+        devDependencies?: Record<string, string>;
+    };
+    assert.equal(pkg.dependencies?.peerjs, undefined, 'peerjs must not be in dependencies');
+    assert.equal(pkg.devDependencies?.['@types/peerjs'], undefined, '@types/peerjs must not be in devDependencies');
 });

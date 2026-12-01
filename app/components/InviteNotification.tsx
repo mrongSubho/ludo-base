@@ -13,19 +13,20 @@ import Button from './Button';
 
 type InviteRow = {
     id?: string;
+    match_id?: string | null;
     host_address: string;
     room_code: string;
     match_type?: string | null;
+    game_mode?: string | null;
     entry_fee?: number | null;
     validation_token?: string | null;
 };
 
 const INVITE_LIFETIME_S = 15;
-const JOIN_TIMEOUT_MS = 10_000;
 
 export const InviteNotification = () => {
     const { address, profile } = useCurrentUser();
-    const { joinGame, lobbyState, leaveGame } = useTeamUpContext();
+    const { joinLobbyRoom, lobbyState, leaveGame } = useTeamUpContext();
     const { playSelect } = useSoundEffects();
     const { ensureAppSession } = useAppSession();
     const myCoins = typeof profile?.coins === 'number' ? profile.coins : null;
@@ -44,7 +45,6 @@ export const InviteNotification = () => {
     const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const tickTimer = useRef<ReturnType<typeof setInterval> | null>(null);
     const joinWatch = useRef<ReturnType<typeof setInterval> | null>(null);
-    const joinDeadline = useRef<number>(0);
     const lastInviteIdRef = useRef<string | null>(null);
     const joinedCodeRef = useRef<string | null>(null);
     const phaseRef = useRef<'card' | 'joining' | 'error'>(phase);
@@ -123,7 +123,11 @@ export const InviteNotification = () => {
             try {
                 const sessionId = await ensureAppSession();
                 if (!sessionId) return;
-                const res = await fetch(`/api/lobby/invites?wallet=${encodeURIComponent(lowerAddr)}&sessionId=${encodeURIComponent(sessionId)}`, {
+                const res = await fetch(`/api/lobby/invites?wallet=${encodeURIComponent(lowerAddr)}`, {
+                    headers: {
+                        Authorization: `Bearer ${sessionId}`,
+                        'x-session-id': sessionId,
+                    },
                     signal: AbortSignal.timeout(8000),
                 });
                 if (!res.ok) return;
@@ -187,17 +191,29 @@ export const InviteNotification = () => {
         setPhase('joining');
         setJoinError(null);
         joinedCodeRef.current = row.room_code;
-        joinDeadline.current = Date.now() + JOIN_TIMEOUT_MS;
-        joinGame(row.room_code, row.validation_token || undefined);
-
-        joinWatch.current = setInterval(() => {
-            if (Date.now() >= joinDeadline.current) {
-                clearJoinWatch();
-                setPhase('error');
-                setJoinError("Couldn't reach the host. They may be offline, or the room is full.");
+        void joinLobbyRoom({
+            matchId: row.match_id || undefined,
+            roomCode: row.room_code,
+            secret: row.validation_token || undefined,
+            inviteId: row.id,
+        }).then((res) => {
+            if (res.ok) {
+                dismissAll();
+                if (typeof window !== 'undefined') {
+                    window.dispatchEvent(new CustomEvent('ludo-open-teamup'));
+                }
+                return;
             }
-        }, 400);
-    }, [clearLifetimeTimers, clearJoinWatch, joinGame]);
+            setPhase('error');
+            setJoinError(
+                res.error === 'LOBBY_FULL'
+                    ? 'This lobby is already full.'
+                    : res.error === 'LOBBY_ALREADY_STARTED'
+                        ? 'This match has already started.'
+                        : "Couldn't join the room. The host may have closed it.",
+            );
+        });
+    }, [clearLifetimeTimers, clearJoinWatch, joinLobbyRoom, dismissAll]);
 
     const handleAccept = () => {
         if (!invite || phase !== 'card') return;

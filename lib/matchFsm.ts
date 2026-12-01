@@ -32,7 +32,7 @@ export type MatchFsmListener = (
 const TRANSITIONS: Record<MatchPhase, Partial<Record<MatchFsmEvent['type'], MatchPhase>>> = {
     idle: {
         OPEN_LOBBY: 'lobby',
-        // Guests may not run hostGame — seating/start can begin from idle.
+        // Guests and server-created rooms may transition seating/start directly from idle.
         GUEST_SEATED: 'seating',
         START: 'starting',
         RESET: 'idle',

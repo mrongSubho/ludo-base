@@ -143,7 +143,7 @@ export default function Board({
 }) {
     // Effective identity (wallet or guest id) so guests resolve as human.
     const { address } = useCurrentUser();
-    const { roomId, participants, broadcastSocial, serverSeq, roomStatus, matchConnectionStatus, retryRoom, roomResyncCount } = useTeamUp();
+    const { roomId, participants, broadcastSocial, serverSeq, roomStatus, roomError, matchConnectionStatus, retryRoom, leaveGame, roomResyncCount } = useTeamUp();
     const { preferences } = usePreferences();
     const themeId = resolveDiceThemeId(preferences?.theme);
     const reduced = useReducedMotion();
@@ -977,22 +977,58 @@ export default function Board({
                 }}
             >
                 {!spectatorMode && !localGameState.winner && !localGameState.abortReason && matchAuthorityMode === 'room' && (matchConnectionStatus === 'reconnecting' || roomStatus === 'connecting' || roomStatus === 'failed') && (
-                    <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 rounded-2xl bg-black/65 backdrop-blur-sm px-4 text-center">
-                        <div className="w-7 h-7 border-[3px] border-cyan-500/30 border-t-cyan-400 rounded-full animate-spin" />
+                    <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 rounded-2xl bg-black/75 backdrop-blur-sm px-5 text-center">
+                        {roomStatus !== 'failed' && (
+                            <div className="w-7 h-7 border-[3px] border-cyan-500/30 border-t-cyan-400 rounded-full animate-spin" />
+                        )}
                         <span className="font-mono text-xs font-black uppercase tracking-[0.18em] text-cyan-300">
-                            Reconnecting to Match Room…
+                            {roomStatus === 'failed'
+                                ? roomError === 'not-deployed'
+                                    ? 'Room server unavailable on this host'
+                                    : roomError === 'auth-expired'
+                                        ? 'Session expired — re-authenticate to resume'
+                                        : roomError === 'protocol-mismatch'
+                                            ? 'Client protocol update required — reload page'
+                                            : 'Match Room connection lost'
+                                : 'Reconnecting to Match Room…'}
                         </span>
                         {roomStatus === 'failed' && (
-                            <button
-                                type="button"
-                                onClick={(e) => {
-                                    e.stopPropagation();
-                                    retryRoom();
-                                }}
-                                className="px-4 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-mono text-xs font-black uppercase tracking-[0.16em] transition-all active:scale-95"
-                            >
-                                Retry
-                            </button>
+                            <div className="flex flex-wrap items-center justify-center gap-2">
+                                {roomError === 'protocol-mismatch' ? (
+                                    <button
+                                        type="button"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            window.location.reload();
+                                        }}
+                                        className="px-4 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-mono text-xs font-black uppercase tracking-[0.16em] transition-all active:scale-95"
+                                    >
+                                        Reload
+                                    </button>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            retryRoom();
+                                        }}
+                                        className="px-4 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-mono text-xs font-black uppercase tracking-[0.16em] transition-all active:scale-95"
+                                    >
+                                        {roomError === 'auth-expired' ? 'Sign In & Retry' : 'Retry'}
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        leaveGame();
+                                        onExitMatch?.();
+                                    }}
+                                    className="px-4 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-mono text-xs font-black uppercase tracking-[0.16em] transition-all active:scale-95"
+                                >
+                                    Exit Match
+                                </button>
+                            </div>
                         )}
                     </div>
                 )}
@@ -1166,15 +1202,6 @@ export default function Board({
                 claimBusy={claimBusy}
                 claimError={claimError}
                 claimUnlocksInMin={secondsLeft > 0 ? Math.ceil(secondsLeft / 60) : undefined}
-                isPoolHost={claimConfigured}
-                poolAuthority={(address as `0x${string}` | undefined) ?? null}
-                winnerAddress={
-                    myPlayer?.color &&
-                    (localGameState.winner === myPlayer.color ||
-                        (localGameState.winners ?? []).includes(myPlayer.color))
-                        ? ((address as `0x${string}` | undefined) ?? null)
-                        : null
-                }
             />
 
             <PlayerRow

@@ -336,7 +336,7 @@ export default function Page() {
   }, [totalUnreadCount]);
   const { notifCount } = useNotifications();
   const toast = useToast();
-  const { gameState, broadcastAction, broadcastSocial, broadcastLobbyAction, updateGameState, isHost, isLobbyConnected, participants, lobbyState, leaveGame, roomId, matchConnectionStatus, hasAuthoritativeSnapshot, connectRoom, allowOpenJoins, roomAuthority, roomStatus, sendRoomIntent } = useTeamUp();
+  const { gameState, broadcastAction, broadcastSocial, updateGameState, isHost, isLobbyConnected, participants, lobbyState, leaveGame, roomId, matchConnectionStatus, hasAuthoritativeSnapshot, connectRoom, allowOpenJoins, roomAuthority, roomStatus, sendRoomIntent, startLobbyMatch, roomPhase } = useTeamUp();
 
   // NET-07: the HOST_ELECT handshake's authority layer. The panel asks this to
   // elect; the answer must be a seat that can prove it holds the current
@@ -576,6 +576,7 @@ export default function Page() {
 
   // --- TeamUp Game Start Sync ---
   useEffect(() => {
+    if (lobbyState?.lifecycleStatus === 'forming' && !gameState?.isStarted) return;
     // A match is started if either the game engine says so OR the lobby status is 'playing'
     // This provides a robust recovery path if the primary START_GAME action is missed.
     const isActuallyStarted = gameState?.isStarted || lobbyState?.status === 'playing';
@@ -716,6 +717,13 @@ export default function Page() {
     setSelectedMode(match.gameMode);
     setPlayerCount(match.playerCount);
     setIsBotMatch(false);
+    if (match.lifecycleStatus === 'forming') {
+      connectRoom(match.matchId);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('ludo-open-teamup'));
+      }
+      return;
+    }
     if (match.initialBoardConfig?.players?.length && match.initialBoardConfig?.colorCorner) {
       setBoardSeed({
         players: match.initialBoardConfig.players as Player[],
@@ -750,6 +758,15 @@ export default function Page() {
     try {
       const sid = peekAppSession();
       if (sid) {
+        await fetch('/api/lobby/leave', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${sid}`,
+            'x-session-id': sid,
+          },
+          body: JSON.stringify({ matchId: match.matchId }),
+        }).catch(() => null);
         const authRes = await fetch('/api/auth/match', {
           method: 'POST',
           headers: {
@@ -814,7 +831,16 @@ export default function Page() {
    // arena, board chrome) don't re-render on every unrelated Page render.
    const handlePlayNow = useCallback(async (isBotOverride?: boolean, shapeOverride?: '1v1' | '2v2' | '4P') => {
     const effectiveIsBotMatch = isBotOverride ?? isBotMatch;
-    let resolvedMatchId = gameState?.matchId;
+    let resolvedMatchId = gameState?.matchId || lobbyState?.matchId;
+
+    if (!effectiveIsBotMatch && lobbyState?.matchId && (lobbyState.lifecycleStatus === 'forming' || roomPhase === 'forming')) {
+      const started = await startLobbyMatch();
+      if (!started.ok) {
+        toast(started.error || 'Could not start match yet.', 'error');
+        return;
+      }
+      resolvedMatchId = started.matchId || lobbyState.matchId;
+    }
 
     if (!effectiveIsBotMatch && !resolvedMatchId && isLobbyConnected && isHost && lobbyState) {
       try {
@@ -847,9 +873,6 @@ export default function Page() {
         if (res.ok && typeof data.matchId === 'string') {
           resolvedMatchId = data.matchId;
           updateGameState({ matchId: resolvedMatchId, isStarted: true });
-          broadcastLobbyAction('LOBBY_SYNC', {
-            lobbyState: { ...lobbyState, status: 'playing', matchId: resolvedMatchId },
-          });
         } else {
           toast((data as { error?: string })?.error || 'Could not start networked match room. Please retry.', 'error');
           return;
@@ -910,7 +933,7 @@ export default function Page() {
       setAppState('game');
     }
     connectRoom(currentMatchId);
-  }, [isBotMatch, gameState?.matchId, gameState?.initialBoardConfig, isLobbyConnected, isHost, lobbyState, roomId, selectedMode, playerCount, address, peekAppSession, ensureAppSession, updateGameState, broadcastLobbyAction, broadcastAction, participants, finalName, setBoardSeed, setAppState, connectRoom, toast]);
+  }, [isBotMatch, gameState?.matchId, gameState?.initialBoardConfig, isLobbyConnected, isHost, lobbyState, roomId, selectedMode, playerCount, address, peekAppSession, ensureAppSession, updateGameState, broadcastAction, participants, finalName, setBoardSeed, setAppState, connectRoom, toast]);
 
   const myColorForExit = React.useMemo(() => {
     const players = gameState?.initialBoardConfig?.players;
@@ -1119,9 +1142,6 @@ export default function Page() {
             },
       );
       allowOpenJoins();
-      broadcastLobbyAction('LOBBY_SYNC', {
-        lobbyState: { ...lobbyState, status: 'quickmatch', slots: updatedSlots },
-      });
       enterQuickSearch('hybrid', lobbyState.roomCode || roomId || undefined, plan.slotsNeeded);
       return;
     }
@@ -1140,7 +1160,6 @@ export default function Page() {
     updateGameState,
     connectRoom,
     allowOpenJoins,
-    broadcastLobbyAction,
     leaveGame,
   ]);
 

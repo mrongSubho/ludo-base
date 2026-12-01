@@ -135,7 +135,7 @@ export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
 
     const { address } = useAccount();
     const compliance = useComplianceConsent(address);
-    const { hostGame, joinGame, initQuickLobby } = useTeamUpContext();
+    const { deployClanWarFixture } = useTeamUpContext();
 
     const [activeTab, setActiveTab] = useState<ClanTab>("profile");
     const [scoutClanTarget, setScoutClanTarget] = useState<string | null>(null);
@@ -257,22 +257,22 @@ export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
 
     const handleDeployFixture = (f: ClanWarFixture) => {
         if (!activeWar) return;
-        const roomCode = `cw-${activeWar.id.slice(0, 6)}-${f.fixture_index}`;
-        const myAddr = address?.toLowerCase();
-        const isClanA = (f.clan_a_seats || []).some((s: string) => s.toLowerCase() === myAddr);
-
         if (typeof window !== "undefined") {
             sessionStorage.setItem("ludo_active_fixture_id", f.id);
             sessionStorage.setItem("ludo_active_war_id", activeWar.id);
         }
-
-        if (isClanA) {
-            hostGame(roomCode);
-            initQuickLobby(roomCode, f.game_shape, "classic", 0);
-        } else {
-            joinGame(roomCode);
-        }
-        onClose();
+        setActionError(null);
+        void deployClanWarFixture(f.id).then((res) => {
+            if (!res.ok) {
+                getSoundEngine().play("ui_error");
+                setActionError(res.error || "Failed to deploy fixture");
+                return;
+            }
+            if (typeof window !== "undefined") {
+                window.dispatchEvent(new CustomEvent("ludo-open-teamup"));
+            }
+            onClose();
+        });
     };
 
     const handleSendMessage = async () => {

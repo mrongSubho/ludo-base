@@ -18,7 +18,7 @@ export async function GET(request: Request) {
         if (!wallet) return NextResponse.json({ error: 'Invalid profile session' }, { status: 401 });
 
         const db = serviceDb();
-        const baseCols = 'wallet_address, username, avatar_url, peer_id, lxp, rxp, coins, status, classic_played, power_played, ai_played, total_wins, total_games, rank_tier, last_played_at, created_at';
+        const baseCols = 'wallet_address, username, avatar_url, lxp, rxp, coins, status, classic_played, power_played, ai_played, total_wins, total_games, rank_tier, last_played_at, created_at';
         let { data, error } = await db.from('players')
             .select(`${baseCols}, is_public, allow_requests`)
             .eq('wallet_address', wallet)
@@ -57,7 +57,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
     try {
-        const { walletAddress, sessionId, username, avatarUrl, peerId, isPublic, allowRequests } = await request.json();
+        const { walletAddress, sessionId, username, avatarUrl, isPublic, allowRequests } = await request.json();
         const authenticatedWallet =
             (await requireSessionWallet(request, { scope: 'app', expectedWallet: walletAddress })) ||
             (await requireAppSession(walletAddress, sessionId));
@@ -81,7 +81,6 @@ export async function POST(request: Request) {
                 }
             }
         }
-        if (peerId !== undefined) updates.peer_id = peerId === null ? null : String(peerId).slice(0, 200);
         if (typeof isPublic === 'boolean') updates.is_public = isPublic;
         if (typeof allowRequests === 'boolean') updates.allow_requests = allowRequests;
         if (Object.keys(updates).length === 0) return NextResponse.json({ success: true });

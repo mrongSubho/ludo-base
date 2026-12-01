@@ -142,20 +142,18 @@ test('the host REQUEST_MOVE handler uses the host dice, not the guest dice', () 
 test('no client ever puts a face on a roll or move intent', () => {
     const src = code('hooks/useGameActions.ts');
 
-    // Every REQUEST_ROLL send must carry exactly an empty payload. Matching
-    // "anything that looks like a payload" was wrong: it flagged the correct
-    // `{}` too, because `{}` is itself a non-space run before a `}`.
-    const rollSends = [...src.matchAll(/sendIntent\(\s*'REQUEST_ROLL'\s*,\s*([\s\S]*?)\);/g)];
+    // Every REQUEST_ROLL send must never specify a dice face (`diceValue` / `value`).
+    const rollSends = [...src.matchAll(/send(?:Room)?Intent\(\s*'REQUEST_ROLL'\s*,\s*([\s\S]*?)\);/g)];
     assert.ok(rollSends.length > 0, 'expected at least one REQUEST_ROLL send');
     for (const m of rollSends) {
-        assert.equal(m[1].trim(), '{}', `REQUEST_ROLL payload must be empty, got: ${m[1].trim()}`);
+        assert.doesNotMatch(m[1], /diceValue|\bvalue\b/, `REQUEST_ROLL payload must carry no face: ${m[1].trim()}`);
     }
 
     // REQUEST_MOVE may carry a colour and a token index, never a face.
-    const moveSends = [...src.matchAll(/sendIntent\(\s*'REQUEST_MOVE'\s*,\s*([\s\S]*?)\);/g)];
+    const moveSends = [...src.matchAll(/send(?:Room)?Intent\(\s*'REQUEST_MOVE'\s*,\s*([\s\S]*?)\);/g)];
     assert.ok(moveSends.length > 0, 'expected at least one REQUEST_MOVE send');
     for (const m of moveSends) {
-        assert.doesNotMatch(m[1], /diceValue|value/, `REQUEST_MOVE payload must carry no face: ${m[1].trim()}`);
+        assert.doesNotMatch(m[1], /diceValue|\bvalue\b/, `REQUEST_MOVE payload must carry no face: ${m[1].trim()}`);
     }
 });
 

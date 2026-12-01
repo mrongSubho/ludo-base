@@ -126,8 +126,8 @@ test('MM-10: status route takes the session from a header only, and the hook nev
     // …and the helper itself emits both header forms.
     assert.match(hookSrc, /'x-session-id':\s*sessionId/);
     assert.match(hookSrc, /'Authorization':\s*`Bearer \$\{sessionId\}`/);
-    assert.match(hookSrc, /dispatchMatch\(typedData\.match_id,[\s\S]{0,80}typedData\.players\)/);
-    assert.match(hookSrc, /dispatchMatch\(data\.match_id,[\s\S]{0,80}data\.participants\)/);
+    assert.match(hookSrc, /dispatchMatch\([\s\S]{0,240}typedData\.seat_color/);
+    assert.match(hookSrc, /dispatchMatch\([\s\S]{0,240}data\.seat_color/);
 });
 
 test('P3: no route anywhere reads sessionId from the query string', () => {
@@ -151,13 +151,16 @@ test('P3: no route anywhere reads sessionId from the query string', () => {
     assert.deepEqual(offenders, [], `routes reading sessionId from the query string: ${offenders.join(', ')}`);
 });
 
-test('P3: P2P lobby/join host poll is retired from TeamUpContext in Phase S4', () => {
+test('P3 / S3: TeamUpContext never polls GET /api/lobby/join and route is POST-only', () => {
     const ctx = read('hooks/TeamUpContext.tsx');
+    const joinRoute = read('app/api/lobby/join/route.ts');
     assert.doesNotMatch(
         ctx,
-        /['"]\/api\/lobby\/join['"]/,
-        'TeamUpContext no longer polls /api/lobby/join',
+        /method:\s*['"]GET['"][\s\S]{0,120}\/api\/lobby\/join|\/api\/lobby\/join\?/,
+        'TeamUpContext must never GET-poll /api/lobby/join',
     );
+    assert.doesNotMatch(joinRoute, /export async function GET/, 'S3: /api/lobby/join GET poll is retired');
+    assert.doesNotMatch(joinRoute, /export async function DELETE/, 'S3: /api/lobby/join DELETE is retired');
 });
 
 
@@ -177,30 +180,25 @@ test('P3: P2P lobby/join host poll is retired from TeamUpContext in Phase S4', (
 //   2. the host's REST poll selected no `validation_token`, so even the stored
 //      credential never reached `seatGuestPlayer`.
 
-test('MM-12: dispatchMatch resolves the validation_token instead of dispatching without it', () => {
+test('MM-12 / S2: useMatchmaking dispatches caller-scoped server assignment without client resolveIsHost election', () => {
     const src = read('hooks/useMatchmaking.ts');
-    // The broadcast is a public topic, so the token must be fetched, not broadcast.
+    assert.doesNotMatch(src, /\bresolveIsHost\b/, 'client host election must stay retired in S2');
     assert.match(
         src,
-        /if \(!token \|\| !players \|\| players\.length === 0\) \{[\s\S]{0,900}?validation_token/,
-        'dispatchMatch must resolve the token from the status route when the caller has none',
+        /if \(!resolvedSeat \|\| !token\) \{[\s\S]{0,900}?seat_color/,
+        'dispatchMatch must resolve caller-scoped seat_color/status from /api/matchmaking/status',
     );
-    assert.match(src, /onMatchFoundRef\.current\(matchId, roomCode, isHost, token \?\? undefined\)/,
-        'the resolved token must reach onMatchFound');
-    // And it must say so loudly rather than fail silently at the host.
-    assert.match(src, /No validation_token resolved/);
+    assert.match(
+        src,
+        /onMatchFoundRef\.current\(matchId, roomCode, false, token \?\? undefined\)/,
+        'match dispatch must pass server assignment with isHost=false',
+    );
 });
 
-test('MM-12: the lobby/join GET returns the stored credential', () => {
+test('MM-12 / S3: server-owned POST /api/lobby/join persists membership atomically via lobby_join RPC', () => {
     const src = read('app/api/lobby/join/route.ts');
-    // The POST stores it; the GET must hand it back or the host cannot seat.
-    assert.match(src, /validation_token:\s*secret \? secret\.trim\(\)\.toLowerCase\(\) : null/,
-        'POST must persist the credential');
-    assert.match(
-        src,
-        /\.select\('id, room_code, wallet_address, username, avatar_url, desired_seat, validation_token, created_at'\)/,
-        'GET must select validation_token',
-    );
+    assert.match(src, /runLobbyRpc\('lobby_join'/, 'POST /api/lobby/join delegates to transactional lobby_join RPC');
+    assert.doesNotMatch(src, /lobby_join_requests/, 'legacy lobby_join_requests queue table is retired');
 });
 
 test('MM-12: P2P seatGuestPlayer formation is retired from client in Phase S4', () => {

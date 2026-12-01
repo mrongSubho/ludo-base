@@ -1,0 +1,66 @@
+import { NextResponse } from 'next/server';
+import { requireAppSession, requireSession } from '@/lib/serverAuth';
+import { checkRateLimitShared } from '@/lib/rateLimitShared';
+import { rateKey, rateLimitHeaders } from '@/lib/rateLimit';
+import { lobbyRpcResponse, notifyRoomLobbySync, runLobbyRpc } from '@/lib/lobby/lobbyServer';
+
+export async function POST(request: Request) {
+    try {
+        const body = await request.json().catch(() => ({})) as Record<string, unknown>;
+        const session = await requireSession(request, 'app', 'lobby.manage');
+        const actorWallet =
+            session?.wallet ||
+            (body.walletAddress && body.sessionId
+                ? await requireAppSession(body.walletAddress, body.sessionId)
+                : null);
+
+        if (!actorWallet) {
+            return NextResponse.json({ error: 'Unauthorized: valid app session required' }, { status: 401 });
+        }
+
+        const limit = await checkRateLimitShared(rateKey('lobby:create', actorWallet), 20, 60_000);
+        if (!limit.ok) {
+            return NextResponse.json(
+                { error: 'Too many lobby requests', retryAfter: limit.retryAfterSec },
+                { status: 429, headers: rateLimitHeaders(limit) },
+            );
+        }
+
+        const roomCode = typeof body.roomCode === 'string' ? body.roomCode : undefined;
+        const matchShape =
+            body.matchShape === '1v1' || body.matchShape === '2v2' || body.matchShape === '4P'
+                ? body.matchShape
+                : body.matchType === '1v1' || body.matchType === '2v2' || body.matchType === '4P'
+                    ? body.matchType
+                    : '2v2';
+        const gameMode =
+            body.gameMode === 'classic' || body.gameMode === 'power' || body.gameMode === 'quick'
+                ? body.gameMode
+                : 'power';
+        const entryFee = Number.isFinite(Number(body.entryFee)) ? Math.max(0, Number(body.entryFee)) : 0;
+        const joinPolicy = body.joinPolicy === 'open' ? 'open' : 'invite';
+        const idempotencyKey =
+            typeof body.idempotencyKey === 'string' && body.idempotencyKey.trim()
+                ? body.idempotencyKey.trim()
+                : undefined;
+
+        const res = await runLobbyRpc('lobby_create', {
+            p_host: actorWallet,
+            p_room_code: roomCode,
+            p_match_shape: matchShape,
+            p_game_mode: gameMode,
+            p_entry_fee: entryFee,
+            p_join_policy: joinPolicy,
+            p_idempotency_key: idempotencyKey,
+        });
+
+        if (res.ok && res.matchId) {
+            await notifyRoomLobbySync(String(res.matchId));
+        }
+
+        return lobbyRpcResponse(res);
+    } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to create lobby';
+        return NextResponse.json({ error: msg }, { status: 500 });
+    }
+}

@@ -111,7 +111,6 @@ export default function MessagesPanel({
         sendMessage,
         markChatAsRead,
         markThreadSeen,
-        isP2PActive,
         deleteMessageLocal,
         refreshMessages,
         ensureEcdhPublished,
@@ -541,14 +540,6 @@ export default function MessagesPanel({
                                                         }`}
                                                     >
                                                         {activeChat.status}
-                                                    </span>
-                                                )}
-                                                {isP2PActive && activeChat.status === 'Online' && (
-                                                    <span className="flex items-center gap-1 bg-accent-soft px-1.5 py-0.5 rounded-full border border-accent/35">
-                                                        <span className="w-1 h-1 rounded-full bg-accent animate-pulse" />
-                                                        <span className="text-ludo-xs font-mono font-bold text-accent tracking-widest uppercase">
-                                                            P2P
-                                                        </span>
                                                     </span>
                                                 )}
                                             </span>

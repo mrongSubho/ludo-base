@@ -35,29 +35,42 @@ export async function GET(request: Request) {
         }
 
         const db = serviceDb();
-        // Roster mode: matched player ids for deterministic host resolution.
-        // Allowed only for participants of that match.
+        // Caller-scoped assignment lookup by matchId
         if (matchId && (!ticketId || ticketId === 'undefined')) {
-            const { data: roster, error: rosterError } = await db
-                .from('matchmaking_queue')
-                .select('player_id')
-                .eq('match_id', matchId);
+            const [{ data: seatRow }, { data: matchRow }, { data: roster, error: rosterError }] = await Promise.all([
+                db
+                    .from('match_seats')
+                    .select('color, seat_status')
+                    .eq('match_id', matchId)
+                    .eq('wallet_address', wallet)
+                    .maybeSingle(),
+                db
+                    .from('matches')
+                    .select('participants, room_code, lifecycle_status, join_deadline_at')
+                    .eq('id', matchId)
+                    .maybeSingle(),
+                db
+                    .from('matchmaking_queue')
+                    .select('player_id')
+                    .eq('match_id', matchId),
+            ]);
             if (rosterError) throw rosterError;
             let players = [...new Set((roster || []).map(r => String(r.player_id || '').toLowerCase()).filter(Boolean))];
-            if (players.length < 2) {
-                const { data: matchRow } = await db
-                    .from('matches')
-                    .select('participants')
-                    .eq('id', matchId)
-                    .maybeSingle();
-                if (Array.isArray(matchRow?.participants)) {
-                    players = [...new Set(matchRow.participants.map(p => String(p || '').toLowerCase()).filter(Boolean))];
-                }
+            if (players.length < 2 && Array.isArray(matchRow?.participants)) {
+                players = [...new Set(matchRow.participants.map(p => String(p || '').toLowerCase()).filter(Boolean))];
             }
-            if (!players.includes(wallet)) {
+            if (!players.includes(wallet) && !seatRow) {
                 return NextResponse.json({ error: 'Not a participant' }, { status: 403 });
             }
-            return NextResponse.json({ status: 'matched', match_id: matchId, players });
+            return NextResponse.json({
+                status: 'matched',
+                match_id: matchId,
+                room_code: matchRow?.room_code ?? null,
+                seat_color: seatRow?.color ?? null,
+                lifecycle_status: matchRow?.lifecycle_status ?? null,
+                join_deadline_at: matchRow?.join_deadline_at ?? null,
+                players,
+            });
         }
         // 1. Primary check by specific ticket ID (must belong to the session wallet).
         // Unreachable via the guards above; kept as a fail-closed type guard.
@@ -135,31 +148,50 @@ export async function GET(request: Request) {
             }
         }
 
-        // Matched player ids for deterministic host resolution (owner-checked
-        // above; player_ids are roster membership, not secrets — the secret
-        // stays in validation_token).
+        // Caller-scoped assignment details (seatColor, lifecycleStatus, joinDeadlineAt)
+        let seatColor: string | null = null;
+        let lifecycleStatus: string | null = null;
+        let joinDeadlineAt: string | null = null;
         let players: string[] = [];
-        if (ticket.status === 'matched' && ticket.match_id) {
-            const { data: roster } = await db
-                .from('matchmaking_queue')
-                .select('player_id')
-                .eq('match_id', ticket.match_id);
-            players = [...new Set((roster || []).map(r => String(r.player_id || '').toLowerCase()).filter(Boolean))];
-            if (players.length < 2) {
-                const { data: matchRow } = await db
+
+        const isMatchedLike =
+            ticket.status === 'matched' || ticket.status === 'joining' || ticket.status === 'joined';
+
+        if (isMatchedLike && ticket.match_id) {
+            const [{ data: seatRow }, { data: matchRow }, { data: roster }] = await Promise.all([
+                db
+                    .from('match_seats')
+                    .select('color, seat_status')
+                    .eq('match_id', ticket.match_id)
+                    .eq('wallet_address', wallet)
+                    .maybeSingle(),
+                db
                     .from('matches')
-                    .select('participants')
+                    .select('participants, lifecycle_status, join_deadline_at')
                     .eq('id', ticket.match_id)
-                    .maybeSingle();
-                if (Array.isArray(matchRow?.participants)) {
-                    players = [...new Set(matchRow.participants.map(p => String(p || '').toLowerCase()).filter(Boolean))];
-                }
+                    .maybeSingle(),
+                db
+                    .from('matchmaking_queue')
+                    .select('player_id')
+                    .eq('match_id', ticket.match_id),
+            ]);
+
+            seatColor = seatRow?.color ?? null;
+            lifecycleStatus = matchRow?.lifecycle_status ?? null;
+            joinDeadlineAt = matchRow?.join_deadline_at ?? null;
+
+            players = [...new Set((roster || []).map(r => String(r.player_id || '').toLowerCase()).filter(Boolean))];
+            if (players.length < 2 && Array.isArray(matchRow?.participants)) {
+                players = [...new Set(matchRow.participants.map(p => String(p || '').toLowerCase()).filter(Boolean))];
             }
         }
         return NextResponse.json({
             status: ticket.status,
             match_id: ticket.match_id,
             room_code: ticket.room_code,
+            seat_color: seatColor,
+            lifecycle_status: lifecycleStatus,
+            join_deadline_at: joinDeadlineAt,
             validation_token: ticket.validation_token ?? null,
             players,
         });

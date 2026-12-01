@@ -3,6 +3,7 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useTeamUpContext } from '@/hooks/TeamUpContext';
+import { generateRoomCode } from '@/lib/gameLogic';
 import { ActionDice } from './ActionDice';
 import { PanelErrorBoundary } from './PanelErrorBoundary';
 import { LiveBroadcastCard } from './ActivityFeed';
@@ -116,8 +117,9 @@ export default function GameLobby({
         roomId,
         isLobbyConnected,
         isHost,
-        joinGame,
-        hostQuickLobby,
+        createLobbyRoom,
+        joinLobbyRoom,
+        startLobbyMatch,
         lobbyState,
         sendInvite,
         swapPlayers,
@@ -126,6 +128,7 @@ export default function GameLobby({
         allowOpenJoins,
         lowerEntryFee,
     } = useTeamUpContext();
+    const hostCreationInFlightRef = useRef(false);
     const { address, profile } = useCurrentUser();
     const coins = profile?.coins ?? 0;
     const chipsBal = useChipsBalance();
@@ -266,14 +269,6 @@ export default function GameLobby({
     const lobbyRef = useRef(lobbyState);
     lobbyRef.current = lobbyState;
     const joinedCodeRef = useRef<string | null>(null);
-    const JOIN_TIMEOUT_MS = 8000;
-
-    const isSeatedIn = useCallback((code: string) => {
-        const L = lobbyRef.current;
-        const me = address?.toLowerCase();
-        return !!L && L.roomCode?.toUpperCase() === code.toUpperCase() &&
-            (L.slots || []).some(s => s.status === 'joined' && s.playerId?.toLowerCase() === me);
-    }, [address]);
 
     const startPartyJoin = useCallback(async (code: string, seat?: number, secret?: string | null) => {
         guard('online-play', async () => {
@@ -292,20 +287,44 @@ export default function GameLobby({
             }
 
             setPendingJoin({ code, since: Date.now() });
-            joinGame(code, secret ?? undefined, seat);
-            window.setTimeout(() => {
-                if (joinedCodeRef.current !== code) return;
-                if (isSeatedIn(code)) {
-                    joinedCodeRef.current = null;
-                    setPendingJoin(null);
-                    setShowTeamUpOptions(true);
-                    return;
-                }
-                setPendingJoin(null);
-                setJoinError("Couldn’t reach the host. They may be offline, or the room is full or already started.");
-            }, JOIN_TIMEOUT_MS);
+            const res = await joinLobbyRoom({
+                roomCode: code,
+                secret: secret ?? undefined,
+                desiredSeat: seat,
+            });
+            joinedCodeRef.current = null;
+            setPendingJoin(null);
+            if (res.ok) {
+                setShowTeamUpOptions(true);
+                return;
+            }
+            const errCode = res.error || '';
+            if (errCode === 'PLAYER_ALREADY_IN_MATCH') {
+                setJoinError('You already have an active match or lobby. Exit or finish it before joining another.');
+            } else if (errCode === 'INSUFFICIENT_VAULT_BALANCE') {
+                setJoinError('This paid lobby requires chips in your Match Vault. Deposit CHIPS first and retry.');
+            } else if (errCode === 'INVITE_REQUIRED') {
+                setJoinError('This room is invite-only. Use the full invite link with the room secret.');
+            } else if (errCode === 'LOBBY_KICKED') {
+                setJoinError('You were removed from this lobby by the host.');
+            } else if (errCode === 'LOBBY_FULL') {
+                setJoinError('This lobby is already full.');
+            } else if (errCode === 'LOBBY_ALREADY_STARTED') {
+                setJoinError('This match has already started.');
+            } else if (errCode === 'LOBBY_EXPIRED' || errCode === 'LOBBY_CLOSED' || errCode === 'LOBBY_NOT_FOUND') {
+                setJoinError('Room unavailable — it may have closed or expired.');
+            } else {
+                setJoinError("Couldn't join the room. Check the code or ask the host for a fresh invite.");
+            }
         });
-    }, [guard, joinGame, isSeatedIn, ensureAppSession, toast]);
+    }, [guard, joinLobbyRoom, ensureAppSession, toast]);
+
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        const onOpenTeamUp = () => setShowTeamUpOptions(true);
+        window.addEventListener('ludo-open-teamup', onOpenTeamUp);
+        return () => window.removeEventListener('ludo-open-teamup', onOpenTeamUp);
+    }, []);
 
     useEffect(() => {
         if (!lobbyState) return;
@@ -1117,27 +1136,59 @@ export default function GameLobby({
                         }}
                         onJoin={(code: string, secret?: string) => void startPartyJoin(code, undefined, secret || null)}
                         onHost={() => {
-                            const code = hostQuickLobby(matchType, gameMode, wager);
-                            if (wager > 0 && code) {
-                                const key = `room:${code}`;
-                                reservedTeamUpRef.current.add(key);
-                                void vault
-                                    .ensureVaultAndReserve({ matchKey: key, entryFeeChips: wager })
-                                    .catch((err: unknown) => {
-                                        reservedTeamUpRef.current.delete(key);
-                                        const msg = err instanceof Error ? err.message : undefined;
-                                        toast(msg || 'Match fee approval required to host a paid room.', 'error');
-                                        leaveGame();
+                            if (hostCreationInFlightRef.current || lobbyState?.matchId) return;
+                            hostCreationInFlightRef.current = true;
+                            const code = generateRoomCode();
+                            void (async () => {
+                                try {
+                                    if (wager > 0) {
+                                        const key = `room:${code}`;
+                                        reservedTeamUpRef.current.add(key);
+                                        await vault.ensureVaultAndReserve({ matchKey: key, entryFeeChips: wager });
+                                    }
+                                    const created = await createLobbyRoom({
+                                        roomCode: code,
+                                        matchType,
+                                        gameMode,
+                                        entryFee: wager,
+                                        joinPolicy: 'invite',
                                     });
-                            }
+                                    if (!created) {
+                                        const key = `room:${code}`;
+                                        if (reservedTeamUpRef.current.has(key)) {
+                                            reservedTeamUpRef.current.delete(key);
+                                            void vault.releaseMatchStake(key);
+                                        }
+                                        toast('Could not create TeamUp room. You may already have an active match.', 'error');
+                                    }
+                                } catch (err: unknown) {
+                                    const key = `room:${code}`;
+                                    reservedTeamUpRef.current.delete(key);
+                                    void vault.releaseMatchStake(key);
+                                    const msg = err instanceof Error ? err.message : undefined;
+                                    toast(msg || 'Match fee approval required to host a paid room.', 'error');
+                                    leaveGame();
+                                } finally {
+                                    hostCreationInFlightRef.current = false;
+                                }
+                            })();
                         }}
                         currentRoomId={roomId}
                         isHost={isHost}
                         isLobbyConnected={isLobbyConnected}
                         lobbyState={lobbyState}
                         onStartMatch={() => {
-                            setShowTeamUpOptions(false);
-                            onStartGame();
+                            void (async () => {
+                                if (lobbyState?.matchId) {
+                                    const res = await startLobbyMatch();
+                                    if (!res.ok) {
+                                        toast(res.error || 'Could not start match yet.', 'error');
+                                        return;
+                                    }
+                                }
+                                setShowTeamUpOptions(false);
+                                onStartGame();
+                            })();
                         }}
                         onSwapPlayers={swapPlayers}
                         onKickPlayer={kickPlayer}

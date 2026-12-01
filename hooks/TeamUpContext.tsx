@@ -2,42 +2,32 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import Peer, { DataConnection } from 'peerjs';
 import { supabase } from '@/lib/supabase';
 import { useAccount, useChainId, useSignTypedData } from 'wagmi';
 import { usePlayerSigner } from '@/hooks/usePlayerSigner';
 import { useGameData } from '@/hooks/GameDataContext';
-import { useLobbyManager } from '@/hooks/useLobbyManager';
 import { useSupabaseRelay } from '@/hooks/useSupabaseRelay';
 import { useGamePresence } from '@/hooks/useGamePresence';
 import { useBettingController } from '@/hooks/useBettingController';
 import { useAppSession } from '@/hooks/useAppSession';
 import { useMatchStates } from '@/hooks/useMatchStates';
-import { sanitizeGameStateForWire } from '@/lib/wireSanitize';
-import { createPeerInstance } from '@/lib/peerFactory';
 import { RoomClient } from '@/lib/netcode/roomClient';
 import { clearActiveOnlineMatch, saveActiveOnlineMatch } from '@/lib/activeMatchStorage';
 import { isRoomError, type RoomErrorCode, type RoomIntentResult } from '@/lib/roomCodes';
-import { INITIAL_GAME_STATE as ENGINE_INIT, calculateNextPosition } from '@/lib/gameLogic';
-import { clearShieldsOnTurnChange } from '@/lib/engine/core';
+import { INITIAL_GAME_STATE } from '@/lib/gameLogic';
 import { filterProfanity } from '@/lib/profanity';
 import {
     GameState,
     PlayerColor,
     GameActionType,
     LobbyState,
-    LobbySlot,
     InvitePayload,
-    LobbyActionType,
     BetType,
     GameIntentType,
     GameIntentPayloads,
     GameIntent,
     GameActionPayload,
 } from '@/lib/types';
-import { createGameIntent, isGameIntent } from '@/lib/gameProtocol';
-import { createDedupStore, rememberIntent, type DedupStore } from '@/lib/netcode/dedup';
-import { shouldApplyGameAction } from '@/lib/netcode/authorityGate';
 import {
     classifyAbandon,
     recordAbandonAttempt,
@@ -50,35 +40,21 @@ import { track } from '@/lib/telemetry';
 import { createMatchFsm, type MatchFsmEvent, type MatchPhase } from '@/lib/matchFsm';
 import { ActiveBettingWindow } from './useSpectatorSync';
 import type { MatchConnectionStatus } from '@/lib/matchProtocol';
-import {
-    createLobbySlots,
-    assignJoinerToSlot,
-    generateRoomCode,
-    INITIAL_GAME_STATE
-} from '@/lib/gameLogic';
 
 // ─── types for the context ───
 
 export interface TeamUpContextType {
     roomId: string;
-    connection: DataConnection | null; // Primary connection (first one)
-    connections: Map<string, DataConnection>; // All active connections
     isLobbyConnected: boolean;
-    isHost: boolean; // P2P Host / Creator
+    isHost: boolean; // Creator / Host flag for UI controls
     isComputeHost: boolean; // Dynamic AFK/Bot Executor
     activePlayers: string[]; // Active presence list
     gameState: GameState;
     lobbyState: LobbyState | null;
     pendingInvite: InvitePayload | null;
-    /** SEC-12: the third arg declares the lobby's join door. */
-    hostGame: (roomId?: string, expectedValidationToken?: string, joinPolicy?: 'matchmaking' | 'invite' | 'open') => void;
-    joinGame: (roomId: string, token?: string, desiredSeat?: number) => void;
-    initQuickLobby: (roomCode: string, matchType: '1v1' | '2v2' | '4P', gameMode?: 'classic' | 'power' | 'quick', entryFee?: number) => void;
-    hostQuickLobby: (matchType: '1v1' | '2v2' | '4P', gameMode?: 'classic' | 'power' | 'quick', entryFee?: number) => string;
     sendIntent: <T extends GameIntentType>(type: T, payload: GameIntentPayloads[T]) => void;
     broadcastAction: <T extends GameActionType>(type: T, payload?: GameActionPayload<T>, fullState?: GameState) => void;
     broadcastSocial: (type: 'EMOTE' | 'CHAT' | 'REMATCH' | 'PROJECTILE', payload?: Record<string, unknown>) => boolean;
-    broadcastLobbyAction: (type: LobbyActionType, payload?: Record<string, unknown>) => void;
     swapPlayers: (fromIdx: number, toIdx: number) => void;
     kickPlayer: (slotIdx: number) => void;
     sendInvite: (friendId: string, friendName?: string, role?: 'teammate' | 'opponent') => void;
@@ -154,6 +130,26 @@ export interface TeamUpContextType {
     roomInstance: string | null;
     /** Increments whenever the room socket applies an authoritative resync snapshot. */
     roomResyncCount: number;
+    /** S3: Server-owned room lifecycle phase from Postgres / MatchRoom DO. */
+    roomPhase: 'forming' | 'joining' | 'active' | 'terminal' | null;
+    /** S3: Server-owned TeamUp lobby creation / join / ready / start / clan war actions. */
+    createLobbyRoom: (params: {
+        matchType: '1v1' | '2v2' | '4P';
+        gameMode?: 'classic' | 'power' | 'quick';
+        entryFee?: number;
+        joinPolicy?: 'open' | 'invite';
+        roomCode?: string;
+    }) => Promise<LobbyState | null>;
+    joinLobbyRoom: (params: {
+        matchId?: string;
+        roomCode?: string;
+        secret?: string | null;
+        desiredSeat?: number;
+        inviteId?: string;
+    }) => Promise<{ ok: boolean; error?: string; lobbyState?: LobbyState }>;
+    startLobbyMatch: () => Promise<{ ok: boolean; matchId?: string; error?: string }>;
+    toggleLobbyReady: (ready: boolean) => Promise<void>;
+    deployClanWarFixture: (fixtureId: string) => Promise<{ ok: boolean; matchId?: string; roomCode?: string; error?: string }>;
     retryRoom: () => void;
     /** Send an intent to the room. Rejects when no room socket is open. */
     sendRoomIntent: (kind: string, payload?: unknown) => Promise<RoomIntentResult>;
@@ -166,17 +162,26 @@ export interface TeamUpContextType {
 const TeamUpContext = createContext<TeamUpContextType | undefined>(undefined);
 
 /**
- * TU-1: verbs that advance match rules state. Only honoured on the PeerJS
- * transport — the Supabase Realtime topic is a public broadcast channel, so a
- * `seq` number or a `sender` string arriving on it proves nothing about origin.
+ * S5: Server-only authority — verbs that advance match rules or lobby state
+ * are NEVER honoured over the public Supabase Realtime relay. MatchRoom DO
+ * and `/api/lobby/*` RPCs are the sole authorities.
  */
-const STATE_VERBS = new Set(['START_GAME', 'ROLL_DICE', 'MOVE_TOKEN', 'TURN_SWITCH', 'ENGINE_STATE', 'POWER_HAND']);
+const STATE_VERBS = new Set([
+    'START_GAME',
+    'ROLL_DICE',
+    'MOVE_TOKEN',
+    'TURN_SWITCH',
+    'ENGINE_STATE',
+    'POWER_HAND',
+    'LOBBY_SYNC',
+    'GAME_ACTION',
+    'GAME_INTENT',
+    'GAME_INTENT_ACK',
+]);
 
 const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const [roomId, setRoomId] = useState('');
     const [currentRoomCode, setCurrentRoomCode] = useState<string | null>(null);
-    const [connections, setConnections] = useState<Map<string, DataConnection>>(new Map());
-    const connectionsRef = useRef<Map<string, DataConnection>>(new Map());
     const [isLobbyConnected, setIsLobbyConnected] = useState(false);
     const [isHost, setIsHost] = useState(false);
     const [gameState, setGameState] = useState<GameState>(INITIAL_GAME_STATE);
@@ -196,7 +201,7 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
     // Matchmaking validation token the host will require from guests (if set).
     const expectedValidationTokenRef = useRef<string | null>(null);
     // Host-only join secret for invite lobbies (not on the matchmaking path).
-    // Embedded in invite links as `s=` and passed to joinGame as the token.
+    // Embedded in invite links as `s=` and passed to joinLobbyRoom as secret.
     const [roomSecret, setRoomSecret] = useState<string | null>(null);
     /** P4: highest match_states.seq this client has applied. */
     const serverSeqRef = useRef(0);
@@ -325,6 +330,7 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
     useEffect(() => { roomErrorRef.current = roomError; }, [roomError]);
     const [roomInstance, setRoomInstance] = useState<string | null>(null);
     const [roomResyncCount, setRoomResyncCount] = useState(0);
+    const [roomPhase, setRoomPhase] = useState<'forming' | 'joining' | 'active' | 'terminal' | null>(null);
     const lastRoomMatchIdRef = useRef<string | null>(null);
     /**
      * TU-4: the board the host owns at the moment the room becomes reachable. A
@@ -342,10 +348,15 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
         setRoomInstance(null);
         setRoomStatus('idle');
         setRoomError('none');
+        setRoomPhase(null);
         setMatchConnectionStatus('offline');
         setHasAuthoritativeSnapshot(false);
         hasAuthoritativeSnapshotRef.current = false;
     }, []);
+
+    const applyServerLobbyStateRef = useRef<
+        (rawLobby: Record<string, unknown>, phase?: 'forming' | 'joining' | 'active' | 'terminal') => void
+    >(() => {});
 
     const connectRoom = useCallback((matchId: string, seedPayload?: unknown) => {
         if (!matchId || matchId === 'local' || matchId.startsWith('local-')) return;
@@ -434,6 +445,15 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
                         // The room's fan-out is the authority stream; seq-gate it like any
                         // other snapshot so a late frame cannot rewind the board.
                         applyServerState(state, seq, Boolean(resync));
+                    },
+                    onLobby: (lobbyObj, phase) => {
+                        applyServerLobbyStateRef.current(lobbyObj, phase);
+                    },
+                    onSuperseded: () => {
+                        setRoomAuthority(false);
+                        setRoomStatus('failed');
+                        setRoomError('unreachable');
+                        setMatchConnectionStatus('offline');
                     },
                     onSocial: (msg) => {
                         if (typeof window === 'undefined') return;
@@ -696,63 +716,293 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
     const gameStateRef = useRef(gameState);
     useEffect(() => { gameStateRef.current = gameState; }, [gameState]);
 
+    // Server-owned lobby state & room metadata (no PeerJS / local P2P lobby manager).
+    const [lobbyState, setLobbyState] = useState<LobbyState | null>(null);
+    const lobbyStateRef = useRef<LobbyState | null>(null);
+    useEffect(() => { lobbyStateRef.current = lobbyState; }, [lobbyState]);
+    const [pendingInvite, setPendingInvite] = useState<InvitePayload | null>(null);
+    const [participants, setParticipants] = useState<
+        Record<string, { address: string; username?: string; avatar_url?: string; color?: PlayerColor; lxp?: number; rxp?: number }>
+    >({});
 
-    const peerRef = useRef<Peer | null>(null);
-    // Dedup guest intents delivered on both PeerJS and Supabase.
-    // N4 — TTL + LRU-bounded (was an unbounded Set).
-    const processedIntentIds = useRef(createDedupStore({ max: 512, ttlMs: 10 * 60 * 1000 }));
-    // Requested seat from an invite link (?seat=N). Consumed by the next
-    // SYNC_PROFILE send, then cleared — retries reuse it until first send.
-    const desiredSeatRef = useRef<number | undefined>(undefined);
+    const applyServerLobbyState = useCallback((rawLobby: Record<string, unknown>, phase?: 'forming' | 'joining' | 'active' | 'terminal') => {
+        if (!rawLobby || typeof rawLobby !== 'object') return;
+        const normalized = rawLobby as unknown as LobbyState;
+        const effectivePhase = phase ?? (
+            normalized.lifecycleStatus === 'forming'
+                ? 'forming'
+                : normalized.lifecycleStatus === 'active'
+                    ? 'active'
+                    : normalized.lifecycleStatus === 'aborted' || normalized.lifecycleStatus === 'expired' || normalized.lifecycleStatus === 'finished'
+                        ? 'terminal'
+                        : 'joining'
+        );
+        setRoomPhase(effectivePhase);
 
-    const destroyPeer = useCallback(() => {
-        if (peerRef.current) {
-            peerRef.current.destroy();
-            peerRef.current = null;
+        if (effectivePhase === 'terminal') {
+            if (normalized.matchId) clearActiveOnlineMatch(normalized.matchId);
+            setLobbyState(null);
+            lobbyStateRef.current = null;
+            setIsLobbyConnected(false);
+            return;
         }
-        // NET-07: a peer teardown is a disconnect — stamp it, or an abandon
-        // classified afterwards looks like it was never disconnected.
-        recordDisconnect(myAddress);
-        connectionsRef.current.forEach(c => c.close());
-        connectionsRef.current.clear();
-        setConnections(new Map());
-        // Never leave ONLINE latched after teardown — hostGame/joinGame
-        // only set this true again on a live PeerJS bind.
-        setIsLobbyConnected(false);
-    }, []);
 
-    const broadcastToAll = useCallback((data: unknown) => {
-        connectionsRef.current.forEach((conn) => {
-            if (conn.open) conn.send(data);
+        setLobbyState(normalized);
+        lobbyStateRef.current = normalized;
+        if (normalized.roomCode) {
+            setRoomId(normalized.roomCode);
+            setCurrentRoomCode(normalized.roomCode);
+        }
+        if (normalized.roomSecret) {
+            expectedValidationTokenRef.current = normalized.roomSecret;
+            setRoomSecret(normalized.roomSecret);
+        }
+        const me = myAddress?.toLowerCase();
+        if (me && normalized.hostId) {
+            setIsHost(normalized.hostId.toLowerCase() === me);
+        }
+        if (Array.isArray(normalized.slots)) {
+            const nextParticipants: Record<string, { address: string; username?: string; avatar_url?: string; color?: PlayerColor }> = {};
+            for (const slot of normalized.slots) {
+                if (slot.status === 'joined' && slot.playerId) {
+                    nextParticipants[slot.playerId.toLowerCase()] = {
+                        address: slot.playerId,
+                        username: slot.playerName,
+                        avatar_url: slot.playerAvatar,
+                        color: slot.color,
+                    };
+                }
+            }
+            setParticipants(nextParticipants);
+        }
+        setIsLobbyConnected(true);
+    }, [myAddress, setLobbyState, lobbyStateRef, setParticipants]);
+    applyServerLobbyStateRef.current = applyServerLobbyState;
+
+    const postLobbyApi = useCallback(async (path: string, body: Record<string, unknown>, keepalive = false) => {
+        const sid = appSessionId || peekAppSession() || await ensureAppSession().catch(() => null);
+        const res = await fetch(path, {
+            method: 'POST',
+            ...(keepalive ? { keepalive: true } : {}),
+            headers: {
+                'Content-Type': 'application/json',
+                ...(sid ? { Authorization: `Bearer ${sid}`, 'x-session-id': sid } : {}),
+            },
+            body: JSON.stringify({
+                ...body,
+                ...(myAddress ? { walletAddress: myAddress } : {}),
+                ...(sid ? { sessionId: sid } : {}),
+            }),
         });
-    }, [connectionsRef]);
+        const data = await res.json().catch(() => ({})) as Record<string, unknown>;
+        return { ok: res.ok && data.ok !== false, status: res.status, data };
+    }, [appSessionId, peekAppSession, ensureAppSession, myAddress]);
 
-    // 1. Lobby Manager
-    const {
-        lobbyState,
-        setLobbyState,
-        lobbyStateRef,
-        pendingInvite,
-        setPendingInvite,
-        participants,
-        setParticipants,
-        swapPlayers,
-        kickPlayer,
-        sendInvite
-    } = useLobbyManager({
-        myAddress,
-        myProfile,
-        isHost,
-        setIsHost,
-        setRoomId,
-        setCurrentRoomCode,
-        setIsLobbyConnected,
-        setGameState,
-        peerRef,
-        connectionsRef,
-        broadcastToAll,
-        getRoomSecret: () => expectedValidationTokenRef.current
-    });
+    const createLobbyRoom = useCallback(async (params: {
+        matchType: '1v1' | '2v2' | '4P';
+        gameMode?: 'classic' | 'power' | 'quick';
+        entryFee?: number;
+        joinPolicy?: 'open' | 'invite';
+        roomCode?: string;
+    }): Promise<LobbyState | null> => {
+        const idemKey = `create:${myAddress || 'anon'}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
+        const { ok, data } = await postLobbyApi('/api/lobby/create', {
+            roomCode: params.roomCode,
+            matchType: params.matchType,
+            matchShape: params.matchType,
+            gameMode: params.gameMode || 'power',
+            entryFee: params.entryFee ?? 0,
+            joinPolicy: params.joinPolicy || 'invite',
+            idempotencyKey: idemKey,
+        });
+        if (!ok || !data.lobbyState) {
+            return null;
+        }
+        const serverLobby = data.lobbyState as Record<string, unknown>;
+        applyServerLobbyState(serverLobby, 'forming');
+        const createdMatchId = String(data.matchId || serverLobby.matchId || '');
+        if (createdMatchId) {
+            setGameState((prev) => ({
+                ...prev,
+                matchId: createdMatchId,
+                gameMode: params.gameMode || 'power',
+                playerCount: params.matchType,
+                isStarted: false,
+            }));
+            connectRoom(createdMatchId);
+        }
+        return serverLobby as unknown as LobbyState;
+    }, [myAddress, postLobbyApi, applyServerLobbyState, connectRoom]);
+
+    const joinLobbyRoom = useCallback(async (params: {
+        matchId?: string;
+        roomCode?: string;
+        secret?: string | null;
+        desiredSeat?: number;
+        inviteId?: string;
+    }): Promise<{ ok: boolean; error?: string; lobbyState?: LobbyState }> => {
+        const idemKey = `join:${myAddress || 'anon'}:${params.matchId || params.roomCode || 'x'}:${Date.now()}`;
+        const { ok, data } = await postLobbyApi('/api/lobby/join', {
+            matchId: params.matchId,
+            roomCode: params.roomCode,
+            secret: params.secret ?? undefined,
+            desiredSeat: params.desiredSeat,
+            inviteId: params.inviteId,
+            idempotencyKey: idemKey,
+        });
+        if (!ok) {
+            return {
+                ok: false,
+                error: typeof data.error === 'string' ? data.error : 'Unable to join room',
+            };
+        }
+        const serverLobby = data.lobbyState as Record<string, unknown> | undefined;
+        const lifecycle = String(data.lifecycleStatus || serverLobby?.lifecycleStatus || 'forming');
+        const nextPhase: 'forming' | 'joining' | 'active' =
+            lifecycle === 'active' ? 'active' : lifecycle === 'joining' || data.alreadyStarted ? 'joining' : 'forming';
+        if (serverLobby) {
+            applyServerLobbyState(serverLobby, nextPhase);
+        }
+        const joinedMatchId = String(data.matchId || serverLobby?.matchId || '');
+        if (joinedMatchId) {
+            setGameState((prev) => ({
+                ...prev,
+                matchId: joinedMatchId,
+                gameMode: (serverLobby?.gameMode as GameState['gameMode']) || prev.gameMode,
+                playerCount: (serverLobby?.matchType as GameState['playerCount']) || prev.playerCount,
+                isStarted: nextPhase !== 'forming',
+            }));
+            connectRoom(joinedMatchId);
+            roomClientRef.current?.sendLobbyRefresh();
+        }
+        return {
+            ok: true,
+            lobbyState: serverLobby as unknown as LobbyState | undefined,
+        };
+    }, [myAddress, postLobbyApi, applyServerLobbyState, connectRoom]);
+
+    const startLobbyMatch = useCallback(async (): Promise<{ ok: boolean; matchId?: string; error?: string }> => {
+        const currentMatchId = lobbyStateRef.current?.matchId || gameStateRef.current?.matchId;
+        if (!currentMatchId) {
+            return { ok: false, error: 'Lobby matchId missing' };
+        }
+        const idemKey = `start:${currentMatchId}:${myAddress || 'host'}`;
+        const { ok, data } = await postLobbyApi('/api/lobby/start', {
+            matchId: currentMatchId,
+            idempotencyKey: idemKey,
+        });
+        if (!ok) {
+            return {
+                ok: false,
+                error: typeof data.error === 'string' ? data.error : 'Could not start match',
+            };
+        }
+        const serverLobby = data.lobbyState as Record<string, unknown> | undefined;
+        if (serverLobby) {
+            applyServerLobbyState(serverLobby, 'joining');
+        }
+        setGameState((prev) => ({ ...prev, matchId: currentMatchId, isStarted: true }));
+        connectRoom(currentMatchId);
+        roomClientRef.current?.sendLobbyRefresh();
+        return { ok: true, matchId: currentMatchId };
+    }, [lobbyStateRef, myAddress, postLobbyApi, applyServerLobbyState, connectRoom]);
+
+    const toggleLobbyReady = useCallback(async (ready: boolean) => {
+        const currentMatchId = lobbyStateRef.current?.matchId;
+        if (!currentMatchId) return;
+        const { ok, data } = await postLobbyApi('/api/lobby/ready', {
+            matchId: currentMatchId,
+            ready,
+        });
+        if (ok && data.lobbyState) {
+            applyServerLobbyState(data.lobbyState as Record<string, unknown>, 'forming');
+            roomClientRef.current?.sendLobbyRefresh();
+        }
+    }, [lobbyStateRef, postLobbyApi, applyServerLobbyState]);
+
+    const deployClanWarFixture = useCallback(async (fixtureId: string): Promise<{ ok: boolean; matchId?: string; roomCode?: string; error?: string }> => {
+        const { ok, data } = await postLobbyApi('/api/clans/war/fixture', {
+            fixtureId,
+            action: 'deploy',
+        });
+        if (!ok) {
+            return {
+                ok: false,
+                error: typeof data.error === 'string' ? data.error : 'Failed to deploy clan war fixture',
+            };
+        }
+        const serverLobby = data.lobbyState as Record<string, unknown> | undefined;
+        const deployedMatchId = String(data.matchId || serverLobby?.matchId || '');
+        const lifecycle = String(data.lifecycleStatus || serverLobby?.lifecycleStatus || 'forming');
+        const nextPhase: 'forming' | 'joining' | 'active' =
+            lifecycle === 'active' ? 'active' : lifecycle === 'joining' ? 'joining' : 'forming';
+        if (serverLobby) {
+            applyServerLobbyState(serverLobby, nextPhase);
+        }
+        if (deployedMatchId) {
+            setGameState((prev) => ({
+                ...prev,
+                matchId: deployedMatchId,
+                gameMode: (serverLobby?.gameMode as GameState['gameMode']) || 'classic',
+                playerCount: (serverLobby?.matchType as GameState['playerCount']) || prev.playerCount,
+                isStarted: nextPhase !== 'forming',
+            }));
+            connectRoom(deployedMatchId);
+            roomClientRef.current?.sendLobbyRefresh();
+        }
+        return {
+            ok: true,
+            matchId: deployedMatchId,
+            roomCode: typeof data.roomCode === 'string' ? data.roomCode : undefined,
+        };
+    }, [postLobbyApi, applyServerLobbyState, connectRoom]);
+
+    const swapPlayers = useCallback((fromIdx: number, toIdx: number) => {
+        const currentMatchId = lobbyStateRef.current?.matchId;
+        if (!currentMatchId) return;
+        void postLobbyApi('/api/lobby/options', {
+            matchId: currentMatchId,
+            swapFrom: fromIdx,
+            swapTo: toIdx,
+        }).then(({ ok, data }) => {
+            if (ok && data.lobbyState) {
+                applyServerLobbyState(data.lobbyState as Record<string, unknown>, 'forming');
+                roomClientRef.current?.sendLobbyRefresh();
+            }
+        });
+    }, [postLobbyApi, applyServerLobbyState]);
+
+    const kickPlayer = useCallback((slotIdx: number) => {
+        const currentMatchId = lobbyStateRef.current?.matchId;
+        if (!currentMatchId) return;
+        void postLobbyApi('/api/lobby/kick', {
+            matchId: currentMatchId,
+            slotIndex: slotIdx,
+        }).then(({ ok, data }) => {
+            if (ok && data.lobbyState) {
+                applyServerLobbyState(data.lobbyState as Record<string, unknown>, 'forming');
+                roomClientRef.current?.sendLobbyRefresh();
+            }
+        });
+    }, [postLobbyApi, applyServerLobbyState]);
+
+    const sendInvite = useCallback((friendId: string, _friendName?: string, role?: 'teammate' | 'opponent') => {
+        const currentLobby = lobbyStateRef.current;
+        if (!currentLobby?.matchId) return;
+        const targetSlot = role
+            ? currentLobby.slots.find((s) => s.status === 'empty' && s.role === role)
+            : currentLobby.slots.find((s) => s.status === 'empty');
+        void postLobbyApi('/api/lobby/invite', {
+            matchId: currentLobby.matchId,
+            roomCode: currentLobby.roomCode,
+            hostAddress: myAddress,
+            guestAddress: friendId,
+            matchType: currentLobby.matchType,
+            entryFee: currentLobby.entryFee,
+            seatColor: targetSlot?.color,
+            validationToken: expectedValidationTokenRef.current ?? currentLobby.roomSecret ?? null,
+        });
+    }, [postLobbyApi, myAddress]);
 
 
 
@@ -779,136 +1029,25 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
     }, []);
     const { isComputeHost, activePlayers } = useGamePresence(currentRoomCode, myAddress, onPresenceNetEvent);
 
-    // 3. Broadcast Helpers
-    //
-    // NET-06: gated on `isHost` ALONE. The election in useGamePresence is
-    // client-clock ordered (joinedAt), so a compute host has not been proven
-    // the legitimate failover — letting it push room state would hand a
-    // guest the ability to rewrite every other client's board. "Until then"
-    // from the checklist: a compute host still orchestrates AI/AFK locally
-    // (that is what useGameEngine's isAuthority gate is for) but does not
-    // broadcast, and the host-claim handshake is required before it may.
-    const broadcastAction = useCallback(<T extends GameActionType>(type: T, payload?: GameActionPayload<T>, fullState?: GameState) => {
+    // 3. Broadcast Helpers (Ephemeral social/spectator events only — MatchRoom DO owns all rules state)
+    const broadcastAction = useCallback(<T extends GameActionType>(type: T, payload?: GameActionPayload<T>, _fullState?: GameState) => {
         if (!isHost) return;
-        
-        // Only the original P2P Host handles START_GAME logic
-        if (type === 'START_GAME' && isHost) {
-            // Always persist matchId on the host game state. /api/match/start
-            // may fail; without an id every roll/move falls back to 'local'
-            // and never hits move-auth.
-            const startPayload = payload as GameActionPayload<'START_GAME'>;
-            const matchId = String(startPayload.matchId || gameStateRef.current.matchId || crypto.randomUUID());
-            // TU-4: the room becomes the authority as soon as it answers. The host
-            // also seeds it, because a Durable Object starts with an empty board.
-            connectRoom(matchId, startPayload.initialBoardConfig ? {
-                ...INITIAL_GAME_STATE,
-                matchId,
-                playerCount: startPayload.playerCount || '4P',
-                isStarted: true,
-                status: 'playing' as const,
-                initialBoardConfig: startPayload.initialBoardConfig,
-                powerTileSeed: gameStateRef.current.powerTileSeed,
-                powerTiles: gameStateRef.current.powerTiles || [],
-                playerPowers: gameStateRef.current.playerPowers,
-                lastUpdate: Date.now(),
-            } : undefined);
-
-            setGameState((prev: GameState) => ({
-                ...prev,
-                isStarted: true,
-                matchId,
-                playerCount: startPayload.playerCount || prev.playerCount,
-                initialBoardConfig: startPayload.initialBoardConfig
-            }));
-            // NET-27: counters reset per match so the receipt's net section
-            // describes this match, not the session.
-            resetNetCounters();
-            sendMatchEvent({ type: 'ALL_SEATED' });
-            sendMatchEvent({ type: 'START' });
-
-            setLobbyState((prev: LobbyState | null) => {
-                if (!prev) return prev;
-                const newLobby = { ...prev, status: 'playing' as const };
-                lobbyStateRef.current = newLobby;
-                
-                // ☁️ Update host status and room code in DB
-                if (isHost && myAddress) {
-                    void Promise.resolve(appSessionId || peekAppSession()).then(sessionId => sessionId ? fetch('/api/presence', {
-                        method: 'POST', headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ walletAddress: myAddress, sessionId, status: 'In Match', currentRoomCode })
-                    }) : null);
-                    
-                    // Activity writes are authenticated and deduplicated server-side.
-                    void Promise.resolve(appSessionId || peekAppSession()).then(sessionId => sessionId ? fetch('/api/social/moderation', {
-                        method: 'POST', headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            walletAddress: myAddress, sessionId, action: 'activity',
-                            target: currentRoomCode || roomId, requestId: `match-join:${currentRoomCode || roomId}`,
-                        }),
-                    }) : null).catch(err => console.warn('Activity write failed', err));
-                }
-
-                setTimeout(() => {
-                    broadcastToAll({ type: 'LOBBY_SYNC', lobbyState: newLobby });
-                    relayViaSupabase('lobby-action', { type: 'LOBBY_SYNC', lobbyState: newLobby }, lobbyStateRef);
-                }, 50);
-                return newLobby;
-            });
+        // S5: State-bearing verbs are never broadcast client-side. Keep only
+        // non-authoritative spectator betting banner notifications cleanly scoped.
+        if (type !== 'BET_WINDOW_OPEN' && type !== 'BET_WINDOW_CLOSED') {
+            return;
         }
-
-        // Always include matchId so guests + host share one Edge match.
-        // NET-03: a stateful broadcast from the authority carries the
-        // `match_states` provenance and the seq it was taken at, so guests
-        // apply the FULL state through the seq-gated path instead of replaying
-        // partial MOVE_TOKEN/TURN_SWITCH hints. Lobby-level broadcasts (no
-        // fullState) are unaffected.
-        const payloadRecord = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
-        const actionData = {
-            type,
-            ...payloadRecord,
-            matchId: payloadRecord.matchId || gameStateRef.current.matchId,
-            source: fullState ? 'match_states' : undefined,
-            seq: fullState ? serverSeqRef.current : undefined,
-            stateOverride: fullState ? sanitizeGameStateForWire(fullState) : undefined,
-            gameState: fullState
-                ? sanitizeGameStateForWire(fullState)
-                : type === 'SYNC_STATE'
-                    ? sanitizeGameStateForWire(gameStateRef.current)
-                    : sanitizeGameStateForWire({ ...gameStateRef.current, lastAction: { type, payload } })
-        };
-
-        // For Compute Host, broadcastToAll will only reach the P2P host (if still connected)
-        // relayViaSupabase reaches everyone.
-        broadcastToAll(actionData);
-        relayViaSupabase('game-action', actionData, lobbyStateRef);
-
-        // PW-2/PW-3: power inventory is PER-SEAT private state, so it cannot ride a
-        // shared payload. The host knows every seat's hand; each guest may only see
-        // its own. PeerJS gives us one DataConnection per guest, so send a targeted
-        // hand instead of widening the broadcast (which would leak every opponent's
-        // powers to every viewer — the original PW-2 finding).
-        if (fullState?.playerPowers) {
-            for (const [peerId, conn] of connectionsRef.current) {
-                const slot = lobbyStateRef.current?.slots?.find(s => s.peerId === peerId);
-                const color = slot?.color;
-                if (!color) continue;
-                const hand = fullState.playerPowers[color];
-                if (!hand) continue;
-                try {
-                    conn.send({ type: 'POWER_HAND', color, hand, matchId: actionData.matchId });
-                } catch {
-                    // Peer closed mid-send — the next ENGINE_STATE retries.
-                }
-            }
-        }
-    }, [isHost, broadcastToAll, relayViaSupabase, setGameState, setLobbyState, lobbyStateRef, gameStateRef, myAddress, currentRoomCode, connectRoom]);
-
-    const broadcastLobbyAction = useCallback((type: LobbyActionType, payload: Record<string, unknown> = {}) => {
-        if (!isHost) return;
-        const actionData = { type, lobbyState: lobbyStateRef.current, ...payload };
-        broadcastToAll(actionData);
-        relayViaSupabase('lobby-action', actionData, lobbyStateRef);
-    }, [isHost, broadcastToAll, relayViaSupabase, lobbyStateRef]);
+        const payloadRecord = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+        relayViaSupabase(
+            'game-action',
+            {
+                type,
+                ...payloadRecord,
+                matchId: payloadRecord.matchId || gameStateRef.current.matchId,
+            },
+            lobbyStateRef,
+        );
+    }, [isHost, relayViaSupabase, gameStateRef]);
 
     const lastSocialAtRef = useRef<Record<string, number>>({});
     /**
@@ -942,11 +1081,10 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
                 return true;
             }
 
-            broadcastToAll({ type, ...stamped });
             relayViaSupabase('game-action', { type, ...stamped }, lobbyStateRef);
             return true;
         },
-        [myAddress, broadcastToAll, relayViaSupabase, lobbyStateRef],
+        [myAddress, relayViaSupabase],
     );
 
     // 4. Betting Window Controller (extracted)
@@ -956,39 +1094,7 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
         broadcastAction,
     });
 
-    // 6. Game Engine Action Processor
-    /** NET-04: watch one intent's ACK; resend the identical intentId on a lapse. */
-    const MAX_INTENT_RETRIES = 2;
-    const INTENT_ACK_TIMEOUT_MS = 2500;
-    const intentQueueRef = useRef<GameIntent[]>([]);
-    intentQueueRef.current = intentQueue;
-    const unsentIntentRef = useRef<GameIntent | null>(null);
-    const pendingIntentAcks = useRef<Map<string, number>>(new Map());
-    const intentAckTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
-    /**
-     * NET-15: every retry-ladder timeout id lands here. Retries were fire-and-forget,
-     * so leaving a room (or the ladder's own room changing under it) left a pending
-     * timer that fired against a torn-down board and re-seated a guest into a room
-     * we had already left. `scheduleRetry` registers; `clearRetryLadders` aborts.
-     */
-    const retryLadderTimers = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
-    const scheduleRetry = useCallback((fn: () => void, delayMs: number) => {
-        const id = setTimeout(() => {
-            retryLadderTimers.current.delete(id);
-            fn();
-        }, delayMs);
-        retryLadderTimers.current.add(id);
-        return id;
-    }, []);
-    const clearRetryLadders = useCallback(() => {
-        retryLadderTimers.current.forEach(id => clearTimeout(id));
-        retryLadderTimers.current.clear();
-    }, []);
-
-    // NET-08: the dedup stores are keyed by an id space that belongs to a
-    // room, not a session. Joining a new room with a resident store drops
-    // every action as a "duplicate" of the previous room's, so the stores and
-    // the pending-intent watches reset whenever the room code changes.
+    // 6. Ephemeral Social Action Processor (all rules/lobby state goes through MatchRoom DO)
     const roomKeyRef = useRef<string | null>(null);
     useEffect(() => {
         const room = currentRoomCode || lobbyState?.roomCode || null;
@@ -996,94 +1102,26 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
         roomKeyRef.current = room;
         if (room === null) return;
         processedActionIds.current.clear();
-        processedIntentIds.current.clear();
-        intentAckTimers.current.forEach(t => clearTimeout(t));
-        intentAckTimers.current.clear();
-        clearRetryLadders();
-        pendingIntentAcks.current.clear();
-        unsentIntentRef.current = null;
         setIntentQueue([]);
-    }, [currentRoomCode, lobbyState?.roomCode, clearRetryLadders]);
-    const resendIntent = useRef<(action: GameIntent) => void>(() => {});
-    const scheduleIntentAckWatch = useCallback((intentId: string) => {
-        if (intentAckTimers.current.has(intentId)) return;
-        const timer = setTimeout(() => {
-            intentAckTimers.current.delete(intentId);
-            const tries = (pendingIntentAcks.current.get(intentId) ?? 0) + 1;
-            if (tries > MAX_INTENT_RETRIES) {
-                pendingIntentAcks.current.delete(intentId);
-                return;
-            }
-            pendingIntentAcks.current.set(intentId, tries);
-            const fresh = unsentIntentRef.current?.intentId === intentId ? unsentIntentRef.current : null;
-            if (fresh) resendIntent.current(fresh);
-            // Watch again — a second lapse fails the same way, then gives up.
-            const next = setTimeout(() => {
-                intentAckTimers.current.delete(intentId);
-                pendingIntentAcks.current.delete(intentId);
-            }, INTENT_ACK_TIMEOUT_MS);
-            intentAckTimers.current.set(intentId, next);
-        }, INTENT_ACK_TIMEOUT_MS);
-        intentAckTimers.current.set(intentId, timer);
-    }, []);
-
-    /** NET-04: ACK tells the guest its intent reached the authority. */
-    const sendIntentAck = useCallback((intentId: string | undefined, status: 'accepted' | 'stale' = 'accepted') => {
-        if (!intentId) return;
-        const ack = { type: 'GAME_INTENT_ACK', payload: { intentId, status } };
-        connectionsRef.current.forEach(conn => { if (conn.open) conn.send(ack); });
-        if (isLobbyConnected) {
-            relayViaSupabase('game-action', ack, lobbyStateRef);
-        }
-    }, [isLobbyConnected, relayViaSupabase]);
+    }, [currentRoomCode, lobbyState?.roomCode]);
 
     /**
-     * TU-1 (round 2): every inbound action now carries the TRANSPORT it arrived on.
-     *
-     * The Supabase Realtime topic `game-room-<roomCode>` is a public broadcast
-     * channel: anyone who learns the room code can subscribe AND publish, and
-     * `seq` is a number the publisher chooses — so a seq gate authenticates
-     * ordering, not origin. A `sender` string is a payload field, so comparing
-     * it to the host's public wallet address proves nothing.
-     *
-     * The one property the relay cannot forge is which socket the bytes came
-     * from. State-bearing verbs are therefore only honoured on the PeerJS
-     * transport, whose data connections are point-to-point to a peer id the
-     * room owns. The relay keeps the traffic it is actually good for: intents
-     * (which the host re-validates), lobby formation, chat, emotes and acks.
-     *
-     * Trade-off, deliberate and documented: a guest that cannot establish a
-     * PeerJS connection is read-only for match state until the authenticated
-     * `/api/room/:id/ws` transport (already built, see `src/worker.ts`) is
-     * wired to the client. Integrity over availability on a public topic.
+     * S5: The Supabase Realtime topic is strictly for non-authoritative ephemeral
+     * social events (EMOTE / CHAT / REMATCH / PROJECTILE). Every state-bearing
+     * or legacy intent verb is dropped unconditionally regardless of origin.
      */
-    const processGameAction = useCallback((data: Record<string, unknown>, via: 'peer' | 'relay' = 'relay') => {
+    const processGameAction = useCallback((data: Record<string, unknown>) => {
         const type = typeof data.type === 'string' ? data.type : '';
         const actionId = typeof data.actionId === 'string' ? data.actionId : undefined;
-        const stateOverride = data.stateOverride;
         if (actionId && processedActionIds.current.has(actionId)) return;
         if (actionId) processedActionIds.current.add(actionId);
 
-        if (STATE_VERBS.has(type) && via !== 'peer') {
+        if (STATE_VERBS.has(type)) {
             bumpNet('net_schema_drop');
-            track('schema_drop', { via: 'relay', kind: type, reason: 'state_verb_on_public_topic' });
-            console.warn('🛰️ [TU-1] Dropping state verb received on the public relay:', type);
+            track('schema_drop', { via: 'relay', kind: type, reason: 'room_only_authority' });
+            console.warn('🛰️ [S5] Dropping state/legacy verb received on public relay:', type);
             return;
         }
-
-        // Phase 6 hygiene: log the type + id only, never the full payload.
-        // The old line printed `data` verbatim — every action AND its full
-        // payload (seats, wallets, state) into every console, including
-        // production until compiler.removeConsole strips it.
-        console.log('🕹️ Processing action:', type, actionId ?? '(no id)', `via=${via}`);
-
-        // NET-03: only the authority (host or compute host) may drive a
-        // networked match's rules state. Guests' boards follow the seq-gated
-        // `stateOverride` path below, which is the same authority source
-        // move-auth persists.
-        // NET-03, via the same gate (kept as a readable local for the
-        // three verb branches below).
-        const isMatchAuthority = isHost || isComputeHost;
 
         // G5 — preset emote float (lightweight; not a DM)
         if (type === 'EMOTE') {
@@ -1126,510 +1164,10 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
             if (typeof window !== 'undefined') {
                 window.dispatchEvent(new CustomEvent('ludo-projectile', { detail: payload }));
             }
-            return;
         }
+    }, [processedActionIds]);
 
-        // 📬 Guest intent via Supabase (dual-path with PeerJS GAME_ACTION)
-        if (type === 'GAME_INTENT' && isHost) {
-            const action = data.action;
-            if (!isGameIntent(action)) {
-                bumpNet('net_schema_drop');
-                track('schema_drop', { via: 'supabase', kind: 'GAME_INTENT' });
-                return;
-            }
-            // NET-09: identical identity rule on both transports.
-            const intentId = action.intentId || actionId;
-            if (rememberIntent(processedIntentIds.current, intentId) !== 'new') {
-                return;
-            }
-            console.log('📬 [Host] Intent via Supabase:', action?.type);
-            setIntentQueue(q => [...q, action]);
-            sendIntentAck(action.intentId);
-            return;
-        }
-
-        // NET-04: the host ACKed this intent — no retry needed.
-        if (type === 'GAME_INTENT_ACK' && !isHost) {
-            const acked = (data.payload as { intentId?: string } | undefined)?.intentId;
-            if (acked) {
-                pendingIntentAcks.current.delete(acked);
-                const t = intentAckTimers.current.get(acked);
-                if (t) {
-                    clearTimeout(t);
-                    intentAckTimers.current.delete(acked);
-                }
-            }
-            return;
-        }
-
-        // 🏟️ Lobby sync (guest applies host state; host ignores echoes)
-        if (type === 'LOBBY_SYNC' && (data as any).lobbyState && !isHost) {
-            console.log('🏟️ [Guest] Applying lobby sync');
-            const syncedLobby = (data as any).lobbyState;
-            setLobbyState(syncedLobby);
-            setIsLobbyConnected(true);
-            if (syncedLobby.status === 'playing' && typeof syncedLobby.matchId === 'string' && syncedLobby.matchId) {
-                setGameState(prev => ({
-                    ...prev,
-                    isStarted: true,
-                    matchId: syncedLobby.matchId,
-                    playerCount: syncedLobby.matchType || prev.playerCount,
-                }));
-                connectRoom(syncedLobby.matchId);
-            }
-            return;
-        }
-
-        // 🌟 Networked match snapshots are authoritative only when they are
-        // explicitly emitted by move-auth. Peer/host state broadcasts remain
-        // transport hints and must not advance a guest's rules state. The
-        // decision is `shouldApplyGameAction` (lib/netcode/authorityGate.ts)
-        // so `test:netcode` executes it instead of mounting this provider.
-        const gate = shouldApplyGameAction({
-            type,
-            isHost,
-            isComputeHost,
-            source: data.source,
-            hasOverride: stateOverride !== undefined && stateOverride !== null,
-            seq: data.seq,
-            knownSeq: serverSeqRef.current,
-        });
-        if (gate.apply && gate.via === 'snapshot') {
-            applyServerState(stateOverride as GameState, data.seq as number);
-        } else if (stateOverride && !isHost) {
-            console.log('🌟 [P4] Ignoring host override:', gate.via);
-        }
-
-        if (type === 'START_GAME') {
-            // TU-1: Host initiates match locally; host NEVER accepts external START_GAME from the network.
-            if (isHost) {
-                console.warn('⚠️ [Host] Dropping external START_GAME broadcast');
-                return;
-            }
-            // Guest: reject mid-match re-seeding if already playing
-            if (gameStateRef.current.isStarted && gameStateRef.current.status === 'playing') {
-                console.warn('⚠️ [Guest] Dropping mid-match START_GAME re-seed attempt');
-                return;
-            }
-            // Guest: only accept START_GAME originating from the recorded room host
-            const knownHost = (lobbyStateRef.current?.hostId || lobbyStateRef.current?.slots?.[0]?.playerId || '').toLowerCase();
-            const sender = String(data.sender || '').toLowerCase();
-            if (!sender || !knownHost || sender !== knownHost) {
-                console.warn('⚠️ [Guest] Dropping unauthorized START_GAME from non-host:', data.sender);
-                return;
-            }
-
-            setGameState(prev => ({
-                ...prev,
-                isStarted: true,
-                isBotMatch: data.isBotMatch === true,
-                playerCount: data.playerCount === '1v1' || data.playerCount === '2v2' || data.playerCount === '4P' ? data.playerCount : prev.playerCount,
-                initialBoardConfig: data.initialBoardConfig as GameState['initialBoardConfig'],
-                matchId: typeof data.matchId === 'string' ? data.matchId : prev.matchId,
-                lastUpdate: Date.now()
-            }));
-
-            // TU-4: a guest joins the same room transport, so both seats read the
-            // authority stream instead of one of them trusting the host's broadcast.
-            if (!isHost && typeof data.matchId === 'string') {
-                connectRoom(data.matchId);
-            }
-
-            // ☁️ Host: Register live match details + bind host for signed settlement
-            if (isHost) {
-                const matchId = typeof data.matchId === 'string'
-                    ? data.matchId
-                    : gameStateRef.current.matchId;
-                if (matchId) {
-                    void Promise.resolve(appSessionId || peekAppSession()).then(sessionId => sessionId ? fetch('/api/live-matches/window', {
-                        method: 'POST', headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ matchId, hostAddress: myAddress, sessionId, status: 'register' })
-                    }) : null);
-                }
-            }
-        } else if (type === 'ROLL_DICE') {
-            // TU-1: Authorities generate rolls or consume server state; never accept external ROLL_DICE broadcasts
-            if (isMatchAuthority) {
-                console.warn('⚠️ [Host] Dropping external ROLL_DICE broadcast from:', data.sender);
-                return;
-            }
-            // Guests only apply if sent by the known host/authority
-            const knownHost = (lobbyStateRef.current?.hostId || lobbyStateRef.current?.slots?.[0]?.playerId || '').toLowerCase();
-            const sender = String(data.sender || '').toLowerCase();
-            if (!sender || !knownHost || sender !== knownHost) {
-                return;
-            }
-            setGameState((prev: GameState) => ({
-                ...prev,
-                diceValue: typeof data.value === 'number' ? data.value : prev.diceValue,
-                isRolling: data.isRolling === true,
-                gamePhase: data.gamePhase === 'moving' || data.gamePhase === 'landing' || data.gamePhase === 'rolling' ? data.gamePhase : prev.gamePhase,
-                lastAction: { type: 'ROLL_DICE', payload: data }
-            }));
-        } else if (type === 'MOVE_TOKEN') {
-            // TU-1: Host is the move authority and executes moves via intents; never accept external MOVE_TOKEN
-            if (isMatchAuthority) {
-                console.warn('⚠️ [Host] Dropping external MOVE_TOKEN broadcast from:', data.sender);
-                return;
-            }
-            // Guests only accept move broadcasts originating from the host/authority
-            const knownHost = (lobbyStateRef.current?.hostId || lobbyStateRef.current?.slots?.[0]?.playerId || '').toLowerCase();
-            const sender = String(data.sender || '').toLowerCase();
-            if (!sender || !knownHost || sender !== knownHost) {
-                return;
-            }
-
-            const payload = (data.payload && typeof data.payload === 'object' ? data.payload : data) as Record<string, unknown>;
-            const color = payload.color as PlayerColor;
-            const tokenIndex = Number(payload.tokenIndex);
-            const targetPosition = Number(payload.targetPosition);
-
-            // TU-1: Verify that targetPosition matches calculateNextPosition math (no arbitrary coordinate overrides)
-            const currentPos = gameStateRef.current.positions?.[color]?.[tokenIndex];
-            const diceValue = gameStateRef.current.diceValue || Number(payload.diceValue || 0);
-            const colorCorner = gameStateRef.current.initialBoardConfig?.colorCorner;
-            if (Number.isFinite(currentPos) && diceValue > 0 && colorCorner) {
-                const expectedPos = calculateNextPosition(currentPos, diceValue, color, colorCorner);
-                if (expectedPos !== targetPosition) {
-                    console.warn('⚠️ [TU-1] Illegal MOVE_TOKEN position leap rejected:', { currentPos, diceValue, targetPosition, expectedPos });
-                    return;
-                }
-            }
-
-            setGameState(prev => {
-                const newPos = { ...prev.positions };
-                newPos[color as PlayerColor] = [...newPos[color as PlayerColor]];
-                newPos[color as PlayerColor][tokenIndex] = targetPosition;
-                return { ...prev, positions: newPos, lastUpdate: Date.now(), lastAction: { type: 'MOVE_TOKEN', payload } };
-            });
-        } else if (type === 'POWER_HAND') {
-            // PW-3: the host sends each guest ONLY that guest's own hand, over that
-            // guest's own DataConnection. Accept a hand only for a colour this client
-            // actually owns — otherwise a mis-addressed message would let a seat
-            // overwrite someone else's inventory on its own board.
-            const color = data.color as PlayerColor;
-            const hand = data.hand;
-            if (!color || !Array.isArray(hand)) return;
-            const myColor = lobbyStateRef.current?.slots?.find(
-                s => s.playerId?.toLowerCase() === myAddress?.toLowerCase(),
-            )?.color;
-            if (myColor && color !== myColor) return;
-            setGameState(prev => ({
-                ...prev,
-                playerPowers: { ...prev.playerPowers, [color]: hand as GameState['playerPowers'][PlayerColor] },
-                lastUpdate: Date.now(),
-            }));
-        } else if (type === 'TURN_SWITCH') {
-            // TU-1: Authority generates turn switches; never accept external broadcasts
-            if (isMatchAuthority) {
-                console.warn('⚠️ [Host] Dropping external TURN_SWITCH broadcast from:', data.sender);
-                return;
-            }
-            const knownHost = (lobbyStateRef.current?.hostId || lobbyStateRef.current?.slots?.[0]?.playerId || '').toLowerCase();
-            const sender = String(data.sender || '').toLowerCase();
-            if (!sender || !knownHost || sender !== knownHost) {
-                return;
-            }
-
-            const nextPlayer = (data.nextPlayer || data.currentPlayer) as PlayerColor;
-            setGameState((prev: GameState) => ({
-                ...prev,
-                currentPlayer: nextPlayer,
-                activeShields: clearShieldsOnTurnChange(prev.activeShields, prev.currentPlayer, nextPlayer),
-                diceValue: null,
-                isRolling: false,
-                gamePhase: 'rolling',
-                lastUpdate: Date.now(),
-                lastAction: { type: 'TURN_SWITCH', payload: data }
-            }));
-        }
-    }, [processedActionIds, processedIntentIds, setGameState, setLobbyState, setIsLobbyConnected, isHost, isComputeHost, myAddress, currentRoomCode, roomId, applyServerState, connectRoom]);
-
-    // 🔄 Sync Profile to peers when local profile updates
-    useEffect(() => {
-        if (!isLobbyConnected || !myAddress || !myProfile) return;
-        
-        const payload = {
-            type: 'SYNC_PROFILE',
-            address: myAddress,
-            username: myProfile.username,
-            avatar_url: myProfile.avatar_url,
-            validationToken
-        };
-
-        connections.forEach(conn => {
-            if (conn.open) {
-                console.log('📤 [TeamUp] Broadcasting updated profile to:', conn.peer);
-                conn.send(payload);
-            }
-        });
-    }, [myProfile, myAddress, connections, isLobbyConnected, validationToken]);
-
-    const handleGuestData = useCallback((data: any, conn: DataConnection) => {
-        if (data.type === 'LOBBY_SYNC' && data.lobbyState && !isHost) {
-            setLobbyState(data.lobbyState);
-        } else if (data.type === 'START_GAME') {
-            // TU-1: PeerJS is the only transport allowed to carry state verbs.
-            processGameAction(data, 'peer');
-        } else if (data.type === 'GAME_ACTION') {
-            if (isHost) {
-                // NET-09: run the SAME parser on this transport. The PeerJS
-                // path used to trust `data.action` verbatim, so a malformed
-                // intent (or one naming a dice face) reached the host's
-                // handler unchallenged — exactly what the Supabase path
-                // rejects before the host ever sees it.
-                if (!isGameIntent(data.action)) {
-                    bumpNet('net_schema_drop');
-                    track('schema_drop', { via: 'peerjs', kind: 'GAME_ACTION' });
-                    return;
-                }
-                // The id is intentId when present, else the actionId — the two
-                // transports must agree on identity for dedup to hold.
-                const intentId = data.action.intentId || (data.actionId as string | undefined);
-                const verdict = rememberIntent(processedIntentIds.current, intentId);
-                if (verdict !== 'new') return;
-                console.log('📬 [Host] Received Intent (PeerJS):', data.action);
-                setIntentQueue(q => [...q, data.action]);
-                sendIntentAck(data.action.intentId);
-            }
-        }
-    }, [processGameAction, isHost, setLobbyState]);
-
-    /**
-     * SEC-12: declare which door this lobby admits.
-     *
-     *   'matchmaking'  the queue paired the guests, so the credential is the
-     *                  queue's validation_token and friendship is NOT required —
-     *                  quick match legitimately pairs strangers.
-     *   'invite'       the server mints a room secret; a guest needs that secret
-     *                  AND to be an accepted friend of the host.
-     *   'open'         casual open-join by room code, session only.
-     *
-     * Defaults to 'matchmaking' when a queue token is present and 'open'
-     * otherwise, which is exactly the behaviour before this change.
-     */
-    const declareLobbyPolicy = useCallback(async (
-        code: string,
-        policy: 'matchmaking' | 'invite' | 'open',
-        validationToken?: string,
-    ) => {
-        if (!myAddress) return;
-        const sessionId = await ensureAppSession({ context: 'teamup' });
-        if (!sessionId) return;
-        // MM-14: this row is not just a door — during `forming` it is the ONLY
-        // record that lets the host prove it is the host. Policy verification
-        // falls back to `lobby_join_policies.host_address`, so until this lands
-        // the host's own REST poll 403s on every request and the guest is never
-        // seated. Measured live: the row took 5.06s to appear while the guest's
-        // join landed at 3.18s, so every poll in that window failed.
-        //
-        // So retry, and say so loudly. A single dropped POST used to be silent.
-        for (let attempt = 1; attempt <= 3; attempt++) {
-            try {
-                const res = await fetch('/api/lobby/policy', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        roomCode: code,
-                        joinPolicy: policy,
-                        validationToken,
-                        walletAddress: myAddress,
-                        sessionId,
-                    }),
-                });
-                if (res.ok) {
-                    const data = await res.json().catch(() => ({}));
-                    // For an invite room the server mints the secret; adopt it so
-                    // `inviteLinkFor` can put `?s=` on the link it shares.
-                    if (data?.roomSecret) setRoomSecret(String(data.roomSecret));
-                    return;
-                }
-                console.warn(`📡 [Lobby] door declaration attempt ${attempt}/3 failed: HTTP ${res.status}`);
-            } catch (err) {
-                console.warn(`📡 [Lobby] door declaration attempt ${attempt}/3 threw:`, err);
-            }
-            if (attempt < 3) await new Promise(r => setTimeout(r, 400));
-        }
-        console.error('❌ [Lobby] could not declare the door — the REST join fallback is degraded (relay still works)');
-    }, [myAddress, ensureAppSession]);
-
-    const hostGame = useCallback((
-        forcedRoomId?: string,
-        expectedValidationToken?: string,
-        joinPolicy?: 'matchmaking' | 'invite' | 'open',
-    ) => {
-        destroyPeer();
-        setIsHost(true);
-        fsmRef.current.reset();
-        sendMatchEvent({ type: 'OPEN_LOBBY' });
-        // Invite lobbies are open-join by room code (casual UX).
-        // Only matchmaking passes a validation token to lock the room.
-        if (expectedValidationToken) {
-            expectedValidationTokenRef.current = expectedValidationToken.trim().toLowerCase();
-            setRoomSecret(expectedValidationToken.trim().toLowerCase());
-        } else {
-            expectedValidationTokenRef.current = null;
-            setRoomSecret(null);
-        }
-        const code = forcedRoomId || Math.random().toString(36).substring(2, 8).toUpperCase();
-        const door = joinPolicy || (expectedValidationToken ? 'matchmaking' : 'open');
-        void declareLobbyPolicy(code, door, expectedValidationToken);
-        setRoomId(code);
-        setCurrentRoomCode(code);
-        setRelayRoom(code);
-        setIsLobbyConnected(false);
-
-        void (async () => {
-            const peer = await createPeerInstance(code);
-            peerRef.current = peer as unknown as Peer;
-
-            peer.on('open', (id: unknown) => {
-                console.log('📡 [Host] Peer opened with ID:', id);
-                setIsLobbyConnected(true);
-            });
-
-            peer.on('disconnected', () => {
-                console.warn('📡 [Host] Peer disconnected — reconnecting');
-                if (!peer.destroyed) {
-                    try { peer.reconnect(); } catch (e) { console.error(e); }
-                }
-            });
-
-            peer.on('error', (err: unknown) => {
-                const e = err as { type?: string; message?: string };
-                console.error('📡 [Host] Peer error:', e?.type, e?.message);
-                setIsLobbyConnected(false);
-            });
-
-            peer.on('connection', (conn: unknown) => {
-                const c = conn as {
-                    on: (ev: string, cb: (d?: unknown) => void) => void;
-                    send: (d: unknown) => void;
-                    peer: string;
-                    close: () => void;
-                };
-                c.on('open', () => {
-                    setConnections(prev => {
-                        const next = new Map(prev);
-                        next.set(c.peer, c as unknown as DataConnection);
-                        connectionsRef.current = next;
-                        return next;
-                    });
-                    c.send({ type: 'SYNC_STATE', gameState: sanitizeGameStateForWire(gameStateRef.current) });
-                    if (lobbyStateRef.current) c.send({ type: 'LOBBY_SYNC', lobbyState: lobbyStateRef.current });
-                });
-                c.on('data', (d) => handleGuestData(d as Parameters<typeof handleGuestData>[0], c as unknown as DataConnection));
-            });
-        })();
-
-        // live_matches requires match_id (PK) — written on START_GAME / Go live,
-        // not at hostGame time when we only have a room code.
-    }, [destroyPeer, setIsHost, myAddress, setRoomId, setCurrentRoomCode, setIsLobbyConnected, peerRef, lobbyStateRef, setConnections, gameStateRef, handleGuestData, setRelayRoom, sendMatchEvent]);
-
-    const joinGame = useCallback((targetRoomId: string, token?: string, desiredSeat?: number) => {
-        destroyPeer();
-        setIsHost(false);
-        fsmRef.current.reset();
-        sendMatchEvent({ type: 'OPEN_LOBBY' });
-        setValidationToken(token);
-        setCurrentRoomCode(targetRoomId);
-        // Sync ref immediately so relay hits the right channel this tick.
-        setRelayRoom(targetRoomId);
-        desiredSeatRef.current = Number.isInteger(desiredSeat) ? desiredSeat : undefined;
-
-        if (myAddress) {
-            setIsLobbyConnected(true);
-        }
-
-        void (async () => {
-            const peer = await createPeerInstance();
-            peerRef.current = peer as unknown as Peer;
-
-            const connect = (att: number) => {
-                const conn = peer.connect(targetRoomId, { reliable: true });
-                conn.on('open', () => {
-                    setConnections(new Map([[conn.peer, conn as unknown as DataConnection]]));
-                    setIsLobbyConnected(true);
-                    if (myAddress) conn.send({
-                        type: 'SYNC_PROFILE',
-                        address: myAddress,
-                        username: myProfile?.username,
-                        avatar_url: myProfile?.avatar_url,
-                        validationToken: token,
-                        desiredSeat: desiredSeatRef.current ?? undefined,
-                        coins: typeof myProfile?.coins === 'number' ? myProfile.coins : undefined,
-                    });
-                    desiredSeatRef.current = undefined;
-                });
-                conn.on('data', (d: unknown) => handleGuestData(d as Parameters<typeof handleGuestData>[0], conn as unknown as DataConnection));
-                conn.on('close', () => {
-                    console.warn('🚪 [Guest] Connection closed by host');
-                    // NET-07: stamp the disconnect so a later abandon
-                    // classification has a real grace clock.
-                    recordDisconnect(myAddress);
-                    clearRetryLadders();
-                    setIsLobbyConnected(false);
-                });
-                conn.on('error', () => {
-                    if (att < 5) scheduleRetry(() => connect(att + 1), 1500 * att);
-                });
-            };
-
-            peer.on('open', () => connect(1));
-            peer.on('error', (err: unknown) => {
-                const e = err as { type?: string; message?: string };
-                console.error('🚪 [Guest] Peer error:', e?.type, e?.message);
-            });
-            peer.on('disconnected', () => {
-                if (!peer.destroyed) {
-                    try { peer.reconnect(); } catch { /* ignore */ }
-                }
-            });
-        })();
-    }, [destroyPeer, setIsHost, setValidationToken, setCurrentRoomCode, peerRef, myAddress, myProfile, setConnections, setIsLobbyConnected, handleGuestData, relayViaSupabase, lobbyStateRef, setRelayRoom, sendMatchEvent]);
-
-    // Seats self in slot 0 and publishes immediately so the guest sees a
-    // forming lobby even before P2P connects. Bypasses broadcastLobbyAction's
-    // isHost gate (setIsHost may not have flushed yet) by sending directly.
-    const initQuickLobby = useCallback((roomCode: string, matchType: '1v1' | '2v2' | '4P', gameMode: 'classic' | 'power' | 'quick' = 'power', entryFee: number = 0) => {
-        const slots = createLobbySlots(matchType);
-        slots[0] = {
-            ...slots[0],
-            status: 'joined',
-            playerId: myAddress?.toLowerCase(),
-            playerName: myProfile?.username ?? undefined,
-            playerAvatar: myProfile?.avatar_url ?? undefined,
-            peerId: roomCode,
-            playerCoins: typeof myProfile?.coins === 'number' ? myProfile.coins : null,
-        };
-        const lobby: LobbyState = {
-            roomCode,
-            hostId: myAddress?.toLowerCase() || '',
-            matchType,
-            gameMode,
-            entryFee,
-            slots,
-            status: 'forming',
-            createdAt: Date.now(),
-        };
-        setLobbyState(lobby);
-        lobbyStateRef.current = lobby;
-        const payload = { type: 'LOBBY_SYNC', lobbyState: lobby };
-        broadcastToAll(payload);
-        relayViaSupabase('lobby-action', payload, lobbyStateRef);
-    }, [myAddress, myProfile, setLobbyState, lobbyStateRef, broadcastToAll, relayViaSupabase]);
-
-    // One-call room hosting for manual lobbies (Team Up panel, invites):
-    // generates a code, spins up PeerJS hosting, AND creates lobby state.
-    // Returns the room code synchronously so invite links work immediately.
-    const hostQuickLobby = useCallback((matchType: '1v1' | '2v2' | '4P', gameMode: 'classic' | 'power' | 'quick' = 'power', entryFee: number = 0) => {
-        const code = generateRoomCode();
-        hostGame(code);
-        initQuickLobby(code, matchType, gameMode, entryFee);
-        return code;
-    }, [hostGame, initQuickLobby]);
-
-    /** Public-pool fill: matchmaking already paired guests — do not require room secret. */
+    /** Public-pool fill helper (cleared when joining via matchmaking queue). */
     const allowOpenJoins = useCallback(() => {
         expectedValidationTokenRef.current = null;
         setRoomSecret(null);
@@ -1637,30 +1175,38 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
 
     /**
      * Host-only: step the lobby entry fee DOWN to the next preset (or Free).
-     * Never raises. Guests see a short overlay via LOBBY_SYNC fee drop.
+     * Never raises. Updates flow from `/api/lobby/options` + MatchRoom lobby_refresh.
      */
     const lowerEntryFee = useCallback(() => {
         if (!isHost) return;
         const cur = lobbyStateRef.current;
-        if (!cur) return;
+        if (!cur?.matchId) return;
         const presets = [10_000_000, 1_000_000, 500_000, 100_000, 10_000, 1_000, 500, 0];
         const next = presets.find(p => p < cur.entryFee);
         if (next === undefined || next >= cur.entryFee) return;
-        const lobby = { ...cur, entryFee: next };
-        setLobbyState(lobby);
-        lobbyStateRef.current = lobby;
-        broadcastLobbyAction('LOBBY_SYNC', { lobbyState: lobby });
-    }, [isHost, setLobbyState, lobbyStateRef, broadcastLobbyAction]);
+        void postLobbyApi('/api/lobby/options', {
+            matchId: cur.matchId,
+            entryFee: next,
+        }).then(({ ok, data }) => {
+            if (ok && data.lobbyState) {
+                applyServerLobbyState(data.lobbyState as Record<string, unknown>, 'forming');
+                roomClientRef.current?.sendLobbyRefresh();
+            }
+        });
+    }, [isHost, postLobbyApi, applyServerLobbyState]);
 
     const leaveGame = useCallback(() => {
+        const leavingLobby = lobbyStateRef.current;
+        if (leavingLobby?.matchId && (roomPhase === 'forming' || leavingLobby.lifecycleStatus === 'forming')) {
+            void postLobbyApi('/api/lobby/leave', { matchId: leavingLobby.matchId }, true).catch(() => {});
+        }
         clearActiveOnlineMatch();
-        destroyPeer();
         // TU-4: drop the room socket so a stale authority cannot outlive the match.
         teardownRoom();
+        setRoomPhase(null);
         setIsHost(false);
         setIsLobbyConnected(false);
         setRoomId('');
-        setConnections(new Map());
         // REA-22: force a fresh identity on reset. INITIAL_GAME_STATE is a
         // shared module object — spreading it reuses nested arrays by
         // reference, so a previous match's positions could leak into the next
@@ -1682,16 +1228,7 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
         setServerSeq(0);
         setHasAuthoritativeSnapshot(false);
         hasAuthoritativeSnapshotRef.current = false;
-        // NET-08: clear all three dedup stores here and on room change, or a
-        // second match in one session inherits the previous match's id space
-        // and drops every action as a "duplicate".
         processedActionIds.current.clear();
-        processedIntentIds.current.clear();
-        intentAckTimers.current.forEach(t => clearTimeout(t));
-        intentAckTimers.current.clear();
-        clearRetryLadders();
-        pendingIntentAcks.current.clear();
-        unsentIntentRef.current = null;
         setIntentQueue([]);
 
         if (myAddress) {
@@ -1700,9 +1237,18 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
                 body: JSON.stringify({ walletAddress: myAddress, sessionId, status: 'Online' })
             }) : null);
         }
-    }, [destroyPeer, teardownRoom, setIsHost, setIsLobbyConnected, setRoomId, setConnections, setGameState, setLobbyState, setParticipants, myAddress, clearRetryLadders]);
+    }, [teardownRoom, setIsHost, setIsLobbyConnected, setRoomId, setGameState, setLobbyState, setParticipants, myAddress, roomPhase, postLobbyApi, processedActionIds]);
 
-    const acceptInvite = useCallback(() => { if (pendingInvite) { joinGame(pendingInvite.roomCode); setPendingInvite(null); } }, [pendingInvite, joinGame, setPendingInvite]);
+    const acceptInvite = useCallback(() => {
+        if (!pendingInvite) return;
+        const inv = pendingInvite as InvitePayload & { matchId?: string; validationToken?: string };
+        void joinLobbyRoom({
+            matchId: inv.matchId,
+            roomCode: inv.roomCode,
+            secret: inv.validationToken,
+        });
+        setPendingInvite(null);
+    }, [pendingInvite, joinLobbyRoom, setPendingInvite]);
     const rejectInvite = useCallback(() => setPendingInvite(null), [setPendingInvite]);
     const updateGameState = useCallback((s: Partial<GameState>) => setGameState(p => ({ ...p, ...s, lastUpdate: Date.now() })), [setGameState]);
     
@@ -1753,56 +1299,39 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
     }, []);
 
     /**
-     * Guest → host intent. Dual-path: PeerJS when open, always also via
-     * Supabase broadcast so NAT/firewall drops on PeerJS don't mute the guest.
-     * Both paths share `intentId` so the host applies each intent once.
+     * S5: All online gameplay intents go directly to MatchRoom DO via sendRoomIntent.
+     * Legacy PeerJS / Supabase GAME_INTENT fallback has been removed.
      */
     const sendIntent = useCallback(<T extends GameIntentType>(type: T, payload: GameIntentPayloads[T]) => {
-        if (!isLobbyConnected || isHost || isComputeHost) return;
-        const intentId = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-        const action = createGameIntent(type, payload, myAddress, intentId);
-        // NET-04: a guest that never sees an ACK retries the SAME intentId
-        // (bounded), so a dropped PeerJS send is recovered instead of leaving
-        // the guest believing it acted. The host's `rememberIntent` dedups it.
-        pendingIntentAcks.current.set(intentId, 0);
-        unsentIntentRef.current = action;
-        scheduleIntentAckWatch(intentId);
+        if (roomClientRef.current) {
+            void roomClientRef.current.sendIntent(type, payload);
+            return;
+        }
+        track('net_degraded', { reason: 'sendIntent_without_room_socket', kind: type });
+    }, []);
 
-        const send = (intent: GameIntent) => {
-            const conn = Array.from(connections.values())[0];
-            if (conn && conn.open) {
-                conn.send({ type: 'GAME_ACTION', action: intent });
-            }
-            // Cloud path — primary when PeerJS is blocked
-            relayViaSupabase('game-action', { type: 'GAME_INTENT', action: intent }, lobbyStateRef);
-        };
-        resendIntent.current = send;
-        send(action);
-    }, [isLobbyConnected, isHost, isComputeHost, connections, myAddress, relayViaSupabase, lobbyStateRef, declareLobbyPolicy]);
-
-    // NET-04: dropping the head is the only safe clear. Clearing the whole
-    // queue on a path that declined to act (bad payload, no committed face)
-    // silently discarded intents the guest would otherwise retry.
     const clearIntent = useCallback(() => setIntentQueue(q => q.slice(1)), []);
 
 
     const value = useMemo(() => ({
-        roomId, connection: connections.values().next().value || null, connections, isLobbyConnected, isHost, isComputeHost, activePlayers, gameState, lobbyState,
-        pendingInvite, hostGame, joinGame, initQuickLobby, hostQuickLobby, sendIntent, broadcastAction, broadcastSocial, broadcastLobbyAction,
+        roomId, isLobbyConnected, isHost, isComputeHost, activePlayers, gameState, lobbyState,
+        pendingInvite, sendIntent, broadcastAction, broadcastSocial,
         swapPlayers, kickPlayer, sendInvite, acceptInvite, rejectInvite, myAddress, updateGameState,
-        participants, intentQueue, lastIntent: intentQueue[0] ?? null, clearIntent, sendIntentAck, leaveGame, validationToken,
+        participants, intentQueue, lastIntent: intentQueue[0] ?? null, clearIntent, leaveGame, validationToken,
         recordDisconnect, clearDisconnect, classifyAndRecordAbandon, abandonGraceFor,
         roomSecret, allowOpenJoins, lowerEntryFee, serverSeq, serverSeqRef, applyServerState, matchConnectionStatus, hasAuthoritativeSnapshot,
         matchPhase, matchFsmIllegal, roomAuthority, roomStatus, roomError, retryRoom, roomInstance, sendRoomIntent, connectRoom, getRoomServerNow,
-        activeBetWindow, startBettingWindow, roomResyncCount
+        activeBetWindow, startBettingWindow, roomResyncCount, roomPhase,
+        createLobbyRoom, joinLobbyRoom, startLobbyMatch, toggleLobbyReady, deployClanWarFixture
     }), [
-        roomId, connections, isLobbyConnected, isHost, isComputeHost, activePlayers, gameState, lobbyState, pendingInvite, hostGame, joinGame, initQuickLobby, hostQuickLobby,
-        sendIntent, broadcastAction, broadcastSocial, broadcastLobbyAction, swapPlayers, kickPlayer, sendInvite, acceptInvite, rejectInvite,
-        myAddress, updateGameState, participants, intentQueue, clearIntent, sendIntentAck, leaveGame, validationToken,
+        roomId, isLobbyConnected, isHost, isComputeHost, activePlayers, gameState, lobbyState, pendingInvite,
+        sendIntent, broadcastAction, broadcastSocial, swapPlayers, kickPlayer, sendInvite, acceptInvite, rejectInvite,
+        myAddress, updateGameState, participants, intentQueue, clearIntent, leaveGame, validationToken,
         recordDisconnect, clearDisconnect, classifyAndRecordAbandon, abandonGraceFor,
         roomSecret, allowOpenJoins, lowerEntryFee, serverSeq, serverSeqRef, applyServerState, matchConnectionStatus, hasAuthoritativeSnapshot, matchPhase, matchFsmIllegal,
         roomAuthority, roomStatus, roomError, retryRoom, roomInstance, sendRoomIntent, connectRoom, getRoomServerNow,
-        activeBetWindow, startBettingWindow, roomResyncCount
+        activeBetWindow, startBettingWindow, roomResyncCount, roomPhase,
+        createLobbyRoom, joinLobbyRoom, startLobbyMatch, toggleLobbyReady, deployClanWarFixture
     ]);
 
     return (

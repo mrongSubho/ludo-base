@@ -6,7 +6,7 @@ import type { PlayerColor, SeatPresenceState } from '@/lib/types';
 interface UseClientPresenceProps {
     enabled: boolean;
     myColor?: PlayerColor;
-    matchAuthorityMode: 'offline' | 'p2p' | 'room';
+    matchAuthorityMode: 'offline' | 'room';
     roomAuthority: boolean;
     sendRoomIntent: (kind: string, payload?: unknown) => Promise<unknown>;
     onLocalPresenceChange?: (color: PlayerColor, presence: SeatPresenceState) => void;

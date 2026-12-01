@@ -7,25 +7,14 @@ import { calculateNextPosition } from '../lib/gameLogic';
 const root = join(import.meta.dirname ?? __dirname, '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
 
-test('TU-1: relay message gate enforces sender authorization and drops host external triggers', () => {
+test('TU-1 / S5: relay message gate unconditionally drops all state-bearing and legacy intent verbs', () => {
     const src = read('hooks/TeamUpContext.tsx');
-    
-    // Host drops external START_GAME broadcast
-    assert.match(src, /if\s*\(isHost\)\s*\{\s*console\.warn\('[^']*Dropping external START_GAME broadcast'\);\s*return;\s*\}/);
-    
-    // Guest drops mid-match START_GAME re-seed
-    assert.match(src, /gameStateRef\.current\.isStarted\s*&&\s*gameStateRef\.current\.status\s*===\s*'playing'/);
-    
-    // Guest drops START_GAME from unknown/omitted sender
-    assert.match(src, /!sender\s*\|\|\s*!knownHost\s*\|\|\s*sender\s*!==\s*knownHost/);
-    
-    // Authority drops external MOVE_TOKEN and ROLL_DICE
-    assert.match(src, /if\s*\(isMatchAuthority\)\s*\{\s*console\.warn\('[^']*Dropping external MOVE_TOKEN broadcast/);
-    assert.match(src, /if\s*\(isMatchAuthority\)\s*\{\s*console\.warn\('[^']*Dropping external ROLL_DICE broadcast/);
-    
-    // MOVE_TOKEN validates calculateNextPosition
-    assert.match(src, /const\s+expectedPos\s*=\s*calculateNextPosition\(currentPos,\s*diceValue,\s*color,\s*colorCorner\)/);
-    assert.match(src, /if\s*\(expectedPos\s*!==\s*targetPosition\)/);
+
+    for (const verb of ['START_GAME', 'ROLL_DICE', 'MOVE_TOKEN', 'TURN_SWITCH', 'ENGINE_STATE', 'POWER_HAND', 'LOBBY_SYNC', 'GAME_ACTION', 'GAME_INTENT']) {
+        assert.match(src, new RegExp(`'${verb}'`), `STATE_VERBS must include ${verb}`);
+    }
+    assert.match(src, /if\s*\(STATE_VERBS\.has\(type\)\)\s*\{[\s\S]*?return;/);
+    assert.doesNotMatch(src, /via\s*!==\s*'peer'/, 'S5 removes PeerJS transport bypass completely');
 });
 
 test('TU-1: calculateNextPosition correctly rejects illegal position leaps', () => {

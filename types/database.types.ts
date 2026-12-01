@@ -605,11 +605,14 @@ export type Database = {
         Row: {
           created_at: string
           entry_fee: number
+          expires_at: string | null
           guest_address: string
           host_address: string
           id: string
+          match_id: string | null
           match_type: string | null
           room_code: string
+          seat_color: string | null
           status: string
           validation_token: string | null
         }
@@ -617,22 +620,28 @@ export type Database = {
         Insert: {
           created_at?: string
           entry_fee?: number
+          expires_at?: string | null
           guest_address: string
           host_address: string
           id?: string
+          match_id?: string | null
           match_type?: string | null
           room_code: string
+          seat_color?: string | null
           status?: string
           validation_token?: string | null
         }
         Update: {
           created_at?: string
           entry_fee?: number
+          expires_at?: string | null
           guest_address?: string
           host_address?: string
           id?: string
+          match_id?: string | null
           match_type?: string | null
           room_code?: string
+          seat_color?: string | null
           status?: string
           validation_token?: string | null
         }
@@ -651,7 +660,54 @@ export type Database = {
             referencedRelation: "players"
             referencedColumns: ["wallet_address"]
           },
+          {
+            foreignKeyName: "game_invites_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
         ]
+      }
+      idempotency_keys: {
+        Row: {
+          actor_wallet: string
+          created_at: string
+          expires_at: string
+          id: string
+          idempotency_key: string
+          request_hash: string | null
+          resource_id: string | null
+          response_body: Json | null
+          response_status: number | null
+          scope: string
+        }
+        ComputedFields: never
+        Insert: {
+          actor_wallet: string
+          created_at?: string
+          expires_at?: string
+          id?: string
+          idempotency_key: string
+          request_hash?: string | null
+          resource_id?: string | null
+          response_body?: Json | null
+          response_status?: number | null
+          scope: string
+        }
+        Update: {
+          actor_wallet?: string
+          created_at?: string
+          expires_at?: string
+          id?: string
+          idempotency_key?: string
+          request_hash?: string | null
+          resource_id?: string | null
+          response_body?: Json | null
+          response_status?: number | null
+          scope?: string
+        }
+        Relationships: []
       }
       live_chat: {
         Row: {
@@ -1018,30 +1074,108 @@ export type Database = {
           },
         ]
       }
+      match_outbox: {
+        Row: {
+          attempts: number
+          available_at: string
+          completed_at: string | null
+          created_at: string
+          dedup_key: string
+          id: string
+          last_error: string | null
+          locked_at: string | null
+          match_id: string | null
+          max_attempts: number
+          operation_type: string
+          payload: NonNullable<Json>
+          status: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          available_at?: string
+          completed_at?: string | null
+          created_at?: string
+          dedup_key: string
+          id?: string
+          last_error?: string | null
+          locked_at?: string | null
+          match_id?: string | null
+          max_attempts?: number
+          operation_type: string
+          payload?: NonNullable<Json>
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          attempts?: number
+          available_at?: string
+          completed_at?: string | null
+          created_at?: string
+          dedup_key?: string
+          id?: string
+          last_error?: string | null
+          locked_at?: string | null
+          match_id?: string | null
+          max_attempts?: number
+          operation_type?: string
+          payload?: NonNullable<Json>
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "match_outbox_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       match_seats: {
         Row: {
           assigned_at: string
           color: string
+          invite_id: string | null
+          joined_at: string | null
+          left_at: string | null
           match_id: string
+          ready: boolean
+          ready_at: string | null
           seat_index: number
           seat_kind: string
+          seat_status: string
           wallet_address: string
         }
         ComputedFields: never
         Insert: {
           assigned_at?: string
           color: string
+          invite_id?: string | null
+          joined_at?: string | null
+          left_at?: string | null
           match_id: string
+          ready?: boolean
+          ready_at?: string | null
           seat_index: number
           seat_kind?: string
+          seat_status?: string
           wallet_address: string
         }
         Update: {
           assigned_at?: string
           color?: string
+          invite_id?: string | null
+          joined_at?: string | null
+          left_at?: string | null
           match_id?: string
+          ready?: boolean
+          ready_at?: string | null
           seat_index?: number
           seat_kind?: string
+          seat_status?: string
           wallet_address?: string
         }
         Relationships: [
@@ -1050,6 +1184,13 @@ export type Database = {
             columns: ["match_id"]
             isOneToOne: false
             referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_seats_invite_id_fkey"
+            columns: ["invite_id"]
+            isOneToOne: false
+            referencedRelation: "game_invites"
             referencedColumns: ["id"]
           },
         ]
@@ -1137,55 +1278,88 @@ export type Database = {
       }
       matches: {
         Row: {
+          abort_reason: string | null
+          aborted_at: string | null
           created_at: string
+          entry_fee: number
+          expires_at: string | null
           finished_at: string | null
           game_mode: string
           game_mode_code: number | null
           host_proven: boolean
           id: string
+          join_deadline_at: string | null
+          join_policy: string
+          lifecycle_status: string
           match_shape: string | null
           metadata: NonNullable<Json>
+          origin: string
           participants: string[]
+          ranked: boolean
           room_code: string | null
           room_owner: string | null
           spectator_count: number
+          started_at: string | null
           streaming_enabled: boolean
           total_bet_volume: number
+          version: number
           winner_address: string | null
         }
         ComputedFields: never
         Insert: {
+          abort_reason?: string | null
+          aborted_at?: string | null
           created_at?: string
+          entry_fee?: number
+          expires_at?: string | null
           finished_at?: string | null
           game_mode?: string
           game_mode_code?: number | null
           host_proven?: boolean
           id?: string
+          join_deadline_at?: string | null
+          join_policy?: string
+          lifecycle_status?: string
           match_shape?: string | null
           metadata?: NonNullable<Json>
+          origin?: string
           participants?: string[]
+          ranked?: boolean
           room_code?: string | null
           room_owner?: string | null
           spectator_count?: number
+          started_at?: string | null
           streaming_enabled?: boolean
           total_bet_volume?: number
+          version?: number
           winner_address?: string | null
         }
         Update: {
+          abort_reason?: string | null
+          aborted_at?: string | null
           created_at?: string
+          entry_fee?: number
+          expires_at?: string | null
           finished_at?: string | null
           game_mode?: string
           game_mode_code?: number | null
           host_proven?: boolean
           id?: string
+          join_deadline_at?: string | null
+          join_policy?: string
+          lifecycle_status?: string
           match_shape?: string | null
           metadata?: NonNullable<Json>
+          origin?: string
           participants?: string[]
+          ranked?: boolean
           room_code?: string | null
           room_owner?: string | null
           spectator_count?: number
+          started_at?: string | null
           streaming_enabled?: boolean
           total_bet_volume?: number
+          version?: number
           winner_address?: string | null
         }
         Relationships: [
@@ -1201,15 +1375,21 @@ export type Database = {
       matchmaking_queue: {
         Row: {
           created_at: string
+          criteria_version: number
           expires_at: string
           game_mode: string
           id: string
+          idempotency_key: string | null
+          join_deadline_at: string | null
           match_id: string | null
           match_type: string
           player_id: string
+          ranked: boolean
           room_code: string | null
           status: string
+          updated_at: string
           validation_token: string | null
+          version: number
           wager: number
           wager_max: number | null
           wager_min: number | null
@@ -1217,30 +1397,42 @@ export type Database = {
         ComputedFields: never
         Insert: {
           created_at?: string
+          criteria_version?: number
           expires_at?: string
           game_mode: string
           id?: string
+          idempotency_key?: string | null
+          join_deadline_at?: string | null
           match_id?: string | null
           match_type: string
           player_id: string
+          ranked?: boolean
           room_code?: string | null
           status?: string
+          updated_at?: string
           validation_token?: string | null
+          version?: number
           wager?: number
           wager_max?: number | null
           wager_min?: number | null
         }
         Update: {
           created_at?: string
+          criteria_version?: number
           expires_at?: string
           game_mode?: string
           id?: string
+          idempotency_key?: string | null
+          join_deadline_at?: string | null
           match_id?: string | null
           match_type?: string
           player_id?: string
+          ranked?: boolean
           room_code?: string | null
           status?: string
+          updated_at?: string
           validation_token?: string | null
+          version?: number
           wager?: number
           wager_max?: number | null
           wager_min?: number | null
@@ -2320,6 +2512,144 @@ export type Database = {
         }
         Returns: Json
       }
+      mm_ack_joining: {
+        Args: {
+          p_match_id: string
+          p_wallet: string
+        }
+        Returns: Json
+      }
+      mm_backfill_bots: {
+        Args: {
+          p_bot_difficulty?: string
+          p_game_mode: string
+          p_idempotency_key?: string
+          p_match_type: string
+          p_party_wallets?: string[]
+          p_player_id: string
+          p_room_code?: string
+        }
+        Returns: Json
+      }
+      mm_cancel_ticket: {
+        Args: {
+          p_idempotency_key?: string
+          p_player_id: string
+          p_ticket_id?: string
+        }
+        Returns: Json
+      }
+      mm_join_hybrid: {
+        Args: {
+          p_game_mode: string
+          p_idempotency_key?: string
+          p_match_type: string
+          p_party_wallets?: string[]
+          p_player_id: string
+          p_ranked?: boolean
+          p_room_code?: string
+          p_slots_needed?: number
+          p_wager?: number
+          p_wager_max?: number
+          p_wager_min?: number
+        }
+        Returns: Json
+      }
+      clan_war_get_or_create_match: {
+        Args: {
+          p_actor: string
+          p_fixture_id: string
+        }
+        Returns: Json
+      }
+      lobby_build_state: {
+        Args: {
+          p_include_secret?: boolean
+          p_match_id: string
+        }
+        Returns: Json
+      }
+      lobby_create: {
+        Args: {
+          p_entry_fee?: number
+          p_game_mode?: string
+          p_host: string
+          p_idempotency_key?: string
+          p_join_policy?: string
+          p_match_shape?: string
+          p_room_code?: string
+        }
+        Returns: Json
+      }
+      lobby_join: {
+        Args: {
+          p_desired_slot?: number
+          p_idempotency_key?: string
+          p_invite_id?: string
+          p_match_id?: string
+          p_player: string
+          p_room_code?: string
+          p_secret?: string
+        }
+        Returns: Json
+      }
+      lobby_kick: {
+        Args: {
+          p_actor: string
+          p_match_id: string
+          p_slot_index: number
+        }
+        Returns: Json
+      }
+      lobby_leave: {
+        Args: {
+          p_idempotency_key?: string
+          p_match_id: string
+          p_player: string
+        }
+        Returns: Json
+      }
+      lobby_set_ready: {
+        Args: {
+          p_actor: string
+          p_match_id: string
+          p_ready: boolean
+        }
+        Returns: Json
+      }
+      lobby_start_match: {
+        Args: {
+          p_actor: string
+          p_idempotency_key?: string
+          p_match_id: string
+        }
+        Returns: Json
+      }
+      lobby_update_options: {
+        Args: {
+          p_actor: string
+          p_entry_fee?: number
+          p_game_mode?: string
+          p_join_policy?: string
+          p_match_id: string
+          p_swap_from?: number
+          p_swap_to?: number
+        }
+        Returns: Json
+      }
+      mm_join_queue: {
+        Args: {
+          p_game_mode: string
+          p_idempotency_key?: string
+          p_match_type: string
+          p_player_id: string
+          p_ranked?: boolean
+          p_wager?: number
+          p_wager_max?: number
+          p_wager_min?: number
+        }
+        Returns: Json
+      }
       join_tournament: {
         Args: { p_player_id: string; p_tournament_id: string }
         Returns: Json
@@ -2339,6 +2669,10 @@ export type Database = {
           p_total: number
           p_wallet: string
         }
+        Returns: Json
+      }
+      reconcile_match_lifecycle: {
+        Args: { p_batch_limit?: number }
         Returns: Json
       }
       settle_match_bets: {

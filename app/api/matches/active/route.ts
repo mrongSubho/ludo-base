@@ -3,6 +3,15 @@ import { requireSessionWallet, serviceDb } from '@/lib/serverAuth';
 import { isSeatInTier1Afk, isSeatPermanentlyLocked, normalizeSeatAfkStats } from '@/lib/afkPolicy';
 import type { ColorCorner, GameState, KickReason, PlayerColor } from '@/lib/types';
 
+export type MatchLifecycleStatus =
+    | 'forming'
+    | 'reserved'
+    | 'joining'
+    | 'active'
+    | 'finished'
+    | 'aborted'
+    | 'expired';
+
 export interface ActiveMatchSummary {
     matchId: string;
     roomCode: string | null;
@@ -10,6 +19,8 @@ export interface ActiveMatchSummary {
     playerCount: '1v1' | '2v2' | '4P';
     seatColor: PlayerColor;
     seatStatus: 'active' | 'tier1_afk' | 'kicked';
+    lifecycleStatus?: MatchLifecycleStatus;
+    joinDeadlineAt?: number | null;
     afkTriggers: number;
     afkDeadlineAt: number | null;
     afkWindowMs: number | null;
@@ -45,7 +56,7 @@ export async function GET(request: Request) {
 
         const { data: seats, error: seatsErr } = await db
             .from('match_seats')
-            .select('match_id, color, assigned_at')
+            .select('match_id, color, assigned_at, seat_status')
             .eq('wallet_address', lowWallet)
             .order('assigned_at', { ascending: false })
             .limit(8);
@@ -54,7 +65,12 @@ export async function GET(request: Request) {
             return NextResponse.json({ error: seatsErr.message }, { status: 500 });
         }
 
-        const seatRows = (seats ?? []) as Array<{ match_id: string; color: PlayerColor; assigned_at: string }>;
+        const seatRows = (seats ?? []) as Array<{
+            match_id: string;
+            color: PlayerColor;
+            assigned_at: string;
+            seat_status?: string;
+        }>;
         if (seatRows.length === 0) {
             return NextResponse.json({ activeMatch: null });
         }
@@ -73,7 +89,7 @@ export async function GET(request: Request) {
                 .in('match_id', candidateIds),
             db
                 .from('matches')
-                .select('id, winner_address, game_mode, match_shape, room_code')
+                .select('id, winner_address, finished_at, game_mode, match_shape, room_code, lifecycle_status, join_deadline_at, expires_at')
                 .in('id', candidateIds),
         ]);
 
@@ -82,8 +98,31 @@ export async function GET(request: Request) {
             stateByMatch.set(r.match_id, r);
         }
 
-        const matchById = new Map<string, { id: string; winner_address?: string | null; game_mode?: string; match_shape?: string; room_code?: string }>();
-        for (const m of (matchRows ?? []) as unknown as Array<{ id: string; winner_address?: string | null; game_mode?: string; match_shape?: string; room_code?: string }>) {
+        const matchById = new Map<
+            string,
+            {
+                id: string;
+                winner_address?: string | null;
+                finished_at?: string | null;
+                game_mode?: string;
+                match_shape?: string;
+                room_code?: string;
+                lifecycle_status?: MatchLifecycleStatus;
+                join_deadline_at?: string | null;
+                expires_at?: string | null;
+            }
+        >();
+        for (const m of (matchRows ?? []) as unknown as Array<{
+            id: string;
+            winner_address?: string | null;
+            finished_at?: string | null;
+            game_mode?: string;
+            match_shape?: string;
+            room_code?: string;
+            lifecycle_status?: MatchLifecycleStatus;
+            join_deadline_at?: string | null;
+            expires_at?: string | null;
+        }>) {
             matchById.set(m.id, m);
         }
 
@@ -95,13 +134,43 @@ export async function GET(request: Request) {
             const stateRow = stateByMatch.get(id);
             const matchRow = matchById.get(id);
             const st = stateRow?.state;
+            const lifecycleStatus = matchRow?.lifecycle_status;
 
-            if (!st) continue;
+            if (matchRow?.winner_address || matchRow?.finished_at) continue;
+            if (lifecycleStatus === 'finished' || lifecycleStatus === 'aborted' || lifecycleStatus === 'expired') continue;
+            if (seat.seat_status === 'left' || seat.seat_status === 'completed' || seat.seat_status === 'expired') continue;
+
+            const isPreStartLifecycle =
+                lifecycleStatus === 'forming' || lifecycleStatus === 'reserved' || lifecycleStatus === 'joining';
+
+            if (!st) {
+                if (!isPreStartLifecycle) continue;
+                const deadlineIso = matchRow?.join_deadline_at || matchRow?.expires_at || null;
+                const deadlineMs = deadlineIso ? Date.parse(deadlineIso) : NaN;
+                if (Number.isFinite(deadlineMs) && deadlineMs <= now) continue;
+
+                const activeMatch: ActiveMatchSummary = {
+                    matchId: id,
+                    roomCode: matchRow?.room_code || null,
+                    gameMode: (matchRow?.game_mode || 'power') as 'classic' | 'power' | 'quick',
+                    playerCount: (matchRow?.match_shape || '4P') as '1v1' | '2v2' | '4P',
+                    seatColor: seat.color,
+                    seatStatus: 'active',
+                    lifecycleStatus,
+                    joinDeadlineAt: Number.isFinite(deadlineMs) ? deadlineMs : null,
+                    afkTriggers: 0,
+                    afkDeadlineAt: null,
+                    afkWindowMs: null,
+                    kickReason: null,
+                    serverNow: now,
+                };
+                return NextResponse.json({ activeMatch });
+            }
+
             if (st.winner || st.abortReason || st.status === 'finished') continue;
-            if (matchRow?.winner_address) continue;
 
             const seatAfk = normalizeSeatAfkStats(st.afkStats?.[seat.color]);
-            const kicked = isSeatPermanentlyLocked(seatAfk);
+            const kicked = isSeatPermanentlyLocked(seatAfk) || seat.seat_status === 'kicked';
             const updatedAtMs = stateRow?.updated_at ? Date.parse(stateRow.updated_at) : 0;
 
             if (kicked) {
@@ -110,6 +179,7 @@ export async function GET(request: Request) {
             }
 
             const tier1 = !kicked && isSeatInTier1Afk(seatAfk);
+            const joinDeadlineMs = matchRow?.join_deadline_at ? Date.parse(matchRow.join_deadline_at) : NaN;
             const activeMatch: ActiveMatchSummary = {
                 matchId: id,
                 roomCode: stateRow?.room_code || matchRow?.room_code || null,
@@ -117,6 +187,8 @@ export async function GET(request: Request) {
                 playerCount: (st.playerCount || matchRow?.match_shape || '4P') as '1v1' | '2v2' | '4P',
                 seatColor: seat.color,
                 seatStatus: kicked ? 'kicked' : tier1 ? 'tier1_afk' : 'active',
+                ...(lifecycleStatus ? { lifecycleStatus } : {}),
+                ...(Number.isFinite(joinDeadlineMs) ? { joinDeadlineAt: joinDeadlineMs } : {}),
                 afkTriggers: Number(seatAfk.afkTriggers ?? seatAfk.totalTriggers ?? 0),
                 afkDeadlineAt: typeof seatAfk.afkDeadlineAt === 'number' ? seatAfk.afkDeadlineAt : null,
                 afkWindowMs: typeof seatAfk.afkWindowMs === 'number' ? seatAfk.afkWindowMs : null,

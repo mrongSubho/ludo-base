@@ -4,6 +4,7 @@ import { requireSession, requireAppSession } from '@/lib/serverAuth';
 import { checkRateLimit, rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import { getWarFixtures, scheduleFixtureTime } from '@/lib/clan/clanWarService';
 import { ClanServiceError } from '@/lib/clan/clanService';
+import { lobbyRpcResponse, notifyRoomLobbySync, runLobbyRpc } from '@/lib/lobby/lobbyServer';
 
 export async function GET(request: Request) {
     try {
@@ -47,6 +48,18 @@ export async function POST(request: Request) {
         if (!fixtureId) {
             return NextResponse.json({ error: 'fixtureId required' }, { status: 400 });
         }
+
+        if (action === 'deploy') {
+            const deployRes = await runLobbyRpc('clan_war_get_or_create_match', {
+                p_actor: authed,
+                p_fixture_id: String(fixtureId),
+            });
+            if (deployRes.ok && deployRes.matchId) {
+                await notifyRoomLobbySync(String(deployRes.matchId));
+            }
+            return lobbyRpcResponse(deployRes);
+        }
+
         if (action !== 'confirm' && !scheduledAt) {
             return NextResponse.json({ error: 'scheduledAt required when proposing a time' }, { status: 400 });
         }

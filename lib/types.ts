@@ -238,18 +238,25 @@ export interface LobbySlot {
     playerId?: string;           // wallet address
     playerName?: string;
     playerAvatar?: string;
-    peerId?: string;             // PeerJS peer ID for this connection
+    peerId?: string;             // PeerJS peer ID for this connection (legacy)
     invitedAt?: number;          // Timestamp for expiration
+    ready?: boolean;             // Server-owned ready flag
     /** Self-reported balance at join — host badges low-balance seats. */
     playerCoins?: number | null;
 }
 
 export interface LobbyState {
+    matchId?: string;            // Server matches.id UUID
     roomCode: string;
     hostId: string;
     matchType: '1v1' | '2v2' | '4P';
     gameMode: 'classic' | 'power' | 'quick';
     entryFee: number;
+    joinPolicy?: 'open' | 'invite' | 'matchmaking' | 'clan_war';
+    origin?: string;
+    lifecycleStatus?: string;
+    joinDeadlineAt?: string | null;
+    roomSecret?: string;
     slots: LobbySlot[];
     status: 'forming' | 'ready' | 'quickmatch' | 'starting' | 'playing';
     createdAt: number;

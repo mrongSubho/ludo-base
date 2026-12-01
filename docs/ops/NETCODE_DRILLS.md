@@ -28,8 +28,8 @@ npm test              # includes chaos + properties + foundation + checklist
 
 Paste results into `docs/ops/UNPARK_DECISION.md` §1.2 when done.
 
-1. **Drop PeerJS 10s** mid-match — expect `reconnecting` badge → `resync_ok` → timers resume only after snapshot.
-2. **Drop Supabase Realtime** — dual-path intents still seat/move via the surviving path.
+1. **Drop MatchRoom WebSocket 10s** mid-match — expect `reconnecting` badge → `resync_ok` → timers resume only after authoritative server snapshot (PeerJS fallback is retired in S5).
+2. **Partition Supabase Realtime** — gameplay continues unaffected over `/api/room/:matchId/ws` (`MatchRoom` DO sole authority); only ephemeral in-match chat/emotes degrade cleanly.
 3. **Kill host / elect compute-host** — `net_authority_switch` increments; a real `HOST_ELECT` crosses the match FSM (phase-gated to `live`/`resyncing`); no illegal transition; no double-apply (`intentId` dedup). **Counters are production-bumped now (NET-21, 2026-10-11)** — the presence election calls the same `bumpNet` names, so a drill's graph and the app's agree.
 4. **Airplane mode 30s** — abandon grace countdown visible (G3); no abandon accepted before `ABANDON_GRACE_MS`; classification meters no intents (NET-22 — `net_intent_ok` stays flat through A6).
 5. **Duplicate join** (same guest twice) — one seat; second `JOIN_REQUEST` is a no-op. *(covered by `npm run drill:live` D5)*

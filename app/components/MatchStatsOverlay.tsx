@@ -3,7 +3,6 @@
 import React, { useMemo, useState, useCallback, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { getSoundEngine } from '@/lib/audio/SoundEngine';
-import type { Hex } from 'viem';
 import {
     LuSwords,
     LuShieldAlert,
@@ -13,8 +12,7 @@ import {
     LuFileText,
 } from 'react-icons/lu';
 import { FiHome } from 'react-icons/fi';
-import { SettlePoolButton } from './SettlePoolButton';
-import { buildPayoutPlan, payoutColorsForWinner, payoutShareLabel, type MatchShape } from '@/lib/payoutPlan';
+import { payoutShareLabel, type MatchShape } from '@/lib/payoutPlan';
 import { BOARD_FINISH_INDEX, TEAM_ID } from '@/lib/constants';
 import { GameState, PlayerColor } from '@/lib/types';
 import { Player } from '@/hooks/useGameEngine';
@@ -140,11 +138,6 @@ export interface MatchStatsOverlayProps {
     claimSecondsLeft?: number;
     claimMmss?: string;
     gasEth?: string | null;
-    /** Host/authority settle (Edge + host → settlePool). */
-    isPoolHost?: boolean;
-    poolAuthority?: `0x${string}` | null;
-    /** Winner wallet for single-winner prize plan (Phase-1 1v1 / FFA). */
-    winnerAddress?: `0x${string}` | null;
     /** NET-27: authority seq for the receipt (null offline). */
     seq?: number | null;
     /** NET-27: live replay log when one exists (currently none in prod). */
@@ -173,9 +166,6 @@ export function MatchStatsOverlay({
     claimSecondsLeft,
     claimMmss,
     gasEth,
-    isPoolHost,
-    poolAuthority,
-    winnerAddress,
     seq,
     replay,
 }: MatchStatsOverlayProps) {
@@ -232,44 +222,6 @@ export function MatchStatsOverlay({
     // Only allow the claim path once the fund is known from the chain.
     const claimReady =
         poolLive && !prizeFundIsEstimate && estClaim > 0 && !!iWon && !claimBusy && secondsLeft === 0;
-
-    const settlePlan = useMemo(() => {
-        if (!showClaimSlot || !isPoolHost) return null;
-        // Refuse to build a plan from an estimated fund: it would be wrong by
-        // construction and can only revert on-chain.
-        if (prizeFundIsEstimate) return null;
-        // ENG-06: a 2v2 engine win is `winner === "Team N"` — map it to both
-        // TEAM_ID-N seats before calling buildPayoutPlan. A lone seat on a 2v2
-        // pool throws there (it would also sweep the slashed host bond), and a
-        // team missing a wallet mapping fails closed here.
-        try {
-            const teamSeats = payoutColorsForWinner(gameState.winner, playerCount);
-            if (shape === '2v2' && teamSeats.length === 2) {
-                const addrs = teamSeats.map(
-                    (seat) => players.find((p) => p.color === seat)?.walletAddress,
-                );
-                if (!addrs[0] || !addrs[1]) return null;
-                return buildPayoutPlan({
-                    shape,
-                    prizeFund: prizeFundWei,
-                    winners: [
-                        { addr: addrs[0] as `0x${string}`, rank: 1, seatIndex: 1 },
-                        { addr: addrs[1] as `0x${string}`, rank: 1, seatIndex: 2 },
-                    ],
-                });
-            }
-            // Phase-1: single funded winner wallet (1v1 / sole winner). Multi-seat
-            // wallets attach per winnerAddress when each seat maps to a wallet.
-            if (!winnerAddress) return null;
-            return buildPayoutPlan({
-                shape,
-                prizeFund: prizeFundWei,
-                winners: [{ addr: winnerAddress as `0x${string}`, rank: 1, seatIndex: 1 }],
-            });
-        } catch {
-            return null;
-        }
-    }, [showClaimSlot, winnerAddress, isPoolHost, shape, prizeFundWei, prizeFundIsEstimate, gameState.winner, players, playerCount]);
 
     const myLevel = myPlayer?.level ?? 1;
     const myLxp = myPlayer?.lxp ?? 0;
@@ -527,31 +479,6 @@ export function MatchStatsOverlay({
                                 );
                             })}
                         </div>
-
-                        {/* Host settle pot — Edge co-sign + host signTypedData + settlePool */}
-                        {showClaimSlot && isPoolHost && poolId && poolAuthority && winnerAddress && (
-                            <div className="match-stats-claim ready" style={{ marginBottom: 8 }}>
-                                <div className="match-stats-claim-head">
-                                    <span className="match-stats-claim-tag">SETTLE</span>
-                                    <span className="match-stats-claim-amount">Host</span>
-                                </div>
-                                <p className="match-stats-claim-note">
-                                    Edge co-sign, sign, then submit MatchPool.settlePool
-                                </p>
-                                <SettlePoolButton
-                                    poolId={poolId as Hex}
-                                    authority={poolAuthority as Hex}
-                                    plan={
-                                        settlePlan ?? [
-                                            {
-                                                addr: winnerAddress as Hex,
-                                                amount: BigInt(Math.floor(estClaim * 1e18)),
-                                            },
-                                        ]
-                                    }
-                                />
-                            </div>
-                        )}
 
                         {/* CHIPS claim slot — compact 1-line status when lost, full claim slot when won */}
                         {showClaimSlot && !iWon && (

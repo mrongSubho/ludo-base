@@ -725,7 +725,7 @@ test('P0-19: SV-01 — useGameActions includes roomAuthority and sendRoomIntent 
   );
   assert.match(
     actions,
-    /isLobbyConnected, roomAuthority, sendIntent, moveToken/,
+    /playerCount, roomAuthority, moveToken/,
     'handleTokenClick must depend on roomAuthority',
   );
 });
@@ -743,7 +743,7 @@ test('P0-20: SV-02, SV-05A, SV-12, SV-16 — room connection status, useAIBrain 
   );
   assert.match(
     timer,
-    /const turnKey = `\$\{localGameState\.currentPlayer\}\|\$\{localGameState\.gamePhase\}\|\$\{localGameState\.diceValue \?\? ''\}\|\$\{localGameState\.turnPhaseKind \?\? ''\}`;/,
+    /const turnKey = `\$\{localGameState\.currentPlayer\}\|\$\{localGameState\.gamePhase\}\|\$\{localGameState\.diceValue \?\? ''\}\|\$\{localGameState\.turnPhaseKind \?\? ''\}(?:\|\$\{activeSeatAfkMode\})?`;/,
     'SV-05A: turnKey must track phase transitions without resetting on unrelated lastUpdate bumps',
   );
   assert.match(
