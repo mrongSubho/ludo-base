@@ -90,6 +90,20 @@ describe('S3 Unified TeamUp & MatchRoomCore forming phase', () => {
 
         const sessionV2 = read('lib/sessionV2.ts');
         assert.match(sessionV2, /'forming',\s*'reserved',\s*'joining',\s*'active'/);
+
+        const fixSql = read('supabase/migrations/202612020005_fix_lobby_create_and_invites.sql');
+        assert.match(fixSql, /CREATE OR REPLACE FUNCTION public\.lobby_create\b/);
+        assert.match(fixSql, /CREATE OR REPLACE FUNCTION public\.clan_war_get_or_create_match\b/);
+        assert.doesNotMatch(
+            fixSql,
+            /INSERT INTO public\.matches\s*\([\s\S]*?validation_token/,
+            'matches has no validation_token column',
+        );
+
+        const invitesRoute = read('app/api/lobby/invites/route.ts');
+        assert.match(invitesRoute, /HOST_ONLINE_FRESHNESS_MS/);
+        assert.match(invitesRoute, /seat_status/);
+        assert.match(invitesRoute, /export async function DELETE\(/);
     });
 
     it('S3 runtime: MatchRoomCore handles forming phase, evicts duplicate sockets, and seeds cleanly on transition to joining', async () => {

@@ -91,7 +91,7 @@ export const RATE_LIMITS: Record<string, LimitRule> = {
     'lobby/ready': { limit: 30, windowMs: 60_000, methods: ['POST'] },
     'lobby/start': { limit: 20, windowMs: 60_000, methods: ['POST'] },
     'lobby/invite': { limit: 20, windowMs: 60_000, methods: ['POST'] },
-    'lobby/invites': { limit: 60, windowMs: 60_000, methods: ['GET'] },
+    'lobby/invites': { limit: 60, windowMs: 60_000, methods: ['GET', 'DELETE'] },
     'marketplace/inventory': { limit: 60, windowMs: 60_000, methods: ['GET'] },
     'chips/settle/relay': { limit: 10, windowMs: 60_000, methods: ['POST'] },
     'matches/active': { limit: 60, windowMs: 60_000, methods: ['GET'] },

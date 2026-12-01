@@ -20,9 +20,35 @@ type InviteRow = {
     game_mode?: string | null;
     entry_fee?: number | null;
     validation_token?: string | null;
+    status?: string | null;
+    expires_at?: string | null;
 };
 
 const INVITE_LIFETIME_S = 15;
+const DISMISSED_STORAGE_KEY = 'ludo:dismissedInvites';
+
+function loadDismissedInvites(): Set<string> {
+    if (typeof window === 'undefined') return new Set();
+    try {
+        const raw = window.sessionStorage.getItem(DISMISSED_STORAGE_KEY);
+        if (!raw) return new Set();
+        const parsed = JSON.parse(raw) as unknown;
+        return Array.isArray(parsed)
+            ? new Set(parsed.filter((v): v is string => typeof v === 'string'))
+            : new Set();
+    } catch {
+        return new Set();
+    }
+}
+
+function saveDismissedInvites(ids: Set<string>): void {
+    if (typeof window === 'undefined') return;
+    try {
+        window.sessionStorage.setItem(DISMISSED_STORAGE_KEY, JSON.stringify(Array.from(ids).slice(-50)));
+    } catch {
+        // Ignore storage quota / privacy mode restrictions
+    }
+}
 
 export const InviteNotification = () => {
     const { address, profile } = useCurrentUser();
@@ -46,10 +72,46 @@ export const InviteNotification = () => {
     const tickTimer = useRef<ReturnType<typeof setInterval> | null>(null);
     const joinWatch = useRef<ReturnType<typeof setInterval> | null>(null);
     const lastInviteIdRef = useRef<string | null>(null);
+    const dismissedIdsRef = useRef<Set<string> | null>(null);
     const joinedCodeRef = useRef<string | null>(null);
     const phaseRef = useRef<'card' | 'joining' | 'error'>(phase);
     useEffect(() => { phaseRef.current = phase; }, [phase]);
     const me = address?.toLowerCase();
+
+    const getDismissedIds = useCallback((): Set<string> => {
+        if (!dismissedIdsRef.current) {
+            dismissedIdsRef.current = loadDismissedInvites();
+        }
+        return dismissedIdsRef.current;
+    }, []);
+
+    const markInviteDismissed = useCallback(async (row: InviteRow | null | undefined) => {
+        if (!row) return;
+        const set = getDismissedIds();
+        if (row.id) {
+            set.add(row.id);
+            saveDismissedInvites(set);
+        }
+        try {
+            const sessionId = await ensureAppSession();
+            if (!sessionId) return;
+            const qs = row.id
+                ? `id=${encodeURIComponent(row.id)}`
+                : row.room_code
+                    ? `roomCode=${encodeURIComponent(row.room_code)}`
+                    : '';
+            if (!qs) return;
+            await fetch(`/api/lobby/invites?${qs}`, {
+                method: 'DELETE',
+                headers: {
+                    Authorization: `Bearer ${sessionId}`,
+                    'x-session-id': sessionId,
+                },
+            });
+        } catch {
+            // Non-fatal: server TTL & presence filtering remain authoritative
+        }
+    }, [ensureAppSession, getDismissedIds]);
 
     const clearLifetimeTimers = useCallback(() => {
         if (hideTimer.current) clearTimeout(hideTimer.current);
@@ -73,7 +135,10 @@ export const InviteNotification = () => {
     }, [clearLifetimeTimers, clearJoinWatch]);
 
     const showToast = useCallback(async (newInvite: InviteRow) => {
-        if (newInvite.id && lastInviteIdRef.current === newInvite.id) return;
+        if (!newInvite.match_id) return;
+        if (newInvite.status && newInvite.status !== 'pending') return;
+        if (newInvite.expires_at && Date.parse(newInvite.expires_at) <= Date.now()) return;
+        if (newInvite.id && (lastInviteIdRef.current === newInvite.id || getDismissedIds().has(newInvite.id))) return;
         // Never clobber an in-flight join loading window.
         if (joinedCodeRef.current || phaseRef.current === 'joining') return;
         lastInviteIdRef.current = newInvite.id || null;
@@ -107,10 +172,11 @@ export const InviteNotification = () => {
             }
         }, 250);
         hideTimer.current = setTimeout(() => {
+            void markInviteDismissed(newInvite);
             setInvite(null);
             setPhase('card');
         }, INVITE_LIFETIME_S * 1000);
-    }, [clearLifetimeTimers, ensureAppSession]);
+    }, [clearLifetimeTimers, getDismissedIds, markInviteDismissed]);
 
     // Poll + best-effort realtime delivery.
     // Cleanup MUST NOT touch lifetime/join timers — those outlive this effect
@@ -223,11 +289,13 @@ export const InviteNotification = () => {
 
     const handleIgnore = () => {
         getSoundEngine().play('invite_reject');
+        void markInviteDismissed(invite);
         dismissAll();
     };
 
     const handleCancelJoin = () => {
         try { leaveGame(); } catch { /* already clean */ }
+        void markInviteDismissed(invite);
         dismissAll();
     };
 

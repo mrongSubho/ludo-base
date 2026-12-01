@@ -45,7 +45,7 @@ export const ROUTE_AUTHORITY_MAP: Record<string, RouteAuthorityEntry> = {
     'lobby/ready':            { methods: ['POST'], scope: 'app', capability: 'lobby.manage', csrf: true, resource: 'self', serviceRole: true },
     'lobby/start':            { methods: ['POST'], scope: 'app', capability: 'lobby.manage', csrf: true, resource: 'host', serviceRole: true },
     'lobby/invite':           { methods: ['POST'], scope: 'app', capability: 'lobby.manage', csrf: true, resource: 'host', serviceRole: true },
-    'lobby/invites':          { methods: ['GET'],  scope: 'app', csrf: false, resource: 'self', serviceRole: true },
+    'lobby/invites':          { methods: ['GET', 'DELETE'], scope: 'app', csrf: true, resource: 'self', serviceRole: true },
     'lobby/policy':           { methods: ['POST'], scope: 'retired', csrf: false, resource: 'none', serviceRole: false },
 
     // ── Chips / settlement ────────────────────────────────────────────────

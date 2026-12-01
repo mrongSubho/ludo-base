@@ -60,7 +60,7 @@ const MATRIX = {
     'lobby/ready':            { methods: ['POST'], auth: 'session', resource: 'self', serviceRole: true },
     'lobby/start':            { methods: ['POST'], auth: 'session', resource: 'host', serviceRole: true },
     'lobby/invite':           { methods: ['POST'], auth: 'session', resource: 'host', serviceRole: true },
-    'lobby/invites':          { methods: ['GET'],          auth: 'session', resource: 'self', serviceRole: true },
+    'lobby/invites':          { methods: ['GET', 'DELETE'], auth: 'session', resource: 'self', serviceRole: true },
     // Retired in S3: policy now lives directly on matches.join_policy via /api/lobby/create & /api/lobby/options.
     'lobby/policy':           { methods: ['POST'], auth: 'retired', resource: 'none', serviceRole: false },
 

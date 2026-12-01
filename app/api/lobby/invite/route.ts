@@ -80,9 +80,15 @@ export async function POST(request: Request) {
                 : null;
         const expiresAt = new Date(Date.now() + 5 * 60_000).toISOString();
 
-        await db
-            .from('players')
-            .upsert({ wallet_address: guestAddress }, { onConflict: 'wallet_address', ignoreDuplicates: true });
+        await Promise.all([
+            db
+                .from('players')
+                .upsert({ wallet_address: guestAddress }, { onConflict: 'wallet_address', ignoreDuplicates: true }),
+            db
+                .from('players')
+                .update({ status: 'Online', last_seen_at: new Date().toISOString() })
+                .eq('wallet_address', wallet),
+        ]);
 
         const { data: inserted, error } = await db
             .from('game_invites')
