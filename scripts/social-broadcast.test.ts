@@ -294,6 +294,9 @@ test('Client social broadcast, CyberStickers normalization, TeamUp Squad Comms &
     assert.match(panelSrc, /hasUnreadChat/, 'TeamUp footer Chat button must track unread messages with a notification dot');
     assert.match(panelSrc, /aria-label="Close squad comms"/, 'TeamUp Squad Comms drawer must include a top-right close icon');
     assert.match(panelSrc, /sizeMode/, 'TeamUp player cards must scale smartly with available lobby space');
+    assert.match(panelSrc, /LuClipboardPaste/, 'TeamUp Join Code view must include a paste icon button');
+    assert.match(panelSrc, /LuCopy/, 'TeamUp room code pill must render a copy icon');
+    assert.doesNotMatch(panelSrc, /Copy code ·/, 'TeamUp room code pill must show code + copy icon without Copy code text');
 
     const boardSrc = readFileSync(join(root, 'app/components/Board.tsx'), 'utf8');
     assert.doesNotMatch(boardSrc, /broadcastAction\(\s*'(?:EMOTE|CHAT|REMATCH)'/);

@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { LuSend } from 'react-icons/lu';
+import { LuClipboardPaste, LuCopy, LuSend, LuSmile } from 'react-icons/lu';
 import { useGameData } from '@/hooks/GameDataContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAppSession } from '@/hooks/useAppSession';
@@ -41,6 +41,39 @@ import {
     type EmoteEvent,
 } from '@/lib/emotes';
 import { clampChatText, parseChatPayload, type ChatEvent } from '@/lib/chat';
+
+const parseJoinCodeInput = (rawInput: string): { code: string; secret?: string } => {
+    const raw = rawInput.trim();
+    if (!raw) return { code: '' };
+    let code = '';
+    let secret: string | undefined;
+    try {
+        if (raw.includes('room=') || raw.includes('?')) {
+            const u = new URL(raw, typeof window !== 'undefined' ? window.location.origin : 'https://ludobase.com');
+            const r = u.searchParams.get('room');
+            const s = u.searchParams.get('s');
+            if (r) code = r.toUpperCase();
+            if (s) secret = s;
+        } else if (raw.includes('=') || raw.includes('&')) {
+            const u = new URLSearchParams(raw.replace(/^\?/, ''));
+            const r = u.get('room');
+            const s = u.get('s');
+            if (r) code = r.toUpperCase();
+            if (s) secret = s;
+        }
+    } catch { /* fall through */ }
+    if (!code) {
+        const cleaned = raw.replace(/[^A-Za-z0-9-]/g, '');
+        const m = cleaned.match(/^([A-Za-z0-9]{4,8})(?:[sS=]*([A-Fa-f0-9-]{16,}))?/);
+        if (m) {
+            code = m[1].toUpperCase();
+            if (m[2]) secret = m[2].toLowerCase();
+        } else {
+            code = cleaned.slice(0, 6).toUpperCase();
+        }
+    }
+    return { code, secret };
+};
 
 interface OnlinePlayer {
     wallet_address: string;
@@ -783,6 +816,8 @@ export const TeamUpMatchPanel = ({
     const [view, setView] = useState<'console' | 'join'>('console');
     const [_roomCode, setRoomCode] = useState('');
     const [joinSecret, setJoinSecret] = useState('');
+    const [pastedCode, setPastedCode] = useState(false);
+    const joinInputRef = useRef<HTMLInputElement | null>(null);
     const [copiedKey, setCopiedKey] = useState<string | null>(null);
     const [ftab, setFtab] = useState<'social' | 'global'>('social');
     const [invitePopup, setInvitePopup] = useState<{ role: 'teammate' | 'opponent'; seat: number } | null>(null);
@@ -1211,10 +1246,22 @@ export const TeamUpMatchPanel = ({
                             </span>
                             {roomCodeValue ? (
                                 <button
+                                    type="button"
                                     onClick={(e) => { e.stopPropagation(); playSelect(); void copyText(roomCodeValue, 'room'); }}
-                                    className="shrink-0 bg-surface-recessed border border-line-soft px-2.5 py-1.5 rounded-xl text-ludo-xs font-extrabold tracking-[0.1em] text-ink-muted uppercase hover:text-ink-strong transition-colors"
+                                    aria-label={copiedKey === 'room' ? 'Copied room code' : `Copy room code ${roomCodeValue}`}
+                                    title="Copy room code"
+                                    className={`shrink-0 inline-flex items-center gap-1.5 bg-surface-recessed border px-2.5 py-1.5 rounded-xl text-ludo-xs font-mono font-extrabold tracking-[0.16em] uppercase transition-all active:scale-95 ${
+                                        copiedKey === 'room'
+                                            ? 'border-positive/55 text-positive'
+                                            : 'border-line-soft text-ink-strong hover:border-accent/45 hover:text-accent'
+                                    }`}
                                 >
-                                    {copiedKey === 'room' ? 'Code copied' : `Copy code · ${roomCodeValue}`}
+                                    <span>{roomCodeValue}</span>
+                                    {copiedKey === 'room' ? (
+                                        <CheckGlyphIcon className="w-3.5 h-3.5 text-positive shrink-0" />
+                                    ) : (
+                                        <LuCopy className="w-3.5 h-3.5 text-ink-muted shrink-0" />
+                                    )}
                                 </button>
                             ) : (
                                 <Button
@@ -1284,81 +1331,143 @@ export const TeamUpMatchPanel = ({
                                     </div>
                                 )}
 
-                                {view === 'join' && (
-                                    <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-5 bg-surface-panel mx-5 mt-3 rounded-2xl border border-line-soft animate-in zoom-in-95 duration-200 overflow-y-auto no-scrollbar">
-                                        <div className="text-center mb-4">
-                                            <h4 className="text-xl font-bold text-ink-strong uppercase tracking-wide mb-1">Join Game</h4>
-                                            <p className="text-ludo-xs font-extrabold text-ink-faint uppercase tracking-[0.2em]">Paste invite or room code</p>
-                                        </div>
-                                        <div className="w-full flex flex-col gap-3">
-                                            <label className="flex flex-col gap-1">
-                                                <input
-                                                    type="text"
-                                                    value={joinSecret}
-                                                    onChange={(e) => setJoinSecret(e.target.value.trim())}
-                                                    placeholder="Paste invite link or Z5VVAR"
-                                                    autoComplete="off"
-                                                    autoCorrect="off"
-                                                    autoCapitalize="none"
-                                                    spellCheck={false}
-                                                    autoFocus
-                                                    className="w-full bg-surface-recessed border-2 border-line-soft rounded-2xl p-4 text-center text-ludo-lg font-mono text-accent placeholder:text-ink-faint focus:border-accent focus-visible:ring-2 focus-visible:ring-accent/40 outline-none transition-all break-all"
-                                                />
-                                                <span className="text-ludo-xs text-ink-faint leading-snug text-center">
-                                                    Type the room code (e.g. U8HJEO). Invite links work too.
-                                                </span>
-                                            </label>
-                                            <div className="flex flex-col gap-2">
-                                                <Button
-                                                    variant="primary"
-                                                    size="lg"
-                                                    fullWidth
-                                                    onClick={() => {
-                                                        const raw = joinSecret.trim();
-                                                        if (!raw) return;
-                                                        let code = '';
-                                                        let secret: string | undefined;
-                                                        try {
-                                                            if (raw.includes('room=') || raw.includes('?')) {
-                                                                const u = new URL(raw, window.location.origin);
-                                                                const r = u.searchParams.get('room');
-                                                                const s = u.searchParams.get('s');
-                                                                if (r) code = r.toUpperCase();
-                                                                if (s) secret = s;
-                                                            } else if (raw.includes('=') || raw.includes('&')) {
-                                                                const u = new URLSearchParams(raw.replace(/^\?/, ''));
-                                                                const r = u.get('room');
-                                                                const s = u.get('s');
-                                                                if (r) code = r.toUpperCase();
-                                                                if (s) secret = s;
-                                                            }
-                                                        } catch { /* fall through */ }
-                                                        if (!code) {
-                                                            const cleaned = raw.replace(/[^A-Za-z0-9-]/g, '');
-                                                            const m = cleaned.match(/^([A-Za-z0-9]{4,8})(?:[sS=]*([A-Fa-f0-9-]{16,}))?/);
-                                                            if (m) {
-                                                                code = m[1].toUpperCase();
-                                                                if (m[2]) secret = m[2].toLowerCase();
-                                                            } else {
-                                                                code = cleaned.slice(0, 6).toUpperCase();
-                                                            }
-                                                        }
-                                                        if (code.length < 3) return;
-                                                        setRoomCode(code);
-                                                        onJoin(code, secret);
-                                                    }}
-                                                    disabled={joinSecret.trim().length < 3}
-                                                    className="uppercase tracking-[0.2em]"
-                                                >
-                                                    Join Game
-                                                </Button>
-                                                <Button variant="ghost" size="sm" onClick={() => { setRoomCode(''); setJoinSecret(''); setView('console'); }} className="uppercase tracking-[0.3em]">
-                                                    Back
-                                                </Button>
+                                {view === 'join' && (() => {
+                                    const parsedJoin = parseJoinCodeInput(joinSecret);
+                                    const canJoin = parsedJoin.code.length >= 3;
+                                    const handlePasteClick = async () => {
+                                        playSelect();
+                                        try {
+                                            const clip = await navigator.clipboard.readText();
+                                            const cleaned = clip.trim();
+                                            if (cleaned) {
+                                                setJoinSecret(cleaned);
+                                                setPastedCode(true);
+                                                window.setTimeout(() => setPastedCode(false), 1600);
+                                            } else {
+                                                toast('Clipboard is empty', 'error');
+                                                joinInputRef.current?.focus();
+                                            }
+                                        } catch {
+                                            toast('Tap the field and paste your code', 'error');
+                                            joinInputRef.current?.focus();
+                                        }
+                                    };
+                                    return (
+                                        <div className="flex-1 min-h-0 flex flex-col justify-center px-5 py-3 animate-in zoom-in-95 duration-200 overflow-y-auto no-scrollbar">
+                                            <div className="w-full rounded-3xl border border-line-soft bg-surface-panel/90 p-5 flex flex-col gap-4 shadow-xl">
+                                                <div className="flex items-center gap-3">
+                                                    <div className="w-10 h-10 rounded-2xl bg-accent-soft border border-accent/35 flex items-center justify-center text-accent shrink-0">
+                                                        <SquadRoomIcon className="w-5 h-5" />
+                                                    </div>
+                                                    <div className="min-w-0">
+                                                        <h4 className="text-ludo-lg font-extrabold text-ink-strong uppercase tracking-[0.12em] leading-tight">
+                                                            Join Room
+                                                        </h4>
+                                                        <p className="text-ludo-xs font-bold text-ink-faint uppercase tracking-[0.16em] mt-0.5">
+                                                            Enter code or paste invite link
+                                                        </p>
+                                                    </div>
+                                                </div>
+
+                                                <div className="flex flex-col gap-2">
+                                                    <div className="flex items-center gap-1.5 rounded-2xl bg-surface-recessed border-2 border-line-soft focus-within:border-accent px-3 py-2 transition-colors">
+                                                        <input
+                                                            ref={joinInputRef}
+                                                            type="text"
+                                                            value={joinSecret}
+                                                            onChange={(e) => setJoinSecret(e.target.value.trim())}
+                                                            onKeyDown={(e) => {
+                                                                if (e.key === 'Enter' && canJoin) {
+                                                                    e.preventDefault();
+                                                                    setRoomCode(parsedJoin.code);
+                                                                    onJoin(parsedJoin.code, parsedJoin.secret);
+                                                                }
+                                                            }}
+                                                            placeholder="e.g. 4OA2J5 or invite URL"
+                                                            autoComplete="off"
+                                                            autoCorrect="off"
+                                                            autoCapitalize="none"
+                                                            spellCheck={false}
+                                                            autoFocus
+                                                            aria-label="Room code or invite link"
+                                                            className="flex-1 min-w-0 bg-transparent py-1.5 text-ludo-base font-mono font-bold text-accent placeholder:text-ink-faint outline-none tracking-[0.08em]"
+                                                        />
+                                                        {joinSecret && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setJoinSecret('');
+                                                                    joinInputRef.current?.focus();
+                                                                }}
+                                                                aria-label="Clear room code"
+                                                                className="w-7 h-7 rounded-xl flex items-center justify-center text-ink-faint hover:text-ink-strong hover:bg-surface-panel transition-colors shrink-0"
+                                                            >
+                                                                <CloseReticleIcon className="w-3.5 h-3.5" />
+                                                            </button>
+                                                        )}
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => void handlePasteClick()}
+                                                            aria-label="Paste room code or invite link"
+                                                            title="Paste from clipboard"
+                                                            className={`h-8 px-2.5 rounded-xl border flex items-center justify-center gap-1.5 text-ludo-xs font-extrabold uppercase tracking-wider transition-all active:scale-95 shrink-0 ${
+                                                                pastedCode
+                                                                    ? 'bg-positive/15 border-positive/45 text-positive'
+                                                                    : 'bg-surface-panel border-line-soft text-ink-muted hover:text-accent hover:border-accent/45'
+                                                            }`}
+                                                        >
+                                                            {pastedCode ? (
+                                                                <CheckGlyphIcon className="w-3.5 h-3.5" />
+                                                            ) : (
+                                                                <LuClipboardPaste className="w-3.5 h-3.5" />
+                                                            )}
+                                                        </button>
+                                                    </div>
+
+                                                    <div className="flex items-center justify-between gap-2 px-1 min-h-[20px]">
+                                                        <span className="text-ludo-xs text-ink-faint leading-snug">
+                                                            6-char room codes and full invite links both work
+                                                        </span>
+                                                        {canJoin && (
+                                                            <span className="shrink-0 px-2 py-0.5 rounded-md bg-accent-soft border border-accent/35 font-mono text-ludo-xs font-extrabold text-accent tracking-[0.14em]">
+                                                                {parsedJoin.code}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                </div>
+
+                                                <div className="flex flex-col gap-2 pt-1">
+                                                    <Button
+                                                        variant="primary"
+                                                        size="lg"
+                                                        fullWidth
+                                                        onClick={() => {
+                                                            if (!canJoin) return;
+                                                            setRoomCode(parsedJoin.code);
+                                                            onJoin(parsedJoin.code, parsedJoin.secret);
+                                                        }}
+                                                        disabled={!canJoin}
+                                                        className="uppercase tracking-[0.2em]"
+                                                    >
+                                                        Join Room
+                                                    </Button>
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        onClick={() => {
+                                                            setRoomCode('');
+                                                            setJoinSecret('');
+                                                            setView('console');
+                                                        }}
+                                                        className="uppercase tracking-[0.26em]"
+                                                    >
+                                                        Back to Lobby
+                                                    </Button>
+                                                </div>
                                             </div>
                                         </div>
-                                    </div>
-                                )}
+                                    );
+                                })()}
                             </>
                         )}
                     </div>
@@ -1500,19 +1609,19 @@ export const TeamUpMatchPanel = ({
                     )}
 
                     {/* Footer: Squad Comms Sheet + Privacy Change Popup + Controls + Emotes/Chat Bar */}
-                    {roomCodeValue && (
+                    {roomCodeValue && view === 'console' && (
                         <div className="w-full mt-1 flex flex-col gap-2 px-5 pb-3.5 pt-2.5 border-t border-line-soft relative z-20 shrink-0">
                             <AnimatePresence>
                                 {commsOpen && view === 'console' && !hunting && (
                                     <motion.div
                                         key="squad-comms-sheet"
-                                        initial={{ opacity: 0, y: 12, scale: 0.98 }}
-                                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                                        exit={{ opacity: 0, y: 8, scale: 0.98 }}
+                                        initial={{ opacity: 0, y: 16 }}
+                                        animate={{ opacity: 1, y: 0 }}
+                                        exit={{ opacity: 0, y: 12 }}
                                         transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
                                         role="dialog"
                                         aria-label="Squad Comms"
-                                        className="squad-comms-sheet absolute bottom-full left-4 right-4 mb-2 z-50 rounded-2xl border border-accent/35 bg-surface-panel/95 backdrop-blur-xl p-3 shadow-2xl flex flex-col gap-2"
+                                        className="squad-comms-sheet absolute bottom-0 inset-x-0 z-50 rounded-t-2xl border-t border-accent/35 bg-surface-panel/98 backdrop-blur-xl px-4 pt-3 pb-3.5 shadow-[0_-14px_34px_rgba(0,0,0,0.45)] flex flex-col gap-2"
                                     >
                                         <div className="chat-sheet-head">
                                             <span className="chat-sheet-dot" />
@@ -1542,7 +1651,7 @@ export const TeamUpMatchPanel = ({
 
                                         <div
                                             ref={commsFeedRef}
-                                            className="squad-comms-feed min-h-[56px] max-h-[144px] overflow-y-auto no-scrollbar flex flex-col gap-1.5 pr-1"
+                                            className="squad-comms-feed min-h-[56px] max-h-[136px] overflow-y-auto no-scrollbar flex flex-col gap-1.5 pr-1"
                                         >
                                             {lobbyChats.length === 0 ? (
                                                 <div className="py-3 flex items-center justify-center text-center text-ludo-xs text-ink-faint font-mono uppercase tracking-wider">
@@ -1777,9 +1886,11 @@ export const TeamUpMatchPanel = ({
                             </Button>
 
                             {view === 'console' && !hunting && (
-                                <div className="flex items-center justify-between gap-2 pt-0.5">
+                                <div className="grid grid-cols-2 gap-2 pt-0.5">
                                     <EmoteTray
                                         myColor={mySlotColor}
+                                        triggerIcon={<LuSmile className="w-3.5 h-3.5 shrink-0" />}
+                                        triggerClassName="w-full"
                                         onEmote={(event) => {
                                             const stamped: EmoteEvent = {
                                                 ...event,
@@ -1800,7 +1911,7 @@ export const TeamUpMatchPanel = ({
                                             }
                                         }}
                                     />
-                                    <div className="relative inline-flex shrink-0">
+                                    <div className="relative w-full">
                                         <button
                                             type="button"
                                             className={`match-foot-pill ${commsOpen ? 'on' : ''}`}
@@ -1812,7 +1923,7 @@ export const TeamUpMatchPanel = ({
                                             aria-label="Chat"
                                             aria-expanded={commsOpen}
                                         >
-                                            <ChatIcon className="w-3.5 h-3.5 mr-1.5" active={commsOpen} />
+                                            <ChatIcon className="w-3.5 h-3.5 shrink-0" active={commsOpen} />
                                             <span>Chat</span>
                                         </button>
                                         {!commsOpen && hasUnreadChat && (

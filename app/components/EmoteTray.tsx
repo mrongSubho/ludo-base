@@ -14,19 +14,33 @@ import {
     type ProjectileId,
 } from '@/lib/emotes';
 
+import type { ReactNode } from 'react';
+
 interface EmoteTrayProps {
     myColor: PlayerColor;
     onEmote: (event: EmoteEvent) => void;
     opponents?: { color: PlayerColor; name: string }[];
     onThrowProjectile?: (projectileId: ProjectileId, toColor: PlayerColor) => void;
     disabled?: boolean;
+    triggerClassName?: string;
+    triggerIcon?: ReactNode;
+    onOpenChange?: (open: boolean) => void;
 }
 
 /**
  * G5 — preset emote tray + floating phrases over seats.
  * No voice. No free-text (keeps moderation trivial).
  */
-export function EmoteTray({ myColor, onEmote, opponents = [], onThrowProjectile, disabled }: EmoteTrayProps) {
+export function EmoteTray({
+    myColor,
+    onEmote,
+    opponents = [],
+    onThrowProjectile,
+    disabled,
+    triggerClassName = '',
+    triggerIcon,
+    onOpenChange,
+}: EmoteTrayProps) {
     const [open, setOpen] = useState(false);
     const [tab, setTab] = useState<'text' | 'throw' | string>('text');
     const [targetColor, setTargetColor] = useState<PlayerColor | null>(null);
@@ -58,16 +72,21 @@ export function EmoteTray({ myColor, onEmote, opponents = [], onThrowProjectile,
     };
 
     return (
-        <div className="emote-tray">
+        <div className={`emote-tray ${triggerClassName ? 'w-full' : ''}`}>
             <button
                 type="button"
-                className={`match-foot-pill ${open ? 'on' : ''}`}
-                onClick={() => setOpen((v) => !v)}
+                className={`match-foot-pill ${open ? 'on' : ''} ${triggerClassName}`.trim()}
+                onClick={() => {
+                    const next = !open;
+                    setOpen(next);
+                    onOpenChange?.(next);
+                }}
                 aria-expanded={open}
                 aria-label="Emotes"
                 disabled={disabled}
             >
-                Emotes
+                {triggerIcon}
+                <span>Emotes</span>
             </button>
             <AnimatePresence>
                 {open && (
@@ -85,7 +104,10 @@ export function EmoteTray({ myColor, onEmote, opponents = [], onThrowProjectile,
                                 type="button"
                                 className="chat-sheet-x"
                                 aria-label="Close emotes"
-                                onClick={() => setOpen(false)}
+                                onClick={() => {
+                                    setOpen(false);
+                                    onOpenChange?.(false);
+                                }}
                             >
                                 ×
                             </button>
