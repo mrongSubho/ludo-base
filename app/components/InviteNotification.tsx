@@ -7,6 +7,12 @@ import { getSoundEngine } from '@/lib/audio/SoundEngine';
 import { useAppSession } from '@/hooks/useAppSession';
 import { HudCornerTicks } from './HudPrimitives';
 import Button from './Button';
+import {
+    finishLatencyTrace,
+    markLatencyStage,
+    recordLatencyObservation,
+    startLatencyTrace,
+} from '@/lib/latencyTrace';
 
 // ─── Theme-agnostic contract ────────────────────────────────────────────────
 // Uses panel-shell-3077 + semantic tokens across retro-futurism and daybreak.
@@ -52,7 +58,7 @@ function saveDismissedInvites(ids: Set<string>): void {
 
 export const InviteNotification = () => {
     const { address, profile } = useCurrentUser();
-    const { joinLobbyRoom, lobbyState, leaveGame } = useTeamUpContext();
+    const { joinLobbyRoom, lobbyState, leaveGame, roomStatus, hasAuthoritativeSnapshot } = useTeamUpContext();
     const { playSelect } = useSoundEffects();
     const { ensureAppSession } = useAppSession();
     const myCoins = typeof profile?.coins === 'number' ? profile.coins : null;
@@ -62,8 +68,14 @@ export const InviteNotification = () => {
     const [invite, setInvite] = useState<InviteRow | null>(null);
     const [hostProfile, setHostProfile] = useState<{ username: string; avatar_url: string } | null>(null);
     const [secsLeft, setSecsLeft] = useState(INVITE_LIFETIME_S);
-    /** 'card' = accept/ignore · 'joining' = loading window · 'error' = join failed */
-    const [phase, setPhase] = useState<'card' | 'joining' | 'error'>('card');
+    /**
+     * Two-stage acceptance feedback:
+     *   'card'            = accept / ignore
+     *   'joining_seat'    = POST /api/lobby/join in flight (reserving seat)
+     *   'connecting_room' = seat joined, waiting for MatchRoom WS snapshot
+     *   'error'           = join failed
+     */
+    const [phase, setPhase] = useState<'card' | 'joining_seat' | 'connecting_room' | 'error'>('card');
     const [joinError, setJoinError] = useState<string | null>(null);
 
     // Lifetime is deadline-based so a stalled interval can't freeze the label.
@@ -71,10 +83,11 @@ export const InviteNotification = () => {
     const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const tickTimer = useRef<ReturnType<typeof setInterval> | null>(null);
     const joinWatch = useRef<ReturnType<typeof setInterval> | null>(null);
+    const acceptTraceRef = useRef<string | null>(null);
     const lastInviteIdRef = useRef<string | null>(null);
     const dismissedIdsRef = useRef<Set<string> | null>(null);
     const joinedCodeRef = useRef<string | null>(null);
-    const phaseRef = useRef<'card' | 'joining' | 'error'>(phase);
+    const phaseRef = useRef<'card' | 'joining_seat' | 'connecting_room' | 'error'>(phase);
     useEffect(() => { phaseRef.current = phase; }, [phase]);
     const me = address?.toLowerCase();
 
@@ -140,7 +153,7 @@ export const InviteNotification = () => {
         if (newInvite.expires_at && Date.parse(newInvite.expires_at) <= Date.now()) return;
         if (newInvite.id && (lastInviteIdRef.current === newInvite.id || getDismissedIds().has(newInvite.id))) return;
         // Never clobber an in-flight join loading window.
-        if (joinedCodeRef.current || phaseRef.current === 'joining') return;
+        if (joinedCodeRef.current || phaseRef.current === 'joining_seat' || phaseRef.current === 'connecting_room') return;
         lastInviteIdRef.current = newInvite.id || null;
 
         const { data: profile } = await supabase
@@ -149,8 +162,7 @@ export const InviteNotification = () => {
             .eq('wallet_address', String(newInvite.host_address).toLowerCase())
             .maybeSingle();
         // Re-check: a join may have started while the profile query was in flight.
-        // Cast breaks TS narrowing inherited from the pre-await check above.
-        if (joinedCodeRef.current || (phaseRef.current as string) === 'joining') return;
+        if (joinedCodeRef.current || (phaseRef.current as string) === 'joining_seat' || (phaseRef.current as string) === 'connecting_room') return;
 
         setHostProfile({
             username: profile?.username || 'Host',
@@ -178,56 +190,104 @@ export const InviteNotification = () => {
         }, INVITE_LIFETIME_S * 1000);
     }, [clearLifetimeTimers, getDismissedIds, markInviteDismissed]);
 
-    // Poll + best-effort realtime delivery.
-    // Cleanup MUST NOT touch lifetime/join timers — those outlive this effect
-    // (playSelect/sfx prefs re-identity used to kill the countdown every render).
+    // Event-first delivery: establish Realtime broadcast subscription BEFORE initial fetch
+    // to close the missed-event gap, and retain polling strictly as a degraded fallback.
     useEffect(() => {
         if (!address) return;
         const lowerAddr = address.toLowerCase();
+        let active = true;
+        let initialFetched = false;
+        let pollTimer: ReturnType<typeof setInterval> | null = null;
+        let subFallbackTimer: ReturnType<typeof setTimeout> | null = null;
 
-        const poll = async () => {
+        const poll = async (signalMeta?: { traceId?: string; sentAt?: number }) => {
+            if (!active) return;
             try {
                 const sessionId = await ensureAppSession();
-                if (!sessionId) return;
+                if (!sessionId || !active) return;
                 const res = await fetch(`/api/lobby/invites?wallet=${encodeURIComponent(lowerAddr)}`, {
                     headers: {
                         Authorization: `Bearer ${sessionId}`,
                         'x-session-id': sessionId,
+                        ...(signalMeta?.traceId ? { 'X-Trace-Id': signalMeta.traceId } : {}),
                     },
                     signal: AbortSignal.timeout(8000),
                 });
-                if (!res.ok) return;
+                if (!res.ok || !active) return;
                 const data = await res.json();
                 const first = data?.invites?.[0];
                 if (first && first.id !== lastInviteIdRef.current) {
                     await showToast(first);
+                    if (typeof signalMeta?.sentAt === 'number') {
+                        recordLatencyObservation('invite_notify', Date.now() - signalMeta.sentAt, {
+                            traceId: signalMeta.traceId,
+                        });
+                    }
                 }
             } catch { /* network / timeout */ }
         };
-        void poll();
-        const iv = setInterval(poll, 4000);
+
+        const runInitialFetchOnce = () => {
+            if (initialFetched || !active) return;
+            initialFetched = true;
+            if (subFallbackTimer) {
+                clearTimeout(subFallbackTimer);
+                subFallbackTimer = null;
+            }
+            void poll();
+        };
+
+        const scheduleFallbackPoll = (intervalMs: number) => {
+            if (pollTimer) clearInterval(pollTimer);
+            pollTimer = setInterval(() => {
+                void poll();
+            }, intervalMs);
+        };
+
+        // Safety timer if Realtime handshake stalls on a poor network
+        subFallbackTimer = setTimeout(() => {
+            runInitialFetchOnce();
+            scheduleFallbackPoll(5000);
+        }, 1500);
 
         const channel = supabase
-            .channel('global-invites')
-            .on(
-                'postgres_changes',
-                {
-                    event: 'INSERT',
-                    schema: 'public',
-                    table: 'game_invites',
-                    filter: `guest_address=eq.${lowerAddr}`
-                },
-                async (payload) => {
-                    await showToast(payload.new as InviteRow);
+            .channel(`invite-inbox-${lowerAddr}`)
+            .on('broadcast', { event: 'invite-signal' }, ({ payload }) => {
+                if (!active || !payload || typeof payload !== 'object') return;
+                const sig = payload as {
+                    type?: 'created' | 'dismissed' | 'expired';
+                    inviteId?: string;
+                    traceId?: string;
+                    sentAt?: number;
+                };
+                if (sig.type === 'dismissed' || sig.type === 'expired') {
+                    if (sig.inviteId && lastInviteIdRef.current === sig.inviteId) {
+                        dismissAll();
+                    }
+                    return;
                 }
-            )
-            .subscribe();
+                if (sig.type === 'created') {
+                    void poll({ traceId: sig.traceId, sentAt: sig.sentAt });
+                }
+            })
+            .subscribe((status) => {
+                if (!active) return;
+                if (status === 'SUBSCRIBED') {
+                    runInitialFetchOnce();
+                    scheduleFallbackPoll(20_000);
+                } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+                    runInitialFetchOnce();
+                    scheduleFallbackPoll(5000);
+                }
+            });
 
         return () => {
-            clearInterval(iv);
-            supabase.removeChannel(channel);
+            active = false;
+            if (pollTimer) clearInterval(pollTimer);
+            if (subFallbackTimer) clearTimeout(subFallbackTimer);
+            void supabase.removeChannel(channel);
         };
-    }, [address, showToast]);
+    }, [address, ensureAppSession, showToast, dismissAll]);
 
     // Unmount: drop every timer.
     useEffect(() => () => {
@@ -235,26 +295,36 @@ export const InviteNotification = () => {
         clearJoinWatch();
     }, [clearLifetimeTimers, clearJoinWatch]);
 
-    // Seated → close loading. GameLobby auto-opens Team Up on the same seat.
+    // Stage 2 completion: room socket connected with authoritative lobby/state snapshot → dismiss
     useEffect(() => {
-        if (phase !== 'joining' || !invite || !me) return;
+        if (phase !== 'connecting_room' || !invite || !me) return;
         const code = invite.room_code?.toUpperCase();
         const seated = !!lobbyState
             && lobbyState.roomCode?.toUpperCase() === code
             && (lobbyState.slots || []).some(s => s.status === 'joined' && s.playerId?.toLowerCase() === me);
-        if (seated) dismissAll();
-    }, [phase, invite, me, lobbyState, dismissAll]);
+        if ((seated && roomStatus === 'connected') || hasAuthoritativeSnapshot) {
+            finishLatencyTrace(acceptTraceRef.current, 'first_snapshot');
+            acceptTraceRef.current = null;
+            dismissAll();
+        }
+    }, [phase, invite, me, lobbyState, roomStatus, hasAuthoritativeSnapshot, dismissAll]);
 
     // Host started the match while we were joining → drop overlay, ride into game.
     useEffect(() => {
-        if (phase !== 'joining' && phase !== 'error') return;
-        if (lobbyState?.status === 'playing') dismissAll();
+        if (phase !== 'joining_seat' && phase !== 'connecting_room' && phase !== 'error') return;
+        if (lobbyState?.status === 'playing') {
+            finishLatencyTrace(acceptTraceRef.current, 'first_snapshot');
+            acceptTraceRef.current = null;
+            dismissAll();
+        }
     }, [phase, lobbyState?.status, dismissAll]);
 
     const startJoin = useCallback((row: InviteRow) => {
         clearLifetimeTimers();
         clearJoinWatch();
-        setPhase('joining');
+        const trace = startLatencyTrace('invite_accept_to_room');
+        acceptTraceRef.current = trace.traceId;
+        setPhase('joining_seat');
         setJoinError(null);
         joinedCodeRef.current = row.room_code;
         void joinLobbyRoom({
@@ -264,12 +334,22 @@ export const InviteNotification = () => {
             inviteId: row.id,
         }).then((res) => {
             if (res.ok) {
-                dismissAll();
+                markLatencyStage(trace.traceId, 'db_commit');
+                setPhase('connecting_room');
                 if (typeof window !== 'undefined') {
                     window.dispatchEvent(new CustomEvent('ludo-open-teamup'));
                 }
+                // Safety fallback: never trap the user on the modal if WS takes >2.5s
+                hideTimer.current = setTimeout(() => {
+                    if (phaseRef.current === 'connecting_room') {
+                        finishLatencyTrace(acceptTraceRef.current, 'first_snapshot');
+                        acceptTraceRef.current = null;
+                        dismissAll();
+                    }
+                }, 2500);
                 return;
             }
+            acceptTraceRef.current = null;
             setPhase('error');
             setJoinError(
                 res.error === 'LOBBY_FULL'
@@ -331,17 +411,19 @@ export const InviteNotification = () => {
                     </div>
                 )}
 
-                {phase === 'joining' ? (
+                {phase === 'joining_seat' || phase === 'connecting_room' ? (
                     <div className="flex flex-col items-center text-center px-6 py-8 gap-3">
                         <div className="w-10 h-10 border-[3px] border-accent/20 border-t-accent rounded-full animate-spin" />
                         <p className="text-ludo-xs font-bold label-chrome uppercase tracking-[0.3em] text-accent">
-                            Joining room
+                            {phase === 'joining_seat' ? 'Joining seat' : 'Seat joined · Connecting room'}
                         </p>
                         <p className="text-2xl font-bold label-chrome text-ink-strong tracking-[0.22em]">
                             {invite.room_code}
                         </p>
                         <p className="text-ludo-sm text-ink-faint font-bold uppercase tracking-wider">
-                            Seating you with {hostName}…
+                            {phase === 'joining_seat'
+                                ? `Reserving your seat with ${hostName}…`
+                                : `Syncing live room with ${hostName}…`}
                         </p>
                         <Button
                             variant="secondary"

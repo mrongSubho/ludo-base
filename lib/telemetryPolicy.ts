@@ -63,6 +63,7 @@ export const ALWAYS_SAMPLE_EVENTS = new Set([
     'match_end',
     'room_reconnect_attempt',
     'room_reconnect_exhausted',
+    'latency_span',
 ]);
 
 /** Deny-list prefixes — beforeSend must never emit these. */

@@ -2,9 +2,9 @@
 
 **Authoritative schema inventory, security model, and migration register for Ludo 3077.**
 
-- **Canonical migration count:** 64 migrations (`supabase/migrations/`)
+- **Canonical migration count:** 65 migrations (`supabase/migrations/`)
 - **Total managed tables:** 73 tables (`72` in `public`, `1` in `realtime`)
-- **Schema verification status:** Clean across static & remote contract gates (`npm run check:schema` — 64 migrations / 96 function defs, `npm run check:rls` — 64 migrations, `npm run check:migrations` — 64 local migrations, all applied remotely); live Postgres constraint tests run with `LUDO_SCHEMA_DB_URL` via `npm run db:migrate:verify`.
+- **Schema verification status:** Clean across static & remote contract gates (`npm run check:schema` — 65 migrations / 101 function defs, `npm run check:rls` — 65 migrations, `npm run check:migrations` — 65 local migrations, all applied remotely); live Postgres constraint tests run with `LUDO_SCHEMA_DB_URL` via `npm run db:migrate:verify`.
 
 ---
 
@@ -279,3 +279,4 @@
 | 62 | `202612020003_unified_lobby_rpcs.sql` | Unified Lobby (S3) | Transactional `'forming'` lobby RPCs (`lobby_*`, `clan_war_get_or_create_match`) & hybrid forming-row promotion |
 | 63 | `202612020004_reconcile_match_lifecycle.sql` | Ops Reconciler (S6) | Partial reconciliation indexes & bounded cron sweeper `reconcile_match_lifecycle(p_batch_limit)` |
 | 64 | `202612020005_fix_lobby_create_and_invites.sql` | Unified Lobby (Fix) | Fixes `lobby_create` & `clan_war_get_or_create_match` removing non-existent `validation_token` on `matches`, sets `room_owner`, and expires stale/orphaned pending invites |
+| 65 | `202612020006_realtime_latency_and_teamup_settings.sql` | Realtime & Lobby Privacy | Adds `live_chat` partial unique index + `live_chat_upsert_room_announce`, `lobby_update_privacy_settings` (`join_policy`, `allowInspect`, `allowBetting`), surfaces flags in `lobby_build_state`, and folds atomic stale-ticket cleanup into `mm_join_queue` & `mm_join_hybrid` |

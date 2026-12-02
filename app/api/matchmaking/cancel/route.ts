@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireAppSession, requireSessionWallet, serviceDb } from '@/lib/serverAuth';
+import { broadcastArenaDirectoryDelta } from '@/lib/realtime/serverBroadcast';
+import { extractTraceId } from '@/lib/latencyTrace';
 
 export async function POST(request: Request) {
     try {
@@ -64,6 +66,11 @@ export async function POST(request: Request) {
                 join_deadline_at: result.join_deadline_at || null,
             });
         }
+
+        void broadcastArenaDirectoryDelta({
+            event: 'queue_changed',
+            traceId: extractTraceId(request),
+        });
 
         return NextResponse.json({
             success: true,

@@ -3,6 +3,8 @@ import { requireAppSession, requireSession } from '@/lib/serverAuth';
 import { checkRateLimitShared } from '@/lib/rateLimitShared';
 import { rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import { lobbyRpcResponse, notifyRoomLobbySync, runLobbyRpc } from '@/lib/lobby/lobbyServer';
+import { broadcastArenaDirectoryDelta } from '@/lib/realtime/serverBroadcast';
+import { extractTraceId } from '@/lib/latencyTrace';
 
 export async function POST(request: Request) {
     try {
@@ -35,6 +37,7 @@ export async function POST(request: Request) {
                 ? body.idempotencyKey.trim()
                 : undefined;
 
+        const traceId = extractTraceId(request, typeof body.traceId === 'string' ? body.traceId : undefined);
         const res = await runLobbyRpc('lobby_leave', {
             p_player: actorWallet,
             p_match_id: matchId,
@@ -42,6 +45,19 @@ export async function POST(request: Request) {
         });
 
         await notifyRoomLobbySync(matchId);
+        if (res.ok) {
+            const lobby = res.lobbyState as { roomCode?: string; lifecycleStatus?: string; slots?: Array<{ status?: string }> } | undefined;
+            const cancelled = res.cancelled === true || res.aborted === true || !lobby || lobby.lifecycleStatus === 'aborted' || lobby.lifecycleStatus === 'expired';
+            void broadcastArenaDirectoryDelta({
+                event: cancelled ? 'room_removed' : 'room_seats_changed',
+                matchId,
+                roomCode: lobby?.roomCode || (typeof res.roomCode === 'string' ? res.roomCode : undefined),
+                lifecycleStatus: cancelled ? 'aborted' : 'forming',
+                seatedCount: lobby?.slots?.filter((s) => s.status === 'joined').length,
+                maxSeats: lobby?.slots?.length,
+                traceId,
+            });
+        }
         return lobbyRpcResponse(res);
     } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to leave lobby';

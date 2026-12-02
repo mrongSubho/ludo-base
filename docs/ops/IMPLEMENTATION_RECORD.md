@@ -838,5 +838,27 @@ Coins are frozen (`202609300001`) and CHIPS became the only money. Rewards had b
   - Removed `'p2p'` from `MatchAuthorityMode` (`lib/netcode/authorityGate.ts`, `useGameActions`, `useGameEngine`), uninstalled `peerjs` & `@types/peerjs`, deleted `hooks/usePeerChat.ts`, `hooks/useCompetitiveConnection.ts`, `hooks/useLobbyManager.ts`, `lib/peerFactory.ts`, `lib/teamup/*`, `PaidPoolJoinButton.tsx`, `SettlePoolButton.tsx`, `TeamUpWrapper.tsx`, retired `/api/chips/lobby-ticket` (`410`), and enforced via repo-wide `scripts/check-no-p2p-formation.mjs` (`npm run check:no-p2p`).
 - **Operational Readiness (S6):**
   - Added bounded `public.reconcile_match_lifecycle(p_batch_limit)` cron (`*/2 * * * *`) in `src/worker.ts` / `src/reconciler.ts` & `wrangler.jsonc`, expanded `RateLimitDO` coverage across `/api/matchmaking/` & `/api/lobby/`, and gated with `scripts/s1`–`scripts/s6` suites.
-  - Applied `202612020001`–`202612020004` remotely (`npm run check:migrations` clean across `63` migrations); `npm test` (`761 pass / 0 fail / 16 skipped`), `test:golden`, `test:engine-diff`, `test:netcode`, `test:protocol`, `test:hooks`, `typecheck`, `lint`, and `next build --webpack` verified green.
+  - Applied `202612020001`–`202612020005` remotely (`npm run check:migrations` clean across `64` migrations); `npm test`, `test:golden`, `test:engine-diff`, `test:netcode`, `test:protocol`, `test:hooks`, `typecheck`, `lint`, and `next build --webpack` verified green.
+
+---
+
+## Part XIII — Realtime Latency, Event-First Invites, Quick Match Fast-Path, Live Chat Upsert, & Near-Realtime Live Arena
+
+- **End-to-End Latency Tracing & Healthy-Network Validation Targets (`lib/latencyTrace.ts`, `lib/telemetry.ts`, `lib/telemetryPolicy.ts`):**
+  - Added correlation IDs (`X-Trace-Id`), `Server-Timing` (`db`, `api`) headers/parsers, p50/p95/p99 percentile aggregation, and `window.__ludoLatencySummary()` across `invite_notify`, `invite_accept_to_room`, `quickmatch_to_board`, `live_chat_announce`, and `live_arena_delta`.
+  - Excluded opponent search wait (`waitOpponentMs`) and wallet approval (`walletSignMs`) from active target checks (`invite_notify < 1s`, `invite_accept_to_room < 2s`, `quickmatch_to_board < 2s`, `live_chat_announce < 1s`, `live_arena_delta < 1s`).
+- **Stateless Server Broadcasts Preserving DB-09 RLS (`lib/realtime/serverBroadcast.ts`):**
+  - Pushes sub-200ms wakeup/delta hints over Supabase `/realtime/v1/api/broadcast` (`invite-inbox-${wallet}`, `matchm-player-${wallet}`, `live-arena-directory`) without relaxing default-deny RLS or leaking `roomSecret` / `validation_token` / session credentials.
+- **Event-First Invites & Two-Stage Acceptance (`app/api/lobby/invite/route.ts`, `app/api/lobby/invites/route.ts`, `app/components/InviteNotification.tsx`):**
+  - Establishes `invite-inbox-${wallet}` broadcast subscription **before** the initial fetch (with 1.5s safety fallback) and demotes polling to a 20s fallback (5s when degraded).
+  - Separates acceptance feedback into `joining_seat` ("Seat Joined") and `connecting_room` ("Connecting Room...") before entering the room.
+- **Quick Match Fast-Path & Snapshot-Gated Board (`supabase/migrations/202612020006_realtime_latency_and_teamup_settings.sql`, `hooks/useMatchmaking.ts`, `hooks/TeamUpContext.tsx`, `app/page.tsx`):**
+  - Folded atomic caller stale-ticket cleanup into `mm_join_queue` and `mm_join_hybrid` (under `pg_advisory_xact_lock`, preserving exact A1 signatures) and removed the blocking pre-join `/api/matchmaking/cancel` round-trip.
+  - Subscribes immediately to `matchm-player-${wallet}` on search start with a `3500ms` fallback poll, moves the D2 `/api/room/:id/ws` preflight to run lazily on reconnect/failure (retaining full Session v2 auth), and gates networked board entry on `hasAuthoritativeSnapshot`.
+- **Single-Write Live Chat Announcement & Optimistic UI (`live_chat_upsert_room_announce`, `app/api/live-chat/route.ts`, `app/components/TeamUpMatchPanel.tsx`, `app/components/ActivityFeed.tsx`):**
+  - Added partial unique index `live_chat_sender_room_uidx` on `(sender_id, room_code) WHERE room_code IS NOT NULL` and transactional `live_chat_upsert_room_announce` RPC, paired with optimistic UI insertion/rollback and deduplication.
+- **Near-Realtime Live Arena Directory & TeamUp Visibility Controls (`lib/arena/directoryDelta.ts`, `lib/arena/directoryService.ts`, `app/components/LiveArenaDirectory.tsx`, `app/components/arena/ArenaRoomCard.tsx`, `app/api/lobby/options/route.ts`, `app/api/live-matches/window/route.ts`, `app/api/spectator-bets/route.ts`):**
+  - Added host toggles in `TeamUpMatchPanel` for **Public** (`join_policy: 'open' | 'invite'`), **Inspect** (`allowInspect`), and **Betting** (`allowBetting`) backed by `lobby_update_privacy_settings` RPC, surfaced in `lobby_build_state`, and enforced server-side (`403 BETTING_DISABLED_BY_HOST`) and in the Live Arena UI.
+  - Upgraded `LiveArenaDirectory` to subscribe-before-fetch on `live-arena-directory` (`directory-delta`), apply instant in-memory patches via `applyArenaDirectoryDelta` with coalesced `300ms` hydration, include open `'forming'` TeamUp rooms, and filter live matches strictly to `lifecycle_status IN ('joining', 'active')`.
+  - Applied `202612020006` remotely (`65` migrations), verified with `scripts/realtime-latency.test.ts` and `npm run build` (`next build --webpack`).
 

@@ -253,6 +253,8 @@ export interface LobbyState {
     gameMode: 'classic' | 'power' | 'quick';
     entryFee: number;
     joinPolicy?: 'open' | 'invite' | 'matchmaking' | 'clan_war';
+    allowInspect?: boolean;
+    allowBetting?: boolean;
     origin?: string;
     lifecycleStatus?: string;
     joinDeadlineAt?: string | null;

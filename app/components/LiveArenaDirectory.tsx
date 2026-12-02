@@ -11,6 +11,9 @@ import { LiveArenaStage, type StageRoom } from "./LiveArenaStage";
 import { ArenaRoomCard } from "./arena/ArenaRoomCard";
 import { MatchInspectionSheet } from "./arena/MatchInspectionSheet";
 import type { ArenaDirectoryResponse, ArenaDirectoryRoom } from "@/lib/arena/types";
+import { applyArenaDirectoryDelta } from "@/lib/arena/directoryDelta";
+import type { ArenaDirectoryDelta } from "@/lib/realtime/serverBroadcast";
+import { recordLatencyObservation } from "@/lib/latencyTrace";
 import { ThinkingOrb } from "./ThinkingOrb";
 import { ArenaBladesIcon } from "./icons";
 
@@ -152,25 +155,91 @@ export const LiveArenaContent = ({
     }, [fetchDirectory]);
 
     useEffect(() => {
-        void fetchDirectory();
+        let initialFetched = false;
+        let subscribed = false;
+        let hydrateTimer: number | null = null;
 
-        const pollId = window.setInterval(() => {
+        const runInitialFetch = () => {
+            if (initialFetched) return;
+            initialFetched = true;
             void fetchDirectory();
-        }, 8000);
+        };
 
-        const channel = supabase
+        const scheduleHydrate = (delayMs = 300) => {
+            if (hydrateTimer !== null) return;
+            hydrateTimer = window.setTimeout(() => {
+                hydrateTimer = null;
+                void fetchDirectory(true);
+            }, delayMs);
+        };
+
+        // Subscribe-before-fetch: attach the server-pushed broadcast delta channel
+        // before running the initial snapshot fetch so no room/seat mutation is missed.
+        const deltaChannel = supabase
+            .channel("live-arena-directory")
+            .on("broadcast", { event: "directory-delta" }, ({ payload }) => {
+                const delta = (payload || {}) as ArenaDirectoryDelta;
+                if (!delta.event) return;
+                setDirectory((prev) => applyArenaDirectoryDelta(prev, delta));
+                if (typeof delta.sentAt === "number") {
+                    recordLatencyObservation(
+                        "live_arena_delta",
+                        Math.max(0, Date.now() - delta.sentAt),
+                        { traceId: delta.traceId },
+                    );
+                }
+                scheduleHydrate(300);
+            })
+            .subscribe((status) => {
+                if (status === "SUBSCRIBED") {
+                    subscribed = true;
+                    runInitialFetch();
+                } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+                    subscribed = false;
+                    runInitialFetch();
+                }
+            });
+
+        const fallbackInitTimer = window.setTimeout(runInitialFetch, 1500);
+
+        const changesChannel = supabase
             .channel("live-arena-unified-directory")
             .on("postgres_changes", { event: "*", schema: "public", table: "live_matches" }, () => {
-                void fetchDirectory();
+                scheduleHydrate(300);
             })
             .on("postgres_changes", { event: "*", schema: "public", table: "live_chat" }, () => {
-                void fetchDirectory();
+                scheduleHydrate(300);
             })
             .subscribe();
 
+        // Demote polling to a low-frequency fallback when Realtime is healthy.
+        const pollId = window.setInterval(() => {
+            if (document.visibilityState === "hidden") return;
+            if (!subscribed) {
+                void fetchDirectory(true);
+            }
+        }, 8000);
+
+        const healthyFallbackPollId = window.setInterval(() => {
+            if (document.visibilityState === "hidden") return;
+            void fetchDirectory(true);
+        }, 20000);
+
+        const onVisibility = () => {
+            if (document.visibilityState === "visible") {
+                void fetchDirectory(true);
+            }
+        };
+        document.addEventListener("visibilitychange", onVisibility);
+
         return () => {
+            window.clearTimeout(fallbackInitTimer);
+            if (hydrateTimer !== null) window.clearTimeout(hydrateTimer);
             window.clearInterval(pollId);
-            void supabase.removeChannel(channel);
+            window.clearInterval(healthyFallbackPollId);
+            document.removeEventListener("visibilitychange", onVisibility);
+            void supabase.removeChannel(deltaChannel);
+            void supabase.removeChannel(changesChannel);
         };
     }, [fetchDirectory]);
 
@@ -190,7 +259,7 @@ export const LiveArenaContent = ({
     }, [rooms, filter]);
 
     const stageMatches: StageRoom[] = useMemo(() => {
-        const liveOnly = rooms.filter((r) => r.kind === "live" && r.roomCode);
+        const liveOnly = rooms.filter((r) => r.kind === "live" && r.roomCode && r.allowInspect !== false);
         if (liveOnly.length > 0) {
             return liveOnly.map((r) => ({
                 match_id: r.matchId || r.id,
@@ -328,7 +397,10 @@ export const LiveArenaContent = ({
                             <ArenaRoomCard
                                 key={room.id}
                                 room={room}
-                                onInspect={(r) => setInspectRoom(r)}
+                                onInspect={(r) => {
+                                    if (r.allowInspect === false) return;
+                                    setInspectRoom(r);
+                                }}
                                 onJoinSeat={handleJoinSeat}
                                 onWatch={handleWatch}
                                 onOpenProfile={onOpenProfile}

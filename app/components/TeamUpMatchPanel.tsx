@@ -7,6 +7,12 @@ import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAppSession } from '@/hooks/useAppSession';
 import { describeSendFailure } from '@/lib/sendErrors';
 import { useTeamUpContext } from '@/hooks/TeamUpContext';
+import {
+    finishLatencyTrace,
+    parseServerTimingHeader,
+    recordServerTiming,
+    startLatencyTrace,
+} from '@/lib/latencyTrace';
 import { LobbyState, LobbySlot } from '@/lib/types';
 import { canStartMatch } from '@/lib/gameLogic';
 import { useSoundEffects } from '../hooks/useSoundEffects';
@@ -366,9 +372,33 @@ export const TeamUpMatchPanel = ({
     const toast = useToast();
     const { playSelect, playClick } = useSoundEffects();
     const { address } = useCurrentUser();
-    const { roomSecret } = useTeamUpContext();
+    const { roomSecret, updateLobbyPrivacy } = useTeamUpContext();
     const { peekAppSession, ensureAppSession } = useAppSession();
-    const canAnnounceRoom = !roomSecret;
+    const isPublicRoom = lobbyState?.joinPolicy === 'open';
+    const allowInspect = lobbyState?.allowInspect !== false;
+    const allowBetting = lobbyState?.allowBetting !== false;
+    const canAnnounceRoom = isPublicRoom || !roomSecret;
+    const [privacyBusy, setPrivacyBusy] = useState<'public' | 'inspect' | 'betting' | null>(null);
+
+    const handleTogglePrivacy = async (field: 'public' | 'inspect' | 'betting') => {
+        if (!isHost || privacyBusy) return;
+        playSelect();
+        setPrivacyBusy(field);
+        try {
+            const ok = await updateLobbyPrivacy(
+                field === 'public'
+                    ? { joinPolicy: isPublicRoom ? 'invite' : 'open' }
+                    : field === 'inspect'
+                      ? { allowInspect: !allowInspect }
+                      : { allowBetting: !allowBetting },
+            );
+            if (!ok) {
+                toast('Could not update room setting', 'error');
+            }
+        } finally {
+            setPrivacyBusy(null);
+        }
+    };
 
     const hostSlot = lobbyState?.slots[0];
     const roomCodeValue = lobbyState?.roomCode || currentRoomId || '';
@@ -434,22 +464,63 @@ export const TeamUpMatchPanel = ({
 
     const postAnnounce = async (content: string, open: boolean) => {
         if (!roomCodeValue || !address) return false;
+        const trace = startLatencyTrace('live_chat_announce');
+        const optimisticId = `opt-${roomCodeValue}-${Date.now()}`;
+        if (typeof window !== 'undefined') {
+            window.dispatchEvent(
+                new CustomEvent('ludo-live-chat-optimistic', {
+                    detail: {
+                        id: optimisticId,
+                        sender_id: address.toLowerCase(),
+                        username: hostSlot?.playerName || `User ${address.slice(0, 6).toUpperCase()}`,
+                        avatar_url: hostSlot?.playerAvatar || null,
+                        content,
+                        country: 'XX',
+                        created_at: new Date().toISOString(),
+                        room_code: roomCodeValue,
+                        room_open: open,
+                    },
+                }),
+            );
+        }
         try {
             const sid = peekAppSession() ?? (await ensureAppSession());
             const res = await fetch('/api/live-chat', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
+                    'X-Trace-Id': trace.traceId,
                     ...(sid ? { Authorization: `Bearer ${sid}`, 'x-session-id': sid } : {}),
                 },
-                body: JSON.stringify({ wallet: address, content, roomCode: roomCodeValue, roomOpen: open, sessionId: sid ?? undefined }),
+                body: JSON.stringify({
+                    wallet: address,
+                    content,
+                    roomCode: roomCodeValue,
+                    roomOpen: open,
+                    sessionId: sid ?? undefined,
+                    traceId: trace.traceId,
+                }),
             });
             if (!res.ok) {
+                if (typeof window !== 'undefined') {
+                    window.dispatchEvent(
+                        new CustomEvent('ludo-live-chat-optimistic-rollback', { detail: { id: optimisticId } }),
+                    );
+                }
                 const { message } = await describeSendFailure(res);
                 console.warn('[room-announce] failed:', message);
+            } else {
+                const timing = parseServerTimingHeader(res.headers.get('Server-Timing'));
+                recordServerTiming(trace.traceId, { db: timing.db, api: timing.api });
+                finishLatencyTrace(trace.traceId, 'db_commit');
             }
             return res.ok;
         } catch {
+            if (typeof window !== 'undefined') {
+                window.dispatchEvent(
+                    new CustomEvent('ludo-live-chat-optimistic-rollback', { detail: { id: optimisticId } }),
+                );
+            }
             console.warn('[room-announce] unreachable — network error');
             return false;
         }
@@ -1077,9 +1148,58 @@ export const TeamUpMatchPanel = ({
                         </div>
                     )}
 
-                    {/* Footer: Announce | Hunt + Start */}
+                    {/* Footer: Room Visibility + Announce | Hunt + Start */}
                     {roomCodeValue && (
                         <div className="w-full mt-1 flex flex-col gap-2 px-5 pb-5 pt-3 border-t border-line-soft relative z-10 shrink-0">
+                            {isHost && !hunting && (
+                                <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Room visibility and spectator settings">
+                                    <button
+                                        type="button"
+                                        onClick={() => void handleTogglePrivacy('public')}
+                                        disabled={privacyBusy !== null}
+                                        title={isPublicRoom ? 'Visible in Live Arena — anyone eligible can join' : 'Invite-only — hidden from Live Arena'}
+                                        aria-pressed={isPublicRoom}
+                                        className={`py-1.5 px-2 rounded-xl border text-[10px] font-extrabold uppercase tracking-[0.14em] transition-all flex items-center justify-center gap-1.5 ${
+                                            isPublicRoom
+                                                ? 'bg-accent/15 border-accent/45 text-accent'
+                                                : 'bg-surface-2/60 border-line-soft text-ink-faint hover:text-ink'
+                                        }`}
+                                    >
+                                        <span className={`w-1.5 h-1.5 rounded-full ${isPublicRoom ? 'bg-accent' : 'bg-ink-faint/50'}`} />
+                                        Public
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => void handleTogglePrivacy('inspect')}
+                                        disabled={privacyBusy !== null}
+                                        title={allowInspect ? 'Spectators can watch this match live' : 'Inspect disabled for spectators'}
+                                        aria-pressed={allowInspect}
+                                        className={`py-1.5 px-2 rounded-xl border text-[10px] font-extrabold uppercase tracking-[0.14em] transition-all flex items-center justify-center gap-1.5 ${
+                                            allowInspect
+                                                ? 'bg-positive/12 border-positive/40 text-positive'
+                                                : 'bg-surface-2/60 border-line-soft text-ink-faint hover:text-ink'
+                                        }`}
+                                    >
+                                        <span className={`w-1.5 h-1.5 rounded-full ${allowInspect ? 'bg-positive' : 'bg-ink-faint/50'}`} />
+                                        Inspect
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => void handleTogglePrivacy('betting')}
+                                        disabled={privacyBusy !== null}
+                                        title={allowBetting ? 'Spectators can place bets on this match' : 'Spectator betting disabled'}
+                                        aria-pressed={allowBetting}
+                                        className={`py-1.5 px-2 rounded-xl border text-[10px] font-extrabold uppercase tracking-[0.14em] transition-all flex items-center justify-center gap-1.5 ${
+                                            allowBetting
+                                                ? 'bg-warn/12 border-warn/40 text-warn'
+                                                : 'bg-surface-2/60 border-line-soft text-ink-faint hover:text-ink'
+                                        }`}
+                                    >
+                                        <span className={`w-1.5 h-1.5 rounded-full ${allowBetting ? 'bg-warn' : 'bg-ink-faint/50'}`} />
+                                        Betting
+                                    </button>
+                                </div>
+                            )}
                             {isHost && !isReady && !hunting && (
                                 <div className="grid grid-cols-2 gap-2">
                                     {(lobbyState?.slots.some(s => s.status === 'empty')) && (

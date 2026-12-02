@@ -113,6 +113,8 @@ export interface ArenaDirectoryRoom {
     maxSeats: number;
     seats: ArenaPlayerSeat[];
     isPrivate: boolean;
+    allowInspect?: boolean;
+    allowBetting?: boolean;
     isDemoAi?: boolean;
     createdAt: string;
     tier: ArenaTierInfo;

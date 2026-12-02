@@ -52,11 +52,32 @@ export interface RawLiveMatchRow {
     created_at: string;
     matches?: {
         game_mode?: string | null;
+        match_shape?: string | null;
+        lifecycle_status?: string | null;
         participants?: string[] | null;
         total_bet_volume?: number | null;
         streaming_enabled?: boolean | null;
         metadata?: Record<string, any> | null;
     } | null;
+}
+
+export interface RawFormingLobbyRow {
+    id: string;
+    room_code: string;
+    game_mode?: string | null;
+    match_shape?: string | null;
+    entry_fee?: number | string | null;
+    join_policy?: string | null;
+    lifecycle_status?: string | null;
+    metadata?: Record<string, any> | null;
+    participants?: string[] | null;
+    created_at: string;
+    match_seats?: Array<{
+        wallet_address?: string | null;
+        seat_index?: number | null;
+        seat_status?: string | null;
+        seat_kind?: string | null;
+    }> | null;
 }
 
 function normalizeGameMode(raw?: string | null): ArenaGameMode {
@@ -112,11 +133,12 @@ export function buildArenaDirectoryResponse(params: {
     queueRows: RawQueueRow[];
     shoutRows: RawRoomShoutRow[];
     liveMatchRows: RawLiveMatchRow[];
+    formingLobbyRows?: RawFormingLobbyRow[];
     playerRows: RawPlayerRow[];
     clanTags: Record<string, string>;
     nowIso?: string;
 }): ArenaDirectoryResponse {
-    const { queueRows, shoutRows, liveMatchRows, playerRows, clanTags } = params;
+    const { queueRows, shoutRows, liveMatchRows, formingLobbyRows = [], playerRows, clanTags } = params;
     const playerMap = new Map<string, RawPlayerRow>();
     for (const p of playerRows) {
         if (p?.wallet_address) {
@@ -126,6 +148,13 @@ export function buildArenaDirectoryResponse(params: {
 
     const rooms: ArenaDirectoryRoom[] = [];
     const seenRoomCodes = new Set<string>();
+    const shoutTextByCode = new Map<string, string>();
+    for (const s of shoutRows) {
+        const c = s.room_code?.trim().toUpperCase();
+        if (c && s.content && !shoutTextByCode.has(c)) {
+            shoutTextByCode.set(c, s.content.trim());
+        }
+    }
 
     // 1. Live Matchmaking Queues -> grouped into joinable room cards
     const queueGroups = new Map<string, RawQueueRow[]>();
@@ -182,6 +211,66 @@ export function buildArenaDirectoryResponse(params: {
                 group.length > 1
                     ? `${group.length} searching in pool`
                     : 'Waiting for challenger',
+        });
+    }
+
+    // 1b. Open Public TeamUp Forming Rooms (authoritative matches + match_seats)
+    for (const lobby of formingLobbyRows) {
+        const code = lobby.room_code?.trim().toUpperCase();
+        if (!code || seenRoomCodes.has(code)) continue;
+        if (lobby.lifecycle_status && lobby.lifecycle_status !== 'forming') continue;
+        if (lobby.join_policy && lobby.join_policy !== 'open') continue;
+        seenRoomCodes.add(code);
+
+        const meta = (lobby.metadata || {}) as Record<string, any>;
+        const gameMode = normalizeGameMode(lobby.game_mode);
+        const matchShape = normalizeMatchShape(lobby.match_shape || meta.matchType);
+        const maxSeats = maxSeatsForShape(matchShape);
+        const wager = Math.max(0, Number(lobby.entry_fee ?? meta.entryFee ?? 0));
+        const hostWallet = String(meta.hostWallet || lobby.participants?.[0] || '').toLowerCase();
+        const allowInspect = meta.allowInspect !== false;
+        const allowBetting = meta.allowBetting !== false;
+
+        const activeSeats = (lobby.match_seats || [])
+            .filter((s) => s.wallet_address && (!s.seat_status || ['joined', 'joining', 'active', 'reserved'].includes(s.seat_status)))
+            .sort((a, b) => Number(a.seat_index ?? 0) - Number(b.seat_index ?? 0));
+
+        const seatWallets = activeSeats.length > 0
+            ? activeSeats.map((s) => ({ wallet: String(s.wallet_address), idx: Number(s.seat_index ?? 0) }))
+            : (lobby.participants || []).map((w, idx) => ({ wallet: w, idx }));
+
+        const seats: ArenaPlayerSeat[] = seatWallets.slice(0, maxSeats).map((s) =>
+            hydrateSeat(
+                s.wallet,
+                s.idx,
+                hostWallet ? s.wallet.toLowerCase() === hostWallet : s.idx === 0,
+                playerMap,
+                clanTags,
+            ),
+        );
+
+        const openSlots = Math.max(0, maxSeats - seats.length);
+        rooms.push({
+            id: `forming:${lobby.id}`,
+            kind: 'open',
+            joinMode: 'party',
+            roomCode: code,
+            matchId: lobby.id,
+            gameMode,
+            matchShape,
+            wager,
+            totalBetVolume: 0,
+            betWindowStatus: 'closed',
+            spectatorCount: 0,
+            streamingEnabled: true,
+            maxSeats,
+            seats,
+            isPrivate: false,
+            allowInspect,
+            allowBetting,
+            createdAt: lobby.created_at,
+            tier: getArenaWagerTier(wager),
+            summaryText: shoutTextByCode.get(code) || (openSlots > 0 ? `${openSlots} seat${openSlots === 1 ? '' : 's'} open` : 'Lobby full — starting soon'),
         });
     }
 
@@ -250,17 +339,20 @@ export function buildArenaDirectoryResponse(params: {
     for (const lm of liveMatchRows) {
         const m = lm.matches;
         if (!m || m.streaming_enabled === false) continue;
+        if (m.lifecycle_status && !['joining', 'active'].includes(m.lifecycle_status)) continue;
         const code = lm.room_code?.trim().toUpperCase();
         if (!code) continue;
 
         const meta = (m.metadata || {}) as Record<string, any>;
         const rawParticipants = Array.isArray(m.participants) ? m.participants : [];
-        const matchShape = normalizeMatchShape(meta.matchType || meta.match_type, rawParticipants.length);
+        const matchShape = normalizeMatchShape(m.match_shape || meta.matchType || meta.match_type, rawParticipants.length);
         const maxSeats = maxSeatsForShape(matchShape);
         const gameMode = normalizeGameMode(m.game_mode);
         const wager = Math.max(0, Number(meta.entryFee ?? meta.wager ?? 0));
         const totalBetVolume = Math.max(0, Number(m.total_bet_volume || 0));
         const hostWallet = lm.host_address?.toLowerCase() || '';
+        const allowInspect = meta.allowInspect !== false;
+        const allowBetting = meta.allowBetting !== false;
 
         const seats: ArenaPlayerSeat[] = rawParticipants
             .slice(0, maxSeats)
@@ -274,7 +366,7 @@ export function buildArenaDirectoryResponse(params: {
                 ),
             );
 
-        const rawWindow = (lm.bet_window_status || 'closed') as ArenaBetWindowStatus;
+        const rawWindow = (!allowBetting ? 'closed' : (lm.bet_window_status || 'closed')) as ArenaBetWindowStatus;
         const metricWager = Math.max(wager, totalBetVolume);
 
         rooms.push({
@@ -294,6 +386,8 @@ export function buildArenaDirectoryResponse(params: {
             maxSeats,
             seats,
             isPrivate: false,
+            allowInspect,
+            allowBetting,
             createdAt: lm.created_at,
             tier: getArenaWagerTier(metricWager),
             summaryText: null,
@@ -334,7 +428,7 @@ export async function fetchArenaDirectory(): Promise<ArenaDirectoryResponse> {
     const nowIso = new Date().toISOString();
     const tenMinsAgo = new Date(Date.now() - 10 * 60 * 1000).toISOString();
 
-    const [queueRes, shoutRes, liveRes] = await Promise.all([
+    const [queueRes, formingRes, shoutRes, liveRes] = await Promise.all([
         db
             .from('matchmaking_queue')
             .select('player_id, game_mode, match_type, wager, room_code, created_at')
@@ -342,6 +436,17 @@ export async function fetchArenaDirectory(): Promise<ArenaDirectoryResponse> {
             .gt('expires_at', nowIso)
             .order('created_at', { ascending: false })
             .limit(60),
+        db
+            .from('matches')
+            .select(`
+                id, room_code, game_mode, match_shape, entry_fee, join_policy, lifecycle_status, metadata, participants, created_at,
+                match_seats (wallet_address, seat_index, seat_status, seat_kind)
+            `)
+            .eq('lifecycle_status', 'forming')
+            .eq('join_policy', 'open')
+            .gt('expires_at', nowIso)
+            .order('created_at', { ascending: false })
+            .limit(30),
         db
             .from('live_chat')
             .select('room_code, content, username, avatar_url, sender_id, room_open, created_at')
@@ -354,19 +459,25 @@ export async function fetchArenaDirectory(): Promise<ArenaDirectoryResponse> {
             .from('live_matches')
             .select(`
                 match_id, room_code, bet_window_status, current_bet_type, spectator_count, host_address, created_at,
-                matches!inner (game_mode, participants, total_bet_volume, streaming_enabled, metadata)
+                matches!inner (game_mode, match_shape, lifecycle_status, participants, total_bet_volume, streaming_enabled, metadata)
             `)
             .eq('matches.streaming_enabled', true)
+            .in('matches.lifecycle_status', ['joining', 'active'])
             .order('spectator_count', { ascending: false })
             .limit(25),
     ]);
 
     const queueRows = (queueRes.data || []) as RawQueueRow[];
+    const formingLobbyRows = (formingRes.data || []) as RawFormingLobbyRow[];
     const shoutRows = (shoutRes.data || []) as RawRoomShoutRow[];
     const liveMatchRows = (liveRes.data || []) as RawLiveMatchRow[];
 
     const walletSet = new Set<string>();
     for (const q of queueRows) if (q.player_id) walletSet.add(q.player_id.toLowerCase());
+    for (const f of formingLobbyRows) {
+        for (const s of f.match_seats || []) if (s.wallet_address) walletSet.add(s.wallet_address.toLowerCase());
+        for (const p of f.participants || []) if (p) walletSet.add(p.toLowerCase());
+    }
     for (const s of shoutRows) if (s.sender_id) walletSet.add(s.sender_id.toLowerCase());
     for (const l of liveMatchRows) {
         if (l.host_address) walletSet.add(l.host_address.toLowerCase());
@@ -397,6 +508,7 @@ export async function fetchArenaDirectory(): Promise<ArenaDirectoryResponse> {
 
     const base = buildArenaDirectoryResponse({
         queueRows,
+        formingLobbyRows,
         shoutRows,
         liveMatchRows,
         playerRows,

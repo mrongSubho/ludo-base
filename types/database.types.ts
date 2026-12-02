@@ -2625,6 +2625,16 @@ export type Database = {
         }
         Returns: Json
       }
+      live_chat_upsert_room_announce: {
+        Args: {
+          p_content: string
+          p_country?: string
+          p_room_code: string
+          p_room_open?: boolean
+          p_sender: string
+        }
+        Returns: Json
+      }
       lobby_update_options: {
         Args: {
           p_actor: string
@@ -2634,6 +2644,16 @@ export type Database = {
           p_match_id: string
           p_swap_from?: number
           p_swap_to?: number
+        }
+        Returns: Json
+      }
+      lobby_update_privacy_settings: {
+        Args: {
+          p_actor: string
+          p_allow_betting?: boolean
+          p_allow_inspect?: boolean
+          p_join_policy?: string
+          p_match_id: string
         }
         Returns: Json
       }

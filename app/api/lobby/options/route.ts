@@ -3,6 +3,8 @@ import { requireAppSession, requireSession } from '@/lib/serverAuth';
 import { checkRateLimitShared } from '@/lib/rateLimitShared';
 import { rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import { lobbyRpcResponse, notifyRoomLobbySync, runLobbyRpc } from '@/lib/lobby/lobbyServer';
+import { broadcastArenaDirectoryDelta } from '@/lib/realtime/serverBroadcast';
+import { extractTraceId } from '@/lib/latencyTrace';
 
 export async function POST(request: Request) {
     try {
@@ -31,6 +33,7 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'matchId is required' }, { status: 400 });
         }
 
+        const traceId = extractTraceId(request, typeof body.traceId === 'string' ? body.traceId : undefined);
         const swapFrom = Number.isInteger(Number(body.swapFrom)) ? Number(body.swapFrom) : null;
         const swapTo = Number.isInteger(Number(body.swapTo)) ? Number(body.swapTo) : null;
         const entryFee = body.entryFee !== undefined && body.entryFee !== null ? Number(body.entryFee) : null;
@@ -40,18 +43,62 @@ export async function POST(request: Request) {
                 : null;
         const joinPolicy =
             body.joinPolicy === 'open' || body.joinPolicy === 'invite' ? body.joinPolicy : null;
+        const allowInspect = typeof body.allowInspect === 'boolean' ? body.allowInspect : null;
+        const allowBetting = typeof body.allowBetting === 'boolean' ? body.allowBetting : null;
 
-        const res = await runLobbyRpc('lobby_update_options', {
-            p_actor: actorWallet,
-            p_match_id: matchId,
-            p_swap_from: swapFrom,
-            p_swap_to: swapTo,
-            p_entry_fee: entryFee,
-            p_game_mode: gameMode,
-            p_join_policy: joinPolicy,
-        });
+        const hasCoreOptionChange = swapFrom !== null || swapTo !== null || entryFee !== null || gameMode !== null;
+        const hasPrivacyChange = allowInspect !== null || allowBetting !== null || joinPolicy !== null;
+
+        let res = hasCoreOptionChange || !hasPrivacyChange
+            ? await runLobbyRpc('lobby_update_options', {
+                p_actor: actorWallet,
+                p_match_id: matchId,
+                p_swap_from: swapFrom,
+                p_swap_to: swapTo,
+                p_entry_fee: entryFee,
+                p_game_mode: gameMode,
+                p_join_policy: joinPolicy,
+            })
+            : { ok: true as const, matchId };
+
+        if (res.ok && (allowInspect !== null || allowBetting !== null || (!hasCoreOptionChange && joinPolicy !== null))) {
+            res = await runLobbyRpc('lobby_update_privacy_settings', {
+                p_actor: actorWallet,
+                p_match_id: matchId,
+                p_join_policy: joinPolicy,
+                p_allow_inspect: allowInspect,
+                p_allow_betting: allowBetting,
+            });
+        }
 
         await notifyRoomLobbySync(matchId);
+        if (res.ok) {
+            const lobby = res.lobbyState as {
+                roomCode?: string;
+                joinPolicy?: string;
+                gameMode?: string;
+                matchType?: string;
+                entryFee?: number;
+                allowInspect?: boolean;
+                allowBetting?: boolean;
+                slots?: Array<{ status?: string }>;
+            } | undefined;
+            const effectivePolicy = lobby?.joinPolicy ?? joinPolicy;
+            void broadcastArenaDirectoryDelta({
+                event: effectivePolicy === 'invite' ? 'room_removed' : 'room_upsert',
+                matchId,
+                roomCode: lobby?.roomCode,
+                lifecycleStatus: 'forming',
+                seatedCount: lobby?.slots?.filter((s) => s.status === 'joined').length,
+                maxSeats: lobby?.slots?.length,
+                gameMode: lobby?.gameMode,
+                matchShape: lobby?.matchType,
+                entryFee: lobby?.entryFee,
+                allowInspect: lobby?.allowInspect,
+                allowBetting: lobby?.allowBetting,
+                traceId,
+            });
+        }
         return lobbyRpcResponse(res);
     } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to update lobby options';

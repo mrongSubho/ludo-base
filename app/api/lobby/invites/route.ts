@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { requireSession, serviceDb } from '@/lib/serverAuth';
 import { checkRateLimitShared } from '@/lib/rateLimitShared';
 import { rateKey, rateLimitHeaders } from '@/lib/rateLimit';
+import { extractTraceId } from '@/lib/latencyTrace';
+import { broadcastInviteSignal } from '@/lib/realtime/serverBroadcast';
 
 const INVITE_MAX_AGE_MS = 5 * 60_000;
 const HOST_ONLINE_FRESHNESS_MS = 2 * 60_000;
@@ -195,7 +197,15 @@ export async function DELETE(request: Request) {
             return NextResponse.json({ error: error.message }, { status: 500 });
         }
 
-        return NextResponse.json({ ok: true });
+        const traceId = extractTraceId(request, body.traceId);
+        void broadcastInviteSignal(session.wallet, {
+            type: 'dismissed',
+            inviteId: inviteId ?? undefined,
+            roomCode: roomCode ?? undefined,
+            traceId,
+        });
+
+        return NextResponse.json({ ok: true, traceId });
     } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to dismiss invite';
         return NextResponse.json({ error: msg }, { status: 500 });

@@ -3,10 +3,14 @@ import { requireAppSession, requireSession, serviceDb } from '@/lib/serverAuth';
 import { checkRateLimitShared } from '@/lib/rateLimitShared';
 import { rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import { isBlockedBetween } from '@/lib/moderation';
+import { extractTraceId, formatServerTiming } from '@/lib/latencyTrace';
+import { broadcastInviteSignal } from '@/lib/realtime/serverBroadcast';
 
 export async function POST(request: Request) {
+    const apiStart = performance.now();
     try {
         const body = await request.json().catch(() => ({})) as Record<string, unknown>;
+        const traceId = extractTraceId(request, body.traceId);
         const session = await requireSession(request, 'app', 'lobby.manage');
         const wallet =
             session?.wallet ||
@@ -90,6 +94,7 @@ export async function POST(request: Request) {
                 .eq('wallet_address', wallet),
         ]);
 
+        const dbStart = performance.now();
         const { data: inserted, error } = await db
             .from('game_invites')
             .insert({
@@ -106,18 +111,40 @@ export async function POST(request: Request) {
             })
             .select('id, match_id, room_code, expires_at')
             .single();
+        const dbMs = performance.now() - dbStart;
 
         if (error) {
             return NextResponse.json({ error: error.message }, { status: 400 });
         }
 
-        return NextResponse.json({
-            ok: true,
+        const sentAt = Date.now();
+        void broadcastInviteSignal(guestAddress, {
+            type: 'created',
             inviteId: inserted?.id,
             matchId: matchRow.id,
-            roomCode: matchRow.room_code,
-            expiresAt,
+            roomCode: matchRow.room_code || roomCodeInput || undefined,
+            traceId,
+            sentAt,
         });
+
+        const apiMs = performance.now() - apiStart;
+        return NextResponse.json(
+            {
+                ok: true,
+                inviteId: inserted?.id,
+                matchId: matchRow.id,
+                roomCode: matchRow.room_code,
+                expiresAt,
+                traceId,
+                sentAt,
+            },
+            {
+                headers: {
+                    'X-Trace-Id': traceId,
+                    'Server-Timing': formatServerTiming({ db: dbMs, api: apiMs }),
+                },
+            },
+        );
     } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to send invite';
         return NextResponse.json({ error: msg }, { status: 400 });

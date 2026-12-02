@@ -143,7 +143,9 @@ export function ArenaRoomCard({
 }: ArenaRoomCardProps) {
     const isOpen = room.kind === "open";
     const canJoin = isOpen && room.seats.length < room.maxSeats;
-    const isBetOpen = room.betWindowStatus === "open";
+    const allowInspect = room.allowInspect !== false;
+    const allowBetting = room.allowBetting !== false;
+    const isBetOpen = allowBetting && room.betWindowStatus === "open";
     const accent = room.tier.accentColor;
 
     const seatsByIndex: Array<ArenaPlayerSeat | undefined> = Array.from(
@@ -345,19 +347,29 @@ export function ArenaRoomCard({
                     ) : (
                         <button
                             type="button"
+                            disabled={!allowInspect}
                             onClick={(e) => {
                                 e.stopPropagation();
-                                if (room.roomCode) onWatch(room.roomCode);
+                                if (allowInspect && room.roomCode) onWatch(room.roomCode);
                             }}
+                            title={allowInspect ? (isBetOpen ? "Watch match & place predictions" : "Watch live match") : "Inspect disabled by host"}
                             className={`fee-preset-3077 px-2.5 py-1.5 rounded-lg font-mono text-ludo-xs font-bold uppercase tracking-wider inline-flex items-center gap-1 transition-all active:scale-95 ${
-                                isBetOpen
+                                !allowInspect
+                                    ? "bg-surface-recessed border border-line-soft text-ink-faint cursor-not-allowed opacity-70"
+                                    : isBetOpen
                                     ? "bg-positive hover:opacity-90 text-accent-ink shadow-[0_0_12px_rgba(52,211,153,0.28)]"
                                     : "bg-accent-soft hover:bg-accent/20 border border-accent/45 text-accent"
                             }`}
                         >
                             <LuEye className="w-3 h-3" />
-                            <span>{isBetOpen ? "Watch & Bet" : "Watch"}</span>
+                            <span>{!allowInspect ? "No Inspect" : isBetOpen ? "Watch & Bet" : "Watch"}</span>
                         </button>
+                    )}
+
+                    {!allowBetting && (
+                        <span className="arena-seat-label font-mono text-ink-faint uppercase">
+                            No Bets
+                        </span>
                     )}
 
                     {room.totalBetVolume > 0 && (

@@ -146,30 +146,72 @@ export const LiveChatPanel = ({ onOpenProfile, onJoin }: { onOpenProfile?: (addr
     }, []);
 
     useEffect(() => {
+        const upsertMsg = (list: ChatMsg[], incoming: ChatMsg): ChatMsg[] => {
+            const incomingSender = incoming.sender_id?.toLowerCase();
+            const filtered = list.filter((x) => {
+                if (x.id === incoming.id) return false;
+                if (
+                    incoming.room_code &&
+                    x.room_code === incoming.room_code &&
+                    x.sender_id?.toLowerCase() === incomingSender
+                ) {
+                    return false;
+                }
+                if (
+                    String(x.id).startsWith('opt-') &&
+                    x.sender_id?.toLowerCase() === incomingSender &&
+                    x.content === incoming.content
+                ) {
+                    return false;
+                }
+                return true;
+            });
+            return [...filtered, incoming].slice(-20);
+        };
+
+        const onOptimistic = (ev: Event) => {
+            const detail = (ev as CustomEvent<ChatMsg>).detail;
+            if (!detail || !detail.content) return;
+            setMsgs((prev) => ({
+                global: upsertMsg(prev.global, detail),
+                local: detail.country === country ? upsertMsg(prev.local, detail) : prev.local,
+            }));
+        };
+        const onRollback = (ev: Event) => {
+            const id = (ev as CustomEvent<{ id?: string }>).detail?.id;
+            if (!id) return;
+            setMsgs((prev) => ({
+                global: prev.global.filter((x) => x.id !== id),
+                local: prev.local.filter((x) => x.id !== id),
+            }));
+        };
+
+        window.addEventListener('ludo-live-chat-optimistic', onOptimistic);
+        window.addEventListener('ludo-live-chat-optimistic-rollback', onRollback);
+
         const channel = supabase
             .channel('live-broadcast-chat')
             .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'live_chat' }, (payload) => {
                 const m = payload.new as ChatMsg;
                 setMsgs(prev => {
-                    const next = { ...prev, global: [...prev.global, m].slice(-20) };
+                    const next = { ...prev, global: upsertMsg(prev.global, m) };
                     if (m.country === country) {
-                        next.local = [...prev.local, m].slice(-20);
+                        next.local = upsertMsg(prev.local, m);
                     }
                     return next;
                 });
             })
             .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'live_chat' }, (payload) => {
                 const m = payload.new as ChatMsg;
-                setMsgs(prev => {
-                    const merge = (list: ChatMsg[]) => {
-                        if (!list.some(x => x.id === m.id)) return list;
-                        return list.map(x => (x.id === m.id ? { ...x, ...m } : x));
-                    };
-                    return { ...prev, global: merge(prev.global), local: merge(prev.local) };
-                });
+                setMsgs(prev => ({
+                    global: upsertMsg(prev.global, m),
+                    local: m.country === country ? upsertMsg(prev.local, m) : prev.local,
+                }));
             })
             .subscribe();
         return () => {
+            window.removeEventListener('ludo-live-chat-optimistic', onOptimistic);
+            window.removeEventListener('ludo-live-chat-optimistic-rollback', onRollback);
             void supabase.removeChannel(channel);
         };
     }, [country]);
@@ -193,6 +235,20 @@ export const LiveChatPanel = ({ onOpenProfile, onJoin }: { onOpenProfile?: (addr
         if (!guard('dm')) return;
         const wallet = (identityAddress || '').toLowerCase();
         if (!wallet) return;
+        const optimisticId = `opt-chat-${Date.now()}`;
+        const optimisticMsg: ChatMsg = {
+            id: optimisticId,
+            sender_id: wallet,
+            username: `User ${wallet.slice(0, 6).toUpperCase()}`,
+            avatar_url: null,
+            content: text,
+            country,
+            created_at: new Date().toISOString(),
+        };
+        setMsgs((prev) => ({
+            global: [...prev.global, optimisticMsg].slice(-20),
+            local: [...prev.local, optimisticMsg].slice(-20),
+        }));
         setInput('');
         setInputEmotes([]);
         setCooldown(10);
@@ -207,14 +263,31 @@ export const LiveChatPanel = ({ onOpenProfile, onJoin }: { onOpenProfile?: (addr
                 body: JSON.stringify({ wallet, content: text, sessionId: sid ?? undefined }),
             });
             if (!res.ok) {
+                setMsgs((prev) => ({
+                    global: prev.global.filter((x) => x.id !== optimisticId),
+                    local: prev.local.filter((x) => x.id !== optimisticId),
+                }));
                 const err = await res.json().catch(() => ({}));
                 if (res.status === 429 && err.waitLeft) setCooldown(err.waitLeft);
                 const { message } = await describeSendFailure(res);
                 setSendError(message);
             } else {
+                const confirmed = (await res.json().catch(() => null)) as ChatMsg | null;
+                if (confirmed?.id) {
+                    setMsgs((prev) => ({
+                        global: [...prev.global.filter((x) => x.id !== optimisticId && x.id !== confirmed.id), confirmed].slice(-20),
+                        local: confirmed.country === country
+                            ? [...prev.local.filter((x) => x.id !== optimisticId && x.id !== confirmed.id), confirmed].slice(-20)
+                            : prev.local.filter((x) => x.id !== optimisticId),
+                    }));
+                }
                 setSendError(null);
             }
         } catch {
+            setMsgs((prev) => ({
+                global: prev.global.filter((x) => x.id !== optimisticId),
+                local: prev.local.filter((x) => x.id !== optimisticId),
+            }));
             setSendError("Can't reach the game server. Check your connection and try again.");
         }
     };
@@ -893,6 +966,19 @@ export const UnifiedBroadcastFeed = ({ onOpenProfile, onJoin, data }: { onOpenPr
         if (!guard('dm')) return;
         const wallet = (identityAddress || '').toLowerCase();
         if (!wallet) return;
+        const optimisticId = `opt-chat-${Date.now()}`;
+        const optimisticMsg: ChatMsg = {
+            id: optimisticId,
+            sender_id: wallet,
+            username: `User ${wallet.slice(0, 6).toUpperCase()}`,
+            avatar_url: null,
+            content: text,
+            country,
+            created_at: new Date().toISOString(),
+        };
+        if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('ludo-live-chat-optimistic', { detail: optimisticMsg }));
+        }
         setInput('');
         setInputEmotes([]);
         setCooldown(10);
@@ -907,14 +993,25 @@ export const UnifiedBroadcastFeed = ({ onOpenProfile, onJoin, data }: { onOpenPr
                 body: JSON.stringify({ wallet, content: text, sessionId: sid ?? undefined }),
             });
             if (!res.ok) {
+                if (typeof window !== 'undefined') {
+                    window.dispatchEvent(new CustomEvent('ludo-live-chat-optimistic-rollback', { detail: { id: optimisticId } }));
+                }
                 const err = await res.json().catch(() => ({}));
                 if (res.status === 429 && err.waitLeft) setCooldown(err.waitLeft);
                 const { message } = await describeSendFailure(res);
                 setSendError(message);
             } else {
+                const confirmed = (await res.json().catch(() => null)) as ChatMsg | null;
+                if (confirmed?.id && typeof window !== 'undefined') {
+                    window.dispatchEvent(new CustomEvent('ludo-live-chat-optimistic-rollback', { detail: { id: optimisticId } }));
+                    window.dispatchEvent(new CustomEvent('ludo-live-chat-optimistic', { detail: confirmed }));
+                }
                 setSendError(null);
             }
         } catch {
+            if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('ludo-live-chat-optimistic-rollback', { detail: { id: optimisticId } }));
+            }
             setSendError("Can't reach the game server. Check your connection and try again.");
         }
     };

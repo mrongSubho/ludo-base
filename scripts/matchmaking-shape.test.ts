@@ -266,7 +266,7 @@ test('MM-15: the game-start recovery effect gates the guest on the host roster',
     // And the roster must be in the dep array, or the wait never lifts.
     assert.match(
         src,
-        /\[gameState\?\.isStarted, gameState\?\.isBotMatch, gameState\?\.initialBoardConfig, lobbyState\?\.status, appState, isHost\]/,
+        /\[gameState\?\.isStarted, gameState\?\.isBotMatch, gameState\?\.initialBoardConfig, gameState\?\.matchId, lobbyState\?\.status, appState, isHost, hasAuthoritativeSnapshot\]/,
     );
 });
 
@@ -349,14 +349,12 @@ test('D2 preflight distinguishes a missing endpoint from an unreachable one', ()
     assert.match(ctx, /setRoomError\('none'\)/);
 });
 
-test('D2 preflight runs before the socket attempt, so it can short-circuit', () => {
+test('D2 preflight runs lazily on reconnect/failure without blocking happy-path WS connect', () => {
     const ctx = read('hooks/TeamUpContext.tsx');
-    const preflightAt = ctx.indexOf('D2 preflight');
-    const connectAt = ctx.indexOf('new RoomClient(');
-    assert.ok(preflightAt > 0, 'the preflight must exist');
-    assert.ok(connectAt > preflightAt, `preflight must precede the socket attempt (preflight=${preflightAt}, connect=${connectAt})`);
-    // And it must bail out, not fall through to a doomed connect.
-    assert.match(ctx, /setRoomStatus\('failed'\);\s*\n\s*return;/);
+    const preflightAt = ctx.indexOf('const probe = await fetch(`/api/room/${encodeURIComponent(matchId)}/ws`)');
+    assert.ok(preflightAt > 0, 'the lazy D2 preflight probe must exist');
+    assert.match(ctx, /onReconnectAttempt|onReconnectExhausted/, 'preflight must hook into reconnect/failure path');
+    assert.match(ctx, /setRoomError\('not-deployed'\)/, '404 probe must still diagnose not-deployed');
 });
 
 test('D2 panel names the cause when the endpoint is missing', () => {

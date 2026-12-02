@@ -20,7 +20,8 @@ export type PlayFunnelEvent =
     | 'net_degraded'
     | 'schema_drop'
     | 'room_reconnect_attempt'
-    | 'room_reconnect_exhausted';
+    | 'room_reconnect_exhausted'
+    | 'latency_span';
 
 export type TelemetryProps = Record<string, string | number | boolean | null | undefined>;
 

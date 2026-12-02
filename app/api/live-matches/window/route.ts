@@ -5,6 +5,7 @@ import {
     computeBetWindowBounds,
     isBetWindowOpen,
 } from '@/lib/spectatorBetting';
+import { broadcastArenaDirectoryDelta } from '@/lib/realtime/serverBroadcast';
 
 export async function POST(request: Request) {
     try {
@@ -16,7 +17,7 @@ export async function POST(request: Request) {
         const db = serviceDb();
         const { data: match } = await db
             .from('matches')
-            .select('room_code, participants')
+            .select('room_code, participants, metadata')
             .eq('id', matchId)
             .maybeSingle();
 
@@ -24,6 +25,10 @@ export async function POST(request: Request) {
         if (!wallet || !match || !host || wallet !== host) {
             return NextResponse.json({ error: 'Invalid host signature' }, { status: 401 });
         }
+
+        const matchMeta = (match.metadata || {}) as Record<string, unknown>;
+        const allowBetting = matchMeta.allowBetting !== false;
+        const allowInspect = matchMeta.allowInspect !== false;
 
         // DB-22: live_matches.room_code is NOT NULL with no default — a match without
         // a room code cannot have a live window, so refuse it for every status.
@@ -43,7 +48,9 @@ export async function POST(request: Request) {
         if (status === 'register') {
             const hasWindow = Boolean(existingLive?.window_opened_at);
             const bounds = computeBetWindowBounds(nowMs, durationSec ?? SPECTATOR_BET_WINDOW_DEFAULT_SEC);
-            const windowStatus = hasWindow
+            const windowStatus = !allowBetting
+                ? 'closed'
+                : hasWindow
                 ? existingLive?.bet_window_status === 'settled'
                     ? 'settled'
                     : isBetWindowOpen({
@@ -68,15 +75,31 @@ export async function POST(request: Request) {
             };
             const { error } = await db.from('live_matches').upsert(update, { onConflict: 'match_id' });
             if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+            void broadcastArenaDirectoryDelta({
+                event: 'room_upsert',
+                matchId: String(matchId),
+                roomCode: String(match.room_code),
+                lifecycleStatus: 'active',
+                allowInspect,
+                allowBetting,
+            });
             return NextResponse.json({
                 success: true,
                 windowStatus,
+                allowInspect,
+                allowBetting,
                 windowOpenedAt: update.window_opened_at,
                 windowClosedAt: update.window_closed_at,
             });
         }
 
         if (status === 'open') {
+            if (!allowBetting) {
+                return NextResponse.json(
+                    { error: 'Betting is disabled by the room host', code: 'BETTING_DISABLED_BY_HOST' },
+                    { status: 403 },
+                );
+            }
             const normalizedType = String(betType || 'winner').trim().toLowerCase();
             if (normalizedType === 'winner' && existingLive?.window_opened_at) {
                 const stillOpen = isBetWindowOpen({

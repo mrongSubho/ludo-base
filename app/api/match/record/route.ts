@@ -742,6 +742,15 @@ export async function POST(request: Request) {
             }
         }
 
+        if (matchId) {
+            const { broadcastArenaDirectoryDelta } = await import('@/lib/realtime/serverBroadcast');
+            void broadcastArenaDirectoryDelta({
+                event: 'room_removed',
+                matchId: String(matchId),
+                lifecycleStatus: 'finished',
+            });
+        }
+
         return NextResponse.json({ success: true });
     } catch (err: any) {
         console.error('❌ [API] Unexpected error:', err);

@@ -604,6 +604,9 @@ export default function Page() {
           activeMatchId !== 'local' &&
           !activeMatchId.startsWith('local-'),
         );
+        if (hasRoomMatchId && gameState?.isBotMatch !== true && !hasAuthoritativeSnapshot) {
+          return;
+        }
         if (Array.isArray(roster) && roster.length > 0 && cc) {
           setBoardSeed({ players: roster, colorCorner: cc, isBotMatch: false });
         } else if (hasRoomMatchId && gameState?.isBotMatch !== true) {
@@ -619,7 +622,7 @@ export default function Page() {
 
       setAppState('game');
     }
-  }, [gameState?.isStarted, gameState?.isBotMatch, gameState?.initialBoardConfig, lobbyState?.status, appState, isHost]);
+  }, [gameState?.isStarted, gameState?.isBotMatch, gameState?.initialBoardConfig, gameState?.matchId, lobbyState?.status, appState, isHost, hasAuthoritativeSnapshot]);
 
   const closeTab = () => setActiveTab(null);
   const [burnOpen, setBurnOpen] = useState(false);

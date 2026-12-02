@@ -502,28 +502,20 @@ export function useMatchmaking(props: UseMatchmakingProps) {
         if (pollingRef.current) clearInterval(pollingRef.current);
 
         try {
-            // Purge stale tickets (Supabase side) - BLOCKING to avoid race with join
-            console.log('📡 [Matchmaking] Triggering blocking purge for player:', normalizedPlayerId);
-            await cancelSearch(true, true);
-
-            // Now officially in searching state
+            // Stale searching/reserved tickets are expired atomically inside mm_join_queue
+            // under the wallet advisory lock — no redundant pre-join /cancel round-trip needed.
             setStatus('searching');
             lastSearchRef.current = criteria;
 
             // Fast path only: the Supabase RPC is the single queue.
-            // MM-5: the parallel "Edge" hunt against NEXT_PUBLIC_EDGE_SERVER_URL was
-            // removed. It was a second, unrelated matchmaker with its own host
-            // resolution rule (roster[0] rather than the hash), it could hand back a
-            // roomCode that no other subsystem knows about, and its orphan-ticket
-            // cleanup was the only thing keeping it from ghost-matching. One queue,
-            // one host rule.
             try {
                 const matched = await joinSupabase(wagerMin, wagerMax);
                 if (!matched) {
                     if (pollingRef.current) clearInterval(pollingRef.current);
+                    // Short fallback poll & 30s lease renewal (Realtime broadcast is primary)
                     pollingRef.current = setInterval(() => {
                         void heartbeatTick();
-                    }, 1500);
+                    }, 3500);
                 }
             } catch (err) {
                 console.error('❌ [Matchmaking] Supabase join failed:', err);
@@ -598,10 +590,8 @@ export function useMatchmaking(props: UseMatchmakingProps) {
         joinIdemKeyRef.current = idemKey;
         
         try {
-            if (!skipPurge) {
-                // Purge stale tickets on initial start only — never on 5s heartbeat ticks
-                await cancelSearch(true, true);
-            }
+            // Stale searching/reserved tickets are expired atomically inside mm_join_hybrid
+            // under the wallet advisory lock — no blocking pre-join /cancel round-trip.
             const sessionId = await ensureAppSession();
             if (!sessionId) throw new Error('Wallet session required for matchmaking');
             const response = await fetch('/api/matchmaking/join', {
@@ -667,61 +657,43 @@ export function useMatchmaking(props: UseMatchmakingProps) {
     // --- Subscription Effects ---
 
     useEffect(() => {
-        if (!ticketId || (status !== 'searching' && status !== 'expanding')) return;
+        if (status !== 'searching' && status !== 'expanding') return;
 
         const normalized = (playerId || '').toLowerCase();
-        const ticketTopic = `matchm-status-${ticketId}`;
+        if (!normalized) return;
         const playerTopic = `matchm-player-${normalized}`;
 
-        console.log(`📡 [Matchmaking] Subscribing to Realtime (ticket: ${ticketId}, player: ${normalized})`);
+        console.log(`📡 [Matchmaking] Subscribing to Realtime broadcast (player: ${normalized})`);
 
-        const ticketChannel = supabase
-            .channel(ticketTopic)
-            .on('broadcast', { event: 'match-found' }, () => {
-                if (statusRef.current === 'matched') return;
-                console.log(`⚡ [Matchmaking] Instant Broadcast match for ticket: ${ticketId}`);
-                void checkTicketStatus(ticketId);
-            })
-            .on(
-                'postgres_changes',
-                {
-                    event: 'UPDATE',
-                    schema: 'public',
-                    table: 'matchmaking_queue',
-                    filter: `id=eq.${ticketId}`
-                },
-                (payload: any) => {
-                    if (statusRef.current === 'matched') return;
-
-                    const { status: newStatus, match_id } = payload.new;
-                    if (newStatus === 'matched') {
-                        console.log(`✅ [Matchmaking] REALTIME MATCH! Match: ${match_id}`);
-                        // Never trust payload columns (ungranted under default-deny,
-                        // and validation_token must come owner-checked): re-verify
-                        // through the session-gated status route, which dispatches.
-                        void checkTicketStatus(ticketId);
-                    }
-                }
-            )
-            .subscribe();
-
+        // Event-first Realtime match-found signal (subscribed as soon as searching begins,
+        // without waiting for ticketId, and without relying on DB-09-revoked postgres_changes).
         const playerChannel = normalized
             ? supabase
                 .channel(playerTopic)
-                .on('broadcast', { event: 'match-found' }, () => {
+                .on('broadcast', { event: 'match-found' }, ({ payload }) => {
                     if (statusRef.current === 'matched') return;
-                    console.log(`⚡ [Matchmaking] Instant Broadcast match for player: ${normalized}`);
-                    void checkTicketStatus(ticketId);
+                    const hint = (payload && typeof payload === 'object' ? payload : {}) as {
+                        matchId?: string;
+                        roomCode?: string;
+                        traceId?: string;
+                        sentAt?: number;
+                    };
+                    console.log(`⚡ [Matchmaking] Instant Broadcast match for player: ${normalized}`, hint.matchId || '');
+                    const tid = ticketIdRef.current;
+                    if (tid) {
+                        void checkTicketStatus(tid);
+                    } else if (hint.matchId) {
+                        void dispatchMatch(hint.matchId, hint.roomCode || '', false, null, null, null);
+                    }
                 })
                 .subscribe()
             : null;
 
         return () => {
             console.log('📡 [Matchmaking] Cleaning up Realtime subscriptions.');
-            supabase.removeChannel(ticketChannel);
-            if (playerChannel) supabase.removeChannel(playerChannel);
+            if (playerChannel) void supabase.removeChannel(playerChannel);
         };
-    }, [ticketId, status, playerId, checkTicketStatus]);
+    }, [status, playerId, checkTicketStatus, dispatchMatch]);
 
     // --- Tab Lifecycle ---
 

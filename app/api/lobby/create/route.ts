@@ -3,6 +3,8 @@ import { requireAppSession, requireSession } from '@/lib/serverAuth';
 import { checkRateLimitShared } from '@/lib/rateLimitShared';
 import { rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import { lobbyRpcResponse, notifyRoomLobbySync, runLobbyRpc } from '@/lib/lobby/lobbyServer';
+import { broadcastArenaDirectoryDelta } from '@/lib/realtime/serverBroadcast';
+import { extractTraceId } from '@/lib/latencyTrace';
 
 export async function POST(request: Request) {
     try {
@@ -44,7 +46,11 @@ export async function POST(request: Request) {
                 ? body.idempotencyKey.trim()
                 : undefined;
 
-        const res = await runLobbyRpc('lobby_create', {
+        const traceId = extractTraceId(request, typeof body.traceId === 'string' ? body.traceId : undefined);
+        const allowInspect = typeof body.allowInspect === 'boolean' ? body.allowInspect : undefined;
+        const allowBetting = typeof body.allowBetting === 'boolean' ? body.allowBetting : undefined;
+
+        let res = await runLobbyRpc('lobby_create', {
             p_host: actorWallet,
             p_room_code: roomCode,
             p_match_shape: matchShape,
@@ -54,8 +60,38 @@ export async function POST(request: Request) {
             p_idempotency_key: idempotencyKey,
         });
 
+        if (res.ok && res.matchId && (allowInspect === false || allowBetting === false)) {
+            const priv = await runLobbyRpc('lobby_update_privacy_settings', {
+                p_actor: actorWallet,
+                p_match_id: String(res.matchId),
+                p_join_policy: joinPolicy,
+                p_allow_inspect: allowInspect ?? true,
+                p_allow_betting: allowBetting ?? true,
+            });
+            if (priv.ok && priv.lobbyState) {
+                res = { ...res, lobbyState: priv.lobbyState };
+            }
+        }
+
         if (res.ok && res.matchId) {
             await notifyRoomLobbySync(String(res.matchId));
+            const lobby = res.lobbyState as { roomCode?: string; joinPolicy?: string; allowInspect?: boolean; allowBetting?: boolean; slots?: Array<{ status?: string }> } | undefined;
+            if ((lobby?.joinPolicy ?? joinPolicy) === 'open') {
+                void broadcastArenaDirectoryDelta({
+                    event: 'room_upsert',
+                    matchId: String(res.matchId),
+                    roomCode: lobby?.roomCode || (typeof res.roomCode === 'string' ? res.roomCode : undefined),
+                    lifecycleStatus: 'forming',
+                    seatedCount: lobby?.slots?.filter((s) => s.status === 'joined').length ?? 1,
+                    maxSeats: matchShape === '1v1' ? 2 : 4,
+                    gameMode,
+                    matchShape,
+                    entryFee,
+                    allowInspect: lobby?.allowInspect ?? allowInspect ?? true,
+                    allowBetting: lobby?.allowBetting ?? allowBetting ?? true,
+                    traceId,
+                });
+            }
         }
 
         return lobbyRpcResponse(res);

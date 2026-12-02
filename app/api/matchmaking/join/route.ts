@@ -5,6 +5,8 @@ import { requireAppSession, requireSessionWallet, serviceDb } from '@/lib/server
 import { rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import { checkRateLimitShared } from '@/lib/rateLimitShared';
 import { complianceErrorResponse, requirePaidPlayCompliance } from '@/lib/compliance';
+import { extractTraceId, formatServerTiming } from '@/lib/latencyTrace';
+import { broadcastArenaDirectoryDelta, broadcastMatchFoundSignals } from '@/lib/realtime/serverBroadcast';
 
 /**
  * Attach the caller's ticket validation_token to a direct-match response.
@@ -61,6 +63,7 @@ async function withCallerToken(db: any, playerId: string, data: any) {
 }
 
 export async function POST(request: Request) {
+    const apiStart = performance.now();
     try {
         const supabase = serviceDb();
         const body = await request.json() as {
@@ -77,7 +80,9 @@ export async function POST(request: Request) {
             isHybrid: boolean;
             ranked?: boolean;
             idempotencyKey?: string;
+            traceId?: string;
         };
+        const traceId = extractTraceId(request, body.traceId);
         let playerId = body.playerId;
         const {
             sessionId,
@@ -172,6 +177,7 @@ export async function POST(request: Request) {
                 typeof slotsNeeded === 'number' && Number.isFinite(slotsNeeded) && slotsNeeded > 0
                     ? Math.floor(slotsNeeded)
                     : undefined;
+            const dbStart = performance.now();
             const { data, error } = await supabase.rpc('mm_join_hybrid', {
                 p_player_id: playerId,
                 p_game_mode: gameMode,
@@ -185,6 +191,7 @@ export async function POST(request: Request) {
                 p_ranked: Boolean(ranked),
                 ...(idempotencyKey ? { p_idempotency_key: idempotencyKey } : {}),
             });
+            const dbMs = performance.now() - dbStart;
 
             if (error) {
                 const msg = error.message || '';
@@ -195,24 +202,59 @@ export async function POST(request: Request) {
 
             console.log('✅ [Matchmaking] Hybrid RPC Result:', data);
             const hybridResult = await withCallerToken(supabase, playerId, data);
+            const sentAt = Date.now();
             if (hybridResult?.status === 'matched' && hybridResult.match_id) {
-                const guest = String(hybridResult.guest_id || '').toLowerCase();
-                if (guest) {
-                    void supabase.channel(`matchm-player-${guest}`).send({
-                        type: 'broadcast',
-                        event: 'match-found',
-                        payload: { matchId: hybridResult.match_id }
-                    }).catch(() => {});
-                }
+                const others = Array.isArray(hybridResult.participants)
+                    ? hybridResult.participants.map((p: unknown) => String(p || '').toLowerCase()).filter((w: string) => w && w !== playerId.toLowerCase())
+                    : hybridResult.guest_id
+                        ? [String(hybridResult.guest_id).toLowerCase()]
+                        : [];
+                void broadcastMatchFoundSignals(others, {
+                    matchId: String(hybridResult.match_id),
+                    roomCode: typeof hybridResult.room_code === 'string' ? hybridResult.room_code : undefined,
+                    traceId,
+                    sentAt,
+                });
+                void broadcastArenaDirectoryDelta({
+                    event: 'room_started',
+                    matchId: String(hybridResult.match_id),
+                    roomCode: typeof hybridResult.room_code === 'string' ? hybridResult.room_code : roomCode || undefined,
+                    lifecycleStatus: 'joining',
+                    gameMode,
+                    matchShape: matchType,
+                    entryFee: numericWager,
+                    traceId,
+                    sentAt,
+                });
                 await supabase
                     .from('match_outbox')
                     .update({ status: 'completed', completed_at: new Date().toISOString() })
                     .eq('dedup_key', `match_found_hint:${hybridResult.match_id}`);
+            } else {
+                void broadcastArenaDirectoryDelta({
+                    event: 'queue_changed',
+                    roomCode: roomCode || undefined,
+                    gameMode,
+                    matchShape: matchType,
+                    entryFee: numericWager,
+                    traceId,
+                    sentAt,
+                });
             }
-            return NextResponse.json(hybridResult);
+            const apiMs = performance.now() - apiStart;
+            return NextResponse.json(
+                { ...hybridResult, traceId },
+                {
+                    headers: {
+                        'X-Trace-Id': traceId,
+                        'Server-Timing': formatServerTiming({ db: dbMs, api: apiMs }),
+                    },
+                },
+            );
         }
 
         // Atomic queue join + symmetric match formation + ArenaVault stake commit
+        const dbStart = performance.now();
         const { data, error } = await supabase.rpc('mm_join_queue', {
             p_player_id: playerId,
             p_game_mode: gameMode,
@@ -223,6 +265,7 @@ export async function POST(request: Request) {
             p_ranked: Boolean(ranked),
             ...(idempotencyKey ? { p_idempotency_key: idempotencyKey } : {}),
         });
+        const dbMs = performance.now() - dbStart;
 
         if (error) {
             const msg = error.message || '';
@@ -238,24 +281,52 @@ export async function POST(request: Request) {
 
         console.log('✅ [Matchmaking] RPC Result:', data);
         const resultData = await withCallerToken(supabase, playerId, data);
+        const sentAt = Date.now();
         if (resultData?.status === 'matched' && Array.isArray(resultData.participants) && resultData.match_id) {
-            for (const p of resultData.participants) {
-                const addr = String(p || '').toLowerCase();
-                if (addr && addr !== playerId.toLowerCase()) {
-                    void supabase.channel(`matchm-player-${addr}`).send({
-                        type: 'broadcast',
-                        event: 'match-found',
-                        // Non-authoritative hint only: never carry secrets or roster truth
-                        payload: { matchId: resultData.match_id }
-                    }).catch(() => {});
-                }
-            }
+            const others = resultData.participants
+                .map((p: unknown) => String(p || '').toLowerCase())
+                .filter((addr: string) => addr && addr !== playerId.toLowerCase());
+            void broadcastMatchFoundSignals(others, {
+                matchId: String(resultData.match_id),
+                roomCode: typeof resultData.room_code === 'string' ? resultData.room_code : undefined,
+                traceId,
+                sentAt,
+            });
+            void broadcastArenaDirectoryDelta({
+                event: 'room_started',
+                matchId: String(resultData.match_id),
+                roomCode: typeof resultData.room_code === 'string' ? resultData.room_code : undefined,
+                lifecycleStatus: 'joining',
+                gameMode,
+                matchShape: matchType,
+                entryFee: numericWager,
+                traceId,
+                sentAt,
+            });
             await supabase
                 .from('match_outbox')
                 .update({ status: 'completed', completed_at: new Date().toISOString() })
                 .eq('dedup_key', `match_found_hint:${resultData.match_id}`);
+        } else {
+            void broadcastArenaDirectoryDelta({
+                event: 'queue_changed',
+                gameMode,
+                matchShape: matchType,
+                entryFee: numericWager,
+                traceId,
+                sentAt,
+            });
         }
-        return NextResponse.json(resultData);
+        const apiMs = performance.now() - apiStart;
+        return NextResponse.json(
+            { ...resultData, traceId },
+            {
+                headers: {
+                    'X-Trace-Id': traceId,
+                    'Server-Timing': formatServerTiming({ db: dbMs, api: apiMs }),
+                },
+            },
+        );
     } catch (err: any) {
         console.error('❌ [Matchmaking] Unexpected error:', err);
         return NextResponse.json({ error: err.message }, { status: 500 });

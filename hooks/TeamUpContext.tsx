@@ -13,6 +13,7 @@ import { useAppSession } from '@/hooks/useAppSession';
 import { useMatchStates } from '@/hooks/useMatchStates';
 import { RoomClient } from '@/lib/netcode/roomClient';
 import { clearActiveOnlineMatch, readActiveOnlineMatch, saveActiveOnlineMatch } from '@/lib/activeMatchStorage';
+import { finishLatencyTrace, markLatencyStage, startLatencyTrace } from '@/lib/latencyTrace';
 import { isRoomError, type RoomErrorCode, type RoomIntentResult } from '@/lib/roomCodes';
 import { INITIAL_GAME_STATE } from '@/lib/gameLogic';
 import { filterProfanity } from '@/lib/profanity';
@@ -93,6 +94,12 @@ export interface TeamUpContextType {
     allowOpenJoins: () => void;
     /** Host-only: step entry fee down one preset (never raises). Guests get LOBBY_SYNC. */
     lowerEntryFee: () => void;
+    /** Host-only: update TeamUp visibility & spectator controls (public/open, allowInspect, allowBetting). */
+    updateLobbyPrivacy: (patch: {
+        joinPolicy?: 'open' | 'invite';
+        allowInspect?: boolean;
+        allowBetting?: boolean;
+    }) => Promise<boolean>;
     activeBetWindow: ActiveBettingWindow | null;
     startBettingWindow: (betType: BetType) => Promise<string>;
     /** P4: monotonic match_states.seq known to this client. */
@@ -378,32 +385,26 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
         pendingRoomSeedRef.current = seedPayload ?? null;
 
         const doConnect = async () => {
-            // D2 preflight: distinguish "this host has no room endpoint" from
-            // "the room is reachable but the socket failed". The room answers a
-            // plain GET on /ws with 426 'Expected WebSocket upgrade', so 426 means
-            // the Durable Object is there and something else is wrong; 404 means
-            // the path does not exist on this deployment at all.
-            try {
-                const probe = await fetch(`/api/room/${encodeURIComponent(matchId)}/ws`);
-                if (probe.status === 404) {
-                    console.error('🏟️ [Room] /api/room/:id/ws returned 404 — this deployment does not serve the game room');
-                    setRoomError('not-deployed');
-                    setRoomStatus('failed');
-                    return;
+            const connectTrace = startLatencyTrace('quickmatch_to_board');
+            let firstSnapshotRecorded = false;
+            const probeRoomDeploymentOnFailure = async () => {
+                try {
+                    const probe = await fetch(`/api/room/${encodeURIComponent(matchId)}/ws`);
+                    if (probe.status === 404) {
+                        console.error('🏟️ [Room] /api/room/:id/ws returned 404 — this deployment does not serve the game room');
+                        setRoomError('not-deployed');
+                        return;
+                    }
+                    const probeInstance = probe.headers.get('X-Room-Instance');
+                    if (probeInstance) setRoomInstance(probeInstance);
+                } catch {
+                    // Network-level failure keeps 'unreachable'
                 }
-                const probeInstance = probe.headers.get('X-Room-Instance');
-                if (probeInstance) setRoomInstance(probeInstance);
-                setRoomError('none');
-            } catch (e) {
-                // Network-level failure. Let the socket attempt report it too.
-                console.warn('🏟️ [Room] preflight could not reach the room endpoint:', e);
-                setRoomError('unreachable');
-            }
-            if (lastRoomMatchIdRef.current !== matchId) return;
+            };
 
-            // Two-tier identity check: never trigger background ensureAppSession().
-            // If no active app session exists or /api/auth/match returns 401, surface
-            // 'auth-expired' so the player explicitly taps Reconnect / Sign In.
+            // Fast-path admission: skip blocking GET /ws preflight on the happy path
+            // (cuts 1 full RTT) while keeping full Session v2 match-token auth intact.
+            // If WS connect fails, probeRoomDeploymentOnFailure classifies 404 vs unreachable.
             let inBandToken: string | undefined;
             const sid = appSessionId || peekAppSession();
             if (!sid && myAddress) {
@@ -412,7 +413,10 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
                 return;
             }
             try {
-                const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+                const headers: Record<string, string> = {
+                    'Content-Type': 'application/json',
+                    'X-Trace-Id': connectTrace.traceId,
+                };
                 if (sid) headers['authorization'] = `Bearer ${sid}`;
                 const res = await fetch('/api/auth/match', {
                     method: 'POST',
@@ -433,12 +437,17 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
             }
             if (lastRoomMatchIdRef.current !== matchId) return;
 
+            markLatencyStage(connectTrace.traceId, 'ws_connect_start');
             try {
                 const client = new RoomClient({
                     matchId,
                     inBandToken,
                     as: 'seat',
                     onState: (state, seq, _lastIntentId, resync) => {
+                        if (!firstSnapshotRecorded) {
+                            firstSnapshotRecorded = true;
+                            finishLatencyTrace(connectTrace.traceId, 'first_snapshot');
+                        }
                         if (resync) {
                             setRoomResyncCount((n) => n + 1);
                         }
@@ -519,6 +528,7 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
                         const connected = status === 'connected';
                         setRoomAuthority(connected);
                         if (connected) {
+                            markLatencyStage(connectTrace.traceId, 'ws_joined');
                             setRoomError('none');
                             setRoomStatus('connected');
                             setMatchConnectionStatus('connected');
@@ -541,12 +551,14 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
                         setRoomError((prev) => (prev === 'none' ? 'unreachable' : prev));
                         setRoomStatus('failed');
                         setMatchConnectionStatus('reconnecting');
+                        void probeRoomDeploymentOnFailure();
                     },
                     onReconnectExhausted: () => {
                         setRoomAuthority(false);
                         setRoomError((prev) => (prev === 'none' ? 'unreachable' : prev));
                         setRoomStatus('failed');
                         setMatchConnectionStatus('offline');
+                        void probeRoomDeploymentOnFailure();
                     },
                     onAuthExpired: () => {
                         setRoomAuthority(false);
@@ -1203,6 +1215,28 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
         });
     }, [isHost, postLobbyApi, applyServerLobbyState]);
 
+    const updateLobbyPrivacy = useCallback(async (patch: {
+        joinPolicy?: 'open' | 'invite';
+        allowInspect?: boolean;
+        allowBetting?: boolean;
+    }): Promise<boolean> => {
+        if (!isHost) return false;
+        const cur = lobbyStateRef.current;
+        if (!cur?.matchId) return false;
+        const { ok, data } = await postLobbyApi('/api/lobby/options', {
+            matchId: cur.matchId,
+            ...(patch.joinPolicy !== undefined ? { joinPolicy: patch.joinPolicy } : {}),
+            ...(patch.allowInspect !== undefined ? { allowInspect: patch.allowInspect } : {}),
+            ...(patch.allowBetting !== undefined ? { allowBetting: patch.allowBetting } : {}),
+        });
+        if (ok && data.lobbyState) {
+            applyServerLobbyState(data.lobbyState as Record<string, unknown>, 'forming');
+            roomClientRef.current?.sendLobbyRefresh();
+            return true;
+        }
+        return false;
+    }, [isHost, postLobbyApi, applyServerLobbyState]);
+
     const leaveGame = useCallback(() => {
         const leavingLobby = lobbyStateRef.current;
         const leavingMatchId =
@@ -1331,7 +1365,7 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
         swapPlayers, kickPlayer, sendInvite, acceptInvite, rejectInvite, myAddress, updateGameState,
         participants, intentQueue, lastIntent: intentQueue[0] ?? null, clearIntent, leaveGame, validationToken,
         recordDisconnect, clearDisconnect, classifyAndRecordAbandon, abandonGraceFor,
-        roomSecret, allowOpenJoins, lowerEntryFee, serverSeq, serverSeqRef, applyServerState, matchConnectionStatus, hasAuthoritativeSnapshot,
+        roomSecret, allowOpenJoins, lowerEntryFee, updateLobbyPrivacy, serverSeq, serverSeqRef, applyServerState, matchConnectionStatus, hasAuthoritativeSnapshot,
         matchPhase, matchFsmIllegal, roomAuthority, roomStatus, roomError, retryRoom, roomInstance, sendRoomIntent, connectRoom, getRoomServerNow,
         activeBetWindow, startBettingWindow, roomResyncCount, roomPhase,
         createLobbyRoom, joinLobbyRoom, startLobbyMatch, toggleLobbyReady, deployClanWarFixture
@@ -1340,7 +1374,7 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
         sendIntent, broadcastAction, broadcastSocial, swapPlayers, kickPlayer, sendInvite, acceptInvite, rejectInvite,
         myAddress, updateGameState, participants, intentQueue, clearIntent, leaveGame, validationToken,
         recordDisconnect, clearDisconnect, classifyAndRecordAbandon, abandonGraceFor,
-        roomSecret, allowOpenJoins, lowerEntryFee, serverSeq, serverSeqRef, applyServerState, matchConnectionStatus, hasAuthoritativeSnapshot, matchPhase, matchFsmIllegal,
+        roomSecret, allowOpenJoins, lowerEntryFee, updateLobbyPrivacy, serverSeq, serverSeqRef, applyServerState, matchConnectionStatus, hasAuthoritativeSnapshot, matchPhase, matchFsmIllegal,
         roomAuthority, roomStatus, roomError, retryRoom, roomInstance, sendRoomIntent, connectRoom, getRoomServerNow,
         activeBetWindow, startBettingWindow, roomResyncCount, roomPhase,
         createLobbyRoom, joinLobbyRoom, startLobbyMatch, toggleLobbyReady, deployClanWarFixture

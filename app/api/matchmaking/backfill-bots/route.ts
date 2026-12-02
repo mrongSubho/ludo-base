@@ -4,6 +4,8 @@ import { checkRateLimitShared } from '@/lib/rateLimitShared';
 import { rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import { seatedColorsFor } from '@/lib/engine/core';
 import type { BotDifficulty } from '@/lib/types';
+import { broadcastArenaDirectoryDelta } from '@/lib/realtime/serverBroadcast';
+import { extractTraceId } from '@/lib/latencyTrace';
 
 const ALLOWED_MODES = new Set(['classic', 'power', 'quick']);
 const ALLOWED_TYPES = new Set(['1v1', '2v2', '4P']);
@@ -148,6 +150,16 @@ export async function POST(request: Request) {
 
         // Maintain source contract with seat_kind + host_proven
         const payload = rpcRes as Record<string, unknown>;
+        void broadcastArenaDirectoryDelta({
+            event: 'room_started',
+            matchId: typeof payload.match_id === 'string' ? payload.match_id : undefined,
+            roomCode: typeof payload.room_code === 'string' ? payload.room_code : undefined,
+            lifecycleStatus: 'joining',
+            gameMode,
+            matchShape: matchType,
+            entryFee: 0,
+            traceId: extractTraceId(request),
+        });
         return NextResponse.json(payload);
     } catch (err: unknown) {
         return NextResponse.json({ error: (err as Error).message || 'Unexpected error' }, { status: 500 });

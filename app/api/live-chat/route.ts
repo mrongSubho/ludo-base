@@ -6,6 +6,8 @@ import { requireSessionWallet, requireAppSession, ensurePlayerRow } from '@/lib/
 import { MAX_CHAT_LEN } from '@/lib/constants';
 import { filterProfanity, getBlockedWallets } from '@/lib/moderation';
 import { sendError, classifyWriteError, SEND_ERROR_STATUS } from '@/lib/sendErrors';
+import { extractTraceId, formatServerTiming } from '@/lib/latencyTrace';
+import { broadcastArenaDirectoryDelta } from '@/lib/realtime/serverBroadcast';
 
 const LIMIT = 20;
 const SLOW_MODE_S = 10;
@@ -77,8 +79,10 @@ export async function GET(request: Request) {
 // instead of deleting) and bypass slow-mode — the client throttles to 10s.
 // Guests (guest_ ids) may announce; identity falls back to Guest XXXX.
 export async function POST(request: Request) {
+    const apiStart = performance.now();
     try {
         const body = await request.json();
+        const traceId = extractTraceId(request, body.traceId);
         const rawWallet = (body.wallet || '').toLowerCase();
         // DB-16: the route cap is the shared constant, equal to the
         // `live_chat.content` DB CHECK — one constant, not two numbers.
@@ -157,9 +161,37 @@ export async function POST(request: Request) {
 
         const FULL_COLS = 'id, sender_id, username, avatar_url, content, country, created_at, room_code, room_open';
 
-        // Room announce: refresh the sender's row for this room (or plant it).
-        // Service role: anon clients hold no UPDATE policy by design.
+        // Room announce: single transactional upsert RPC (1 DB round-trip),
+        // with safe fallback if the RPC is not yet applied.
         if (roomCode) {
+            const dbStart = performance.now();
+            try {
+                const { data: upserted, error: rpcErr } = await svc().rpc('live_chat_upsert_room_announce', {
+                    p_sender: wallet,
+                    p_room_code: roomCode,
+                    p_content: content,
+                    p_room_open: roomOpen,
+                    p_country: country,
+                });
+                if (!rpcErr && upserted) {
+                    const dbMs = performance.now() - dbStart;
+                    void broadcastArenaDirectoryDelta({
+                        event: roomOpen ? 'room_upsert' : 'room_removed',
+                        roomCode,
+                        traceId,
+                    });
+                    const apiMs = performance.now() - apiStart;
+                    return NextResponse.json(upserted, {
+                        headers: {
+                            'X-Trace-Id': traceId,
+                            'Server-Timing': formatServerTiming({ db: dbMs, api: apiMs }),
+                        },
+                    });
+                }
+            } catch {
+                // Fall through to legacy multi-step path below
+            }
+
             const roomRow = { sender_id: wallet, username, avatar_url: profile?.avatar_url || null, content, country, room_code: roomCode, room_open: roomOpen };
             const missingCols = (e: any) => e?.code === '42703' || String(e?.message || '').includes('room_code');
             try {
@@ -179,7 +211,14 @@ export async function POST(request: Request) {
                         .select(FULL_COLS)
                         .single();
                     if (updErr) throw updErr;
-                    return NextResponse.json(updated);
+                    void broadcastArenaDirectoryDelta({
+                        event: roomOpen ? 'room_upsert' : 'room_removed',
+                        roomCode,
+                        traceId,
+                    });
+                    return NextResponse.json(updated, {
+                        headers: { 'X-Trace-Id': traceId, 'Server-Timing': formatServerTiming({ api: performance.now() - apiStart }) },
+                    });
                 }
                 const { data: planted, error: plantErr } = await svc()
                     .from('live_chat')
@@ -187,7 +226,14 @@ export async function POST(request: Request) {
                     .select(FULL_COLS)
                     .single();
                 if (plantErr) throw plantErr;
-                return NextResponse.json(planted);
+                void broadcastArenaDirectoryDelta({
+                    event: roomOpen ? 'room_upsert' : 'room_removed',
+                    roomCode,
+                    traceId,
+                });
+                return NextResponse.json(planted, {
+                    headers: { 'X-Trace-Id': traceId, 'Server-Timing': formatServerTiming({ api: performance.now() - apiStart }) },
+                });
             } catch (e: any) {
                 // Pre-migration table: degraded static card (one per announce).
                 if (missingCols(e)) {

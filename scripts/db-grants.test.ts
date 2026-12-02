@@ -43,11 +43,6 @@ const NOT_GRANTED: Record<string, string> = {
     player_missions:
         'subscribed via postgres_changes but has no RLS policy, so default-deny already ' +
         'stops it. Making it work needs a per-player policy — DB-27.',
-    game_invites:
-        'subscribed via postgres_changes but has no RLS policy, and the row carries ' +
-        'validation_token. Removed from the supabase_realtime publication by DB-27 ' +
-        'rather than given a policy: nothing subscribes to it, and the invite secret ' +
-        'is delivered by the join route response instead.',
 };
 
 /**
@@ -212,16 +207,19 @@ test('every documented exception is still justified', () => {
     );
 });
 
-test('the three dead realtime subscriptions are recorded, not silently granted', () => {
+test('the dead realtime subscriptions are recorded, not silently granted', () => {
     // Each has a postgres_changes subscription and no RLS policy, so it delivers
     // nothing. They are listed as exceptions rather than granted "just in case",
     // and DB-27 is what would actually make them work.
-    for (const t of ['pokes', 'player_missions', 'game_invites']) {
+    // (`game_invites` migrated off postgres_changes onto server broadcast `invite-inbox-*`.)
+    for (const t of ['pokes', 'player_missions']) {
         assert.ok(NOT_GRANTED[t], `${t} must be a documented exception`);
         assert.ok(!ALLOWLIST.includes(t), `${t} must not be granted`);
         const sql = readRoot(MIGRATION);
         assert.doesNotMatch(sql, new RegExp(`grant select on public\\.${t}\\b`));
     }
+    assert.ok(!ALLOWLIST.includes('game_invites'), 'game_invites must not be granted');
+    assert.doesNotMatch(readRoot(MIGRATION), /grant select on public\.game_invites\b/);
 });
 
 // ── RLS is still the policy, not the grant ──────────────────────────────────

@@ -174,6 +174,20 @@ export async function POST(request: Request) {
             return complianceErrorResponse(compliance);
         }
 
+        // Honor host TeamUp privacy setting: allowBetting = false blocks spectator wagers.
+        const { data: matchMetaRow } = await db
+            .from('matches')
+            .select('metadata')
+            .eq('id', String(matchId))
+            .maybeSingle();
+        const matchMeta = (matchMetaRow?.metadata || {}) as Record<string, unknown>;
+        if (matchMeta.allowBetting === false) {
+            return NextResponse.json(
+                { error: 'Betting is disabled by the room host', code: 'BETTING_DISABLED_BY_HOST' },
+                { status: 403 },
+            );
+        }
+
         const actionId = String(actionId0 ?? crypto.randomUUID());
         const placed = await placeSpectatorBet({
             wallet,
