@@ -191,7 +191,7 @@ test('MatchRoomCore handles guest/host t=social frames, stamps color, filters pr
         const rateRej = sockB.parsed().find((m) => m.t === 'rejected' && m.code === 'RATE_LIMITED');
         assert.ok(rateRej, 'Rapid reaction inside 800ms cooldown must be RATE_LIMITED');
 
-        // 4. Spectator cannot emit t='social' frames
+        // 4. Spectator cannot emit t='social' frames (must carry scope:'social' so socket is not torn down)
         await room.webSocketMessage(
             sockSpec as unknown as WebSocket,
             JSON.stringify({
@@ -203,18 +203,77 @@ test('MatchRoomCore handles guest/host t=social frames, stamps color, filters pr
         );
         const specRej = sockSpec.parsed().find((m) => m.t === 'rejected' && m.code === 'NOT_AUTHORIZED');
         assert.ok(specRej, 'Spectator social frame must fail with NOT_AUTHORIZED');
+        assert.equal(specRej.scope, 'social', 'Social rejections must tag scope: social');
+
+        // 5. App-cookie upgrade followed by in-band match ticket upgrades role to seat & enables social + 500-char rich chat
+        const ticketApp = 'ticket-app-cookie-upgrade';
+        const hashApp = await hashToken(ticketApp);
+        mockDbSessions.set(hashApp, { wallet_address: walletB, scope: 'app', match_id: matchId });
+        const sockUpgrade = new MockWebSocket();
+        (globalThis as unknown as Record<string, unknown>).WebSocketPair = class {
+            0 = new MockWebSocket();
+            1 = sockUpgrade;
+        };
+        await room.fetch(
+            new Request(`https://ludobase.com/api/room/${matchId}/ws`, {
+                headers: {
+                    Upgrade: 'websocket',
+                    Cookie: `ludo_session=${ticketApp}`,
+                },
+            }),
+        );
+        await room.webSocketMessage(
+            sockUpgrade as unknown as WebSocket,
+            JSON.stringify({
+                v: ROOM_PROTOCOL_VERSION,
+                t: 'join',
+                as: 'seat',
+                token: ticketB,
+            }),
+        );
+        const joinedFrame = sockUpgrade.parsed().find((m) => m.t === 'joined' && m.role === 'seat');
+        assert.ok(joinedFrame, 'In-band seat token must upgrade app-cookie socket from spectator to seat');
+
+        const longRichStickerMsg = `${'[[ludo-emote:/emotes/cyber-orb/orb-glitch.svg|⚡]]'.repeat(4)} gg squad`;
+        assert.ok(longRichStickerMsg.length > 150, 'Rich multi-sticker message exceeds legacy 120-char cap');
+        await room.webSocketMessage(
+            sockUpgrade as unknown as WebSocket,
+            JSON.stringify({
+                v: ROOM_PROTOCOL_VERSION,
+                t: 'social',
+                socialType: 'CHAT',
+                payload: { text: longRichStickerMsg, socialId: 'soc-rich-1' },
+            }),
+        );
+        const richBroadcast = sockA.parsed().find((m) => m.t === 'social' && (m.payload as Record<string, unknown>)?.socialId === 'soc-rich-1');
+        assert.ok(richBroadcast, 'Upgraded seat socket must broadcast rich multi-sticker chat to other seats');
+        assert.equal((richBroadcast.payload as Record<string, unknown>).text, longRichStickerMsg);
     } finally {
         globalThis.fetch = originalFetch;
     }
 });
 
-test('Client social broadcast, CyberStickers normalization, and IP packs cleanup invariants', () => {
+test('Client social broadcast, CyberStickers normalization, TeamUp Squad Comms & UI layout invariants', () => {
     const root = process.cwd();
     const ctxSrc = readFileSync(join(root, 'hooks/TeamUpContext.tsx'), 'utf8');
     const bcastIdx = ctxSrc.indexOf('const broadcastSocial = useCallback');
     assert.ok(bcastIdx > 0, 'broadcastSocial must exist in TeamUpContext');
-    const bcastBlock = ctxSrc.slice(bcastIdx, ctxSrc.indexOf('const lastSocialAtRef') === -1 ? bcastIdx + 1200 : bcastIdx + 1400);
+    const bcastBlock = ctxSrc.slice(bcastIdx, bcastIdx + 1600);
     assert.doesNotMatch(bcastBlock, /if\s*\(!isHost\)\s*return/);
+    assert.match(ctxSrc, /processedSocialIdsRef/, 'TeamUpContext must deduplicate dual-path social deliveries via socialId');
+    assert.match(ctxSrc, /dispatchInboundSocial/, 'TeamUpContext must normalize social timestamps on receipt');
+
+    const rcSrc = readFileSync(join(root, 'lib/netcode/roomClient.ts'), 'utf8');
+    assert.match(rcSrc, /this\.role !== 'seat'/, 'RoomClient.sendSocial must guard on joined seat role');
+    assert.match(rcSrc, /scope !== 'social'/, 'RoomClient must not tear down match WS on social rejections');
+
+    const panelSrc = readFileSync(join(root, 'app/components/TeamUpMatchPanel.tsx'), 'utf8');
+    assert.match(panelSrc, /grid-cols-3/, '4P rivals box must lay out 3 seats in a single row');
+    assert.match(panelSrc, /PilotAvatar/, 'TeamUp seats must render PilotAvatar for avatar:pilot-* cutouts');
+    assert.doesNotMatch(panelSrc, /Copy invite link/, 'Standalone Copy invite link removed from main header');
+    assert.match(panelSrc, /EmoteTray/, 'TeamUp lobby must embed shared EmoteTray');
+    assert.match(panelSrc, /RichChatField/, 'TeamUp lobby must embed shared RichChatField');
+    assert.match(panelSrc, /privacyNotice/, 'TeamUp privacy toggles must surface short confirmation popups');
 
     const boardSrc = readFileSync(join(root, 'app/components/Board.tsx'), 'utf8');
     assert.doesNotMatch(boardSrc, /broadcastAction\(\s*'(?:EMOTE|CHAT|REMATCH)'/);

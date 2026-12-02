@@ -174,8 +174,9 @@ export default function Board({
         const onEmote = (ev: Event) => {
             const parsed = parseEmotePayload((ev as CustomEvent).detail);
             if (!parsed) return;
-            setEmoteFloats((f) => [...f.slice(-4), parsed]);
-            getSoundEngine().play(emoteSoundIdFor(parsed.emoteId, parsed.assetUrl));
+            const normalized = { ...parsed, t: Date.now() };
+            setEmoteFloats((f) => [...f.slice(-4), normalized]);
+            getSoundEngine().play(emoteSoundIdFor(normalized.emoteId, normalized.assetUrl));
         };
         window.addEventListener('ludo-emote', onEmote);
         return () => window.removeEventListener('ludo-emote', onEmote);
@@ -185,8 +186,9 @@ export default function Board({
         const onChat = (ev: Event) => {
             const parsed = parseChatPayload((ev as CustomEvent).detail);
             if (!parsed) return;
-            setChatBubbles((b) => [...b.slice(-3), parsed]);
-            getSoundEngine().play(parsed.audience === 'team' ? 'chat_team' : 'chat_all');
+            const normalized = { ...parsed, t: Date.now() };
+            setChatBubbles((b) => [...b.slice(-3), normalized]);
+            getSoundEngine().play(normalized.audience === 'team' ? 'chat_team' : 'chat_all');
         };
         window.addEventListener('ludo-chat', onChat);
         return () => window.removeEventListener('ludo-chat', onChat);
@@ -204,9 +206,10 @@ export default function Board({
 
     React.useEffect(() => {
         if (emoteFloats.length === 0) return;
+        const expiresAt = Math.min(...emoteFloats.map((e) => e.t + EMOTE_TTL_MS));
         const t = window.setTimeout(() => {
             setEmoteFloats((f) => f.filter((x) => Date.now() - x.t < EMOTE_TTL_MS));
-        }, EMOTE_TTL_MS);
+        }, Math.max(0, expiresAt - Date.now()));
         return () => window.clearTimeout(t);
     }, [emoteFloats]);
 

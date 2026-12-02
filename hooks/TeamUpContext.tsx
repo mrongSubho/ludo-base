@@ -234,6 +234,84 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
         }
     }, []);
 
+    const processedSocialIdsRef = useRef<Set<string>>(new Set());
+    const dispatchInboundSocial = useCallback((
+        socialType: 'EMOTE' | 'CHAT' | 'REMATCH' | 'PROJECTILE',
+        rawPayload: Record<string, unknown>,
+        meta?: { fromColor?: string; wallet?: string },
+    ) => {
+        if (typeof window === 'undefined') return;
+        const socialId = typeof rawPayload.socialId === 'string' && rawPayload.socialId ? rawPayload.socialId : null;
+        if (socialId) {
+            if (processedSocialIdsRef.current.has(socialId)) return;
+            processedSocialIdsRef.current.add(socialId);
+            if (processedSocialIdsRef.current.size > 512) {
+                const first = processedSocialIdsRef.current.values().next().value;
+                if (first) processedSocialIdsRef.current.delete(first);
+            }
+        }
+
+        const receivedAt = Date.now();
+        if (socialType === 'EMOTE') {
+            const customText =
+                typeof rawPayload.customText === 'string'
+                    ? filterProfanity(rawPayload.customText)
+                    : undefined;
+            window.dispatchEvent(
+                new CustomEvent('ludo-emote', {
+                    detail: {
+                        ...rawPayload,
+                        t: receivedAt,
+                        ...(meta?.fromColor ? { color: meta.fromColor } : {}),
+                        ...(meta?.wallet ? { actor: meta.wallet } : {}),
+                        ...(customText !== undefined ? { customText } : {}),
+                    },
+                }),
+            );
+            return;
+        }
+        if (socialType === 'CHAT') {
+            const cleanText = typeof rawPayload.text === 'string' ? filterProfanity(rawPayload.text) : '';
+            if (!cleanText.trim()) return;
+            window.dispatchEvent(
+                new CustomEvent('ludo-chat', {
+                    detail: {
+                        ...rawPayload,
+                        text: cleanText,
+                        t: receivedAt,
+                        ...(meta?.fromColor ? { color: meta.fromColor } : {}),
+                        ...(meta?.wallet ? { actor: meta.wallet } : {}),
+                    },
+                }),
+            );
+            return;
+        }
+        if (socialType === 'REMATCH') {
+            window.dispatchEvent(
+                new CustomEvent('ludo-rematch', {
+                    detail: {
+                        ...rawPayload,
+                        t: receivedAt,
+                        ...(meta?.fromColor ? { color: meta.fromColor } : {}),
+                        ...(meta?.wallet ? { wallet: meta.wallet } : {}),
+                    },
+                }),
+            );
+            return;
+        }
+        if (socialType === 'PROJECTILE') {
+            window.dispatchEvent(
+                new CustomEvent('ludo-projectile', {
+                    detail: {
+                        ...rawPayload,
+                        t: receivedAt,
+                        ...(meta?.fromColor ? { fromColor: meta.fromColor } : {}),
+                    },
+                }),
+            );
+        }
+    }, []);
+
     const applyServerState = useCallback((state: GameState, seq: number, allowEqual = false) => {
         if (!Number.isFinite(seq)) return;
         // A seq-0 frame IS the room's seed — `MatchRoomCore` self-seeds a fresh
@@ -250,6 +328,10 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
         serverSeqRef.current = Math.max(serverSeqRef.current, seq);
         setServerSeq(seq);
         setHasAuthoritativeSnapshot(true);
+        if (state.roomId && typeof state.roomId === 'string') {
+            setRoomId((prev) => prev || state.roomId!);
+            setCurrentRoomCode((prev) => prev || state.roomId!);
+        }
         setGameState(prev => {
             // NET-24: the wire strips authority-only power-tile types, so a
             // wholesale spread would destroy the HOST's own tile knowledge
@@ -465,61 +547,11 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
                         setMatchConnectionStatus('offline');
                     },
                     onSocial: (msg) => {
-                        if (typeof window === 'undefined') return;
-                        const raw = msg.payload || {};
-                        if (msg.socialType === 'EMOTE') {
-                            const customText =
-                                typeof raw.customText === 'string'
-                                    ? filterProfanity(raw.customText)
-                                    : undefined;
-                            window.dispatchEvent(
-                                new CustomEvent('ludo-emote', {
-                                    detail: {
-                                        ...raw,
-                                        ...(msg.fromColor ? { color: msg.fromColor } : {}),
-                                        ...(msg.wallet ? { actor: msg.wallet } : {}),
-                                        ...(customText !== undefined ? { customText } : {}),
-                                    },
-                                }),
-                            );
-                            return;
-                        }
-                        if (msg.socialType === 'CHAT') {
-                            const text = typeof raw.text === 'string' ? filterProfanity(raw.text) : '';
-                            if (!text) return;
-                            window.dispatchEvent(
-                                new CustomEvent('ludo-chat', {
-                                    detail: {
-                                        ...raw,
-                                        text,
-                                        ...(msg.fromColor ? { color: msg.fromColor } : {}),
-                                    },
-                                }),
-                            );
-                            return;
-                        }
-                        if (msg.socialType === 'REMATCH') {
-                            window.dispatchEvent(
-                                new CustomEvent('ludo-rematch', {
-                                    detail: {
-                                        ...raw,
-                                        ...(msg.fromColor ? { color: msg.fromColor } : {}),
-                                        ...(msg.wallet ? { wallet: msg.wallet } : {}),
-                                    },
-                                }),
-                            );
-                            return;
-                        }
-                        if (msg.socialType === 'PROJECTILE') {
-                            window.dispatchEvent(
-                                new CustomEvent('ludo-projectile', {
-                                    detail: {
-                                        ...raw,
-                                        ...(msg.fromColor ? { fromColor: msg.fromColor } : {}),
-                                    },
-                                }),
-                            );
-                        }
+                        dispatchInboundSocial(
+                            msg.socialType,
+                            msg.payload || {},
+                            { fromColor: msg.fromColor, wallet: msg.wallet },
+                        );
                     },
                     onRoomInstance: (inst) => {
                         setRoomInstance(inst);
@@ -1030,9 +1062,14 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
     const { relayViaSupabase, setRelayRoom, processedActionIds } = useSupabaseRelay({
         myAddress,
         lobbyState,
-        currentRoomCode,
+        currentRoomCode: currentRoomCode || gameState.roomId || null,
         processGameAction: (data: Record<string, unknown>) => processGameAction(data),
     });
+
+    useEffect(() => {
+        const code = currentRoomCode || lobbyState?.roomCode || gameState.roomId || null;
+        if (code) setRelayRoom(code);
+    }, [currentRoomCode, lobbyState?.roomCode, gameState.roomId, setRelayRoom]);
 
     // 2.5. Presence Manager (AFK Failsafe Baton Pass)
     // NET-21: production netcode metering. Presence sync is the match-path
@@ -1088,6 +1125,10 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
             const stamped: Record<string, unknown> = {
                 ...payload,
                 actor: payload.actor ?? myAddress,
+                senderName: payload.senderName ?? myProfile?.username,
+                socialId: typeof payload.socialId === 'string' && payload.socialId
+                    ? payload.socialId
+                    : `${now}-${Math.random().toString(36).slice(2, 9)}`,
                 t: typeof payload.t === 'number' ? payload.t : now,
             };
             if (type === 'CHAT' && typeof stamped.text === 'string') {
@@ -1097,14 +1138,16 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
                 stamped.customText = filterProfanity(stamped.customText);
             }
 
-            if (roomClientRef.current && roomClientRef.current.sendSocial(type, stamped)) {
-                return true;
-            }
-
+            // Dual-path ephemeral social delivery:
+            // 1. Primary authenticated seat channel over MatchRoom DO WebSocket.
+            // 2. Ephemeral Supabase Broadcast channel (`game-room-${roomCode}`) so
+            //    forming-room peers, reconnecting sockets, and spectators never miss
+            //    a reaction, deduplicated via `socialId` on receive.
+            roomClientRef.current?.sendSocial(type, stamped);
             relayViaSupabase('game-action', { type, ...stamped }, lobbyStateRef);
             return true;
         },
-        [myAddress, relayViaSupabase],
+        [myAddress, myProfile?.username, relayViaSupabase],
     );
 
     // 4. Betting Window Controller (extracted)
@@ -1143,49 +1186,11 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
             return;
         }
 
-        // G5 — preset emote float (lightweight; not a DM)
-        if (type === 'EMOTE') {
+        if (type === 'EMOTE' || type === 'CHAT' || type === 'REMATCH' || type === 'PROJECTILE') {
             const payload = { ...((data.payload ?? data.action ?? data) as Record<string, unknown>) };
-            if (typeof payload.customText === 'string') {
-                payload.customText = filterProfanity(payload.customText);
-            }
-            if (typeof window !== 'undefined') {
-                window.dispatchEvent(new CustomEvent('ludo-emote', { detail: payload }));
-            }
-            return;
+            dispatchInboundSocial(type, payload);
         }
-
-        // In-match lobby chat (seat bubbles; not a DM)
-        if (type === 'CHAT') {
-            const payload = { ...((data.payload ?? data.action ?? data) as Record<string, unknown>) };
-            if (typeof payload.text === 'string') {
-                const cleanText = filterProfanity(payload.text);
-                if (!cleanText.trim()) return;
-                payload.text = cleanText;
-            }
-            if (typeof window !== 'undefined') {
-                window.dispatchEvent(new CustomEvent('ludo-chat', { detail: payload }));
-            }
-            return;
-        }
-
-        // Post-match rematch vote signal (does not touch match rules state)
-        if (type === 'REMATCH') {
-            const payload = (data.payload ?? data.action ?? data) as Record<string, unknown>;
-            if (typeof window !== 'undefined') {
-                window.dispatchEvent(new CustomEvent('ludo-rematch', { detail: payload }));
-            }
-            return;
-        }
-
-        // Seat-to-seat throwable social projectile (visual only)
-        if (type === 'PROJECTILE') {
-            const payload = (data.payload ?? data.action ?? data) as Record<string, unknown>;
-            if (typeof window !== 'undefined') {
-                window.dispatchEvent(new CustomEvent('ludo-projectile', { detail: payload }));
-            }
-        }
-    }, [processedActionIds]);
+    }, [processedActionIds, dispatchInboundSocial]);
 
     /** Public-pool fill helper (cleared when joining via matchmaking queue). */
     const allowOpenJoins = useCallback(() => {

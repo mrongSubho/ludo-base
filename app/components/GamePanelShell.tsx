@@ -141,7 +141,7 @@ export function GamePanelShell({
                                 </Button>
                             </div>
                             {subtitle && (
-                                <div className="flex items-center gap-2 px-0.5" style={{ color: "var(--ink-muted)" }}>
+                                <div className="flex items-center justify-between gap-2 w-full px-0.5" style={{ color: "var(--ink-muted)" }}>
                                     {subtitle}
                                 </div>
                             )}

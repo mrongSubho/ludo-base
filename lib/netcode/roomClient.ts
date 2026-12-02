@@ -671,6 +671,7 @@ export class RoomClient {
         roomInstance: this.roomInstance ?? undefined,
       });
 
+      const scope = typeof msg.scope === 'string' ? msg.scope : undefined;
       if (intentId) {
         const pending = this.pendingIntents.get(intentId);
         if (pending) {
@@ -678,7 +679,7 @@ export class RoomClient {
           this.pendingIntents.delete(intentId);
           pending.reject(roomErr);
         }
-      } else {
+      } else if (scope !== 'social') {
         const isAuthFailure =
           code === 'SESSION_EXPIRED' ||
           code === 'TICKET_INVALID' ||
@@ -807,7 +808,12 @@ export class RoomClient {
     socialType: 'EMOTE' | 'CHAT' | 'REMATCH' | 'PROJECTILE',
     payload: Record<string, unknown> = {}
   ): boolean {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+    if (
+      !this.ws ||
+      this.ws.readyState !== WebSocket.OPEN ||
+      this.status !== 'connected' ||
+      this.role !== 'seat'
+    ) {
       return false;
     }
     this.ws.send(

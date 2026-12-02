@@ -224,7 +224,7 @@ export class MatchRoomCore {
     ws: WebSocket,
     code: RoomErrorCode,
     error: string,
-    opts?: { intentId?: string; seq?: number },
+    opts?: { intentId?: string; seq?: number; scope?: 'social' },
   ): void {
     this.sendFrame(ws, {
       t: 'rejected',
@@ -232,6 +232,7 @@ export class MatchRoomCore {
       error,
       ...(opts?.intentId ? { intentId: opts.intentId } : {}),
       ...(opts?.seq !== undefined ? { seq: opts.seq } : {}),
+      ...(opts?.scope ? { scope: opts.scope } : {}),
     });
   }
 
@@ -970,7 +971,7 @@ export class MatchRoomCore {
       } else {
         try {
           const [matchRes, seatsRes] = await Promise.all([
-            fetch(`${supabaseUrl}/rest/v1/matches?id=eq.${effectiveMatchId}&select=lifecycle_status,match_shape,game_mode,metadata`, {
+            fetch(`${supabaseUrl}/rest/v1/matches?id=eq.${effectiveMatchId}&select=room_code,lifecycle_status,match_shape,game_mode,metadata`, {
               headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
             }),
             fetch(`${supabaseUrl}/rest/v1/match_seats?match_id=eq.${effectiveMatchId}&select=color,wallet_address,seat_index,seat_kind&order=seat_index.asc`, {
@@ -980,6 +981,7 @@ export class MatchRoomCore {
 
           if (matchRes.ok && seatsRes.ok) {
             const matchRows = (await matchRes.json()) as Array<{
+              room_code?: string | null;
               lifecycle_status?: string;
               match_shape: string;
               game_mode: string;
@@ -1069,6 +1071,7 @@ export class MatchRoomCore {
               const seededState: GameState = {
                 ...INITIAL_GAME_STATE,
                 matchId: effectiveMatchId,
+                ...(matchRows[0].room_code ? { roomId: matchRows[0].room_code } : {}),
                 playerCount: matchShape,
                 gameMode,
                 positions: createInitialPositions(defaultCorners, gameMode),
@@ -1440,10 +1443,30 @@ export class MatchRoomCore {
     this.sendRejected(ws, 'UNKNOWN_FRAME_TYPE', 'Unknown frame type');
   }
 
+  private resolveLiveSeatColor(meta: RoomSocketMeta): PlayerColor {
+    const walletLower = meta.wallet?.toLowerCase();
+    if (walletLower && Array.isArray(this.state?.initialBoardConfig?.players)) {
+      const activePlayer = this.state.initialBoardConfig.players.find(
+        (p) => p?.walletAddress && p.walletAddress.toLowerCase() === walletLower,
+      );
+      if (activePlayer?.color) return activePlayer.color;
+    }
+    if (walletLower && Array.isArray(this.lobbyState?.slots)) {
+      const lobbySlots = this.lobbyState.slots as Array<{ playerId?: string; color?: string; status?: string }>;
+      const liveSlot = lobbySlots.find(
+        (s) => s?.status === 'joined' && s.playerId && s.playerId.toLowerCase() === walletLower && s.color,
+      );
+      if (liveSlot?.color) return liveSlot.color as PlayerColor;
+    }
+    return (meta.color as PlayerColor) || 'green';
+  }
+
   private async handleSocialFrame(ws: WebSocket, frame: Record<string, unknown>): Promise<void> {
     const meta = this.getSocketMeta(ws);
     if (!meta || !meta.authenticated || meta.role !== 'seat') {
-      this.sendRejected(ws, 'NOT_AUTHORIZED', 'Only authenticated seats may send social reactions');
+      this.sendRejected(ws, 'NOT_AUTHORIZED', 'Only authenticated seats may send social reactions', {
+        scope: 'social',
+      });
       return;
     }
 
@@ -1454,7 +1477,7 @@ export class MatchRoomCore {
       socialType !== 'REMATCH' &&
       socialType !== 'PROJECTILE'
     ) {
-      this.sendRejected(ws, 'MALFORMED_FRAME', 'Invalid socialType');
+      this.sendRejected(ws, 'MALFORMED_FRAME', 'Invalid socialType', { scope: 'social' });
       return;
     }
 
@@ -1463,14 +1486,14 @@ export class MatchRoomCore {
     const recent = prev.filter((ts) => ts > nowMs - 10_000);
     if (recent.length >= 10) {
       this.socialWindows.set(ws, recent);
-      this.sendRejected(ws, 'RATE_LIMITED', 'Too many social reactions — slow down');
+      this.sendRejected(ws, 'RATE_LIMITED', 'Too many social reactions — slow down', { scope: 'social' });
       return;
     }
 
     if (socialType === 'EMOTE' || socialType === 'PROJECTILE') {
       const lastActionAt = this.socialCooldowns.get(ws) ?? 0;
       if (nowMs - lastActionAt < 800) {
-        this.sendRejected(ws, 'RATE_LIMITED', 'Reaction cooldown active');
+        this.sendRejected(ws, 'RATE_LIMITED', 'Reaction cooldown active', { scope: 'social' });
         return;
       }
       this.socialCooldowns.set(ws, nowMs);
@@ -1483,16 +1506,28 @@ export class MatchRoomCore {
       frame.payload && typeof frame.payload === 'object' && !Array.isArray(frame.payload)
         ? (frame.payload as Record<string, unknown>)
         : {};
-    const seatColor = meta.color || 'green';
+    const seatColor = this.resolveLiveSeatColor(meta);
+    if (meta.color !== seatColor) {
+      meta.color = seatColor;
+      this.setSocketMeta(ws, meta);
+    }
     const seatWallet = meta.wallet;
+    const socialId = typeof raw.socialId === 'string' && raw.socialId ? raw.socialId.slice(0, 64) : undefined;
+    const senderName = typeof raw.senderName === 'string' && raw.senderName.trim()
+      ? filterProfanity(raw.senderName.trim()).slice(0, 32)
+      : undefined;
 
     let sanitized: Record<string, unknown>;
     if (socialType === 'CHAT') {
-      const cleanText = filterProfanity(String(raw.text || '').trim()).slice(0, 120);
+      // Allow up to 500 chars so encoded [[ludo-emote:...]] stickers are never truncated mid-token.
+      const cleanText = filterProfanity(String(raw.text || '').trim()).slice(0, 500);
       if (!cleanText) return;
       sanitized = {
         text: cleanText,
         color: seatColor,
+        ...(seatWallet ? { actor: seatWallet } : {}),
+        ...(senderName ? { senderName } : {}),
+        ...(socialId ? { socialId } : {}),
         audience: raw.audience === 'team' ? 'team' : 'all',
         t: nowMs,
       };
@@ -1510,6 +1545,8 @@ export class MatchRoomCore {
         emoteId,
         color: seatColor,
         ...(seatWallet ? { actor: seatWallet } : {}),
+        ...(senderName ? { senderName } : {}),
+        ...(socialId ? { socialId } : {}),
         ...(customText ? { customText } : {}),
         ...(assetUrl ? { assetUrl } : {}),
         t: nowMs,
@@ -1526,7 +1563,7 @@ export class MatchRoomCore {
         !validColors.has(toColor) ||
         toColor === seatColor
       ) {
-        this.sendRejected(ws, 'MALFORMED_FRAME', 'Invalid projectile payload');
+        this.sendRejected(ws, 'MALFORMED_FRAME', 'Invalid projectile payload', { scope: 'social' });
         return;
       }
       sanitized = {
@@ -1535,6 +1572,7 @@ export class MatchRoomCore {
         fromColor: seatColor,
         toColor,
         ...(seatWallet ? { actor: seatWallet } : {}),
+        ...(socialId ? { socialId } : {}),
         t: nowMs,
       };
     } else {
@@ -1547,6 +1585,7 @@ export class MatchRoomCore {
         color: seatColor,
         ...(seatWallet ? { wallet: seatWallet } : {}),
         ...(typeof raw.actor === 'string' ? { actor: raw.actor.slice(0, 48) } : {}),
+        ...(socialId ? { socialId } : {}),
         t: nowMs,
       };
     }
@@ -1610,7 +1649,10 @@ export class MatchRoomCore {
       this.setSocketMeta(ws, meta);
     }
 
-    if (!meta.authenticated && token) {
+    // Upgrade/verify when no auth yet OR when an app-scoped cookie authenticated
+    // the HTTP upgrade as 'spectator' and the client now presents an in-band
+    // match-scoped credential in the 'join' frame.
+    if (token && (!meta.authenticated || (asRole === 'seat' && meta.role !== 'seat'))) {
       const verified = await this.verifySessionToken(token, this.matchId, usedTicket ? 'ticket' : 'token');
       if (verified.ok) {
         meta.authenticated = true;
