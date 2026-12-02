@@ -309,7 +309,6 @@ export function NameOverlay({ uiSlots, players, getDisplayName, counterRotationD
                 } as React.CSSProperties}
             >
                 <ChatContent value={msg.text} className="chat-bubble-text" />
-                <span className="emote-float-glyph chat-bubble-glyph" aria-hidden="true">✦</span>
             </div>
         );
     };

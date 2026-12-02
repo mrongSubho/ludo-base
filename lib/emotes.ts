@@ -137,8 +137,12 @@ export function insertDraftEmote(
     value: string,
     emotes: readonly ChatDraftEmote[],
     maxLength: number,
-    maxEncodedLength?: number
+    maxEncodedLength?: number,
+    maxEmotes?: number
 ): { value: string; emotes: ChatDraftEmote[] } {
+    if (typeof maxEmotes === 'number' && emotes.length >= maxEmotes) {
+        return { value, emotes: [...emotes] };
+    }
     const token = uniqueShortcode(emote, value);
     if (value.length + token.length > maxLength) return { value, emotes: [...emotes] };
     const nextValue = `${value}${token}`;

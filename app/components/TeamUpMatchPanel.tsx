@@ -1343,7 +1343,7 @@ export const TeamUpMatchPanel = ({
                                                         onToggle={() => setChatEmojiOpen((v) => !v)}
                                                         onSelect={(emote) => {
                                                             setChatDraft((draft) => {
-                                                                const next = insertDraftEmote(emote, draft, chatDraftEmotes, 80);
+                                                                const next = insertDraftEmote(emote, draft, chatDraftEmotes, 80, 120, 1);
                                                                 setChatDraftEmotes(next.emotes);
                                                                 return next.value;
                                                             });

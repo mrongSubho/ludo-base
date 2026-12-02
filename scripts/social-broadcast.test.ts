@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { hashToken } from '../lib/sessionV2';
 import { ROOM_PROTOCOL_VERSION } from '../lib/roomProtocol';
+import { CYBER_ORB_PACK, encodeChatDraft, insertDraftEmote, type ChatDraftEmote } from '../lib/emotes';
 import { MatchRoomCore } from '../src/room/MatchRoomCore';
 
 class MockWebSocket {
@@ -205,7 +206,7 @@ test('MatchRoomCore handles guest/host t=social frames, stamps color, filters pr
         assert.ok(specRej, 'Spectator social frame must fail with NOT_AUTHORIZED');
         assert.equal(specRej.scope, 'social', 'Social rejections must tag scope: social');
 
-        // 5. App-cookie upgrade followed by in-band match ticket upgrades role to seat & enables social + 500-char rich chat
+        // 5. App-cookie upgrade followed by in-band match ticket upgrades role to seat & enables social + 1-emote 120-char chat
         const ticketApp = 'ticket-app-cookie-upgrade';
         const hashApp = await hashToken(ticketApp);
         mockDbSessions.set(hashApp, { wallet_address: walletB, scope: 'app', match_id: matchId });
@@ -234,23 +235,39 @@ test('MatchRoomCore handles guest/host t=social frames, stamps color, filters pr
         const joinedFrame = sockUpgrade.parsed().find((m) => m.t === 'joined' && m.role === 'seat');
         assert.ok(joinedFrame, 'In-band seat token must upgrade app-cookie socket from spectator to seat');
 
-        const longRichStickerMsg = `${'[[ludo-emote:/emotes/cyber-orb/orb-glitch.svg|⚡]]'.repeat(4)} gg squad`;
-        assert.ok(longRichStickerMsg.length > 150, 'Rich multi-sticker message exceeds legacy 120-char cap');
+        const oneEmoteMsg = '[[ludo-emote:/emotes/cyber-orb/orb-glitch.svg|⚡]] gg squad';
+        assert.ok(oneEmoteMsg.length <= 120, 'Single-emote chat fits cleanly inside 120-char server cap');
         await room.webSocketMessage(
             sockUpgrade as unknown as WebSocket,
             JSON.stringify({
                 v: ROOM_PROTOCOL_VERSION,
                 t: 'social',
                 socialType: 'CHAT',
-                payload: { text: longRichStickerMsg, socialId: 'soc-rich-1' },
+                payload: { text: oneEmoteMsg, socialId: 'soc-rich-1' },
             }),
         );
         const richBroadcast = sockA.parsed().find((m) => m.t === 'social' && (m.payload as Record<string, unknown>)?.socialId === 'soc-rich-1');
-        assert.ok(richBroadcast, 'Upgraded seat socket must broadcast rich multi-sticker chat to other seats');
-        assert.equal((richBroadcast.payload as Record<string, unknown>).text, longRichStickerMsg);
+        assert.ok(richBroadcast, 'Upgraded seat socket must broadcast 1-emote chat to other seats');
+        assert.equal((richBroadcast.payload as Record<string, unknown>).text, oneEmoteMsg);
     } finally {
         globalThis.fetch = originalFetch;
     }
+});
+
+test('insertDraftEmote enforces 1 emote per message and <= 120 encoded chars when maxEmotes=1', () => {
+    const e1 = CYBER_ORB_PACK.items[0];
+    const e2 = CYBER_ORB_PACK.items[1];
+    let value = 'gg ';
+    let emotes: ChatDraftEmote[] = [];
+    const first = insertDraftEmote(e1, value, emotes, 80, 120, 1);
+    value = first.value;
+    emotes = first.emotes;
+    assert.equal(emotes.length, 1);
+
+    const second = insertDraftEmote(e2, value, emotes, 80, 120, 1);
+    assert.equal(second.emotes.length, 1, 'Second emote must be blocked when maxEmotes=1');
+    assert.equal(second.value, value);
+    assert.ok(encodeChatDraft(second.value, second.emotes).length <= 120);
 });
 
 test('Client social broadcast, CyberStickers normalization, TeamUp Squad Comms & UI layout invariants', () => {
@@ -281,6 +298,9 @@ test('Client social broadcast, CyberStickers normalization, TeamUp Squad Comms &
     assert.match(boardSrc, /broadcastSocial\('CHAT'/);
     assert.match(boardSrc, /broadcastSocial\('REMATCH'/);
     assert.match(boardSrc, /broadcastSocial\('PROJECTILE'/);
+
+    const overlaysSrc = readFileSync(join(root, 'app/components/BoardOverlays.tsx'), 'utf8');
+    assert.doesNotMatch(overlaysSrc, /chat-bubble-glyph/, 'BoardOverlays must not render extra glyph icon next to chat/emote messages');
 
     const pageSrc = readFileSync(join(root, 'app/page.tsx'), 'utf8');
     assert.match(pageSrc, /broadcastSocial\('REMATCH'/);

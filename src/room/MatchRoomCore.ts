@@ -1519,8 +1519,7 @@ export class MatchRoomCore {
 
     let sanitized: Record<string, unknown>;
     if (socialType === 'CHAT') {
-      // Allow up to 500 chars so encoded [[ludo-emote:...]] stickers are never truncated mid-token.
-      const cleanText = filterProfanity(String(raw.text || '').trim()).slice(0, 500);
+      const cleanText = filterProfanity(String(raw.text || '').trim()).slice(0, 120);
       if (!cleanText) return;
       sanitized = {
         text: cleanText,
