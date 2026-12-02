@@ -291,6 +291,9 @@ test('Client social broadcast, CyberStickers normalization, TeamUp Squad Comms &
     assert.match(panelSrc, /EmoteTray/, 'TeamUp lobby must embed shared EmoteTray');
     assert.match(panelSrc, /RichChatField/, 'TeamUp lobby must embed shared RichChatField');
     assert.match(panelSrc, /privacyNotice/, 'TeamUp privacy toggles must surface short confirmation popups');
+    assert.match(panelSrc, /hasUnreadChat/, 'TeamUp footer Chat button must track unread messages with a notification dot');
+    assert.match(panelSrc, /aria-label="Close squad comms"/, 'TeamUp Squad Comms drawer must include a top-right close icon');
+    assert.match(panelSrc, /sizeMode/, 'TeamUp player cards must scale smartly with available lobby space');
 
     const boardSrc = readFileSync(join(root, 'app/components/Board.tsx'), 'utf8');
     assert.doesNotMatch(boardSrc, /broadcastAction\(\s*'(?:EMOTE|CHAT|REMATCH)'/);

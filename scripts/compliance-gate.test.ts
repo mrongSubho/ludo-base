@@ -88,4 +88,10 @@ test('compliance source invariants: entry actions gated, exit actions never bloc
     const providersSrc = readFileSync(join(root, 'app/Providers.tsx'), 'utf8');
     assert.match(providersSrc, /hasAnalyticsConsent\(\)/);
     assert.match(providersSrc, /onAnalyticsConsentChange/);
+
+    const hookSrc = readFileSync(join(root, 'hooks/useComplianceConsent.ts'), 'utf8');
+    assert.match(hookSrc, /readLifetimeCompliance/, 'Compliance hook must persist lifetime consent per wallet');
+    assert.match(hookSrc, /writeLifetimeCompliance/, 'Compliance hook must cache verified consent');
+    assert.match(hookSrc, /useSyncExternalStore/, 'Compliance hook must share consent state across all mounted panels');
+    assert.match(hookSrc, /peekAppSession/, 'Compliance fetch must attach cached session automatically');
 });

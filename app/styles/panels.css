@@ -5652,7 +5652,25 @@ body.theme-daybreak .cb-wallet-root .text-emerald-300 {
   right: auto;
   bottom: calc(100% + 10px);
   width: min(300px, calc(100vw - 44px));
+  max-height: min(300px, 50vh);
+  overflow-y: auto;
   z-index: 60;
+}
+.ludo-teamup-scope .squad-comms-sheet .chat-sheet-title {
+  color: var(--ink-strong);
+}
+.ludo-teamup-scope .squad-comms-sheet .chat-sheet-dot {
+  background: var(--accent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 75%, transparent);
+}
+.ludo-teamup-scope .squad-comms-sheet .chat-sheet-x {
+  color: var(--ink-muted);
+  background: var(--surface-recessed);
+  border: 1px solid var(--line-soft);
+}
+.ludo-teamup-scope .squad-comms-sheet .chat-sheet-x:hover {
+  color: var(--ink-strong);
+  border-color: var(--accent);
 }
 .ludo-teamup-scope .match-foot-pill {
   height: 32px;
