@@ -52,7 +52,7 @@ const TUTORIAL_STEPS: readonly TutorialStep[] = [
         code: 'STEP 03 // WINNING LANES',
         title: 'Enter Home Stretch',
         summary: 'Circle the outer track to enter your private colored finish lane on an exact roll.',
-        detail: 'In Quick Turbo mode two tokens start near finish and home so full matches resolve in minutes; in 2v2 teammates assist once all four tokens finish.',
+        detail: 'In Quicky mode two tokens start near finish and home so full matches resolve in minutes; in 2v2 teammates assist once all four tokens finish.',
         svg: (
             <svg viewBox="0 0 64 64" width={48} height={48} className="text-accent" aria-hidden="true">
                 <circle cx="32" cy="32" r="22" fill="none" stroke="currentColor" strokeWidth="2.5" strokeDasharray="4 4" />

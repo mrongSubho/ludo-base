@@ -177,8 +177,8 @@ export interface GameState {
     powerTiles: (PowerTile | PowerTilePublic)[];
     playerPowers: Record<PlayerColor, PowerItem[]>;
     powerSpentThisTurn: boolean;
-    /** Ruleset mode ('classic' | 'power' | 'quick'). Optional for older snapshots. */
-    gameMode?: 'classic' | 'power' | 'quick';
+    /** Ruleset mode ('classic' | 'power' | 'quicky'). Optional for older snapshots. */
+    gameMode?: 'classic' | 'power' | 'quicky';
     /** Active boost owner — next roll plays a bonus 6 first, then the rolled die. */
     activeBoost: PlayerColor | null;
     /** Queued rolled die (1..6) waiting for Boost Step 1 (6) to finish. */
@@ -251,7 +251,7 @@ export interface LobbyState {
     roomCode: string;
     hostId: string;
     matchType: '1v1' | '2v2' | '4P';
-    gameMode: 'classic' | 'power' | 'quick';
+    gameMode: 'classic' | 'power' | 'quicky';
     entryFee: number;
     joinPolicy?: 'open' | 'invite' | 'matchmaking' | 'clan_war';
     allowInspect?: boolean;
@@ -270,7 +270,7 @@ export interface InvitePayload {
     hostName: string;
     hostAvatar?: string;
     matchType: '1v1' | '2v2' | '4P';
-    gameMode: 'classic' | 'power' | 'quick';
+    gameMode: 'classic' | 'power' | 'quicky';
     entryFee: number;
 }
 

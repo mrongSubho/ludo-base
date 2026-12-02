@@ -60,7 +60,7 @@ const QuickTile = () => (
 );
 
 interface QuickMatchPanelProps {
-    gameMode: 'classic' | 'power' | 'quick';
+    gameMode: 'classic' | 'power' | 'quicky';
     matchType: '1v1' | '2v2' | '4P';
     wager: number;
     onStartGame: (isBotMatch?: boolean) => void;
@@ -410,7 +410,7 @@ export const QuickMatchPanel = ({
             title={(
                 <span className="inline-flex items-center gap-2">
                     <QuickTile />
-                    <span>Quick Match</span>
+                    <span>Arena Match</span>
                 </span>
             )}
             subtitle={(

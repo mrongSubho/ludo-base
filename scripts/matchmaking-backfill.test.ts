@@ -27,7 +27,7 @@ test('pools route filters out expired searching tickets and join route forwards 
     assert.match(poolsSrc, /\.gt\('expires_at',\s*new Date\(\)\.toISOString\(\)\)/);
 
     const joinSrc = read('app/api/matchmaking/join/route.ts');
-    assert.match(joinSrc, /ALLOWED_MODES\s*=\s*new Set\(\['classic',\s*'power',\s*'quick'\]\)/);
+    assert.match(joinSrc, /ALLOWED_MODES\s*=\s*new Set\(\['classic',\s*'power',\s*'quicky'\]\)/);
     assert.match(joinSrc, /p_slots_needed/);
     assert.match(joinSrc, /p_party_wallets/);
 });
@@ -79,7 +79,7 @@ test('MatchRoomCore S3 self-seed hydrates seat_kind=bot with isAi=true and Quick
                     JSON.stringify([
                         {
                             match_shape: '1v1',
-                            game_mode: 'quick',
+                            game_mode: 'quicky',
                             metadata: { botBackfill: true, unranked: true, botDifficulty: 'master' },
                         },
                     ]),
@@ -127,7 +127,7 @@ test('MatchRoomCore S3 self-seed hydrates seat_kind=bot with isAi=true and Quick
         assert.ok(state, 'MatchRoomCore should self-seed state from matches + match_seats');
         assert.equal(state.isBotMatch, false);
         assert.equal(state.botDifficulty, 'master');
-        assert.equal(state.gameMode, 'quick');
+        assert.equal(state.gameMode, 'quicky');
 
         const players = state.initialBoardConfig?.players || [];
         const greenPlayer = players.find((p) => p.color === 'green');

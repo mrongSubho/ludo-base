@@ -61,7 +61,7 @@ test('hashGameState is a 16-hex digest used in corpus', () => {
     assert.equal(hashGameState.length, 1);
 });
 
-test('Quick Turbo mode corpus terminates deterministically in 1v1, 2v2, and 4P', () => {
+test('Quicky mode corpus terminates deterministically in 1v1, 2v2, and 4P', () => {
     const summary = assertDeterministicQuickCorpus(12);
     assert.equal(summary.n, 12);
     assert.ok(summary.uniqueHashes >= 3);

@@ -44,7 +44,7 @@ import ComplianceGateModal from './ComplianceGateModal';
 import { useComplianceConsent } from '@/hooks/useComplianceConsent';
 
 const RETRO_FEE_PALETTES = {
-    quick: { hex: '#5CE1FF', rgb: '92, 225, 255', bright: '#A5F3FC' },
+    arena: { hex: '#5CE1FF', rgb: '92, 225, 255', bright: '#A5F3FC' },
     team: { hex: '#FBBF24', rgb: '251, 191, 36', bright: '#FDE68A' },
     offline: { hex: '#34D399', rgb: '52, 211, 153', bright: '#A7F3D0' },
 } as const;
@@ -74,7 +74,7 @@ export function formatEntryFee(val: number): string {
 export interface PendingRematchSearch {
     id: number;
     mode: 'solo' | 'hybrid';
-    gameMode: 'classic' | 'power' | 'quick';
+    gameMode: 'classic' | 'power' | 'quicky';
     matchType: '1v1' | '2v2' | '4P';
     wager: number;
     roomCode?: string;
@@ -82,8 +82,8 @@ export interface PendingRematchSearch {
 }
 
 interface GameLobbyProps {
-    gameMode: 'classic' | 'power' | 'quick';
-    setGameMode: (mode: 'classic' | 'power' | 'quick') => void;
+    gameMode: 'classic' | 'power' | 'quicky';
+    setGameMode: (mode: 'classic' | 'power' | 'quicky') => void;
     matchType: '1v1' | '2v2' | '4P';
     setMatchType: (type: '1v1' | '2v2' | '4P') => void;
     wager: number;
@@ -393,7 +393,7 @@ export default function GameLobby({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    const handleStartQuickMatch = useCallback((_overrideMode?: 'classic' | 'power' | 'quick', _overrideMatchType?: '1v1' | '2v2' | '4P', overrideWager?: number) => {
+    const handleStartQuickMatch = useCallback((_overrideMode?: 'classic' | 'power' | 'quicky', _overrideMatchType?: '1v1' | '2v2' | '4P', overrideWager?: number) => {
         guard('online-play', async () => {
             const targetWager = typeof overrideWager === 'number' ? overrideWager : wager;
             const myAddr = address?.toLowerCase();
@@ -432,7 +432,7 @@ export default function GameLobby({
         const handleJoinPool = (e: Event) => {
             const pool = (e as CustomEvent<{
                 entryFee?: number;
-                mode?: 'classic' | 'power' | 'quick';
+                mode?: 'classic' | 'power' | 'quicky';
                 matchType?: '1v1' | '2v2' | '4P';
             }>)?.detail;
             if (pool && pool.mode && pool.matchType) {
@@ -594,7 +594,7 @@ export default function GameLobby({
                             />
                         </div>
                     ) : isRetro ? (() => {
-                        const retroFee = RETRO_FEE_PALETTES[deployTheme.id] ?? RETRO_FEE_PALETTES.quick;
+                        const retroFee = RETRO_FEE_PALETTES[deployTheme.id] ?? RETRO_FEE_PALETTES.arena;
                         return (
                             <div className="relative z-50 w-full flex flex-col items-center">
                                 <div className="flex justify-center w-full mb-1.5 mt-0.5">
@@ -775,7 +775,7 @@ export default function GameLobby({
                         );
                     })() : (() => {
                         const daybreakPalette =
-                            DAYBREAK_PALETTES[deployTheme.id] ?? DAYBREAK_PALETTES.quick;
+                            DAYBREAK_PALETTES[deployTheme.id] ?? DAYBREAK_PALETTES.arena;
                         const isOverBalance = wager > playableChips;
                         const isDialOverBalance = dialWager > playableChips;
                         return (

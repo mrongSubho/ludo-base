@@ -36,7 +36,7 @@ const TICK_ANGLES: readonly number[] = [
 ];
 
 const DETENT_FREQS: Record<DeploymentModeId, number> = {
-    quick: 520,
+    arena: 520,
     team: 640,
     offline: 760,
 };
@@ -310,7 +310,7 @@ export function DeploymentModeRail({
             commitMode(stepRailMode(activeMode, -1));
         } else if (e.key === 'Home') {
             e.preventDefault();
-            commitMode('quick');
+            commitMode('arena');
         } else if (e.key === 'End') {
             e.preventDefault();
             commitMode('offline');

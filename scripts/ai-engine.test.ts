@@ -200,11 +200,11 @@ test('AI engine integration: MatchRoomCore, useAIBrain, live-arena, and ENGINE_L
     const engineDoc = read('ENGINE_LOGIC.md');
     assert.match(engineDoc, /AVOID_TRAP.*-1200/);
     assert.match(engineDoc, /BREAK_PROTECTIVE_STACK.*-300/);
-    assert.match(engineDoc, /`quick`/);
+    assert.match(engineDoc, /`quicky`/);
 });
 
-test('Quick Turbo mode: createInitialPositions starts 1 deployed, 1 in yard, 2 finished', () => {
-    const pos = createInitialPositions(CC, 'quick');
+test('Quicky mode: createInitialPositions starts 1 deployed, 1 in yard, 2 finished', () => {
+    const pos = createInitialPositions(CC, 'quicky');
     assert.deepEqual(pos.green, [34, -1, 57, 57]);
     assert.deepEqual(pos.yellow, [21, -1, 57, 57]);
     assert.deepEqual(pos.blue, [8, -1, 57, 57]);

@@ -9,7 +9,7 @@ import { useEffect, useSyncExternalStore } from 'react';
  * - `offline` (OFFLINE MATCH) -> Matrix Emerald
  */
 
-export type DeployModeId = 'quick' | 'team' | 'offline';
+export type DeployModeId = 'arena' | 'team' | 'offline';
 
 export interface DeployThemePalette {
     id: DeployModeId;
@@ -24,9 +24,9 @@ export interface DeployThemePalette {
 export const DEPLOY_MODE_STORAGE_KEY = 'ludo-last-mode';
 
 export const DEPLOY_THEMES: Record<DeployModeId, DeployThemePalette> = {
-    quick: {
-        id: 'quick',
-        label: 'QUICK MATCH',
+    arena: {
+        id: 'arena',
+        label: 'ARENA MATCH',
         hex: '#00E5FF',
         rgb: '0, 229, 255',
         bright: '#7CEFFF',
@@ -54,20 +54,21 @@ export const DEPLOY_THEMES: Record<DeployModeId, DeployThemePalette> = {
 };
 
 export function isDeployModeId(value: unknown): value is DeployModeId {
-    return value === 'quick' || value === 'team' || value === 'offline';
+    return value === 'arena' || value === 'team' || value === 'offline';
 }
 
 export function readStoredDeployMode(): DeployModeId {
     try {
-        if (typeof localStorage === 'undefined') return 'quick';
+        if (typeof localStorage === 'undefined') return 'arena';
         const raw = localStorage.getItem(DEPLOY_MODE_STORAGE_KEY);
-        return isDeployModeId(raw) ? raw : 'quick';
+        if (raw === 'quick') return 'arena';
+        return isDeployModeId(raw) ? raw : 'arena';
     } catch {
-        return 'quick';
+        return 'arena';
     }
 }
 
-let currentDeployMode: DeployModeId = 'quick';
+let currentDeployMode: DeployModeId = 'arena';
 const listeners = new Set<() => void>();
 
 function notifyDeployListeners(): void {
@@ -112,7 +113,7 @@ function getSnapshot(): DeployModeId {
 }
 
 function getServerSnapshot(): DeployModeId {
-    return 'quick';
+    return 'arena';
 }
 
 /**

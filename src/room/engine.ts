@@ -10,7 +10,7 @@ export type PlayerColor = 'green' | 'red' | 'yellow' | 'blue';
 export type Corner = 'BL' | 'BR' | 'TR' | 'TL';
 export type ColorCorner = Record<PlayerColor, Corner>;
 export type Point = { r: number; c: number };
-export type EngineGameMode = 'classic' | 'power' | 'quick';
+export type EngineGameMode = 'classic' | 'power' | 'quicky';
 
 export const BOARD_FINISH_INDEX = 57;
 export const HOME_LANE_START_INDEX = 52;
@@ -265,7 +265,7 @@ export function createInitialPositions(
     const colors: PlayerColor[] = ['green', 'red', 'yellow', 'blue'];
     const positions = {} as Record<PlayerColor, number[]>;
     for (const c of colors) {
-        if (gameMode === 'quick') {
+        if (gameMode === 'quicky') {
             const startIdx = CORNER_SLOTS[cc[c]].startIdx;
             positions[c] = [startIdx, BASE_INDEX, BOARD_FINISH_INDEX, BOARD_FINISH_INDEX];
         } else {

@@ -132,7 +132,7 @@ export default function ClaimHubSheet({
             <div className="p-3 rounded-2xl bg-surface-recessed border border-line-soft text-ludo-xs font-mono text-ink-muted leading-relaxed text-left flex items-start gap-2">
                 <span className="w-1.5 h-1.5 mt-1.5 rounded-full bg-accent shrink-0 shadow-[0_0_6px_color-mix(in_srgb,var(--accent)_65%,transparent)]" />
                 <span>
-                    Unified Match Vault &amp; Claim Hub: keep reusable CHIPS ready for 0-gas Quick Match &amp; TeamUp entry, or pull-claim winnings &amp; balances to your wallet anytime.
+                    Unified Match Vault &amp; Claim Hub: keep reusable CHIPS ready for 0-gas Arena Match &amp; TeamUp entry, or pull-claim winnings &amp; balances to your wallet anytime.
                 </span>
             </div>
 
@@ -275,7 +275,7 @@ export default function ClaimHubSheet({
                 <div className="cb-card p-3.5 space-y-3 text-left">
                     {!hasArenaClaims ? (
                         <div className="text-ludo-xs font-mono text-ink-faint">
-                            Win Quick Matches or TeamUp battles — 95% net pots deliver here ready to claim to your wallet or roll into your Match Vault.
+                            Win Arena Matches or TeamUp battles — 95% net pots deliver here ready to claim to your wallet or roll into your Match Vault.
                         </div>
                     ) : (
                         <>

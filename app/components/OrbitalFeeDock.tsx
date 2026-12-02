@@ -9,7 +9,7 @@ import { HudCornerTicks } from './HudPrimitives';
 import { ChevronGlyphIcon, WarningHexIcon } from './icons';
 
 const RETRO_CAPSULE_ACCENTS: Record<DeployModeId, { hex: string; rgb: string; bright: string }> = {
-    quick: { hex: '#5CE1FF', rgb: '92, 225, 255', bright: '#A5F3FC' },
+    arena: { hex: '#5CE1FF', rgb: '92, 225, 255', bright: '#A5F3FC' },
     team: { hex: '#FBBF24', rgb: '251, 191, 36', bright: '#FDE68A' },
     offline: { hex: '#34D399', rgb: '52, 211, 153', bright: '#A7F3D0' },
 };
@@ -76,7 +76,7 @@ export function OrbitalFeeDock({
     const palette =
         themeVariant === '3077'
             ? { hex: deployTheme.hex, rgb: deployTheme.rgb, bright: deployTheme.bright }
-            : (RETRO_CAPSULE_ACCENTS[mode] ?? RETRO_CAPSULE_ACCENTS.quick);
+            : (RETRO_CAPSULE_ACCENTS[mode] ?? RETRO_CAPSULE_ACCENTS.arena);
 
     const isOverBalance = wager > playableChips;
     const isDialOverBalance = dialWager > playableChips;

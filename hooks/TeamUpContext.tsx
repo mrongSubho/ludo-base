@@ -142,7 +142,7 @@ export interface TeamUpContextType {
     /** S3: Server-owned TeamUp lobby creation / join / ready / start / clan war actions. */
     createLobbyRoom: (params: {
         matchType: '1v1' | '2v2' | '4P';
-        gameMode?: 'classic' | 'power' | 'quick';
+        gameMode?: 'classic' | 'power' | 'quicky';
         entryFee?: number;
         joinPolicy?: 'open' | 'invite';
         roomCode?: string;
@@ -844,7 +844,7 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
 
     const createLobbyRoom = useCallback(async (params: {
         matchType: '1v1' | '2v2' | '4P';
-        gameMode?: 'classic' | 'power' | 'quick';
+        gameMode?: 'classic' | 'power' | 'quicky';
         entryFee?: number;
         joinPolicy?: 'open' | 'invite';
         roomCode?: string;

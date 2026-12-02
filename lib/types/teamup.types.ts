@@ -8,7 +8,7 @@ export interface GameConfig {
 
 export interface MatchRequest {
   playerId: string;
-  mode: 'quick' | 'friends';
+  mode: 'arena' | 'friends';
   gameType: 'standard' | 'tournament';
   entryFee?: number;
   skillLevel?: number;

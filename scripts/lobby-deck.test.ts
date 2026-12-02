@@ -9,10 +9,10 @@ const read = (p: string) => readFileSync(join(root, p), 'utf8');
 
 describe('3077 Tactical Command Console & Deployment-Mode Theme', () => {
     it('defines Quick (Cyan), Team (Amber), and Offline (Emerald) deployment themes', () => {
-        assert.equal(DEPLOY_THEMES.quick.hex, '#00E5FF');
+        assert.equal(DEPLOY_THEMES.arena.hex, '#00E5FF');
         assert.equal(DEPLOY_THEMES.team.hex, '#F59E0B');
         assert.equal(DEPLOY_THEMES.offline.hex, '#00FF66');
-        assert.equal(isDeployModeId('quick'), true);
+        assert.equal(isDeployModeId('arena'), true);
         assert.equal(isDeployModeId('team'), true);
         assert.equal(isDeployModeId('offline'), true);
         assert.equal(isDeployModeId('invalid'), false);
@@ -20,7 +20,7 @@ describe('3077 Tactical Command Console & Deployment-Mode Theme', () => {
 
     it('places POWER mode first on the armed slide-breaker, supports Retro palette, and uses TerminalTypeText', () => {
         const deck = read('app/components/LobbyCommandDeck.tsx');
-        assert.match(deck, /const MODE_ORDER:\s*readonly LobbyGameMode\[\]\s*=\s*\['power',\s*'classic',\s*'quick'\]/);
+        assert.match(deck, /const MODE_ORDER:\s*readonly LobbyGameMode\[\]\s*=\s*\['power',\s*'classic',\s*'quicky'\]/);
         assert.match(deck, /useDeployTheme\(/);
         assert.match(deck, /themeVariant\s*=\s*'retro'/);
         assert.match(deck, /RETRO_DECK_PALETTES/);
@@ -59,19 +59,19 @@ describe('3077 Tactical Command Console & Deployment-Mode Theme', () => {
         assert.doesNotMatch(lobby, /getEntryFeeTierName/);
     });
 
-    it('defaults lobby boot to Power + 1v1 + Quick Match and syncs full HUD colors to ActionDice mode', () => {
+    it('defaults lobby boot to Power + 1v1 + Arena Match and syncs full HUD colors to ActionDice mode', () => {
         const page = read('app/page.tsx');
-        assert.match(page, /useState<'classic' \| 'power' \| 'quick'>\('power'\)/);
+        assert.match(page, /useState<'classic' \| 'power' \| 'quicky'>\('power'\)/);
         assert.match(page, /useState<'1v1' \| '2v2' \| '4P'>\('1v1'\)/);
 
         const canopy = read('app/components/OrbitalCanopyDeck.tsx');
-        assert.match(canopy, /CANOPY_MODES[\s\S]*id:\s*'power'[\s\S]*id:\s*'classic'[\s\S]*id:\s*'quick'/);
+        assert.match(canopy, /CANOPY_MODES[\s\S]*id:\s*'power'[\s\S]*id:\s*'classic'[\s\S]*id:\s*'quicky'/);
 
         const lobby = read('app/components/GameLobby.tsx');
         assert.match(lobby, /<DaybreakStudioDeck/);
 
         const studioDeck = read('app/components/DaybreakStudioDeck.tsx');
-        assert.match(studioDeck, /DAYBREAK_MODE_ORDER:\s*readonly LobbyGameMode\[\]\s*=\s*\['power',\s*'classic',\s*'quick'\]/);
+        assert.match(studioDeck, /DAYBREAK_MODE_ORDER:\s*readonly LobbyGameMode\[\]\s*=\s*\['power',\s*'classic',\s*'quicky'\]/);
 
         const dice = read('app/components/ActionDice.tsx');
         assert.match(dice, /setDeployModeTheme\(/);

@@ -44,10 +44,10 @@ Match formation executes strictly via server-owned Postgres transactions and Clo
 
 ## 3. Gameplay [The Rules of War]
 
-### 3.1 Classic, Power & Quick (Turbo) Modes
+### 3.1 Classic, Power & Quicky Modes
 - **Power (Default):** Includes 5 hidden main-track power tiles (`Boost`, `Shield`, `Teleport`, `Nuke`) plus match traps, power inventory clocks, and tactical HUD VFX.
 - **Classic:** Pure Ludo rules (home exit, Force captures, safe stars, exact 57 finish, bonus turns, three-sixes forfeit).
-- **Quick (Turbo, code `2`):** Uses identical 15×15 geometry (`MatchPool.sol` `gameMode <= 2`) with each color starting at `[startIdx, BASE_INDEX, BOARD_FINISH_INDEX, BOARD_FINISH_INDEX]` (1 deployed + 2 already home) for fast 3–5 minute matches.
+- **Quicky (`quicky`, code `2`):** Uses identical 15×15 geometry (`MatchPool.sol` `gameMode <= 2`) with each color starting at `[startIdx, BASE_INDEX, BOARD_FINISH_INDEX, BOARD_FINISH_INDEX]` (1 deployed + 2 already home) for fast 3–5 minute matches.
 
 ### 3.2 Seating, Pairings & Seat-Aware Turn Cycle (`TU-6`)
 - **Corners:** `Bottom-Left (BL)`, `Bottom-Right (BR)`, `Top-Right (TR)`, `Top-Left (TL)`, rotating anti-clockwise.
@@ -133,7 +133,7 @@ Evaluates moves inside a Web Worker (`lib/ai/worker.ts`) and inside `MatchRoomCo
 
 ## 6. Visuals, Token Kinematics & Audio Stack
 
-- **Three Themes + Deployment Palettes:** **3077** (`theme-3077`, flagship default), **Retro-Futurism** (`theme-retro-futurism`, CRT + `RetroArcLight` pill footer), and **Daybreak** (`theme-daybreak`, Warm Studio Porcelain light), all tinted reactively by deployment mode (`quick` / `team` / `offline` in `lib/deployTheme.ts`).
+- **Three Themes + Deployment Palettes:** **3077** (`theme-3077`, flagship default), **Retro-Futurism** (`theme-retro-futurism`, CRT + `RetroArcLight` pill footer), and **Daybreak** (`theme-daybreak`, Warm Studio Porcelain light), all tinted reactively by deployment mode (`arena` / `team` / `offline` in `lib/deployTheme.ts`).
 - **Tokens & 3D Step-Crown Hops (`BoardTokens.tsx`):** `body.token-style-orb` is default (`ChessTokens` opt-in). GSAP FLIP animates multi-cell leaps with screen-space upright `-18px` hops, step-crown rings, and `RunHomeGhost` capture sprints inside `useStableBoardBox`-locked containers.
 - **Board HUD & VFX:** `AnchoredDiceBay` (3-theme corner launch docks + `dice-streak-strip` double-six warning + Boost overdrive wing), `PowerInventoryDock`, `PowerVfxOverlay` (Nuke siren warhead + crimson blast corridor, Shield dome burst, Boost plasma trail, Teleport 3-beat warp), and `BoardTerminalHud`.
 - **Procedural Audio (`lib/audio/`):** Single-`AudioContext` `SoundEngine` (`sfxCatalog.ts`) + `MusicDirector` (3 genre-specific interactive BGM engines across lobby/queue/crunch heartbeat + optional bilateral L/R 14 Hz pulses) with automatic nested-modal ducking.

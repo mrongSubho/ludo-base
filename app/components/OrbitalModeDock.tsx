@@ -11,7 +11,7 @@ interface OrbitalModeDockProps {
 }
 
 const MODES: readonly { id: DeployModeId; label: string; hex: string }[] = [
-    { id: 'quick', label: 'QUICK', hex: '#5CE1FF' },
+    { id: 'arena', label: 'ARENA', hex: '#5CE1FF' },
     { id: 'team', label: 'TEAM', hex: '#FBBF24' },
     { id: 'offline', label: 'OFFLINE', hex: '#34D399' },
 ];

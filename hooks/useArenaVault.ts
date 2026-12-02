@@ -360,7 +360,7 @@ export function useArenaVault() {
     );
 
     /**
-     * Smart differential top-up + reservation before starting Quick Match or TeamUp.
+     * Smart differential top-up + reservation before starting Arena Match or TeamUp.
      * - If `vaultBalance >= entryFee`: 0 wallet popups, 0 gas, instant reserve!
      * - If `vaultBalance < entryFee`: prompts ONLY for `entryFee - vaultBalance` difference!
      */

@@ -36,9 +36,11 @@ export async function POST(request: Request) {
                     ? body.matchType
                     : '2v2';
         const gameMode =
-            body.gameMode === 'classic' || body.gameMode === 'power' || body.gameMode === 'quick'
+            body.gameMode === 'classic' || body.gameMode === 'power' || body.gameMode === 'quicky'
                 ? body.gameMode
-                : 'power';
+                : body.gameMode === 'quick'
+                    ? 'quicky'
+                    : 'power';
         const entryFee = Number.isFinite(Number(body.entryFee)) ? Math.max(0, Number(body.entryFee)) : 0;
         const joinPolicy = body.joinPolicy === 'open' ? 'open' : 'invite';
         const idempotencyKey =

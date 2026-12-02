@@ -11,7 +11,7 @@ interface DaybreakModeDockProps {
 }
 
 const DAYBREAK_MODES: readonly { id: DeployModeId; label: string; hex: string; deep: string }[] = [
-    { id: 'quick', label: 'QUICK', hex: '#0D6D87', deep: '#0A586D' },
+    { id: 'arena', label: 'ARENA', hex: '#0D6D87', deep: '#0A586D' },
     { id: 'team', label: 'TEAM', hex: '#B45309', deep: '#92400E' },
     { id: 'offline', label: 'OFFLINE', hex: '#166534', deep: '#14532D' },
 ];

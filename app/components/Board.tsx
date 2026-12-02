@@ -89,7 +89,7 @@ import { computeTransitionLandingDelays, emoteSoundIdFor } from '@/lib/audio/boa
 
 export interface RematchResolutionPlan {
     action: 'rematch_all' | 'hybrid_quick_search' | 'solo_quick_search';
-    gameMode: 'classic' | 'power' | 'quick';
+    gameMode: 'classic' | 'power' | 'quicky';
     playerCount: '1v1' | '2v2' | '4P';
     wager: number;
     acceptedWallets: string[];
@@ -121,7 +121,7 @@ export default function Board({
     showLeaderboard?: boolean;
     onToggleLeaderboard?: (show: boolean) => void;
     playerCount?: '1v1' | '4P' | '2v2';
-    gameMode?: 'classic' | 'power' | 'quick';
+    gameMode?: 'classic' | 'power' | 'quicky';
     isBotMatch?: boolean;
     onOpenProfile?: (address: string) => void;
     initialPlayers?: Player[];

@@ -38,9 +38,11 @@ export async function POST(request: Request) {
         const swapTo = Number.isInteger(Number(body.swapTo)) ? Number(body.swapTo) : null;
         const entryFee = body.entryFee !== undefined && body.entryFee !== null ? Number(body.entryFee) : null;
         const gameMode =
-            body.gameMode === 'classic' || body.gameMode === 'power' || body.gameMode === 'quick'
+            body.gameMode === 'classic' || body.gameMode === 'power' || body.gameMode === 'quicky'
                 ? body.gameMode
-                : null;
+                : body.gameMode === 'quick'
+                    ? 'quicky'
+                    : null;
         const joinPolicy =
             body.joinPolicy === 'open' || body.joinPolicy === 'invite' ? body.joinPolicy : null;
         const allowInspect = typeof body.allowInspect === 'boolean' ? body.allowInspect : null;

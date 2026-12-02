@@ -26,7 +26,7 @@ interface ActionDiceProps {
 
 // All possible actions
 const BASE_ACTIONS = [
-    { id: 'quick', label: 'QUICK MATCH', shortLabel: 'QUICK' },
+    { id: 'arena', label: 'ARENA MATCH', shortLabel: 'ARENA' },
     { id: 'team', label: 'TEAM UP', shortLabel: 'TEAM' },
     { id: 'offline', label: 'OFFLINE MATCH', shortLabel: 'OFFLINE' },
 ];
@@ -35,45 +35,45 @@ const BASE_ACTIONS = [
 // swipe left / down → previous mode. No randomness — the cube always
 // tumbles exactly one step and lands on the intended mode.
 
-const MODE_ORDER = ['quick', 'team', 'offline'] as const;
+const MODE_ORDER = ['arena', 'team', 'offline'] as const;
 type ModeId = typeof MODE_ORDER[number];
 
 const MODE_BLURB: Record<ModeId, string> = {
-    quick: 'Online matchmaking · entry fee applies',
+    arena: 'Online matchmaking · entry fee applies',
     team: 'Private lobby · invite friends',
     offline: 'Practice vs AI · free',
 };
 
 const MODE_BLURB_3077: Record<ModeId, string> = {
-    quick: 'RANKED ARENA · LIVE MATCHMAKING',
+    arena: 'RANKED ARENA · LIVE MATCHMAKING',
     team: 'SQUAD LOBBY · PRIVATE INVITE CODE',
     offline: 'SIMULATION · BOT PRACTICE FREE',
 };
 
 // Fixed face layout: each mode owns two opposite faces, so wherever the
 // cube sits there is always a nearby face carrying the next/previous mode.
-const FACE_MODE: ModeId[] = ['quick', 'team', 'offline', 'quick', 'team', 'offline'];
+const FACE_MODE: ModeId[] = ['arena', 'team', 'offline', 'arena', 'team', 'offline'];
 
 const MODE_DOT: Record<ModeId, string> = {
-    quick: 'bg-blue-500',
+    arena: 'bg-blue-500',
     team: 'bg-amber-400',
     offline: 'bg-emerald-500',
 };
 
 const MODE_HEX_3077: Record<ModeId, string> = {
-    quick: DEPLOY_THEMES.quick.hex,
+    arena: DEPLOY_THEMES.arena.hex,
     team: DEPLOY_THEMES.team.hex,
     offline: DEPLOY_THEMES.offline.hex,
 };
 
 const MODE_HEX_RETRO: Record<ModeId, string> = {
-    quick: '#5CE1FF',
+    arena: '#5CE1FF',
     team: '#FBBF24',
     offline: '#34D399',
 };
 
 const MODE_HEX_DAYBREAK: Record<ModeId, string> = {
-    quick: '#0D6D87',
+    arena: '#0D6D87',
     team: '#B45309',
     offline: '#166534',
 };
@@ -241,7 +241,7 @@ export const ActionDice: React.FC<ActionDiceProps> = ({
 
         playClick();
         const activeFaceId = faces[activeIndex].id;
-        if (activeFaceId === 'quick') onSelectQuickMatch();
+        if (activeFaceId === 'arena') onSelectQuickMatch();
         else if (activeFaceId === 'team') onSelectTeamUp();
         else if (activeFaceId === 'offline') onSelectOfflineMatch();
     };
@@ -596,7 +596,7 @@ export const ActionDice: React.FC<ActionDiceProps> = ({
 };
 
 const ModeFaceGlyph = ({ id }: { id: ModeId }) => {
-    if (id === 'quick') return <QuickDeployIcon className="w-3 h-3 shrink-0" />;
+    if (id === 'arena') return <QuickDeployIcon className="w-3 h-3 shrink-0" />;
     if (id === 'team') return <SquadRoomIcon className="w-3 h-3 shrink-0" />;
     return <SimBotIcon className="w-3 h-3 shrink-0" />;
 };

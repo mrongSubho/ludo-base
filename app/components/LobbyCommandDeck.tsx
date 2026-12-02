@@ -8,7 +8,7 @@ import { useDeployTheme } from '@/lib/deployTheme';
 import { ClassicGridIcon, OverdriveBoltIcon, QuickDeployIcon } from './icons';
 import { TerminalTypeText } from './TerminalTypeText';
 
-export type LobbyGameMode = 'classic' | 'power' | 'quick';
+export type LobbyGameMode = 'classic' | 'power' | 'quicky';
 export type LobbyMatchType = '1v1' | '2v2' | '4P';
 
 interface LobbyCommandDeckProps {
@@ -25,15 +25,15 @@ interface LobbyCommandDeckProps {
 }
 
 const RETRO_DECK_PALETTES: Record<
-    'quick' | 'team' | 'offline',
+    'arena' | 'team' | 'offline',
     { hex: string; rgb: string; bright: string }
 > = {
-    quick: { hex: '#5CE1FF', rgb: '92, 225, 255', bright: '#A5F3FC' },
+    arena: { hex: '#5CE1FF', rgb: '92, 225, 255', bright: '#A5F3FC' },
     team: { hex: '#FBBF24', rgb: '251, 191, 36', bright: '#FDE68A' },
     offline: { hex: '#34D399', rgb: '52, 211, 153', bright: '#A7F3D0' },
 };
 
-const MODE_ORDER: readonly LobbyGameMode[] = ['power', 'classic', 'quick'] as const;
+const MODE_ORDER: readonly LobbyGameMode[] = ['power', 'classic', 'quicky'] as const;
 const FORMATION_ORDER: readonly LobbyMatchType[] = ['1v1', '2v2', '4P'] as const;
 
 const FORMATION_META: Record<LobbyMatchType, string> = {
@@ -223,12 +223,12 @@ export function LobbyCommandDeck({
 
     const { mode: deployMode, theme: deployTheme } = useDeployTheme();
 
-    // 0 = POWER (top), 0.5 = CLASSIC (mid), 1 = QUICK (bottom)
+    // 0 = POWER (top), 0.5 = CLASSIC (mid), 1 = QUICKY (bottom)
     const activeRatio = dragRatio !== null ? dragRatio : gameMode === 'power' ? 0 : gameMode === 'classic' ? 0.5 : 1;
-    const previewMode: LobbyGameMode = activeRatio < 0.25 ? 'power' : activeRatio < 0.75 ? 'classic' : 'quick';
+    const previewMode: LobbyGameMode = activeRatio < 0.25 ? 'power' : activeRatio < 0.75 ? 'classic' : 'quicky';
     const activePalette =
         themeVariant === 'retro'
-            ? (RETRO_DECK_PALETTES[deployMode] ?? RETRO_DECK_PALETTES.quick)
+            ? (RETRO_DECK_PALETTES[deployMode] ?? RETRO_DECK_PALETTES.arena)
             : deployTheme;
     const activeTeamHex = themeVariant === 'retro' ? TEAM_HEX_RETRO : TEAM_HEX;
     const accentHex = activePalette.hex;
@@ -265,7 +265,7 @@ export function LobbyCommandDeck({
         return Math.max(0, Math.min(1, mapped));
     }, []);
 
-    const modeForRatio = (r: number): LobbyGameMode => (r < 0.25 ? 'power' : r < 0.75 ? 'classic' : 'quick');
+    const modeForRatio = (r: number): LobbyGameMode => (r < 0.25 ? 'power' : r < 0.75 ? 'classic' : 'quicky');
 
     const handleBreakerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
         e.preventDefault();
@@ -283,7 +283,7 @@ export function LobbyCommandDeck({
             const target: LobbyGameMode = modeForRatio(r);
             if (target !== dragModeRef.current) {
                 dragModeRef.current = target;
-                playDeckClick(target === 'power' ? 760 : target === 'quick' ? 660 : 540, target === 'power' ? 175 : 140, sfxEnabled);
+                playDeckClick(target === 'power' ? 760 : target === 'quicky' ? 660 : 540, target === 'power' ? 175 : 140, sfxEnabled);
                 triggerDeckHaptic(6, hapticsEnabled);
             }
         }
@@ -297,7 +297,7 @@ export function LobbyCommandDeck({
         const target: LobbyGameMode = modeForRatio(r);
         if (target !== dragModeRef.current) {
             dragModeRef.current = target;
-            playDeckClick(target === 'power' ? 760 : target === 'quick' ? 660 : 540, target === 'power' ? 175 : 140, sfxEnabled);
+            playDeckClick(target === 'power' ? 760 : target === 'quicky' ? 660 : 540, target === 'power' ? 175 : 140, sfxEnabled);
             triggerDeckHaptic(6, hapticsEnabled);
         }
     };
@@ -318,7 +318,7 @@ export function LobbyCommandDeck({
         setDragRatio(null);
         if (target !== gameMode) {
             if (dragModeRef.current !== target) {
-                playDeckClick(target === 'power' ? 760 : target === 'quick' ? 660 : 540, target === 'power' ? 175 : 140, sfxEnabled);
+                playDeckClick(target === 'power' ? 760 : target === 'quicky' ? 660 : 540, target === 'power' ? 175 : 140, sfxEnabled);
                 triggerDeckHaptic(6, hapticsEnabled);
             }
             onChangeGameMode(target);
@@ -338,7 +338,7 @@ export function LobbyCommandDeck({
             commitGameMode('power');
         } else if (e.key === 'End') {
             e.preventDefault();
-            commitGameMode('quick');
+            commitGameMode('quicky');
         } else if (e.key === ' ' || e.key === 'Enter') {
             e.preventDefault();
             commitGameMode(MODE_ORDER[(curIdx + 1) % MODE_ORDER.length]);
@@ -440,7 +440,7 @@ export function LobbyCommandDeck({
                                                 className="w-4 h-4 shrink-0"
                                                 active={selected}
                                             />
-                                        ) : mode === 'quick' ? (
+                                        ) : mode === 'quicky' ? (
                                             <QuickDeployIcon className="w-4 h-4 shrink-0" />
                                         ) : (
                                             <ClassicGridIcon

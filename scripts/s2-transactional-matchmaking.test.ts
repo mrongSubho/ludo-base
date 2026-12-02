@@ -192,7 +192,7 @@ test('S2 DB: paid/free isolation, idempotent join, cancel race safety, and ack l
 
         // 7. Alice runs mm_backfill_bots -> single txn creates free bot match + human/bot seats
         const { rows: [bf] } = await c.query(
-            `select public.mm_backfill_bots($1, 'quick', '1v1', null, 'master', null, 'bf-1') as res`,
+            `select public.mm_backfill_bots($1, 'quicky', '1v1', null, 'master', null, 'bf-1') as res`,
             [alice],
         );
         assert.equal(bf.res.status, 'matched');

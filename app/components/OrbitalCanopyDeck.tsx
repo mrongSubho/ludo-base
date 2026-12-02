@@ -29,7 +29,7 @@ interface CanopyPalette {
 }
 
 const RETRO_PALETTES: Record<DeployModeId, CanopyPalette> = {
-    quick: {
+    arena: {
         hex: '#5CE1FF',
         bright: '#A5F3FC',
         fillMid: '#14223B',
@@ -64,7 +64,7 @@ const RETRO_PALETTES: Record<DeployModeId, CanopyPalette> = {
 const CANOPY_MODES: readonly { id: LobbyGameMode; label: string; startDeg: number; endDeg: number }[] = [
     { id: 'power', label: 'POWER', startDeg: -31.5, endDeg: -11 },
     { id: 'classic', label: 'CLASSIC', startDeg: -10, endDeg: 10 },
-    { id: 'quick', label: 'QUICK', startDeg: 11, endDeg: 31.5 },
+    { id: 'quicky', label: 'QUICKY', startDeg: 11, endDeg: 31.5 },
 ];
 
 const CANOPY_FORMATIONS: readonly { id: LobbyMatchType; label: string; startDeg: number; endDeg: number }[] = [
@@ -183,7 +183,7 @@ export function OrbitalCanopyDeck({
                   outerTrack: 'rgba(5, 7, 11, 0.78)',
                   innerTrack: 'rgba(3, 5, 9, 0.88)',
               }
-            : (RETRO_PALETTES[deployMode] ?? RETRO_PALETTES.quick);
+            : (RETRO_PALETTES[deployMode] ?? RETRO_PALETTES.arena);
     const uid = useId().replace(/:/g, '');
     const [reducedMotion, setReducedMotion] = useState(prefersReducedMotion);
 
@@ -305,7 +305,7 @@ export function OrbitalCanopyDeck({
                                 key={m.id}
                                 role="radio"
                                 aria-checked={active}
-                                aria-label={m.id === 'classic' ? 'Classic Mode' : m.id === 'quick' ? 'Quick Turbo Mode' : 'Power Mode'}
+                                aria-label={m.id === 'classic' ? 'Classic Mode' : m.id === 'quicky' ? 'Quicky Mode' : 'Power Mode'}
                                 tabIndex={active ? 0 : -1}
                                 onClick={() => selectMode(m.id)}
                                 onKeyDown={(e) => handleModeKeyDown(idx, e)}

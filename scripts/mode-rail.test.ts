@@ -23,17 +23,17 @@ describe('Curved Magnetic Deployment Mode Rail', () => {
     it('defines 3 ordered mode stops symmetrically around 0 deg', () => {
         assert.deepEqual(
             MODE_RAIL_STOPS.map((s) => s.id),
-            ['quick', 'team', 'offline'],
+            ['arena', 'team', 'offline'],
         );
-        assert.equal(modeToRailAngle('quick'), RAIL_MIN_ANGLE_DEG);
+        assert.equal(modeToRailAngle('arena'), RAIL_MIN_ANGLE_DEG);
         assert.equal(modeToRailAngle('team'), 0);
         assert.equal(modeToRailAngle('offline'), RAIL_MAX_ANGLE_DEG);
     });
 
     it('snaps continuous arc angles cleanly to the nearest mode detent', () => {
-        assert.equal(angleToRailMode(-25), 'quick');
-        assert.equal(angleToRailMode(-17.5), 'quick');
-        assert.equal(angleToRailMode(-9.1), 'quick');
+        assert.equal(angleToRailMode(-25), 'arena');
+        assert.equal(angleToRailMode(-17.5), 'arena');
+        assert.equal(angleToRailMode(-9.1), 'arena');
         assert.equal(angleToRailMode(-8.5), 'team');
         assert.equal(angleToRailMode(0), 'team');
         assert.equal(angleToRailMode(8.5), 'team');
@@ -57,14 +57,14 @@ describe('Curved Magnetic Deployment Mode Rail', () => {
         assert.ok(mid.y > left.y && mid.y > right.y);
         assert.ok(Math.abs(left.y - right.y) < 0.05);
 
-        assert.equal(angleToRailMode(pointerToRailAngle(left.x, left.y)), 'quick');
+        assert.equal(angleToRailMode(pointerToRailAngle(left.x, left.y)), 'arena');
         assert.equal(angleToRailMode(pointerToRailAngle(mid.x, mid.y)), 'team');
         assert.equal(angleToRailMode(pointerToRailAngle(right.x, right.y)), 'offline');
     });
 
     it('steps modes left/right with endpoint clamping and builds valid SVG arc paths', () => {
-        assert.equal(stepRailMode('quick', -1), 'quick');
-        assert.equal(stepRailMode('quick', 1), 'team');
+        assert.equal(stepRailMode('arena', -1), 'arena');
+        assert.equal(stepRailMode('arena', 1), 'team');
         assert.equal(stepRailMode('team', 1), 'offline');
         assert.equal(stepRailMode('offline', 1), 'offline');
         assert.equal(stepRailMode('offline', -1), 'team');

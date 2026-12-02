@@ -44,7 +44,7 @@ const RETRO_FADER_PALETTE: Record<
     DeployModeId,
     { hex: string; rgb: string; bright: string }
 > = {
-    quick: { hex: '#5CE1FF', rgb: '92, 225, 255', bright: '#A5F3FC' },
+    arena: { hex: '#5CE1FF', rgb: '92, 225, 255', bright: '#A5F3FC' },
     team: { hex: '#FBBF24', rgb: '251, 191, 36', bright: '#FDE68A' },
     offline: { hex: '#34D399', rgb: '52, 211, 153', bright: '#A7F3D0' },
 };
@@ -70,7 +70,7 @@ export function RetroSynthFeeFader({
     formatBalance,
 }: RetroSynthFeeFaderProps) {
     const { mode: deployMode } = useDeployTheme();
-    const palette = RETRO_FADER_PALETTE[deployMode] ?? RETRO_FADER_PALETTE.quick;
+    const palette = RETRO_FADER_PALETTE[deployMode] ?? RETRO_FADER_PALETTE.arena;
     const sliderRef = useRef<HTMLDivElement | null>(null);
     const [reducedMotion, setReducedMotion] = useState(prefersReducedMotion);
     const [dragging, setDragging] = useState(false);

@@ -24,7 +24,7 @@ const DIFFICULTY_THREAT: Record<BotDifficulty, number> = {
 };
 
 interface OfflineMatchPanelProps {
-    gameMode: 'classic' | 'power' | 'quick';
+    gameMode: 'classic' | 'power' | 'quicky';
     matchType: '1v1' | '2v2' | '4P';
     onClose: () => void;
     onStartOfflineGame: (difficulty: BotDifficulty) => void;

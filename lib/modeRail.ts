@@ -6,7 +6,7 @@
  * bottom-center nadir (0 deg = TEAM, -17.5 deg = QUICK, +17.5 deg = OFFLINE).
  */
 
-export type DeploymentModeId = 'quick' | 'team' | 'offline';
+export type DeploymentModeId = 'arena' | 'team' | 'offline';
 
 export interface ModeRailStop {
     id: DeploymentModeId;
@@ -32,9 +32,9 @@ export const RAIL_HOUSING_MAX_DEG = 26.8;
 
 export const MODE_RAIL_STOPS: readonly ModeRailStop[] = [
     {
-        id: 'quick',
-        label: 'QUICK MATCH',
-        shortLabel: 'QUICK',
+        id: 'arena',
+        label: 'ARENA MATCH',
+        shortLabel: 'ARENA',
         code: '01',
         angleDeg: -17.5,
         hex: '#00E5FF',

@@ -1014,7 +1014,7 @@ export class MatchRoomCore {
               const matchShape = (matchRows[0].match_shape || '4P') as '1v1' | '2v2' | '4P';
               const rawMode = matchRows[0].game_mode;
               const gameMode: EngineGameMode =
-                rawMode === 'power' ? 'power' : rawMode === 'quick' ? 'quick' : 'classic';
+                rawMode === 'power' ? 'power' : (rawMode === 'quicky' || rawMode === 'quick') ? 'quicky' : 'classic';
               // Seating comes from the shared rule, never a local map. This used
               // to hard-code `green:'BL', yellow:'BR'`, which seats a 1v1 pair on
               // ADJACENT corners — the opposite of the engine's documented "one

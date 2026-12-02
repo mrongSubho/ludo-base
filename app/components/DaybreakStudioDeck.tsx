@@ -10,14 +10,14 @@ import { ClassicGridIcon, OverdriveBoltIcon, QuickDeployIcon } from './icons';
 import type { LobbyGameMode, LobbyMatchType } from './LobbyCommandDeck';
 import { TerminalTypeText } from './TerminalTypeText';
 
-export const DAYBREAK_MODE_ORDER: readonly LobbyGameMode[] = ['power', 'classic', 'quick'] as const;
+export const DAYBREAK_MODE_ORDER: readonly LobbyGameMode[] = ['power', 'classic', 'quicky'] as const;
 export const DAYBREAK_FORMATION_ORDER: readonly LobbyMatchType[] = ['1v1', '2v2', '4P'] as const;
 
 export const DAYBREAK_PALETTES: Record<
     DeployModeId,
     { hex: string; rgb: string; deep: string; tint: string }
 > = {
-    quick: { hex: '#0D6D87', rgb: '13, 109, 135', deep: '#0A586D', tint: 'rgba(13, 109, 135, 0.10)' },
+    arena: { hex: '#0D6D87', rgb: '13, 109, 135', deep: '#0A586D', tint: 'rgba(13, 109, 135, 0.10)' },
     team: { hex: '#B45309', rgb: '180, 83, 9', deep: '#92400E', tint: 'rgba(180, 83, 9, 0.10)' },
     offline: { hex: '#166534', rgb: '22, 101, 52', deep: '#14532D', tint: 'rgba(22, 101, 52, 0.10)' },
 };
@@ -146,7 +146,7 @@ export function DaybreakStudioDeck({
     feeDock,
 }: DaybreakStudioDeckProps) {
     const { mode: deployMode } = useDeployTheme();
-    const palette = DAYBREAK_PALETTES[deployMode] ?? DAYBREAK_PALETTES.quick;
+    const palette = DAYBREAK_PALETTES[deployMode] ?? DAYBREAK_PALETTES.arena;
     const [reducedMotion, setReducedMotion] = useState(false);
 
     useEffect(() => {
@@ -201,8 +201,8 @@ export function DaybreakStudioDeck({
                         text={
                             gameMode === 'power'
                                 ? '6 Power Tiles · Boosts'
-                                : gameMode === 'quick'
-                                  ? '2-Token Turbo · 3–5 min'
+                                : gameMode === 'quicky'
+                                  ? '2-Token Quicky · 3–5 min'
                                   : 'Pure Classic Rules'
                         }
                         charMs={20}
@@ -253,7 +253,7 @@ export function DaybreakStudioDeck({
                             >
                                 {mode === 'power' ? (
                                     <OverdriveBoltIcon className="w-3.5 h-3.5 shrink-0" active={selected} />
-                                ) : mode === 'quick' ? (
+                                ) : mode === 'quicky' ? (
                                     <QuickDeployIcon className="w-3.5 h-3.5 shrink-0" />
                                 ) : (
                                     <ClassicGridIcon className="w-3.5 h-3.5 shrink-0" active={selected} />

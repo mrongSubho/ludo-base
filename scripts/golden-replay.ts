@@ -108,11 +108,11 @@ function startPositions(): Record<PlayerColor, number[]> {
 
 function baseState(
     mode: GoldenMode,
-    variant: 'standard' | 'quick' = 'standard',
+    variant: 'standard' | 'quicky' = 'standard',
     cc?: ColorCorner,
 ): EngineGameState {
-    const positions = variant === 'quick' && cc
-        ? createInitialPositions(cc, 'quick')
+    const positions = variant === 'quicky' && cc
+        ? createInitialPositions(cc, 'quicky')
         : startPositions();
     return {
         positions,
@@ -161,7 +161,7 @@ export function runGoldenMatch(
     index: number,
     seed: number,
     mode: GoldenMode = MODES[index % MODES.length],
-    variant: 'standard' | 'quick' = 'standard',
+    variant: 'standard' | 'quicky' = 'standard',
 ): GoldenMatchResult {
     const rand = lcg(seed);
     const { cc, active } = cornersFor(mode, rand);
@@ -269,7 +269,7 @@ export function runGoldenCorpus(count = GOLDEN_MATCH_COUNT, baseSeed = 0x1ad0ba5
 export function runGoldenQuickCorpus(count = 12, baseSeed = 0x51a7c0de): GoldenMatchResult[] {
     const out: GoldenMatchResult[] = [];
     for (let i = 0; i < count; i++) {
-        out.push(runGoldenMatch(i, baseSeed + i * 7919, MODES[i % MODES.length], 'quick'));
+        out.push(runGoldenMatch(i, baseSeed + i * 7919, MODES[i % MODES.length], 'quicky'));
     }
     return out;
 }

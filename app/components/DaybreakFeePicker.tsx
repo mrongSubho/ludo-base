@@ -86,7 +86,7 @@ export function DaybreakFeePicker({
     formatBalance,
 }: DaybreakFeePickerProps) {
     const { mode: deployMode } = useDeployTheme();
-    const palette = DAYBREAK_PALETTES[deployMode] ?? DAYBREAK_PALETTES.quick;
+    const palette = DAYBREAK_PALETTES[deployMode] ?? DAYBREAK_PALETTES.arena;
     const sliderRef = useRef<HTMLDivElement | null>(null);
     const [dragging, setDragging] = useState(false);
     const [reducedMotion, setReducedMotion] = useState(false);
