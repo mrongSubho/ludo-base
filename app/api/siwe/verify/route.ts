@@ -3,6 +3,7 @@ import { buildSiweMessage, APP_SESSION_TTL_MS } from '@/lib/sessionProof';
 import { parseChainId, DEFAULT_CHAIN_ID } from '@/lib/chains';
 import { verifyPersonalSign } from '@/lib/walletVerify';
 import { pickRandomPilotAvatar } from '@/lib/avatars';
+import { buildClearCookieHeader, issueAppSession } from '@/lib/sessionV2';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
 /** Lazy client — module eval at build time must not require secrets. */
@@ -163,12 +164,23 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Could not create session' }, { status: 500 });
         }
 
-        return NextResponse.json({
+        const response = NextResponse.json({
             success: true,
             sessionId: row.id,
             expiresAt: row.expires_at,
             wallet: recovered,
         });
+
+        // Also issue/refresh the app-scoped cookie so cookie-only routes never remain
+        // pinned to a leftover match cookie or a previously connected wallet.
+        try {
+            const { cookieHeader } = await issueAppSession({ wallet: recovered });
+            response.headers.append('Set-Cookie', cookieHeader);
+        } catch {
+            response.headers.append('Set-Cookie', buildClearCookieHeader());
+        }
+
+        return response;
     } catch (err) {
         console.error('[siwe] unhandled', (err as Error)?.stack || String(err));
         return NextResponse.json({ error: 'Sign-in failed' }, { status: 500 });

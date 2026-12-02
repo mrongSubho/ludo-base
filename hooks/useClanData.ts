@@ -37,13 +37,14 @@ const PROTOCOL_TREASURY_WALLET: Address =
     "0xbcCa5DcBF293D98A627fD3814D5AE8249bB1DFaF";
 
 export function useClanData() {
-    const { address, chainId } = useAccount();
+    const { address: wagmiAddress, chainId } = useAccount();
     const { switchChainAsync } = useSwitchChain();
     const { writeContractAsync } = useWriteContract();
     const publicClient = usePublicClient();
     const player = usePlayerSigner();
+    const address = (player.address ?? wagmiAddress) as Address | undefined;
     const cdpUserOp = useCdpUserOp();
-    const { ensureAppSession, peekAppSession } = useAppSession();
+    const { sessionId, ensureAppSession, peekAppSession, clearAppSession } = useAppSession();
 
     const [clan, setClan] = useState<Clan | null>(null);
     const [member, setMember] = useState<ClanMember | null>(null);
@@ -81,7 +82,7 @@ export function useClanData() {
             return;
         }
 
-        const sid = peekAppSession();
+        const sid = sessionId || peekAppSession();
         if (!sid) {
             // Do not fire unauthenticated ?mine=true calls before session sign-in
             return;
@@ -94,12 +95,18 @@ export function useClanData() {
             const headers: Record<string, string> = {
                 "Content-Type": "application/json",
                 Authorization: `Bearer ${sid}`,
+                "x-session-id": sid,
             };
 
             const res = await fetch("/api/clans?mine=true", {
                 headers,
                 cache: "no-store",
             });
+
+            if (res.status === 401) {
+                clearAppSession();
+                return;
+            }
 
             if (!res.ok) {
                 const data = await res.json().catch(() => ({}));
@@ -138,7 +145,7 @@ export function useClanData() {
         } finally {
             setIsLoading(false);
         }
-    }, [address, peekAppSession]);
+    }, [address, sessionId, peekAppSession, clearAppSession]);
 
     useEffect(() => {
         void refresh();
@@ -180,11 +187,17 @@ export function useClanData() {
         const res = await fetch(
             `/api/clans?check=true&name=${encodeURIComponent(name)}&tag=${encodeURIComponent(tag)}`,
             {
-                headers: { Authorization: `Bearer ${sessionId}` },
+                headers: {
+                    Authorization: `Bearer ${sessionId}`,
+                    "x-session-id": sessionId,
+                },
                 cache: "no-store",
             },
         );
         const data = await res.json();
+        if (res.status === 401) {
+            clearAppSession();
+        }
         if (!res.ok) throw new Error(data.error || "Pre-flight check failed");
         return data as {
             available: boolean;
@@ -192,7 +205,7 @@ export function useClanData() {
             onChainChips: string;
             hasEnoughChips: boolean;
         };
-    }, [ensureAppSession]);
+    }, [ensureAppSession, clearAppSession]);
 
     /**
      * Create a new clan with pre-flight validation + 10,000 CHIPS creation fee transfer.

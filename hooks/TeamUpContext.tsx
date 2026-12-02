@@ -506,6 +506,10 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
                     body: JSON.stringify({ matchId, as: 'match' }),
                 });
                 if (res.status === 401) {
+                    if (myAddress && sid) {
+                        const { invalidateAppSession } = await import('@/hooks/useAppSession');
+                        invalidateAppSession(myAddress, sid);
+                    }
                     setRoomError('auth-expired');
                     setRoomStatus('failed');
                     return;
@@ -712,7 +716,9 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
             // caller holding a matchId. `/api/match/state` resolves the viewer from
             // the session and redacts everyone else's hand.
             try {
+                const sid = appSessionId || peekAppSession();
                 const res = await fetch(`/api/match/state?matchId=${encodeURIComponent(matchId)}`, {
+                    ...(sid ? { headers: { Authorization: `Bearer ${sid}`, 'x-session-id': sid } } : {}),
                     signal: AbortSignal.timeout(8000),
                 });
                 if (!res.ok) {

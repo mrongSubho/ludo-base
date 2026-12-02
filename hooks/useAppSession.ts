@@ -54,6 +54,32 @@ export interface EnsureAppSessionOptions {
  */
 const guard = new AppSessionGuard();
 
+/**
+ * Invalidate a dead/revoked session (e.g. server returned 401 for `expectedSessionId`)
+ * so the next user action re-authenticates instead of retrying a stale UUID.
+ */
+export function invalidateAppSession(address: string | undefined, expectedSessionId?: string | null): void {
+    if (!address) return;
+    const snap = guard.getSnapshot(address);
+    if (expectedSessionId && snap.sessionId && snap.sessionId !== expectedSessionId) {
+        return;
+    }
+    try {
+        if (typeof window !== 'undefined') {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (raw) {
+                const parsed = JSON.parse(raw) as Stored;
+                if (parsed.wallet?.toLowerCase() === address.toLowerCase()) {
+                    localStorage.removeItem(STORAGE_KEY);
+                }
+            }
+        }
+    } catch {
+        /* best-effort */
+    }
+    guard.clear(address);
+}
+
 function readStored(address: string | undefined): Stored | null {
     try {
         if (typeof window === 'undefined' || !address) return null;

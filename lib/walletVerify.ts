@@ -31,7 +31,7 @@
  * changes how signatures are CHECKED.
  */
 
-import { createPublicClient, http, recoverMessageAddress } from 'viem';
+import { createPublicClient, fallback, http, recoverMessageAddress } from 'viem';
 import {
     DEFAULT_CHAIN_ID,
     extractMessageChainId,
@@ -41,6 +41,7 @@ import {
     viemChainFor,
     type SupportedChainId,
 } from './chains';
+import { BASE_MAINNET_RPC_FALLBACKS, BASE_SEPOLIA_RPC_FALLBACKS } from './rpcTransport';
 
 /** The default chain wallet signatures are verified against. @deprecated Prefer parseChainId callers pass explicit chain ids. */
 export const VERIFY_CHAIN_ID = DEFAULT_CHAIN_ID;
@@ -69,11 +70,15 @@ function chainClient(chainId: SupportedChainId): VerifyMessageClient {
     const existing = _clients[chainId];
     if (existing) return existing;
     const rpc = verifyRpcUrl(chainId);
+    const fallbacks = (chainId as number) === 8453 ? BASE_MAINNET_RPC_FALLBACKS : BASE_SEPOLIA_RPC_FALLBACKS;
+    const urls = [rpc, ...fallbacks].filter((u, idx, arr): u is string => Boolean(u) && arr.indexOf(u) === idx);
     // Structural minimal typing: only verifyMessage is used, which keeps
     // this file immune to viem chain/transport generic drift.
     const client = createPublicClient({
         chain: viemChainFor(chainId),
-        transport: rpc ? http(rpc) : http(),
+        transport: urls.length > 0
+            ? fallback(urls.map((u) => http(u, { retryCount: 1, timeout: 8_000 })), { rank: false })
+            : http(),
     });
     _clients[chainId] = client;
     return client;

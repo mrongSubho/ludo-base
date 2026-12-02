@@ -82,11 +82,29 @@ test('Session v2: Token parser extracts from Cookie and Bearer header', () => {
     });
     assert.equal(parseSessionToken(xSessionReq), token);
 
-    // 5. From URL search query parameters (?sessionId= or ?token=)
+    // 5. Explicit Bearer / x-session-id wins over an ambient Cookie (e.g. leftover match cookie)
+    const matchCookieToken = generateSessionToken();
+    const bothReq = new Request('https://ludobase.com/api/clans?mine=true', {
+        headers: {
+            cookie: `${PRIMARY_COOKIE_NAME}=${matchCookieToken}`,
+            authorization: `Bearer ${token}`,
+        },
+    });
+    assert.equal(parseSessionToken(bothReq), token);
+
+    const bothXReq = new Request('https://ludobase.com/api/clans?mine=true', {
+        headers: {
+            cookie: `${FALLBACK_COOKIE_NAME}=${matchCookieToken}`,
+            'x-session-id': token,
+        },
+    });
+    assert.equal(parseSessionToken(bothXReq), token);
+
+    // 6. From URL search query parameters (?sessionId= or ?token=)
     const queryReq = new Request(`https://ludobase.com/api/messages?walletAddress=0x123&sessionId=${token}`);
     assert.equal(parseSessionToken(queryReq), token);
 
-    // 6. Missing token returns null
+    // 7. Missing token returns null
     const emptyReq = new Request('https://ludobase.com/api/profile');
     assert.equal(parseSessionToken(emptyReq), null);
 });

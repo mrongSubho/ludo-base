@@ -50,6 +50,8 @@ import {
 import type { Clan, ClanJoinPolicy, ClanWarFixture } from "@/lib/clan/types";
 import ComplianceGateModal from "./ComplianceGateModal";
 import { useComplianceConsent } from "@/hooks/useComplianceConsent";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { SessionAuthBanner } from "./SessionAuthBanner";
 import { ClanDossierContent } from "./clan/ClanDossierContent";
 import ClanProfileModal from "./ClanProfileModal";
 import { MissionCard } from "./MissionCard";
@@ -134,7 +136,8 @@ export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
     } = useClanClaims();
 
     const { address } = useAccount();
-    const compliance = useComplianceConsent(address);
+    const { address: currentAddress } = useCurrentUser();
+    const compliance = useComplianceConsent(currentAddress ?? address);
     const { deployClanWarFixture } = useTeamUpContext();
 
     const [activeTab, setActiveTab] = useState<ClanTab>("profile");
@@ -618,6 +621,7 @@ export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
                 {!clan ? (
                     /* ── NOT IN A CLAN: Syndicate Directory & Forge ─────────── */
                     <div className="flex-1 overflow-y-auto no-scrollbar p-5 space-y-4 relative z-10">
+                        <SessionAuthBanner />
                         {/* Forge Hero Card */}
                         <div className="p-4 rounded-2xl bg-surface-panel border border-accent/35 flex items-center justify-between gap-3 shadow-[0_0_24px_color-mix(in_srgb,var(--accent)_8%,transparent)]">
                             <div className="flex items-center gap-3 min-w-0">

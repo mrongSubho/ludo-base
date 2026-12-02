@@ -107,9 +107,21 @@ export function buildClearCookieHeader(): string {
     return parts.join('; ');
 }
 
-/** Extracts session token from Cookie header or Authorization: Bearer */
+/** Extracts session token: explicit Bearer / x-session headers win over ambient cookies. */
 export function parseSessionToken(request: Request): string | null {
-    // 1. Check Cookie header (both primary __Host- and fallback)
+    // 1. Check Authorization: Bearer <token> first so explicit app/match headers
+    //    are never shadowed by an ambient browser cookie (e.g. a leftover match cookie).
+    const authHeader = request.headers.get('authorization') || '';
+    if (authHeader.toLowerCase().startsWith('bearer ')) {
+        const token = authHeader.slice(7).trim();
+        if (token) return token;
+    }
+
+    // 2. Check custom header x-session-id or x-session-token
+    const xSession = request.headers.get('x-session-id') || request.headers.get('x-session-token');
+    if (xSession) return xSession.trim();
+
+    // 3. Check Cookie header (both primary __Host- and fallback)
     const cookieHeader = request.headers.get('cookie') || '';
     if (cookieHeader) {
         const cookies = cookieHeader.split(';').map((c) => c.trim());
@@ -122,17 +134,6 @@ export function parseSessionToken(request: Request): string | null {
             }
         }
     }
-
-    // 2. Check Authorization: Bearer <token> (capability probe fallback)
-    const authHeader = request.headers.get('authorization') || '';
-    if (authHeader.toLowerCase().startsWith('bearer ')) {
-        const token = authHeader.slice(7).trim();
-        if (token) return token;
-    }
-
-    // 3. Check custom header x-session-id or x-session-token
-    const xSession = request.headers.get('x-session-id') || request.headers.get('x-session-token');
-    if (xSession) return xSession.trim();
 
     // 4. Check URL search parameters (GET/HEAD requests or query fallback)
     try {

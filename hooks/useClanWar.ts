@@ -34,7 +34,7 @@ export function useClanWar(clanId: string | null | undefined) {
     const publicClient = usePublicClient();
     const player = usePlayerSigner();
     const cdpUserOp = useCdpUserOp();
-    const { ensureAppSession, peekAppSession } = useAppSession();
+    const { sessionId, ensureAppSession, peekAppSession, clearAppSession } = useAppSession();
 
     const [warCall, setWarCall] = useState<ClanWarCall | null>(null);
     const [stakes, setStakes] = useState<ClanWarStake[]>([]);
@@ -55,7 +55,7 @@ export function useClanWar(clanId: string | null | undefined) {
             return;
         }
 
-        const sid = peekAppSession();
+        const sid = sessionId || peekAppSession();
         if (!sid) return;
 
         setIsLoading(true);
@@ -65,12 +65,18 @@ export function useClanWar(clanId: string | null | undefined) {
             const headers: Record<string, string> = {
                 "Content-Type": "application/json",
                 Authorization: `Bearer ${sid}`,
+                "x-session-id": sid,
             };
 
             const noticeRes = await fetch(`/api/clans/war/notice?clanId=${clanId}`, {
                 headers,
                 cache: "no-store",
             });
+
+            if (noticeRes.status === 401) {
+                clearAppSession();
+                return;
+            }
 
             if (noticeRes.ok) {
                 const noticeData = await noticeRes.json();
@@ -87,7 +93,7 @@ export function useClanWar(clanId: string | null | undefined) {
         } finally {
             setIsLoading(false);
         }
-    }, [clanId, peekAppSession]);
+    }, [clanId, sessionId, peekAppSession, clearAppSession]);
 
     useEffect(() => {
         void refresh();

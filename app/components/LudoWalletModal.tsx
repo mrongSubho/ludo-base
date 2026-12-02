@@ -157,16 +157,21 @@ export default function LudoWalletModal({ isOpen, onClose }: LudoWalletModalProp
             {
                 onSuccess: () => writeWalletMode('external'),
                 onError: () => {
-                    // Desktop fallback: the MetaMask SDK connector can fail
-                    // where the raw injected provider works (and vice versa).
-                    // Retry once through injected before surfacing the error.
+                    // Desktop fallback: EIP-6963 (io.metamask), MetaMask SDK, and raw injected
+                    // can succeed differently when MetaMask unlocks via Passkey vs Password.
                     if (typeof window === 'undefined') return;
-                    const eth = (window as unknown as { ethereum?: unknown }).ethereum;
-                    if (!eth || connector.id === 'injected') return;
+                    const sdkConn = connectors.find((c) => c.id === 'metaMaskSDK');
+                    const eip6963Mm = connectors.find((c) => c.id === 'io.metamask');
                     const injectedConn = connectors.find((c) => c.id === 'injected');
-                    if (!injectedConn) return;
+                    const fallbackConn =
+                        connector.id === 'io.metamask'
+                            ? (sdkConn ?? injectedConn)
+                            : connector.id === 'metaMaskSDK'
+                              ? (eip6963Mm ?? injectedConn)
+                              : injectedConn;
+                    if (!fallbackConn || fallbackConn.id === connector.id) return;
                     connect(
-                        { connector: injectedConn, chainId: baseSepolia.id },
+                        { connector: fallbackConn, chainId: baseSepolia.id },
                         { onSuccess: () => writeWalletMode('external') },
                     );
                 },
@@ -185,7 +190,10 @@ export default function LudoWalletModal({ isOpen, onClose }: LudoWalletModalProp
 
     if (!mounted) return null;
 
-    const metamaskConnector = connectors.find((c) => c.name.toLowerCase().includes('metamask'));
+    // Prefer native EIP-6963 browser MetaMask (`io.metamask`) when present (fastest for passkey/password unlock)
+    const metamaskConnector =
+        connectors.find((c) => c.id === 'io.metamask') ||
+        connectors.find((c) => c.name.toLowerCase().includes('metamask'));
     const phantomConnector = connectors.find((c) => c.name.toLowerCase().includes('phantom'));
     const walletConnectConnector = connectors.find(
         (c) => c.id.toLowerCase().includes('walletconnect') || c.name.toLowerCase().includes('walletconnect'),
