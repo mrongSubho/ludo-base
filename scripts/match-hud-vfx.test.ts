@@ -261,7 +261,8 @@ describe('Two-Line Terminal HUD, Match Presets, Typewriter & Cinematic Power/Dic
         assert.match(dice, /skippedRollPhase/);
         assert.doesNotMatch(dice, /y:\s*\[0,\s*3,\s*-18/);
 
-        assert.match(board, /is-line2-promoted/);
+        const hud = read('app/components/board/BoardTerminalHud.tsx');
+        assert.match(hud, /is-line2-promoted/);
 
         const bay = read('app/components/AnchoredDiceBay.tsx');
         assert.match(bay, /dice-bay-tether/);

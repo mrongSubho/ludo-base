@@ -1,10 +1,22 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireSessionWallet, requireAppSession, serviceDb } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
+
+const syncConfirmSchema = z
+    .object({
+        walletAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+        matchIds: z.array(z.string()).min(1).max(100),
+        txHash: z.string().trim().min(1).max(128),
+    })
+    .passthrough();
 
 export async function POST(request: Request) {
     try {
-        const body = await request.json();
-        const { walletAddress, sessionId, matchIds, txHash } = body ?? {};
+        const parsed = await parseJsonBody(request, syncConfirmSchema);
+        if (!parsed.ok) return parsed.response;
+        const { walletAddress, sessionId, matchIds, txHash } = parsed.data;
 
         const wallet =
             (await requireSessionWallet(request, { scope: 'app', expectedWallet: walletAddress })) ||

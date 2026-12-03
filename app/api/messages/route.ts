@@ -1,5 +1,18 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireSessionWallet, requireAppSession, serviceDb, ensurePlayerRow } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
+
+const messagePostSchema = z
+    .object({
+        walletAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+        action: z.enum(['send', 'read', 'delete']),
+        receiverId: z.string().optional(),
+        content: z.string().optional(),
+        messageId: z.string().optional(),
+    })
+    .passthrough();
 import { isSealedBox } from '@/lib/encryption';
 import { MAX_DM_CONTENT_LEN } from '@/lib/constants';
 import { getBlockedWallets, isBlockedBetween } from '@/lib/moderation';
@@ -71,7 +84,9 @@ function safeParseJson(value: string): unknown {
 
 export async function POST(request: Request) {
     try {
-        const { walletAddress, sessionId, action, receiverId, content, messageId } = await request.json();
+        const parsed = await parseJsonBody(request, messagePostSchema);
+        if (!parsed.ok) return parsed.response;
+        const { walletAddress, sessionId, action, receiverId, content, messageId } = parsed.data;
         const wallet =
             (await requireSessionWallet(request, { scope: 'app', expectedWallet: walletAddress })) ||
             (await requireAppSession(walletAddress, sessionId));
@@ -149,6 +164,7 @@ export async function POST(request: Request) {
             } as never);
             if (error) return NextResponse.json(sendError('db_write', error.message), { status: 500 });
         } else if (action === 'delete') {
+            if (!messageId) return NextResponse.json({ error: 'Missing messageId' }, { status: 400 });
             const { data: message } = await db.from('messages').select('sender_id, receiver_id')
                 .eq('id', messageId).maybeSingle();
             if (!message || ![message.sender_id, message.receiver_id].map(String).map(v => v.toLowerCase()).includes(wallet))

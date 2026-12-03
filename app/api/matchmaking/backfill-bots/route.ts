@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireAppSession, requireSessionWallet, serviceDb } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
 import { checkRateLimitShared } from '@/lib/rateLimitShared';
 import { rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import { seatedColorsFor } from '@/lib/engine/core';
@@ -11,21 +13,27 @@ const ALLOWED_MODES = new Set(['classic', 'power', 'quicky']);
 const ALLOWED_TYPES = new Set(['1v1', '2v2', '4P']);
 const ALLOWED_DIFFICULTIES = new Set<BotDifficulty>(['rookie', 'pro', 'master']);
 
+const backfillBotsSchema = z
+    .object({
+        playerId: z.string().optional(),
+        sessionId: z.string().optional(),
+        gameMode: z.string().optional(),
+        matchType: z.string().optional(),
+        wager: z.number().optional(),
+        ranked: z.boolean().optional(),
+        clanWar: z.boolean().optional(),
+        roomCode: z.string().max(24).optional(),
+        partyWallets: z.array(z.string()).max(4).optional(),
+        botDifficulty: z.enum(['rookie', 'pro', 'master']).optional(),
+        idempotencyKey: z.string().max(128).optional(),
+    })
+    .passthrough();
+
 export async function POST(request: Request) {
     try {
-        const body = (await request.json().catch(() => ({}))) as {
-            playerId?: string;
-            sessionId?: string;
-            gameMode?: string;
-            matchType?: string;
-            wager?: number;
-            ranked?: boolean;
-            clanWar?: boolean;
-            roomCode?: string;
-            partyWallets?: string[];
-            botDifficulty?: BotDifficulty;
-            idempotencyKey?: string;
-        };
+        const parsed = await parseJsonBody(request, backfillBotsSchema);
+        if (!parsed.ok) return parsed.response;
+        const body = parsed.data;
 
         const rawPlayerId = typeof body.playerId === 'string' ? body.playerId.trim().toLowerCase() : undefined;
         const sessionWallet = await requireSessionWallet(request, {

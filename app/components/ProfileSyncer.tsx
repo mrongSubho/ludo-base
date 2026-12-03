@@ -1,92 +1,113 @@
-/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars -- lint burn-down quarantine 2026-09-23 */
 "use client";
 
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAccount } from 'wagmi';
-import { useName, useAvatar } from '@coinbase/onchainkit/identity';
 import { sdk } from '@farcaster/frame-sdk';
 import { useGameData } from '@/hooks/GameDataContext';
-import { supabase } from '@/lib/supabase';
+import { useOnchainIdentity } from '@/hooks/useOnchainIdentity';
+
+interface FarcasterUser {
+    displayName?: string;
+    username?: string;
+    pfpUrl?: string;
+}
 
 export default function ProfileSyncer() {
     const { address, isConnected } = useAccount();
-    const { data: onchainName } = useName({ address: address as `0x${string}` });
-    const { data: onchainAvatar } = useAvatar({ ensName: onchainName ?? '' }, { enabled: !!onchainName });
-    const [fcContext, setFcContext] = useState<any>(null);
+    const [fcContext, setFcContext] = useState<{ user?: FarcasterUser } | null>(null);
+    const [neynarResult, setNeynarResult] = useState<{ checked: boolean; name: string | null; avatar: string | null }>({
+        checked: false,
+        name: null,
+        avatar: null,
+    });
     const { updateMyProfileOptimistic, isBootComplete, myProfile } = useGameData();
 
     useEffect(() => {
+        let cancelled = false;
         const loadSdk = async () => {
-            const context = await sdk.context;
-            setFcContext(context);
+            try {
+                const context = await sdk.context;
+                if (!cancelled) setFcContext(context as { user?: FarcasterUser } | null);
+            } catch {
+                // Outside Farcaster frame
+            }
         };
         loadSdk();
+        return () => {
+            cancelled = true;
+        };
     }, []);
 
+    const fcName = fcContext?.user?.displayName || fcContext?.user?.username || null;
+    const fcAvatar = fcContext?.user?.pfpUrl || null;
+
     useEffect(() => {
-        async function syncProfile() {
-            if (isConnected && address) {
-                console.log("🔄 [ProfileSyncer] Starting sync for:", address);
-                // 1. Try Frame SDK (if in Warpcast)
-                const fcUser = fcContext?.user;
-                let finalName = fcUser?.displayName || fcUser?.username || null;
-                let finalAvatar = fcUser?.pfpUrl || null;
-
-                if (finalName) console.log("✅ [ProfileSyncer] Found Farcaster SDK Profile:", finalName);
-
-                // 2. Try Neynar API fallback (if in Base App or normal browser)
-                if (!finalName) {
-                    try {
-                        console.log("🔍 [ProfileSyncer] Fetching Neynar fallback...");
-                        const res = await fetch(`/api/farcaster?wallet=${address}`);
-                        if (res.ok) {
-                            const fcData = await res.json();
-                            finalName = fcData.displayName || fcData.username;
-                            finalAvatar = fcData.avatarUrl;
-                            if (finalName) console.log("✅ [ProfileSyncer] Found Neynar Profile:", finalName);
-                        } else {
-                            console.log("⚠️ [ProfileSyncer] Neynar fallback returned:", res.status);
-                        }
-                    } catch (e) {
-                        console.error("❌ [ProfileSyncer] Farcaster API fallback failed:", e);
-                    }
+        if (!isBootComplete || !isConnected || !address || fcName) return;
+        let cancelled = false;
+        (async () => {
+            try {
+                const res = await fetch(`/api/farcaster?wallet=${encodeURIComponent(address)}`);
+                if (!cancelled && res.ok) {
+                    const fcData = (await res.json()) as { displayName?: string; username?: string; avatarUrl?: string };
+                    setNeynarResult({
+                        checked: true,
+                        name: fcData.displayName || fcData.username || null,
+                        avatar: fcData.avatarUrl || null,
+                    });
+                    return;
                 }
-
-                // 3. Fallback to OnchainKit (Base/ENS)
-                if (!finalName) {
-                    finalName = onchainName || null;
-                    if (finalName) console.log("✅ [ProfileSyncer] Found OnchainKit Name:", finalName);
-                }
-                if (!finalAvatar) finalAvatar = onchainAvatar || null;
-
-                const updateData: any = {
-                    wallet_address: address.toLowerCase(),
-                    avatar_url: finalAvatar
-                };
-
-                // Only overwrite username if we actually found a real decentralized name
-                if (finalName) {
-                    updateData.username = finalName;
-                }
-
-                // Optimization: Don't dispatch update if nothing changed
-                const isNameDifferent = updateData.username && myProfile?.username !== updateData.username;
-                const isAvatarDifferent = updateData.avatar_url && myProfile?.avatar_url !== updateData.avatar_url;
-                
-                if (!myProfile || isNameDifferent || isAvatarDifferent) {
-                     console.log("📤 [ProfileSyncer] Dispatching update to Store:", updateData);
-                     updateMyProfileOptimistic(updateData);
-                } else {
-                 // No profile changes to persist.
-                }
+            } catch {
+                // Non-fatal fallback
             }
+            if (!cancelled) setNeynarResult({ checked: true, name: null, avatar: null });
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [isBootComplete, isConnected, address, fcName]);
+
+    // Wave 9.1: Only query ENS/Basename via viem when both Farcaster SDK & Neynar yield nothing
+    const needsOnchainFallback = Boolean(
+        isBootComplete && isConnected && address && !fcName && neynarResult.checked && !neynarResult.name,
+    );
+    const { data: onchainIdentity } = useOnchainIdentity(
+        address as `0x${string}` | undefined,
+        needsOnchainFallback,
+    );
+
+    useEffect(() => {
+        if (!isBootComplete || !isConnected || !address) return;
+
+        const finalName = fcName || neynarResult.name || onchainIdentity?.name || null;
+        const finalAvatar = fcAvatar || neynarResult.avatar || onchainIdentity?.avatar || null;
+
+        const updateData: { wallet_address: string; avatar_url: string | null; username?: string } = {
+            wallet_address: address.toLowerCase(),
+            avatar_url: finalAvatar,
+        };
+        if (finalName) {
+            updateData.username = finalName;
         }
 
-        if (isBootComplete) {
-            syncProfile();
+        const isNameDifferent = Boolean(updateData.username && myProfile?.username !== updateData.username);
+        const isAvatarDifferent = Boolean(updateData.avatar_url && myProfile?.avatar_url !== updateData.avatar_url);
+
+        if (!myProfile || isNameDifferent || isAvatarDifferent) {
+            updateMyProfileOptimistic(updateData);
         }
-    }, [isConnected, address, onchainName, onchainAvatar, fcContext, isBootComplete, myProfile, updateMyProfileOptimistic]);
+    }, [
+        isBootComplete,
+        isConnected,
+        address,
+        fcName,
+        fcAvatar,
+        neynarResult.name,
+        neynarResult.avatar,
+        onchainIdentity?.name,
+        onchainIdentity?.avatar,
+        myProfile,
+        updateMyProfileOptimistic,
+    ]);
 
     return null;
 }
-

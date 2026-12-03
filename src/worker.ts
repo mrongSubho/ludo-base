@@ -6,7 +6,7 @@
 
 // @ts-expect-error: will be resolved by wrangler build against .open-next
 import openNextHandler from "../.open-next/worker.js";
-import { handleScheduledTrigger, shouldEdgeRateLimitMutation } from "./reconciler";
+import { edgeRateLimitRuleFor, handleScheduledTrigger } from "./reconciler";
 
 export { MatchRoom } from "./room/MatchRoom";
 export { RateLimitDO } from "./rateLimit/RateLimitDO";
@@ -34,14 +34,14 @@ export default {
       return env.MATCH_ROOM.get(id).fetch(request);
     }
 
-    // Distributed Rate Limiting (P13/G1, Rev 3 — F6 + S6 expansion):
-    // Sharded by `${colo}_${routeClass}_${ipPrefix}` and applied to high-value mutations
-    // including auth, matchmaking, TeamUp lobby mutations, chips, DMs, and moderation.
-    // Fails open to Next.js middleware (in-process + native RL_MUT* bindings) on DO error (M4).
-    if (
-      env.RATE_LIMITER &&
-      shouldEdgeRateLimitMutation(request.method, url.pathname)
-    ) {
+    // Distributed Rate Limiting (Wave 7.1):
+    // Enforces `strict_do` tier routes using exact per-route budgets from
+    // `lib/rateLimitRoutes.ts` (security-critical auth & onchain/escrow mutations).
+    // Fails open to Next.js middleware in-process limiter on DO error (M4).
+    const strictRule = env.RATE_LIMITER
+      ? edgeRateLimitRuleFor(request.method, url.pathname)
+      : null;
+    if (env.RATE_LIMITER && strictRule) {
       try {
         const cf = (request as unknown as { cf?: { colo?: string } }).cf;
         const colo = cf?.colo || 'def';
@@ -56,7 +56,7 @@ export default {
         const limiterId = env.RATE_LIMITER.idFromName(shardKey);
         const limiter = env.RATE_LIMITER.get(limiterId);
         const limitKey = `${clientIp}:${url.pathname}`;
-        const checkResult = await limiter.check(limitKey, 30, 60_000);
+        const checkResult = await limiter.check(limitKey, strictRule.limit, strictRule.windowMs);
 
         if (!checkResult.allowed) {
           return new Response(
@@ -65,6 +65,9 @@ export default {
               status: 429,
               headers: {
                 'Content-Type': 'application/json',
+                'X-RateLimit-Limit': String(strictRule.limit),
+                'X-RateLimit-Remaining': '0',
+                'X-RateLimit-Layer': 'strict_do',
                 'Retry-After': String(Math.max(1, Math.ceil((checkResult.resetAt - Date.now()) / 1000))),
               },
             },

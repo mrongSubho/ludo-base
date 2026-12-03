@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createPublicClient, createWalletClient, http, keccak256, parseUnits, toBytes, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { baseSepolia } from 'viem/chains';
+import { ACTIVE_CHAIN } from '@/lib/chains';
 import { serviceDb } from '@/lib/serverAuth';
 import { CLAN_CLAIM_DEPOSIT_ABI, DEFAULT_CLAN_CLAIM_ADDRESS, clanClaimAddress } from '@/lib/chips';
 import { getClan } from './clanService';
@@ -180,11 +180,11 @@ async function settleWarCallOnChain(params: {
         const claimContract = clanClaimAddress() || DEFAULT_CLAN_CLAIM_ADDRESS;
         const walletClient = createWalletClient({
             account,
-            chain: baseSepolia,
+            chain: ACTIVE_CHAIN,
             transport: http(rpc),
         });
         const publicClient = createPublicClient({
-            chain: baseSepolia,
+            chain: ACTIVE_CHAIN,
             transport: http(rpc),
         });
 

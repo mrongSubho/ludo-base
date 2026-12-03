@@ -306,7 +306,12 @@ test('Client social broadcast, CyberStickers normalization, TeamUp Squad Comms &
     assert.match(panelSrc, /LuCopy/, 'TeamUp room code pill must render a copy icon');
     assert.doesNotMatch(panelSrc, /Copy code ·/, 'TeamUp room code pill must show code + copy icon without Copy code text');
 
-    const boardSrc = readFileSync(join(root, 'app/components/Board.tsx'), 'utf8');
+    const boardSrc =
+        readFileSync(join(root, 'app/components/Board.tsx'), 'utf8') +
+        '\n' +
+        readFileSync(join(root, 'hooks/useBoardRematch.ts'), 'utf8') +
+        '\n' +
+        readFileSync(join(root, 'hooks/useBoardSocialEvents.ts'), 'utf8');
     assert.doesNotMatch(boardSrc, /broadcastAction\(\s*'(?:EMOTE|CHAT|REMATCH)'/);
     assert.match(boardSrc, /broadcastSocial\('EMOTE'/);
     assert.match(boardSrc, /broadcastSocial\('CHAT'/);

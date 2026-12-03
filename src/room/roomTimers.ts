@@ -2,7 +2,7 @@
  * Timer min-heap & DO alarm helpers for MatchRoomCore (Wave 5.1).
  */
 
-import type { PlayerColor } from './engine';
+import type { PlayerColor } from '../../lib/engine/core';
 import type { RoomCtx, ScheduledTimer } from './roomTypes';
 
 export const TURN_TIMER_KINDS = new Set<ScheduledTimer['kind']>([
@@ -29,6 +29,10 @@ export function afkExpireTimerId(matchId: string, color: PlayerColor): string {
 
 export function disconnectGraceTimerId(matchId: string, color: PlayerColor): string {
   return `${matchId}:disconnect_grace:${color}`;
+}
+
+export function checkpointFlushTimerId(matchId: string): string {
+  return `${matchId}:checkpoint_flush`;
 }
 
 export function hasActiveTurnTimer(heap: ScheduledTimer[]): boolean {
@@ -65,8 +69,18 @@ export function partitionExpiredTimers(
   return { expired, remaining };
 }
 
-export async function syncAlarmToHeap(ctx: RoomCtx, heap: ScheduledTimer[]): Promise<void> {
-  const nextEarliest = heap[0]?.deadlineAt;
+export async function syncAlarmToHeap(
+  ctx: RoomCtx,
+  heap: ScheduledTimer[],
+  walFlushAt?: number | null,
+): Promise<void> {
+  const heapEarliest = heap[0]?.deadlineAt;
+  const nextEarliest =
+    heapEarliest !== undefined && walFlushAt !== undefined && walFlushAt !== null
+      ? Math.min(heapEarliest, walFlushAt)
+      : heapEarliest !== undefined
+        ? heapEarliest
+        : walFlushAt ?? undefined;
   if (nextEarliest && typeof ctx.storage.setAlarm === 'function') {
     await ctx.storage.setAlarm(nextEarliest);
   } else if (!nextEarliest && typeof ctx.storage.deleteAlarm === 'function') {

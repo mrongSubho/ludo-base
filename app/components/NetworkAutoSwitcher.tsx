@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useAccount, useSwitchChain } from "wagmi";
-import { baseSepolia } from "wagmi/chains";
+import { ACTIVE_CHAIN_ID, ACTIVE_CHAIN_NAME } from "@/lib/chains";
 import { useWalletMode } from "@/hooks/useWalletMode";
 import { getSoundEngine } from "@/lib/audio/SoundEngine";
 
@@ -25,17 +25,17 @@ export default function NetworkAutoSwitcher() {
         if (!isConnected || !chainId) return;
 
         // Target chain is Base Sepolia (84532)
-        if (chainId !== baseSepolia.id) {
+        if (chainId !== ACTIVE_CHAIN_ID) {
             if (lastAttemptedChainRef.current === chainId) return;
 
             lastAttemptedChainRef.current = chainId;
             console.log(
-                `[NetworkAutoSwitcher] Active chain (${chainId}) does not match target (${baseSepolia.id}). Prompting switch to Base Sepolia...`
+                `[NetworkAutoSwitcher] Active chain (${chainId}) does not match target (${ACTIVE_CHAIN_ID}). Prompting switch to ${ACTIVE_CHAIN_NAME}...`
             );
 
             try {
                 switchChain(
-                    { chainId: baseSepolia.id, connector },
+                    { chainId: ACTIVE_CHAIN_ID, connector },
                     {
                         onSuccess: () => {
                             console.log("[NetworkAutoSwitcher] Successfully switched to Base Sepolia (84532).");

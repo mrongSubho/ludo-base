@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import type { Address, Hex } from 'viem';
 import { keccak256, toBytes } from 'viem';
 import { requireAppSession, serviceDb } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
 import {
     missionClaimAddress,
     parseChainForMission,
@@ -18,30 +20,25 @@ import {
     type OnboardingTrack,
 } from '@/lib/onboardingServer';
 
+const onboardingClaimSchema = z
+    .object({
+        walletAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+        track: z.string().optional(),
+        missionId: z.string().optional(),
+        chainId: z.union([z.number(), z.string()]).optional(),
+    })
+    .passthrough();
+
 const ONBOARDING_PERIOD = keccak256(toBytes('onboarding-v1'));
 const WELCOME_PERIOD = keccak256(toBytes('welcome-grant-v1'));
 
-/**
- * POST /api/onboarding/claim
- * Body: { walletAddress, sessionId, track | missionId }
- *
- * - Onboarding track (tutorial … clan): requires progress ≥ target and
- *   !is_claimed (server-owned). Issues an EIP-712 MissionClaim voucher.
- * - `welcome_grant` (missionId or track): one-time, issues an EIP-712
- *   MissionClaim voucher exactly like the tracks (reserve → sign → fill),
- *   so the client submits `MissionClaim.claim` and 50 CHIPS settle from the
- *   funded reserve. Sent as an unregistered mission (fixed 50e18 reward
- *   enforced server-side), so no on-chain `setMission` call is required and
- *   the period window is always open.
- *
- * Double-claim is refused on `is_claimed` (tracks) and on the existing
- * mission_vouchers row (welcome grant); the contract's `claimedInPeriod`
- * and `usedVoucher` guards add on-chain defence in depth.
- */
 export async function POST(request: Request) {
     try {
-        const body = await request.json();
-        const wallet = await requireAppSession(body?.walletAddress, body?.sessionId);
+        const parsed = await parseJsonBody(request, onboardingClaimSchema);
+        if (!parsed.ok) return parsed.response;
+        const body = parsed.data;
+        const wallet = await requireAppSession(body.walletAddress, body.sessionId);
         if (!wallet) return NextResponse.json({ error: 'Invalid session' }, { status: 401 });
 
         const rawTrack = String(body?.track ?? body?.missionId ?? '');

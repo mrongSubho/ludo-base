@@ -1,12 +1,25 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireAppSession, requireSession } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
 import { checkRateLimitShared } from '@/lib/rateLimitShared';
 import { rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import { lobbyRpcResponse, notifyRoomLobbySync, runLobbyRpc } from '@/lib/lobby/lobbyServer';
 
+const lobbyReadySchema = z
+    .object({
+        walletAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+        matchId: z.string().trim().min(1).max(128),
+        ready: z.boolean(),
+    })
+    .passthrough();
+
 export async function POST(request: Request) {
     try {
-        const body = await request.json().catch(() => ({})) as Record<string, unknown>;
+        const parsed = await parseJsonBody(request, lobbyReadySchema);
+        if (!parsed.ok) return parsed.response;
+        const body = parsed.data as Record<string, unknown>;
         const session = await requireSession(request, 'app', 'lobby.manage');
         const actorWallet =
             session?.wallet ||

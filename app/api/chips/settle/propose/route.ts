@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import type { Address, Hex } from "viem";
+import { parseJsonBody } from "@/lib/apiValidation";
 import {
     edgeSign,
     parseRequestedChainId,
@@ -23,27 +25,40 @@ import {
     resolveDeadline,
 } from "@/lib/poolAuthority";
 
+const settleProposeSchema = z
+    .object({
+        walletAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+        chainId: z.union([z.number(), z.string()]).optional(),
+        poolId: z.string().trim().min(1).max(200),
+        winners: z.array(z.string()).optional(),
+        winnerAddresses: z.array(z.string()).optional(),
+        split: z.string().optional(),
+        deadline: z.union([z.string(), z.number()]).optional(),
+    })
+    .passthrough();
+
+const abandonSchema = z
+    .object({
+        walletAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+        chainId: z.union([z.number(), z.string()]).optional(),
+        poolId: z.string().trim().min(1).max(200),
+        accusedSeat: z.string().trim().min(1).max(128),
+        reason: z.string().optional(),
+    })
+    .passthrough();
+
 /**
  * POST /api/chips/settle/propose
  * Builds the canonical settle payload and returns the Edge co-signature (Mode A).
  * Host signs client-side with the same digest; anyone may submit settlePool.
- *
- * Body:
- * {
- *   walletAddress, sessionId,
- *   chainId, poolId,
- *   matchId, roomCode,
- *   authority, participants[], winnerAddresses[],
- *   payoutPlan: [{ addr, amount }...]  // amount as decimal string (wei)
- *   nonce, deadline
- * }
- *
- * Optional body.mode === "edge-only" after effective settleBy (Mode B) —
- * still returns edgeSig only; hostSig is empty on the wire.
  */
 export async function POST(request: Request) {
     try {
-        const body = await request.json();
+        const parsed = await parseJsonBody(request, settleProposeSchema);
+        if (!parsed.ok) return parsed.response;
+        const body = parsed.data;
         const {
             walletAddress,
             sessionId,
@@ -52,7 +67,7 @@ export async function POST(request: Request) {
             winners: winnersRaw,
             winnerAddresses,
             split,
-        } = body ?? {};
+        } = body;
 
         const winners = (Array.isArray(winnerAddresses) && winnerAddresses.length > 0)
             ? winnerAddresses
@@ -147,13 +162,10 @@ export async function POST(request: Request) {
  */
 export async function PUT(request: Request) {
     try {
-        const body = await request.json();
+        const parsed = await parseJsonBody(request, abandonSchema);
+        if (!parsed.ok) return parsed.response;
         const { walletAddress, sessionId, chainId: chainRaw, poolId, accusedSeat, reason } =
-            body ?? {};
-
-        if (!poolId || !accusedSeat) {
-            return NextResponse.json({ error: "Missing abandon fields" }, { status: 400 });
-        }
+            parsed.data;
 
         // ── Auth ──────────────────────────────────────────────────────────
         // This handler had NO authentication at all. MatchPool.submitAbandon

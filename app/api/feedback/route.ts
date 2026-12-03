@@ -1,19 +1,28 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireAppSession, serviceDb } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
 import { checkRateLimit, clientIp, rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 
-// POST /api/feedback — anonymous by contract (baseline feedback_anon_insert).
-// Guests and signed-out visitors can submit. Attribution is applied only when a
-// real session is present (SEC-27: an unverified walletAddress is no longer
-// trusted). Spam control: the shared per-IP limiter (SEC-34), min length,
-// honeypot, and same-sender dedup. Reads stay service-only (no SELECT policy).
+const feedbackSchema = z
+    .object({
+        walletAddress: z.string().optional().nullable(),
+        sessionId: z.string().optional().nullable(),
+        topic: z.string().max(300).optional(),
+        message: z.string().max(3000).optional(),
+        company: z.string().optional().nullable(),
+    })
+    .passthrough();
+
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_PER_WINDOW = 5;
 const DEDUP_MS = 5 * 60 * 1000;
 
 export async function POST(request: Request) {
     try {
-        const { walletAddress, sessionId, topic, message, company } = await request.json();
+        const parsed = await parseJsonBody(request, feedbackSchema);
+        if (!parsed.ok) return parsed.response;
+        const { walletAddress, sessionId, topic, message, company } = parsed.data;
         // Honeypot: bots fill it; acknowledge without storing.
         if (typeof company === 'string' && company.trim().length > 0) {
             return NextResponse.json({ success: true });

@@ -1,6 +1,24 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireSession, requireAppSession } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
+
+const warNoticeSchema = z
+    .object({
+        walletAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+        clanId: z.string().trim().min(1).max(128),
+        action: z.string().optional(),
+        bracket: z.union([z.number(), z.string()]).optional(),
+        memberFee: z.union([z.number(), z.string()]).optional(),
+        stakersPct: z.union([z.number(), z.string()]).optional(),
+        treasuryPct: z.union([z.number(), z.string()]).optional(),
+        leaderPct: z.union([z.number(), z.string()]).optional(),
+        officersPct: z.union([z.number(), z.string()]).optional(),
+        treasurySubsidy: z.union([z.number(), z.string()]).optional(),
+    })
+    .passthrough();
 import { checkRateLimit, rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import {
     getActiveWarCall,
@@ -39,7 +57,9 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
     try {
-        const body = await request.json().catch(() => ({}));
+        const parsed = await parseJsonBody(request, warNoticeSchema);
+        if (!parsed.ok) return parsed.response;
+        const body = parsed.data;
         const authed =
             (await requireSession(request, 'app'))?.wallet ||
             (body.walletAddress && body.sessionId ? await requireAppSession(body.walletAddress, body.sessionId) : null);

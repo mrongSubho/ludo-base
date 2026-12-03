@@ -88,27 +88,37 @@ test('S6 migration: reconcile_match_lifecycle is bounded, locked down to service
   assert.match(dbTypes, /reconcile_match_lifecycle:\s*\{/);
 });
 
-test('S6 RateLimitDO: covers matchmaking, lobby, auth, match/start, chips, messages, moderation mutations', () => {
+test('S6 RateLimitDO (Wave 7.1): enforces strict_do routes with exact budgets and zero overlap with native RL_MUT*', () => {
   const workerSrc = read('src/worker.ts');
-  assert.match(workerSrc, /shouldEdgeRateLimitMutation/);
+  assert.match(workerSrc, /edgeRateLimitRuleFor/);
   assert.match(workerSrc, /handleScheduledTrigger/);
 
+  // strict_do security-critical auth & onchain/escrow mutations hit RateLimitDO
   for (const path of [
-    '/api/matchmaking/join',
-    '/api/matchmaking/cancel',
-    '/api/matchmaking/backfill-bots',
-    '/api/lobby/create',
-    '/api/lobby/join',
-    '/api/lobby/start',
-    '/api/lobby/kick',
+    '/api/auth/challenge',
     '/api/auth/verify',
+    '/api/siwe/verify',
+    '/api/chips/settle/propose',
+    '/api/chips/settle/relay',
+    '/api/vault',
+    '/api/missions/daily-bonus',
+    '/api/clans/claims',
+    '/api/clans/war/buyin',
     '/api/match/start',
-    '/api/chips/vault',
+  ]) {
+    assert.equal(shouldEdgeRateLimitMutation('POST', path), true, `POST ${path} must hit strict_do RateLimitDO`);
+    assert.equal(shouldEdgeRateLimitMutation('GET', path), false, `GET ${path} must bypass mutation RateLimitDO`);
+  }
+
+  // native-tier routes bypass RateLimitDO so they are not double-charged with RL_MUT*
+  for (const nativePath of [
+    '/api/matchmaking/join',
+    '/api/lobby/create',
     '/api/messages',
     '/api/social/moderation',
+    '/api/csp-report',
   ]) {
-    assert.equal(shouldEdgeRateLimitMutation('POST', path), true, `POST ${path} must hit RateLimitDO`);
-    assert.equal(shouldEdgeRateLimitMutation('GET', path), false, `GET ${path} must bypass mutation RateLimitDO`);
+    assert.equal(shouldEdgeRateLimitMutation('POST', nativePath), false, `POST ${nativePath} is native-tier, not strict_do`);
   }
   assert.equal(shouldEdgeRateLimitMutation('POST', '/api/matches/active'), false);
 });

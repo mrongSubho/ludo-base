@@ -1,6 +1,17 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireSession, requireAppSession } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
+
+const warBoardSchema = z
+    .object({
+        walletAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+        callAId: z.string().trim().min(1).max(128),
+        callBId: z.string().trim().min(1).max(128),
+    })
+    .passthrough();
 import { checkRateLimit, rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import { getOpenWarBoard, matchClans } from '@/lib/clan/clanWarService';
 import { ClanServiceError } from '@/lib/clan/clanService';
@@ -26,7 +37,9 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
     try {
-        const body = await request.json().catch(() => ({}));
+        const parsed = await parseJsonBody(request, warBoardSchema);
+        if (!parsed.ok) return parsed.response;
+        const body = parsed.data;
         const authed =
             (await requireSession(request, 'app'))?.wallet ||
             (body.walletAddress && body.sessionId ? await requireAppSession(body.walletAddress, body.sessionId) : null);

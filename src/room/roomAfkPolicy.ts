@@ -5,7 +5,7 @@
 import type { AfkPlayerStats, GameState, KickReason, SeatPresenceState } from '../../lib/types';
 import { isSeatPermanentlyLocked, normalizeSeatAfkStats } from '../../lib/afkPolicy';
 import type { MatchEvent } from '../../lib/matchEvents';
-import type { PlayerColor } from './engine';
+import type { PlayerColor } from '../../lib/engine/core';
 
 export function clearAfkActiveStats(cur: AfkPlayerStats, now: number): AfkPlayerStats {
   return {

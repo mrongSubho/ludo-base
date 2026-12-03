@@ -62,7 +62,7 @@ import {
   type PlayerColor,
   type EngineGameState,
   type EngineGameMode,
-} from './engine';
+} from '../../lib/engine/core';
 import {
   newWebSocketPair,
   type RoomCtx,
@@ -87,11 +87,21 @@ import { validateAndSanitizeSocialFrame } from './roomSocial';
 import {
   getPostgresEnv,
   commitStateToPostgres,
+  commitCheckpointToPostgres,
   fetchMatchStateFromPostgres,
   fetchLobbyStateFromPostgres,
   ackSeatJoiningInPostgres,
   invokeVaultRefundInPostgres,
+  type CommitResult,
 } from './roomPersistence';
+import {
+  WAL_FLUSH_BATCH_SIZE,
+  WAL_FLUSH_DEBOUNCE_MS,
+  isSyncBarrierEvent,
+  nextWalRetryDelayMs,
+  type WalEntry,
+} from './roomWal';
+import { emitOpsAlert } from '../opsAlert';
 import {
   clearAfkActiveStats,
   buildPermanentlyKickedState,
@@ -115,6 +125,11 @@ export type {
 export class MatchRoomCore {
   private matchId: string = '';
   private seq: number = 0;
+  private persistedSeq: number = -1;
+  private walQueue: WalEntry[] = [];
+  private walFlushAt: number | null = null;
+  private walFailureCount: number = 0;
+  private flushInFlight: Promise<CommitResult> | null = null;
   private state: GameState | null = null;
   private roomPhase: RoomLifecyclePhase = 'joining';
   private lobbyState: Record<string, unknown> | null = null;
@@ -349,18 +364,35 @@ export class MatchRoomCore {
     return count;
   }
 
+  private async scheduleWalFlushTimer(delayMs: number): Promise<void> {
+    const { supabaseUrl, serviceKey } = getPostgresEnv(this.env);
+    if (!supabaseUrl || !serviceKey || !this.matchId) return;
+    this.walFlushAt = Date.now() + delayMs;
+    await this.ctx.storage.put('walFlushAt', this.walFlushAt);
+    await syncAlarmToHeap(this.ctx, this.timerHeap, this.walFlushAt);
+  }
+
+  private async clearWalFlushTimer(): Promise<void> {
+    if (this.walFlushAt === null) return;
+    this.walFlushAt = null;
+    await this.ctx.storage.put('walFlushAt', null);
+    await syncAlarmToHeap(this.ctx, this.timerHeap, null);
+  }
+
   private async cancelTimer(id: string): Promise<void> {
     const before = this.timerHeap.length;
     this.timerHeap = this.timerHeap.filter((t) => t.id !== id);
     if (this.timerHeap.length !== before) {
       await this.ctx.storage.put('timerHeap', this.timerHeap);
-      await syncAlarmToHeap(this.ctx, this.timerHeap);
+      await syncAlarmToHeap(this.ctx, this.timerHeap, this.walFlushAt);
     }
   }
 
   private async clearAllTimers(): Promise<void> {
     this.timerHeap = [];
+    this.walFlushAt = null;
     await this.ctx.storage.put('timerHeap', this.timerHeap);
+    await this.ctx.storage.put('walFlushAt', null);
     if (typeof this.ctx.storage.deleteAlarm === 'function') {
       await this.ctx.storage.deleteAlarm();
     }
@@ -635,6 +667,9 @@ export class MatchRoomCore {
     const effectiveMatchId = this.matchId;
 
     const storedSeq = await this.ctx.storage.get<number>('seq');
+    const storedPersistedSeq = await this.ctx.storage.get<number>('persistedSeq');
+    const storedWal = await this.ctx.storage.get<WalEntry[]>('walQueue');
+    const storedWalFlushAt = await this.ctx.storage.get<number | null>('walFlushAt');
     const storedState = await this.ctx.storage.get<GameState>('state');
     const storedVersion = await this.ctx.storage.get<number>('roomVersion');
     const storedTimers = await this.ctx.storage.get<ScheduledTimer[]>('timerHeap');
@@ -642,6 +677,9 @@ export class MatchRoomCore {
     const storedLobby = await this.ctx.storage.get<Record<string, unknown>>('lobbyState');
 
     if (storedSeq !== undefined) this.seq = storedSeq;
+    if (storedPersistedSeq !== undefined) this.persistedSeq = storedPersistedSeq;
+    if (Array.isArray(storedWal)) this.walQueue = storedWal;
+    if (storedWalFlushAt !== undefined) this.walFlushAt = storedWalFlushAt;
     if (storedState) this.state = storedState;
     if (storedVersion !== undefined) this.roomVersion = storedVersion;
     if (storedTimers) this.timerHeap = storedTimers;
@@ -664,10 +702,15 @@ export class MatchRoomCore {
         if (fetched) {
           this.state = fetched.state;
           this.seq = fetched.seq;
+          this.persistedSeq = fetched.seq;
           await this.ctx.storage.put('state', this.state);
           await this.ctx.storage.put('seq', this.seq);
+          await this.ctx.storage.put('persistedSeq', this.persistedSeq);
         }
       }
+    } else if (this.state && this.walQueue.length > 0 && effectiveMatchId) {
+      // Cold wake with unpersisted WAL entries: schedule immediate background drain
+      await this.scheduleWalFlushTimer(250);
     }
 
     // S3: If still no state, seed itself from matches + match_seats
@@ -937,6 +980,29 @@ export class MatchRoomCore {
           matchId: this.matchId,
           roomPhase: this.roomPhase,
           hasState: !!this.state,
+          roomInstance,
+        },
+        { headers: { 'X-Room-Instance': roomInstance } }
+      );
+    }
+
+    if (url.pathname.endsWith('/snapshot')) {
+      const { serviceKey } = getPostgresEnv(this.env);
+      const auth = request.headers.get('authorization') || '';
+      const token = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : '';
+      if (!serviceKey || token !== serviceKey) {
+        return new Response('Unauthorized', { status: 401 });
+      }
+      if (!this.state) {
+        return Response.json({ ok: false, error: 'NO_STATE' }, { status: 404 });
+      }
+      return Response.json(
+        {
+          ok: true,
+          matchId: this.matchId,
+          seq: this.seq,
+          persistedSeq: this.persistedSeq,
+          state: this.state,
           roomInstance,
         },
         { headers: { 'X-Room-Instance': roomInstance } }
@@ -1849,6 +1915,76 @@ export class MatchRoomCore {
     }
   }
 
+  /**
+   * Single-flight WAL checkpoint flusher (Wave 8.2).
+   * Coalesces accumulated `walQueue` entries into one `match_commit_checkpoint`
+   * RPC call so concurrent flushes can never race on `p_expected_seq`.
+   */
+  private async flushWalToPostgres(): Promise<CommitResult> {
+    if (this.flushInFlight) return this.flushInFlight;
+    if (!this.state || !this.matchId || this.walQueue.length === 0) {
+      return { ok: true };
+    }
+
+    const run = async (): Promise<CommitResult> => {
+      const batch = [...this.walQueue];
+      const snapshotState = { ...this.state! };
+      const targetSeq = batch[batch.length - 1].seq;
+      const expectedSeq = this.persistedSeq >= 0 ? this.persistedSeq : Math.max(0, batch[0].seq - 1);
+
+      const res = await commitCheckpointToPostgres(
+        this.env,
+        this.matchId,
+        expectedSeq,
+        targetSeq,
+        snapshotState,
+        batch,
+      );
+
+      if (res.ok) {
+        this.persistedSeq = Math.max(this.persistedSeq, targetSeq);
+        this.walQueue = this.walQueue.filter((e) => e.seq > targetSeq);
+        this.walFailureCount = 0;
+        await this.ctx.storage.put('persistedSeq', this.persistedSeq);
+        await this.ctx.storage.put('walQueue', this.walQueue);
+        if (this.walQueue.length === 0) {
+          await this.clearWalFlushTimer();
+        }
+        return res;
+      }
+
+      if (res.kind === 'conflict') {
+        this.walQueue = [];
+        this.walFailureCount = 0;
+        await this.ctx.storage.put('walQueue', this.walQueue);
+        await this.resyncFromPostgres();
+        return res;
+      }
+
+      if (res.kind !== 'unconfigured') {
+        this.walFailureCount += 1;
+        const retryMs = nextWalRetryDelayMs(this.walFailureCount);
+        await this.scheduleWalFlushTimer(retryMs);
+        if (this.walFailureCount >= 3) {
+          void emitOpsAlert(this.env as unknown as Record<string, string | undefined>, {
+            severity: 'critical',
+            scope: 'do_wal_flush_degraded',
+            detailKey: this.matchId,
+            title: 'MatchRoom WAL checkpoint flush degraded',
+            message: `${this.walFailureCount} consecutive Postgres checkpoint failures for match ${this.matchId}`,
+            metadata: { matchId: this.matchId, walLength: this.walQueue.length, error: res.error },
+          });
+        }
+      }
+      return res;
+    };
+
+    this.flushInFlight = run().finally(() => {
+      this.flushInFlight = null;
+    });
+    return this.flushInFlight;
+  }
+
   private async applyNewState(
     newState: GameState,
     newSeq: number,
@@ -1863,7 +1999,8 @@ export class MatchRoomCore {
     this.state = { ...newState };
     this.seq = newSeq;
 
-    if (this.isFinishedState(this.state)) {
+    const finished = this.isFinishedState(this.state);
+    if (finished) {
       await this.clearAllTimers();
       this.state.deadlineAt = null;
       this.state.turnDurationMs = null;
@@ -1877,8 +2014,7 @@ export class MatchRoomCore {
     }
 
     const deadlineAt = this.state.deadlineAt ?? getTurnDeadline(this.timerHeap);
-
-    const commitRes = await commitStateToPostgres(this.env, this.matchId, this.state, newSeq - 1, eventType, {
+    const eventPayload: Record<string, unknown> = {
       seq: newSeq,
       currentPlayer: this.state.currentPlayer,
       winner: this.state.winner,
@@ -1887,29 +2023,52 @@ export class MatchRoomCore {
       turnPhaseKind: this.state.turnPhaseKind ?? null,
       roomInstance: this.getRoomInstance(),
       ...(eventExtra || {}),
-    });
+    };
 
-    if (!commitRes.ok && commitRes.kind !== 'unconfigured') {
-      if (commitRes.kind === 'conflict') {
-        await this.resyncFromPostgres();
-        if (opts?.lastIntentId) {
-          const err = new Error(`Commit seq conflict: ${commitRes.error}`) as Error & { code?: RoomErrorCode };
+    // Wave 8.2: Append to durable DO SQLite WAL first
+    this.walQueue.push({ seq: newSeq, event_type: eventType, payload: eventPayload });
+    await this.ctx.storage.put('state', this.state);
+    await this.ctx.storage.put('seq', this.seq);
+    await this.ctx.storage.put('walQueue', this.walQueue);
+
+    const syncBarrier = isSyncBarrierEvent(eventType, finished, this.walQueue.length);
+
+    if (syncBarrier) {
+      const commitRes = await this.flushWalToPostgres();
+      if (!commitRes.ok && commitRes.kind !== 'unconfigured') {
+        if (commitRes.kind === 'conflict') {
+          if (opts?.lastIntentId) {
+            const err = new Error(`Commit seq conflict: ${commitRes.error}`) as Error & { code?: RoomErrorCode };
+            err.code = 'COMMIT_FAILED';
+            throw err;
+          }
+          return;
+        }
+        if (opts?.lastIntentId && prevState) {
+          this.state = prevState;
+          this.seq = prevSeq;
+          this.walQueue = this.walQueue.filter((e) => e.seq <= prevSeq);
+          await this.ctx.storage.put('state', this.state);
+          await this.ctx.storage.put('seq', this.seq);
+          await this.ctx.storage.put('walQueue', this.walQueue);
+          const err = new Error(`Failed to persist match state: ${commitRes.error}`) as Error & { code?: RoomErrorCode };
           err.code = 'COMMIT_FAILED';
           throw err;
         }
-        return;
       }
-      if (opts?.lastIntentId && prevState) {
-        this.state = prevState;
-        this.seq = prevSeq;
-        const err = new Error(`Failed to persist match state: ${commitRes.error}`) as Error & { code?: RoomErrorCode };
-        err.code = 'COMMIT_FAILED';
-        throw err;
+    } else if (this.matchId) {
+      // Hot path: schedule coalesced background flush without blocking client fan-out
+      if (this.walQueue.length >= WAL_FLUSH_BATCH_SIZE) {
+        const bgFlush = this.flushWalToPostgres();
+        if (typeof this.ctx.waitUntil === 'function') {
+          this.ctx.waitUntil(bgFlush);
+        } else {
+          void bgFlush;
+        }
+      } else {
+        await this.scheduleWalFlushTimer(WAL_FLUSH_DEBOUNCE_MS);
       }
     }
-
-    await this.ctx.storage.put('state', this.state);
-    await this.ctx.storage.put('seq', this.seq);
 
     const rawPatch = prevState && !opts?.forceFullState ? computeStatePatch(prevState, this.state) : null;
     const events = opts?.events ?? [];
@@ -2225,7 +2384,7 @@ export class MatchRoomCore {
       ...(color ? { color } : {}),
     });
     await this.ctx.storage.put('timerHeap', this.timerHeap);
-    await syncAlarmToHeap(this.ctx, this.timerHeap);
+    await syncAlarmToHeap(this.ctx, this.timerHeap, this.walFlushAt);
   }
 
   async alarm(): Promise<void> {
@@ -2237,6 +2396,13 @@ export class MatchRoomCore {
     if (this.roomPhase === 'forming' || this.roomPhase === 'terminal') {
       await this.clearAllTimers();
       return;
+    }
+    if (this.walFlushAt !== null && this.walFlushAt <= Date.now()) {
+      this.walFlushAt = null;
+      await this.ctx.storage.put('walFlushAt', null);
+      if (this.walQueue.length > 0) {
+        await this.flushWalToPostgres();
+      }
     }
     const { expired, remaining } = partitionExpiredTimers(this.timerHeap, Date.now());
     this.timerHeap = remaining;
@@ -2268,6 +2434,10 @@ export class MatchRoomCore {
     }
 
     for (const timer of expired) {
+      if (timer.kind === 'checkpoint_flush') {
+        await this.flushWalToPostgres();
+        continue;
+      }
       if (this.isFinishedState(this.state)) break;
 
       if (timer.kind === 'disconnect_grace' && timer.color && this.state) {
@@ -2363,6 +2533,6 @@ export class MatchRoomCore {
       }
     }
 
-    await syncAlarmToHeap(this.ctx, this.timerHeap);
+    await syncAlarmToHeap(this.ctx, this.timerHeap, this.walFlushAt);
   }
 }

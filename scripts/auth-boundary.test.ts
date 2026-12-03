@@ -305,17 +305,16 @@ test('SEC-17: a provisional session is per (key, wallet)', () => {
     assert.match(code('hooks/TeamUpContext.tsx'), /`room:\$\{code\}:\$\{/);
 });
 
-test('SEC-20: the Edge chain allowlist matches the app', () => {
+test('SEC-20: the Edge chain allowlist matches the app', async () => {
     const edge = read('supabase/functions/_shared/walletVerify.ts');
     if (!edge) {
         assert.ok(true, 'edge walletVerify retired in P6; lib/walletVerify is authority');
         return;
     }
-    const app = read('lib/chains.ts');
+    const { SUPPORTED_CHAIN_IDS } = await import('../lib/chains');
     const edgeIds = /export const SUPPORTED_CHAIN_IDS = \[([^\]]+)\]/.exec(edge);
-    const appIds = /export const SUPPORTED_CHAIN_IDS = \[([^\]]+)\]/.exec(app);
-    assert.ok(edgeIds && appIds);
-    assert.equal(edgeIds[1].trim(), appIds[1].trim(), 'the two allowlists have drifted apart');
+    assert.ok(edgeIds);
+    assert.equal(edgeIds[1].trim(), SUPPORTED_CHAIN_IDS.join(', '), 'the two allowlists have drifted apart');
     // And no public-endpoint fallback.
     assert.match(edge, /refusing the public-endpoint fallback/);
     assert.doesNotMatch(edge, /transport: rpc \? http\(rpc\) : http\(\)/, 'no bare http() fallback');

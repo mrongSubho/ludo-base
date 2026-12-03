@@ -90,6 +90,7 @@ const SPLASH_MIN_DWELL_MS = 600;
 /** Hard safety timeout so splash never hangs indefinitely if providers stall. */
 const SPLASH_MAX_TIMEOUT_MS = 2500;
 
+import { ArenaProviders } from './components/ArenaProviders';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useGameData } from '@/hooks/GameDataContext';
 import { useNotifications } from '@/hooks/useNotifications';
@@ -97,6 +98,14 @@ import { prefersReducedMotion } from '@/lib/motion';
 import { getSoundEngine } from '@/lib/audio/SoundEngine';
 
 export default function Page() {
+  return (
+    <ArenaProviders>
+      <ArenaPageContent />
+    </ArenaProviders>
+  );
+}
+
+function ArenaPageContent() {
   const [appState, setAppState] = useState<AppState>('dashboard');
   const [activeTab, setActiveTab] = useState<Tab>(null);
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null);

@@ -1,15 +1,33 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireAppSession, requireSession, serviceDb } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
 import { checkRateLimitShared } from '@/lib/rateLimitShared';
 import { rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import { isBlockedBetween } from '@/lib/moderation';
 import { extractTraceId, formatServerTiming } from '@/lib/latencyTrace';
 import { broadcastInviteSignal } from '@/lib/realtime/serverBroadcast';
 
+const lobbyInviteSchema = z
+    .object({
+        hostAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+        guestAddress: z.string().trim().min(1).max(128),
+        matchId: z.string().max(128).optional(),
+        roomCode: z.string().max(24).optional(),
+        seatColor: z.string().optional(),
+        matchType: z.string().optional(),
+        validationToken: z.string().max(128).optional(),
+        traceId: z.string().max(128).optional(),
+    })
+    .passthrough();
+
 export async function POST(request: Request) {
     const apiStart = performance.now();
     try {
-        const body = await request.json().catch(() => ({})) as Record<string, unknown>;
+        const parsed = await parseJsonBody(request, lobbyInviteSchema);
+        if (!parsed.ok) return parsed.response;
+        const body = parsed.data as Record<string, unknown>;
         const traceId = extractTraceId(request, body.traceId);
         const session = await requireSession(request, 'app', 'lobby.manage');
         const wallet =

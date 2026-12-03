@@ -165,7 +165,7 @@ test('wrangler-guard: allows legitimate public variables and addresses', () => {
     []
   );
   assert.deepEqual(
-    inspectVar('NEXT_PUBLIC_EDGE_SERVER_URL', 'wss://ludo-edge-server.onrender.com'),
+    inspectVar('NEXT_PUBLIC_ROOM_WS_URL', 'wss://play.ludobase.live'),
     []
   );
 

@@ -1,5 +1,18 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireSessionWallet, requireAppSession, serviceDb } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
+
+const profilePostSchema = z
+    .object({
+        walletAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+        username: z.string().max(120).optional().nullable(),
+        avatarUrl: z.string().max(600).optional().nullable(),
+        isPublic: z.boolean().optional(),
+        allowRequests: z.boolean().optional(),
+    })
+    .passthrough();
 import { getClanTagsForWallets } from '@/lib/clan/clanService';
 import { pickRandomPilotAvatar } from '@/lib/avatars';
 import { filterProfanity } from '@/lib/moderation';
@@ -57,7 +70,9 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
     try {
-        const { walletAddress, sessionId, username, avatarUrl, isPublic, allowRequests } = await request.json();
+        const parsed = await parseJsonBody(request, profilePostSchema);
+        if (!parsed.ok) return parsed.response;
+        const { walletAddress, sessionId, username, avatarUrl, isPublic, allowRequests } = parsed.data;
         const authenticatedWallet =
             (await requireSessionWallet(request, { scope: 'app', expectedWallet: walletAddress })) ||
             (await requireAppSession(walletAddress, sessionId));

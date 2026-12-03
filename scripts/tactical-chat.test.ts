@@ -51,7 +51,7 @@ describe('Unified Tactical Chat & Clan > Hall Emote Composer', () => {
         assert.match(dms, /maxLength=\{140\}/);
         assert.match(dms, /maxEncodedLength=\{140\}/);
 
-        const feed = read('app/components/ActivityFeed.tsx');
+        const feed = read('app/components/activity/LiveChatPanel.tsx');
         assert.match(feed, /<TacticalMessageBubble/);
         assert.match(feed, /<TacticalChatComposer/);
         assert.match(feed, /maxLength=\{140\}/);

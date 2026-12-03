@@ -1,5 +1,17 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { buildEcdhMessage, ecdhKeyFingerprint, isFreshIssuedAt } from '@/lib/matchProof';
+import { parseJsonBody } from '@/lib/apiValidation';
+
+const ecdhPostSchema = z
+    .object({
+        walletAddress: z.string().trim().min(1).max(128),
+        publicKey: z.record(z.string(), z.unknown()),
+        issuedAt: z.string().trim().min(1).max(128),
+        message: z.string().min(1).max(4096),
+        signature: z.string().min(1).max(4096),
+    })
+    .passthrough();
 import { verifyPersonalSign } from '@/lib/walletVerify';
 import { requireSessionWallet, serviceDb, ensurePlayerRow } from '@/lib/serverAuth';
 import { canonicalizeP256Jwk } from '@/lib/validation/ecdhJwk';
@@ -27,7 +39,9 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
     try {
-        const { walletAddress, publicKey, issuedAt, message, signature } = await request.json();
+        const parsed = await parseJsonBody(request, ecdhPostSchema);
+        if (!parsed.ok) return parsed.response;
+        const { walletAddress, publicKey, issuedAt, message, signature } = parsed.data;
         if (!walletAddress || !publicKey || !issuedAt || !message || !signature || !isFreshIssuedAt(issuedAt)) {
             return NextResponse.json({ error: 'Missing or expired key proof' }, { status: 401 });
         }

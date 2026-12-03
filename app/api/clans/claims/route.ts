@@ -1,6 +1,20 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireSession, requireAppSession } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
+
+const clanClaimsSchema = z
+    .object({
+        walletAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+        action: z.string().optional(),
+        claimId: z.string().optional(),
+        claimIds: z.array(z.string()).optional(),
+        txHash: z.string().optional(),
+        chainId: z.union([z.number(), z.string()]).optional(),
+    })
+    .passthrough();
 import { checkRateLimit, rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import {
     getClaimableList,
@@ -26,7 +40,9 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
     try {
-        const body = await request.json().catch(() => ({}));
+        const parsed = await parseJsonBody(request, clanClaimsSchema);
+        if (!parsed.ok) return parsed.response;
+        const body = parsed.data;
         const authed =
             (await requireSession(request, 'app'))?.wallet ||
             (body.walletAddress && body.sessionId ? await requireAppSession(body.walletAddress, body.sessionId) : null);

@@ -4,6 +4,10 @@
  * of the build-time OpenNext bundle import allows fast node:test execution.
  */
 
+import { ruleAppliesTo, ruleFor, type LimitRule } from '../lib/rateLimitRoutes';
+import { emitOpsAlert } from './opsAlert';
+import { runHourlySolvencyCheck } from './solvencyCheck';
+
 export const RECONCILER_CRON = '*/2 * * * *';
 export const HOURLY_CLEANUP_CRON = '0 * * * *';
 export const RECONCILE_BATCH_LIMIT = 50;
@@ -21,20 +25,22 @@ export type RpcInvoker = (
   params?: Record<string, unknown>,
 ) => Promise<RpcInvokeResult>;
 
+/**
+ * Wave 7.1: Resolve the `strict_do` rate-limit rule for an incoming Worker
+ * request directly from `lib/rateLimitRoutes.ts`, ensuring zero overlap with
+ * Cloudflare native `RL_MUT*` bindings in `middleware.ts`.
+ */
+export function edgeRateLimitRuleFor(method: string, pathname: string): LimitRule | null {
+  if (!pathname.startsWith('/api/')) return null;
+  const apiPath = pathname.slice('/api'.length);
+  const rule = ruleFor(apiPath);
+  if (!rule || rule.tier !== 'strict_do') return null;
+  if (!ruleAppliesTo(rule, method)) return null;
+  return rule;
+}
+
 export function shouldEdgeRateLimitMutation(method: string, pathname: string): boolean {
-  const upper = method.toUpperCase();
-  const isMutation =
-    upper === 'POST' || upper === 'PUT' || upper === 'PATCH' || upper === 'DELETE';
-  if (!isMutation) return false;
-  return (
-    pathname.startsWith('/api/auth/') ||
-    pathname.startsWith('/api/match/start') ||
-    pathname.startsWith('/api/chips/') ||
-    pathname.startsWith('/api/matchmaking/') ||
-    pathname.startsWith('/api/lobby/') ||
-    pathname.startsWith('/api/messages') ||
-    pathname.startsWith('/api/social/moderation')
-  );
+  return edgeRateLimitRuleFor(method, pathname) !== null;
 }
 
 export async function invokeSupabaseRpc(
@@ -116,6 +122,14 @@ export async function handleScheduledTrigger(
         detail: reconcileRes.text.slice(0, 300),
       }),
     );
+    await emitOpsAlert(env, {
+      severity: 'critical',
+      scope: 'cron_reconcile_error',
+      detailKey: `status_${reconcileRes.status}`,
+      title: 'Match lifecycle reconciler RPC failed',
+      message: `reconcile_match_lifecycle returned HTTP ${reconcileRes.status}`,
+      metadata: { cron: cronExpr, detail: reconcileRes.text.slice(0, 200) },
+    });
   } else {
     const summary = summarizeReconcilePayload(reconcileRes.text);
     console.log(
@@ -125,6 +139,16 @@ export async function handleScheduledTrigger(
         summary,
       }),
     );
+    if (summary && Number(summary.dead_lettered_outbox ?? 0) > 0) {
+      await emitOpsAlert(env, {
+        severity: 'warning',
+        scope: 'cron_dead_letter_outbox',
+        detailKey: 'dead_lettered_outbox',
+        title: 'Dead-lettered outbox items detected',
+        message: `${summary.dead_lettered_outbox} outbox item(s) reached max retries`,
+        metadata: summary,
+      });
+    }
   }
 
   if (cronExpr === RECONCILER_CRON) {
@@ -132,40 +156,35 @@ export async function handleScheduledTrigger(
   }
 
   // Hourly retention sweeps
-  const queueRes = await rpcCaller(supabaseUrl, serviceKey, 'cleanup_matchmaking_queue');
-  if (!queueRes.ok) {
-    console.error('[cron] cleanup_matchmaking_queue failed', queueRes.status, queueRes.text.slice(0, 300));
-  } else {
-    console.log('[cron] cleanup_matchmaking_queue ok');
+  const hourlySweeps: Array<{ name: string; params?: Record<string, unknown> }> = [
+    { name: 'cleanup_matchmaking_queue' },
+    { name: 'cleanup_stale_data' },
+    { name: 'cleanup_auth_challenges', params: { p_keep_hours: 24 } },
+    { name: 'cleanup_sessions', params: { p_keep_days: 30 } },
+    { name: 'cleanup_match_room_events', params: { p_keep_days: 30 } },
+  ];
+
+  for (const sweep of hourlySweeps) {
+    const res = await rpcCaller(supabaseUrl, serviceKey, sweep.name, sweep.params);
+    if (!res.ok) {
+      console.error(`[cron] ${sweep.name} failed`, res.status, res.text.slice(0, 300));
+      await emitOpsAlert(env, {
+        severity: 'warning',
+        scope: 'cron_retention_error',
+        detailKey: sweep.name,
+        title: `Hourly cleanup RPC ${sweep.name} failed`,
+        message: `${sweep.name} returned HTTP ${res.status}`,
+        metadata: { detail: res.text.slice(0, 200) },
+      });
+    } else {
+      console.log(`[cron] ${sweep.name} ok`);
+    }
   }
 
-  const staleRes = await rpcCaller(supabaseUrl, serviceKey, 'cleanup_stale_data');
-  if (!staleRes.ok) {
-    console.error('[cron] cleanup_stale_data failed', staleRes.status, staleRes.text.slice(0, 300));
-  } else {
-    console.log('[cron] cleanup_stale_data ok');
-  }
-
-  const authRes = await rpcCaller(supabaseUrl, serviceKey, 'cleanup_auth_challenges', { p_keep_hours: 24 });
-  if (!authRes.ok) {
-    console.error('[cron] cleanup_auth_challenges failed', authRes.status, authRes.text.slice(0, 300));
-  } else {
-    console.log('[cron] cleanup_auth_challenges ok');
-  }
-
-  const sessRes = await rpcCaller(supabaseUrl, serviceKey, 'cleanup_sessions', { p_keep_days: 30 });
-  if (!sessRes.ok) {
-    console.error('[cron] cleanup_sessions failed', sessRes.status, sessRes.text.slice(0, 300));
-  } else {
-    console.log('[cron] cleanup_sessions ok');
-  }
-
-  const roomEventsRes = await rpcCaller(supabaseUrl, serviceKey, 'cleanup_match_room_events', { p_keep_days: 30 });
-  if (!roomEventsRes.ok) {
-    console.error('[cron] cleanup_match_room_events failed', roomEventsRes.status, roomEventsRes.text.slice(0, 300));
-  } else {
-    console.log('[cron] cleanup_match_room_events ok');
-  }
+  // Wave 10.1: Hourly onchain-vs-Postgres solvency & reserve drift check
+  await runHourlySolvencyCheck(env, rpcCaller).catch((err) => {
+    console.error('[cron] runHourlySolvencyCheck threw:', err);
+  });
 
   return { mode: 'hourly_plus_reconcile', reconcileOk: reconcileRes.ok };
 }

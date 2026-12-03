@@ -1,14 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { requireAppSession } from "@/lib/serverAuth";
+import { parseJsonBody } from "@/lib/apiValidation";
 import { dropPushSubscription, savePushSubscription } from "@/lib/pushServer";
 
-/**
- * POST { walletAddress, sessionId, subscription: PushSubscriptionJSON, action?: "subscribe"|"unsubscribe" }
- * App-session gated — never stores a subscription for an unauthenticated wallet.
- */
+const pushSubscribeSchema = z
+    .object({
+        walletAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+        action: z.enum(["subscribe", "unsubscribe"]).optional(),
+        endpoint: z.string().optional(),
+        subscription: z.any().optional(),
+    })
+    .passthrough();
+
 export async function POST(req: NextRequest) {
     try {
-        const body = await req.json().catch(() => ({}));
+        const parsed = await parseJsonBody(req, pushSubscribeSchema);
+        if (!parsed.ok) return parsed.response;
+        const body = parsed.data;
         const wallet = String(body.walletAddress || "").toLowerCase();
         const requester = await requireAppSession(wallet, body.sessionId);
         if (!requester) return NextResponse.json({ error: "Invalid session" }, { status: 401 });

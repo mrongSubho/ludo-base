@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { useAccount, useReadContract, useSwitchChain } from "wagmi";
-import { baseSepolia } from "wagmi/chains";
+import { ACTIVE_CHAIN_ID } from "@/lib/chains";
 import { usePlayerSigner } from "@/hooks/usePlayerSigner";
 import {
     CHIPS_ERC20_ABI,
@@ -13,7 +13,7 @@ import {
 } from "@/lib/chips";
 
 /** CHIPS B20 lives on Base Sepolia — pin reads even if the wallet is on mainnet. */
-const CHIPS_CHAIN_ID = baseSepolia.id;
+const CHIPS_CHAIN_ID = ACTIVE_CHAIN_ID;
 
 export function useChipsBalance() {
     const { address: wagmiAddress, isConnected: isWalletConnected, chainId } = useAccount();

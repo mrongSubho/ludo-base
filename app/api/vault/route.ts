@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireAppSession, requireSession } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
 import { checkRateLimit, rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import { complianceErrorResponse, requirePaidPlayCompliance } from '@/lib/compliance';
 import { issueVaultVoucher } from '@/lib/arenaVaultVoucher';
@@ -14,6 +16,20 @@ import {
     reserveMatchStake,
     rollPrizeToVault,
 } from '@/lib/arenaVaultService';
+
+const vaultPostSchema = z
+    .object({
+        action: z.string().trim().min(1).max(64),
+        walletAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+        txHash: z.string().optional(),
+        amountChips: z.union([z.number(), z.string()]).optional(),
+        matchKey: z.string().optional(),
+        chainId: z.union([z.number(), z.string()]).optional(),
+        claimId: z.string().optional(),
+        claimIds: z.array(z.string()).optional(),
+    })
+    .passthrough();
 
 export async function GET(request: Request) {
     try {
@@ -36,7 +52,9 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
     try {
-        const body = await request.json().catch(() => ({}));
+        const parsed = await parseJsonBody(request, vaultPostSchema);
+        if (!parsed.ok) return parsed.response;
+        const body = parsed.data;
         const authed =
             (await requireSession(request, 'app'))?.wallet ||
             (body.walletAddress && body.sessionId

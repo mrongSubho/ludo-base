@@ -12,7 +12,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as engine from '../lib/engine/core';
 import * as constants from '../lib/constants';
@@ -134,12 +134,13 @@ test('the authority rules are single-sourced, not reimplemented in hooks', () =>
     }
 });
 
-test('the Room copy of the engine matches the source apart from its banner', () => {
-    // sync-edge-engine.mjs prepends a two-line "do not edit" header, so compare
-    // the body. (npm run check:engine asserts the same thing; this keeps the
-    // invariant visible in the drift gate too.)
-    const src = readFileSync(join(root, 'lib/engine/core.ts'), 'utf8');
-    const dest = readFileSync(join(root, 'src/room/engine.ts'), 'utf8')
-        .replace(/^\/\/ AUTO-GENERATED[^\n]*\n\/\/ Source:[^\n]*\n/, '');
-    assert.equal(dest, src, 'run `node scripts/sync-edge-engine.mjs`');
+test('the engine has a single source of truth — src/room/engine.ts duplicate is retired (Wave 6.3)', () => {
+    const retiredPath = join(root, 'src/room/engine.ts');
+    assert.equal(
+        existsSync(retiredPath),
+        false,
+        'src/room/engine.ts must stay deleted; src/room/* imports lib/engine/core.ts directly',
+    );
+    const coreRoom = readFileSync(join(root, 'src/room/MatchRoomCore.ts'), 'utf8');
+    assert.match(coreRoom, /from ['"]\.\.\/\.\.\/lib\/engine\/core['"]/);
 });

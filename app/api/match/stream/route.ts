@@ -1,6 +1,20 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- lint burn-down quarantine 2026-09-23 */
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { buildStreamMessage, isFreshIssuedAt } from '@/lib/matchProof';
+import { parseJsonBody } from '@/lib/apiValidation';
+
+const matchStreamSchema = z
+    .object({
+        matchId: z.string().trim().min(1).max(128),
+        roomCode: z.string().trim().min(1).max(64),
+        hostAddress: z.string().optional().nullable(),
+        enabled: z.boolean().optional(),
+        message: z.string().optional(),
+        signature: z.string().optional(),
+        issuedAt: z.string().optional(),
+    })
+    .passthrough();
 import { verifyPersonalSign } from '@/lib/walletVerify';
 import { serviceDb, requireSession } from '@/lib/serverAuth';
 import {
@@ -37,7 +51,9 @@ async function withTimeout<T>(p: PromiseLike<T>, ms: number, label: string): Pro
  */
 export async function POST(request: Request) {
     try {
-        const { matchId, roomCode, hostAddress, enabled, message, signature, issuedAt } = await request.json();
+        const parsed = await parseJsonBody(request, matchStreamSchema);
+        if (!parsed.ok) return parsed.response;
+        const { matchId, roomCode, hostAddress, enabled, message, signature, issuedAt } = parsed.data;
 
         if (!matchId) {
             return NextResponse.json({ error: 'Missing matchId' }, { status: 400 });
@@ -64,7 +80,7 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Session or host signature required' }, { status: 401 });
         }
 
-        if (hasSignatureProof) {
+        if (hasSignatureProof && message && signature && issuedAt && hostAddress) {
             if (!canonicalHost || String(hostAddress).toLowerCase() !== canonicalHost ||
                 !isFreshIssuedAt(issuedAt) ||
                 message !== buildStreamMessage({ matchId: String(matchId), roomCode: String(roomCode), hostAddress: canonicalHost, enabled: !!enabled, issuedAt })) {

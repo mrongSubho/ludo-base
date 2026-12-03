@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireSession, requireAppSession } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
 import { checkRateLimit, rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import {
     requestJoinClan,
@@ -16,9 +18,20 @@ import {
     ClanServiceError,
 } from '@/lib/clan/clanService';
 
+const clanActionSchema = z
+    .object({
+        action: z.string().trim().min(1).max(64),
+        clanId: z.string().trim().min(1).max(128),
+        walletAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+    })
+    .passthrough();
+
 export async function POST(request: Request) {
     try {
-        const body = await request.json().catch(() => ({}));
+        const parsed = await parseJsonBody(request, clanActionSchema);
+        if (!parsed.ok) return parsed.response;
+        const body = parsed.data as any;
         const authed =
             (await requireSession(request, 'app'))?.wallet ||
             (body.walletAddress && body.sessionId ? await requireAppSession(body.walletAddress, body.sessionId) : null);

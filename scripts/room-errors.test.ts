@@ -114,15 +114,25 @@ describe('Wave 1 — RoomError, Protocol v1, Rate Limit & roomInstance', () => {
         const row = hashMatch?.[1] ? mockSessions.get(hashMatch[1]) : undefined;
         return new Response(JSON.stringify(row ? [row] : []), { status: 200 });
       }
-      if (url.includes('/rest/v1/rpc/match_commit_action')) {
+      if (url.includes('/rest/v1/rpc/match_commit_action') || url.includes('/rest/v1/rpc/match_commit_checkpoint')) {
         const body = JSON.parse(String(init?.body || '{}')) as {
           p_event_type?: string;
           p_event_payload?: Record<string, unknown>;
+          p_events?: Array<{ event_type?: string; payload?: Record<string, unknown> }>;
         };
-        commitPayloads.push({
-          eventType: body.p_event_type || '',
-          payload: body.p_event_payload || {},
-        });
+        if (Array.isArray(body.p_events)) {
+          for (const ev of body.p_events) {
+            commitPayloads.push({
+              eventType: ev.event_type || '',
+              payload: ev.payload || {},
+            });
+          }
+        } else {
+          commitPayloads.push({
+            eventType: body.p_event_type || '',
+            payload: body.p_event_payload || {},
+          });
+        }
         return new Response(JSON.stringify({ ok: true }), { status: 200 });
       }
       return new Response('Not found', { status: 404 });
@@ -239,7 +249,8 @@ describe('Wave 1 — RoomError, Protocol v1, Rate Limit & roomInstance', () => {
       assert.equal(stateAfterRoll?.lastIntentId, 'intent-roll-w1');
       assert.equal(stateAfterRoll?.roomInstance, expectedInstance);
       assert.equal((ackAfterRoll?.data as { roomInstance?: string })?.roomInstance, expectedInstance);
-      assert.equal(commitPayloads[0]?.payload?.roomInstance, expectedInstance);
+      const walAfterRoll = (storageMap.get('walQueue') as Array<{ payload?: { roomInstance?: string } }>) || [];
+      assert.equal(walAfterRoll[0]?.payload?.roomInstance ?? commitPayloads[0]?.payload?.roomInstance, expectedInstance);
 
       // 7. Stale client frame.seq < this.seq emits sync_needed
       cookieSock.messages = [];

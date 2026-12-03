@@ -1,5 +1,17 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireSessionWallet, requireAppSession, serviceDb } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
+
+const moderationPostSchema = z
+    .object({
+        walletAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+        action: z.enum(['block', 'unblock', 'report', 'congratulate', 'activity']),
+        target: z.string().optional(),
+        reason: z.string().max(2500).optional(),
+    })
+    .passthrough();
 import { checkRateLimit, rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 
 const walletPattern = /^0x[a-f0-9]{40}$/;
@@ -45,7 +57,9 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
     try {
-        const { walletAddress, sessionId, action, target, reason } = await request.json();
+        const parsed = await parseJsonBody(request, moderationPostSchema);
+        if (!parsed.ok) return parsed.response;
+        const { walletAddress, sessionId, action, target, reason } = parsed.data;
         const wallet =
             (await requireSessionWallet(request, { scope: 'app', expectedWallet: walletAddress })) ||
             (await requireAppSession(walletAddress, sessionId));

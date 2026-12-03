@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireAppSession, requireSessionWallet, serviceDb } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
 import {
     SPECTATOR_BET_WINDOW_DEFAULT_SEC,
     computeBetWindowBounds,
@@ -7,9 +9,22 @@ import {
 } from '@/lib/spectatorBetting';
 import { broadcastArenaDirectoryDelta } from '@/lib/realtime/serverBroadcast';
 
+const liveWindowSchema = z
+    .object({
+        matchId: z.string().trim().min(1).max(128),
+        betType: z.string().max(32).optional(),
+        status: z.string().max(32).optional(),
+        hostAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+        durationSec: z.number().optional(),
+    })
+    .passthrough();
+
 export async function POST(request: Request) {
     try {
-        const { matchId, betType, status, hostAddress, sessionId, durationSec } = await request.json();
+        const parsed = await parseJsonBody(request, liveWindowSchema);
+        if (!parsed.ok) return parsed.response;
+        const { matchId, betType, status, hostAddress, sessionId, durationSec } = parsed.data;
         const wallet =
             (await requireSessionWallet(request, { scope: 'app', expectedWallet: hostAddress })) ||
             (await requireAppSession(hostAddress, sessionId));

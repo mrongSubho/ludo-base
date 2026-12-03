@@ -1,5 +1,19 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireAppSession, requireSessionWallet, serviceDb } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
+
+const consentPostSchema = z
+    .object({
+        walletAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+        tosAccepted: z.boolean().optional(),
+        privacyAccepted: z.boolean().optional(),
+        age18Confirmed: z.boolean().optional(),
+        analyticsConsent: z.boolean().optional(),
+        euDmaAcknowledged: z.boolean().optional(),
+    })
+    .passthrough();
 import { getServerConfig } from '@/lib/configRegistry';
 import {
     extractCountryCode,
@@ -36,15 +50,9 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
     try {
-        const body = (await request.json().catch(() => ({}))) as {
-            walletAddress?: string;
-            sessionId?: string;
-            tosAccepted?: boolean;
-            privacyAccepted?: boolean;
-            age18Confirmed?: boolean;
-            analyticsConsent?: boolean;
-            euDmaAcknowledged?: boolean;
-        };
+        const parsed = await parseJsonBody(request, consentPostSchema);
+        if (!parsed.ok) return parsed.response;
+        const body = parsed.data;
 
         const rawWallet = typeof body.walletAddress === 'string' ? body.walletAddress.trim().toLowerCase() : undefined;
         const sessionWallet = await requireSessionWallet(request, {

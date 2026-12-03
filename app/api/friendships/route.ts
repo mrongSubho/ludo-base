@@ -1,5 +1,17 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireSessionWallet, requireAppSession, serviceDb, ensurePlayerRow } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
+
+const friendshipsPostSchema = z
+    .object({
+        walletAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+        action: z.enum(['accept', 'remove', 'request']),
+        friendshipId: z.string().optional(),
+        target: z.string().optional(),
+    })
+    .passthrough();
 import { getBlockedWallets, isBlockedBetween } from '@/lib/moderation';
 import { supabase } from '@/lib/supabase';
 
@@ -72,13 +84,16 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
     try {
-        const { walletAddress, sessionId, action, friendshipId, target } = await request.json();
+        const parsed = await parseJsonBody(request, friendshipsPostSchema);
+        if (!parsed.ok) return parsed.response;
+        const { walletAddress, sessionId, action, friendshipId, target } = parsed.data;
         const wallet =
             (await requireSessionWallet(request, { scope: 'app', expectedWallet: walletAddress })) ||
             (await requireAppSession(walletAddress, sessionId));
         if (!wallet) return NextResponse.json({ error: 'Invalid session' }, { status: 401 });
         const db = serviceDb();
         if (action === 'accept') {
+            if (!friendshipId) return NextResponse.json({ error: 'Missing friendshipId' }, { status: 400 });
             const { data: pendingRow } = await db
                 .from('friendships')
                 .select('id, user_address')

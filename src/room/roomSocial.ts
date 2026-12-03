@@ -5,7 +5,7 @@
 
 import { filterProfanity } from '../../lib/profanity';
 import type { RoomErrorCode } from '../../lib/roomCodes';
-import type { PlayerColor } from './engine';
+import type { PlayerColor } from '../../lib/engine/core';
 
 export type SocialType = 'EMOTE' | 'CHAT' | 'REMATCH' | 'PROJECTILE';
 

@@ -1,34 +1,28 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireAppSession, serviceDb } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
 import { loadMissionDef, periodBucketFor } from '@/lib/missionCatalog';
 import { reportProgress } from '@/lib/missionOracle';
 import { isMissionSystemConfigured, missionSystemAddress, MISSION_SYSTEM_ABI } from '@/lib/missionSystem';
 import { issueMissionVoucher, type IssuedVoucher } from '@/lib/missionVoucherIssue';
 import { createPublicClient, http, keccak256, toBytes, type Address } from 'viem';
-import { baseSepolia } from 'viem/chains';
+import { ACTIVE_CHAIN } from '@/lib/chains';
 
-/**
- * POST /api/missions/daily-bonus  { walletAddress, sessionId }
- *
- * The daily check-in ("Daily Bonus", `daily_bonus`). Target 0.
- *
- * On-chain authority (MissionSystem):
- *  1. Server oracle verifies check-in and submits `recordProgress` (waiting for receipt),
- *     which flips `completed = true` on-chain.
- *  2. The connected user then executes a 1:1 pull claim on-chain (`claimMission`),
- *     paying their own gas fee to withdraw CHIPS directly into their wallet.
- *
- * Fallback (when MissionSystem is unconfigured):
- *  Issues an EIP-712 voucher for MissionClaim.
- */
+const dailyBonusSchema = z
+    .object({
+        walletAddress: z.string().trim().min(1).max(128),
+        sessionId: z.string().optional(),
+    })
+    .passthrough();
+
 const DAILY_BONUS_MISSION = 'daily_bonus';
 
 export async function POST(request: Request) {
     try {
-        const { walletAddress, sessionId } = await request.json();
-        if (!walletAddress) {
-            return NextResponse.json({ error: 'Wallet address required' }, { status: 400 });
-        }
+        const parsed = await parseJsonBody(request, dailyBonusSchema);
+        if (!parsed.ok) return parsed.response;
+        const { walletAddress, sessionId } = parsed.data;
         const authed = await requireAppSession(walletAddress, sessionId);
         if (!authed) {
             return NextResponse.json({ error: 'Invalid session' }, { status: 401 });
@@ -46,7 +40,7 @@ export async function POST(request: Request) {
         if (isMissionSystemConfigured()) {
             const sysAddr = missionSystemAddress()!;
             const rpc = process.env.NEXT_PUBLIC_MISSION_RPC_URL?.trim();
-            const client = createPublicClient({ chain: baseSepolia, transport: http(rpc || undefined) });
+            const client = createPublicClient({ chain: ACTIVE_CHAIN, transport: http(rpc || undefined) });
             const mid = keccak256(toBytes(DAILY_BONUS_MISSION));
 
             const isClaimedOnChain = await client.readContract({

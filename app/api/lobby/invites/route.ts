@@ -1,5 +1,15 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireSession, serviceDb } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
+
+const dismissInviteSchema = z
+    .object({
+        inviteId: z.string().max(128).optional(),
+        roomCode: z.string().max(24).optional(),
+        traceId: z.string().max(128).optional(),
+    })
+    .passthrough();
 import { checkRateLimitShared } from '@/lib/rateLimitShared';
 import { rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import { extractTraceId } from '@/lib/latencyTrace';
@@ -167,7 +177,9 @@ export async function DELETE(request: Request) {
         }
 
         const { searchParams } = new URL(request.url);
-        const body = await request.json().catch(() => ({})) as Record<string, unknown>;
+        const parsed = await parseJsonBody(request, dismissInviteSchema);
+        if (!parsed.ok) return parsed.response;
+        const body = parsed.data as Record<string, unknown>;
         const inviteId =
             searchParams.get('id')?.trim() ||
             (typeof body.inviteId === 'string' && body.inviteId.trim() ? body.inviteId.trim() : null);

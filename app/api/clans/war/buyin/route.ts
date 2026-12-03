@@ -1,14 +1,29 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireSession, requireAppSession } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
 import { checkRateLimit, rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import { buyInWarCall, startWarSearch } from '@/lib/clan/clanWarService';
 import { ClanServiceError } from '@/lib/clan/clanService';
 import { complianceErrorResponse, requirePaidPlayCompliance } from '@/lib/compliance';
 
+const warBuyinSchema = z
+    .object({
+        walletAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+        clanId: z.string().trim().min(1).max(128),
+        action: z.string().optional(),
+        stakeAmount: z.union([z.number(), z.string()]).optional(),
+        txHash: z.string().optional(),
+    })
+    .passthrough();
+
 export async function POST(request: Request) {
     try {
-        const body = await request.json().catch(() => ({}));
+        const parsed = await parseJsonBody(request, warBuyinSchema);
+        if (!parsed.ok) return parsed.response;
+        const body = parsed.data;
         const authed =
             (await requireSession(request, 'app'))?.wallet ||
             (body.walletAddress && body.sessionId ? await requireAppSession(body.walletAddress, body.sessionId) : null);

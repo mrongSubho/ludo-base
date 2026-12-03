@@ -1,14 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { requireAppSession } from "@/lib/serverAuth";
+import { parseJsonBody } from "@/lib/apiValidation";
 import { pushConfigured, sendPushToWallet } from "@/lib/pushServer";
 
-/**
- * POST { walletAddress, sessionId }
- * Sends a local test push to the caller's own subscriptions (Security panel).
- */
+const pushTestSchema = z
+    .object({
+        walletAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+    })
+    .passthrough();
+
 export async function POST(req: NextRequest) {
     try {
-        const body = await req.json().catch(() => ({}));
+        const parsed = await parseJsonBody(req, pushTestSchema);
+        if (!parsed.ok) return parsed.response;
+        const body = parsed.data;
         const wallet = String(body.walletAddress || "").toLowerCase();
         const requester = await requireAppSession(wallet, body.sessionId);
         if (!requester) return NextResponse.json({ error: "Invalid session" }, { status: 401 });

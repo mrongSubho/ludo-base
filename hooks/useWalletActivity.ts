@@ -15,7 +15,7 @@ import {
     type Address,
     type Hex,
 } from "viem";
-import { baseSepolia } from "viem/chains";
+import { ACTIVE_CHAIN } from "@/lib/chains";
 import { usePlayerSigner } from "@/hooks/usePlayerSigner";
 import { chipsAddress } from "@/lib/chips";
 
@@ -67,7 +67,7 @@ export function updateWalletActivity(address: string, id: string, patch: Partial
 }
 
 function client() {
-    return createPublicClient({ chain: baseSepolia, transport: http() });
+    return createPublicClient({ chain: ACTIVE_CHAIN, transport: http() });
 }
 
 function fmtToken(raw: bigint, decimals: number): string {

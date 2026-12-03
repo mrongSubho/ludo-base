@@ -59,11 +59,10 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
-        // Documents must never be served stale from a cache. In-app webviews
-        // (Farcaster/X/Coinbase) happily reuse a cached HTML shell, which pins
-        // the old hashed CSS/JS and makes a shipped fix look like a no-op.
-        // Hashed build assets, API routes and files stay cacheable.
-        source: '/:path((?!_next/|api/|.*\\.[^/]+$).*)',
+        // Wave 9.3: Keep root `/` uncached so Farcaster/Coinbase webviews never pin a stale
+        // arena shell, while allowing static informational routes (`/about`, `/privacy`, `/terms`)
+        // to be statically generated and edge-cached.
+        source: '/:path((?!_next/|api/|about$|privacy$|terms$|.*\\.[^/]+$).*)',
         headers: [
           {
             key: 'Cache-Control',
@@ -88,7 +87,11 @@ const nextConfig: NextConfig = {
           },
           {
             key: 'Permissions-Policy',
-            value: 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()',
+            value: 'camera=(self), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()',
+          },
+          {
+            key: 'Reporting-Endpoints',
+            value: 'csp-endpoint="/api/csp-report"',
           },
           {
             key: 'Content-Security-Policy-Report-Only',
@@ -100,13 +103,15 @@ const nextConfig: NextConfig = {
               "font-src 'self' data:",
               "media-src 'self' data: blob:",
               "worker-src 'self' blob:",
-              "connect-src 'self' https://*.supabase.co wss://*.supabase.co wss://play.ludobase.live wss://ludo-edge-server.onrender.com https://sepolia.base.org https://base-sepolia-rpc.publicnode.com https://mainnet.base.org https://base-rpc.publicnode.com https://*.coinbase.com https://*.cdp.coinbase.com https://*.walletconnect.com https://*.walletconnect.org wss://*.walletconnect.com wss://*.walletconnect.org https://*.reown.com wss://*.reown.com https://*.ingest.us.sentry.io",
+              "connect-src 'self' https://*.supabase.co wss://*.supabase.co wss://play.ludobase.live https://sepolia.base.org https://base-sepolia-rpc.publicnode.com https://mainnet.base.org https://base-rpc.publicnode.com https://*.coinbase.com https://*.cdp.coinbase.com https://*.walletconnect.com https://*.walletconnect.org wss://*.walletconnect.com wss://*.walletconnect.org https://*.reown.com wss://*.reown.com https://*.ingest.us.sentry.io",
               "frame-src 'self' https://keys.coinbase.com https://*.coinbase.com https://verify.walletconnect.com https://verify.walletconnect.org https://secure.walletconnect.org",
               "frame-ancestors 'self' https://warpcast.com https://*.warpcast.com https://farcaster.xyz https://*.farcaster.xyz https://*.coinbase.com https://base.org https://*.base.org",
               "object-src 'none'",
               "base-uri 'self'",
               "form-action 'self'",
               'upgrade-insecure-requests',
+              'report-uri /api/csp-report',
+              'report-to csp-endpoint',
             ].join('; '),
           },
         ],

@@ -1,9 +1,22 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireAppSession, serviceDb } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
+
+const presencePostSchema = z
+    .object({
+        walletAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+        status: z.enum(['Online', 'Offline', 'In Match']),
+        currentRoomCode: z.string().max(80).optional().nullable(),
+    })
+    .passthrough();
 
 export async function POST(request: Request) {
     try {
-        const { walletAddress, sessionId, status, currentRoomCode } = await request.json();
+        const parsed = await parseJsonBody(request, presencePostSchema);
+        if (!parsed.ok) return parsed.response;
+        const { walletAddress, sessionId, status, currentRoomCode } = parsed.data;
         const wallet = await requireAppSession(walletAddress, sessionId);
         if (!wallet) return NextResponse.json({ error: 'Invalid session' }, { status: 401 });
         const allowed = ['Online', 'Offline', 'In Match'];

@@ -84,6 +84,86 @@ export async function commitStateToPostgres(
   return { ok: false, kind: 'transient', error: lastErr };
 }
 
+/**
+ * Wave 8.1/8.2: Commit a batched WAL checkpoint to Postgres via
+ * `match_commit_checkpoint` RPC. Falls back to `match_commit_action` if an
+ * older test mock or environment returns 404 for `match_commit_checkpoint`.
+ */
+export async function commitCheckpointToPostgres(
+  env: RoomEnv,
+  matchId: string,
+  expectedSeq: number,
+  targetSeq: number,
+  state: GameState,
+  events: Array<{ seq: number; event_type: string; payload: Record<string, unknown> }>,
+): Promise<CommitResult> {
+  const { supabaseUrl, serviceKey } = getPostgresEnv(env);
+  if (!supabaseUrl || !serviceKey) {
+    return { ok: false, kind: 'unconfigured', error: 'Supabase env not configured' };
+  }
+
+  const backoffs = [0, 100, 300];
+  let lastErr = 'checkpoint commit failed';
+  for (let attempt = 0; attempt < backoffs.length; attempt++) {
+    if (backoffs[attempt] > 0) {
+      await new Promise((r) => setTimeout(r, backoffs[attempt] + Math.floor(Math.random() * 40)));
+    }
+    try {
+      const res = await fetch(`${supabaseUrl}/rest/v1/rpc/match_commit_checkpoint`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: serviceKey,
+          Authorization: `Bearer ${serviceKey}`,
+        },
+        body: JSON.stringify({
+          p_match_id: matchId,
+          p_expected_seq: expectedSeq,
+          p_target_seq: targetSeq,
+          p_new_state: state,
+          p_events: events,
+        }),
+      });
+      if (res.status === 404) {
+        // Graceful fallback for test mocks or pre-migration environments that only expose match_commit_action
+        const lastEv = events[events.length - 1];
+        return commitStateToPostgres(
+          env,
+          matchId,
+          state,
+          Math.max(0, targetSeq - 1),
+          lastEv?.event_type || 'move_committed',
+          lastEv?.payload || {},
+        );
+      }
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        lastErr = `HTTP ${res.status}: ${errText.slice(0, 200)}`;
+        if (res.status >= 500 || res.status === 429) {
+          continue;
+        }
+        console.error('[MatchRoom] match_commit_checkpoint fatal HTTP:', res.status, errText);
+        return { ok: false, kind: 'fatal', error: lastErr };
+      }
+      const body = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; current_seq?: number } | null;
+      if (body && body.ok === false) {
+        console.error('[MatchRoom] match_commit_checkpoint rejected:', body.error, { expectedSeq, targetSeq, current_seq: body.current_seq });
+        return {
+          ok: false,
+          kind: 'conflict',
+          currentSeq: typeof body.current_seq === 'number' ? body.current_seq : undefined,
+          error: body.error || 'seq conflict',
+        };
+      }
+      return { ok: true };
+    } catch (e) {
+      lastErr = (e as Error)?.message || String(e);
+      console.warn('[MatchRoom] match_commit_checkpoint attempt failed:', attempt + 1, lastErr);
+    }
+  }
+  return { ok: false, kind: 'transient', error: lastErr };
+}
+
 export async function fetchMatchStateFromPostgres(
   env: RoomEnv,
   matchId: string,

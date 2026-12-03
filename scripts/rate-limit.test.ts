@@ -290,7 +290,7 @@ test('routes that throttle in-handler use the shared limiter', () => {
 
 // ── A2: the native Cloudflare Rate Limiting layer (plan §5-P1) ──────────────
 
-test('every distinct mutation limit has a native binding tier', () => {
+test('every distinct native mutation limit has a native binding tier and strict_do never overlaps RL_MUT*', () => {
     for (const [route, rule] of Object.entries(RATE_LIMITS)) {
         // Simple-mode bindings only support 10s or 60s periods; all current
         // windows are 60s. A new window must add a binding + a tier here.
@@ -298,12 +298,17 @@ test('every distinct mutation limit has a native binding tier', () => {
             rule.windowMs === 10_000 || rule.windowMs === 60_000,
             `${route}: windowMs ${rule.windowMs} is not expressible in simple mode`,
         );
-        if (rule.methods && rule.methods.length === 1 && rule.methods[0] === 'GET') {
-            continue; // reads stay in-process by design (§5-P1)
+        if (rule.tier === 'strict_do' || rule.tier === 'memory') {
+            assert.equal(
+                nativeBindingFor(rule),
+                null,
+                `${route} (${rule.tier}) must not double-charge a native RL_MUT* binding`,
+            );
+            continue;
         }
         assert.ok(
             nativeBindingFor(rule) !== null,
-            `${route} (limit ${rule.limit}) is a mutation but has no native binding tier`,
+            `${route} (limit ${rule.limit}) is native-tier but has no native binding`,
         );
     }
 });

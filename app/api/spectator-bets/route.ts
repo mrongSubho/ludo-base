@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireSessionWallet, requireAppSession, serviceDb } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
 import { reportProgress } from '@/lib/missionOracle';
 import { complianceErrorResponse, requirePaidPlayCompliance } from '@/lib/compliance';
 import {
@@ -10,6 +12,20 @@ import {
     computeSpectatorPoolSummary,
     placeSpectatorBet,
 } from '@/lib/spectatorBetting';
+
+const spectatorBetPostSchema = z
+    .object({
+        walletAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+        action: z.string().optional(),
+        betId: z.string().optional(),
+        matchId: z.string().optional(),
+        betType: z.string().optional(),
+        betValue: z.union([z.string(), z.number()]).optional(),
+        amount: z.union([z.number(), z.string()]).optional(),
+        actionId: z.string().optional(),
+    })
+    .passthrough();
 
 export async function GET(request: Request) {
     try {
@@ -112,7 +128,8 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
     try {
-        const body = await request.json();
+        const parsed = await parseJsonBody(request, spectatorBetPostSchema);
+        if (!parsed.ok) return parsed.response;
         const {
             walletAddress,
             sessionId,
@@ -123,7 +140,7 @@ export async function POST(request: Request) {
             betValue,
             amount,
             actionId: actionId0,
-        } = body ?? {};
+        } = parsed.data;
 
         const wallet =
             (await requireSessionWallet(request, { scope: 'app', expectedWallet: walletAddress })) ||

@@ -184,7 +184,7 @@ describe('Gameplay Stall, Dice Face Desync & Home-Base Roll-6 Regression Gate', 
 
     it('resolves viewerColor in /api/match/state for both array and map player_seats shapes', () => {
         const routeSrc = read('app/api/match/state/route.ts');
-        assert.match(routeSrc, /Array\.isArray\(data\.player_seats\)/);
+        assert.match(routeSrc, /Array\.isArray\(effectivePlayerSeats\)/);
 
         const resolveViewerColor = (playerSeats: unknown, sessionWallet: string): PlayerColor | undefined => {
             const lowWallet = sessionWallet.toLowerCase();

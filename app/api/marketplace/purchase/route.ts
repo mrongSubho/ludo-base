@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { parseAbiItem, parseEventLogs, type Address } from 'viem';
 import { requireAppSession, requireSessionWallet, serviceDb } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
 import { checkRateLimit, rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import { buildPurchaseIntentMessage } from '@/lib/purchaseIntent';
 import {
@@ -18,19 +20,20 @@ import { isFreshIssuedAt } from '@/lib/matchProof';
 import { getBaseSepoliaPublicClient, verifyErc20TransferLog, waitForConfirmedReceipt } from '@/lib/onchainReceipt';
 import { verifyPersonalSign } from '@/lib/walletVerify';
 
-/**
- * POST /api/marketplace/purchase — CHIPS marketplace rail.
- *
- * Coins are frozen (202609300001); this route spends escrowed CHIPS instead.
- * Prices are whole CHIPS from the shared `lib/marketplacePrices.ts` table
- * (the client builds its signed intent from the same table, so totals cannot
- * drift). Each purchase carries a buyer-signed purchase-intent message
- * (`lib/purchaseIntent.ts`) verified with `verifyPersonalSign`, fresh within
- * 10 minutes. The debit is `chips_escrow_spend_purchase`: config-gated,
- * conditional (no overdraft), treasury-credited, idempotent on `requestId` —
- * so a replayed intent returns the original balance instead of double-debiting.
- * Ownership stays local (`lib/inventory.ts`); the server row is proof-of-payment.
- */
+const purchaseSchema = z
+    .object({
+        walletAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+        itemIds: z.array(z.string()).min(1).max(30),
+        requestId: z.string().trim().min(1).max(100),
+        currency: z.string().optional(),
+        txHash: z.string().optional().nullable(),
+        message: z.string().optional(),
+        signature: z.string().optional(),
+        issuedAt: z.string().optional(),
+    })
+    .passthrough();
+
 const E18 = BigInt(10) ** BigInt(18);
 
 class PurchaseHttpError extends Error {
@@ -47,6 +50,8 @@ const USER_OP_EVENT = parseAbiItem(
 
 export async function POST(request: Request) {
     try {
+        const parsed = await parseJsonBody(request, purchaseSchema);
+        if (!parsed.ok) return parsed.response;
         const {
             walletAddress,
             sessionId,
@@ -57,7 +62,7 @@ export async function POST(request: Request) {
             message,
             signature,
             issuedAt,
-        } = await request.json();
+        } = parsed.data;
         const wallet =
             (await requireSessionWallet(request, { scope: 'app', expectedWallet: walletAddress })) ||
             (await requireAppSession(walletAddress, sessionId));

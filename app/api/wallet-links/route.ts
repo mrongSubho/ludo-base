@@ -1,5 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { createClient } from "@supabase/supabase-js";
+import { parseJsonBody } from "@/lib/apiValidation";
+
+const walletLinkPostSchema = z
+    .object({
+        primary: z.string().trim().min(1).max(128),
+        linked: z.string().trim().min(1).max(128),
+        issuedAt: z.string().trim().min(1).max(128),
+        primarySignature: z.string().min(1).max(4096),
+        linkedSignature: z.string().min(1).max(4096),
+    })
+    .passthrough();
 import { verifyPersonalSign } from "@/lib/walletVerify";
 import { buildWalletLinkMessage } from "@/lib/walletLink";
 import { isFreshIssuedAt } from "@/lib/matchProof";
@@ -66,7 +78,9 @@ export async function GET(req: NextRequest) {
  * Both wallets sign the same link message. No progression merge.
  */
 export async function POST(req: NextRequest) {
-    const body = await req.json().catch(() => ({}));
+    const parsed = await parseJsonBody(req, walletLinkPostSchema);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.data;
     const primary = String(body.primary || "").toLowerCase();
     const linked = String(body.linked || "").toLowerCase();
     const issuedAt = String(body.issuedAt || "");

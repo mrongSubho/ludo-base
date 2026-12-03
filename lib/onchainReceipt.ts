@@ -7,7 +7,7 @@ import {
     type Log,
     type TransactionReceipt,
 } from 'viem';
-import { baseSepolia } from 'viem/chains';
+import { ACTIVE_CHAIN } from './chains';
 import { CHIPS_ERC20_ABI } from '@/lib/chips';
 
 const TX_HASH_RE = /^0x[0-9a-fA-F]{64}$/;
@@ -22,7 +22,7 @@ export function getBaseSepoliaRpcUrl(): string {
 
 export function getBaseSepoliaPublicClient() {
     return createPublicClient({
-        chain: baseSepolia,
+        chain: ACTIVE_CHAIN,
         transport: http(getBaseSepoliaRpcUrl()),
     });
 }

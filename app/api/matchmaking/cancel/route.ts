@@ -1,19 +1,25 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireAppSession, requireSessionWallet, serviceDb } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
 import { broadcastArenaDirectoryDelta } from '@/lib/realtime/serverBroadcast';
 import { extractTraceId } from '@/lib/latencyTrace';
 
+const cancelSchema = z
+    .object({
+        ticketId: z.string().max(128).optional(),
+        playerId: z.string().max(128).optional(),
+        sessionId: z.string().optional(),
+        idempotencyKey: z.string().max(128).optional(),
+    })
+    .passthrough();
+
 export async function POST(request: Request) {
     try {
-        // serviceDb() is called in-handler (never at module scope): module
-        // eval at build time must not require secrets.
         const supabase = serviceDb();
-        const body = (await request.json().catch(() => ({}))) as {
-            ticketId?: string;
-            playerId?: string;
-            sessionId?: string;
-            idempotencyKey?: string;
-        };
+        const parsed = await parseJsonBody(request, cancelSchema);
+        if (!parsed.ok) return parsed.response;
+        const body = parsed.data;
         const { ticketId, playerId, sessionId } = body;
         const idempotencyKey =
             request.headers.get('x-idempotency-key') ||

@@ -1,10 +1,25 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { allowedAuthDomains, buildSiweMessage, APP_SESSION_TTL_MS } from '@/lib/sessionProof';
 import { parseChainId, DEFAULT_CHAIN_ID } from '@/lib/chains';
 import { verifyPersonalSign } from '@/lib/walletVerify';
 import { pickRandomPilotAvatar } from '@/lib/avatars';
 import { issueAppSession, validateCsrf } from '@/lib/sessionV2';
 import { serviceDb } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
+
+const siweVerifySchema = z
+    .object({
+        domain: z.string().trim().min(1).max(255),
+        address: z.string().trim().min(1).max(128),
+        nonce: z.string().trim().min(1).max(256),
+        issuedAt: z.string().trim().min(1).max(128),
+        expirationTime: z.string().trim().min(1).max(128),
+        signature: z.string().trim().min(1).max(4096),
+        chainId: z.union([z.number(), z.string()]).optional(),
+        message: z.string().max(4096).optional(),
+    })
+    .passthrough();
 
 /**
  * SIWE app session for chat / profile / settings.
@@ -20,11 +35,10 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'CSRF validation failed' }, { status: 403 });
         }
 
-        const body = await request.json();
+        const parsed = await parseJsonBody(request, siweVerifySchema);
+        if (!parsed.ok) return parsed.response;
+        const body = parsed.data;
         const { domain, address, nonce, issuedAt, expirationTime, signature } = body;
-        if (!domain || !address || !nonce || !issuedAt || !expirationTime || !signature) {
-            return NextResponse.json({ error: 'Missing SIWE fields' }, { status: 400 });
-        }
         // Dual-chain gate: explicit chain ids must be allowlisted (84532/8453).
         // Absent = mainnet default (existing sessions keep verifying).
         if (body.chainId !== undefined && parseChainId(body.chainId) === null) {

@@ -46,10 +46,7 @@ export function mapLobbyErrorStatus(code?: string): number {
 }
 
 export function resolveEdgeHttpOrigin(): string | null {
-    const raw =
-        process.env.NEXT_PUBLIC_ROOM_WS_URL ||
-        process.env.NEXT_PUBLIC_EDGE_SERVER_URL ||
-        '';
+    const raw = process.env.NEXT_PUBLIC_ROOM_WS_URL || '';
     const trimmed = raw.trim();
     if (!trimmed) return null;
     if (trimmed.startsWith('wss://')) return `https://${trimmed.slice('wss://'.length)}`.replace(/\/+$/, '');
@@ -59,23 +56,48 @@ export function resolveEdgeHttpOrigin(): string | null {
 }
 
 /**
- * Best-effort notification to the MatchRoom Durable Object (or local dev room server)
- * to refresh Postgres `lobby_build_state` / `matches` and fan out to connected peers.
+ * Wave 7.2: Notify the MatchRoom Durable Object directly via Cloudflare's
+ * `MATCH_ROOM` binding when running in Workers, falling back to
+ * `NEXT_PUBLIC_ROOM_WS_URL` (local dev sidecar) outside Cloudflare Workers.
  */
 export async function notifyRoomLobbySync(matchId: string | undefined | null): Promise<void> {
     if (!matchId || typeof matchId !== 'string') return;
-    const origin = resolveEdgeHttpOrigin();
     const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    if (!origin || !serviceKey) return;
+    if (!serviceKey) return;
+
+    const reqInit: RequestInit = {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${serviceKey}`,
+        },
+        body: JSON.stringify({ matchId }),
+    };
 
     try {
+        const { getCloudflareContext } = await import('@opennextjs/cloudflare');
+        const cfEnv = (await getCloudflareContext({ async: true })).env as unknown as {
+            MATCH_ROOM?: {
+                idFromName(name: string): unknown;
+                get(id: unknown): { fetch(req: Request): Promise<Response> };
+            };
+        };
+        if (cfEnv?.MATCH_ROOM) {
+            const stub = cfEnv.MATCH_ROOM.get(cfEnv.MATCH_ROOM.idFromName(matchId));
+            await stub.fetch(
+                new Request(`https://room.internal/api/room/${encodeURIComponent(matchId)}/lobby-sync`, reqInit),
+            );
+            return;
+        }
+    } catch {
+        // Outside Cloudflare Workers runtime (local dev / tests) — fall through to HTTP origin
+    }
+
+    const origin = resolveEdgeHttpOrigin();
+    if (!origin) return;
+    try {
         await fetch(`${origin}/api/room/${encodeURIComponent(matchId)}/lobby-sync`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${serviceKey}`,
-            },
-            body: JSON.stringify({ matchId }),
+            ...reqInit,
             signal: AbortSignal.timeout(800),
         });
     } catch {

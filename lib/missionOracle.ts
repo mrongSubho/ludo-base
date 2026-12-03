@@ -55,7 +55,7 @@
  */
 import { createPublicClient, createWalletClient, encodeFunctionData, http, keccak256, toBytes } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { baseSepolia } from 'viem/chains';
+import { ACTIVE_CHAIN } from './chains';
 import { verifyRpcUrl } from '@/lib/chains';
 
 const CHAIN_ID = 84532 as const; // Base Sepolia — the only supported signing chain
@@ -83,8 +83,8 @@ let warnedMissingConfig = false;
 
 function makeClients(address: `0x${string}`, pk: `0x${string}`, rpc?: string) {
     const account = privateKeyToAccount(pk);
-    const walletClient = createWalletClient({ account, chain: baseSepolia, transport: http(rpc) });
-    const publicClient = createPublicClient({ chain: baseSepolia, transport: http(rpc) });
+    const walletClient = createWalletClient({ account, chain: ACTIVE_CHAIN, transport: http(rpc) });
+    const publicClient = createPublicClient({ chain: ACTIVE_CHAIN, transport: http(rpc) });
     return { address, walletClient, publicClient, account };
 }
 

@@ -671,9 +671,19 @@ describe('Phase S3 — Match Room Two-Client Synchronization & Self-Seeding', ()
         const session = hashMatch?.[1] ? mockSessions.get(hashMatch[1]) : undefined;
         return new Response(JSON.stringify(session ? [session] : []), { status: 200 });
       }
-      if (url.includes('/rest/v1/rpc/match_commit_action')) {
-        const parsed = JSON.parse(String(init?.body || '{}')) as { p_event_type?: string; p_event_payload?: Record<string, unknown> };
-        commitPayloads.push({ eventType: parsed.p_event_type || '', payload: parsed.p_event_payload || {} });
+      if (url.includes('/rest/v1/rpc/match_commit_action') || url.includes('/rest/v1/rpc/match_commit_checkpoint')) {
+        const parsed = JSON.parse(String(init?.body || '{}')) as {
+          p_event_type?: string;
+          p_event_payload?: Record<string, unknown>;
+          p_events?: Array<{ event_type?: string; payload?: Record<string, unknown> }>;
+        };
+        if (Array.isArray(parsed.p_events)) {
+          for (const ev of parsed.p_events) {
+            commitPayloads.push({ eventType: ev.event_type || '', payload: ev.payload || {} });
+          }
+        } else {
+          commitPayloads.push({ eventType: parsed.p_event_type || '', payload: parsed.p_event_payload || {} });
+        }
         return new Response(JSON.stringify({ ok: true }), { status: 200 });
       }
       throw new Error(`Unexpected fetch called by MatchRoomCore: ${url}`);
@@ -753,9 +763,14 @@ describe('Phase S3 — Match Room Two-Client Synchronization & Self-Seeding', ()
       const rollAck = sockG.messages.map((m) => JSON.parse(m)).find((m) => m.t === 'intent_ack' && m.intentId === 'roll-1');
       assert.ok(rollAck);
       assert.equal(rollAck.data?.state, undefined, 'intent_ack trims duplicate full GameState');
-      assert.equal(commitPayloads[0]?.eventType, 'roll_minted');
-      assert.equal(commitPayloads[0]?.payload?.rollValue, 6);
-      assert.equal(commitPayloads[0]?.payload?.seatColor, 'green');
+      const walRollEntries = (storageMap.get('walQueue') as Array<{ event_type?: string; payload?: Record<string, unknown> }>) || [];
+      const rollCommit = walRollEntries.find((e) => e.event_type === 'roll_minted') ?? {
+        event_type: commitPayloads[0]?.eventType,
+        payload: commitPayloads[0]?.payload,
+      };
+      assert.equal(rollCommit?.event_type, 'roll_minted');
+      assert.equal(rollCommit?.payload?.rollValue, 6);
+      assert.equal(rollCommit?.payload?.seatColor, 'green');
 
       await room.webSocketMessage(
         sockG as unknown as WebSocket,

@@ -1,14 +1,35 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireAppSession, requireSession } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
 import { checkRateLimitShared } from '@/lib/rateLimitShared';
 import { rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import { lobbyRpcResponse, notifyRoomLobbySync, runLobbyRpc } from '@/lib/lobby/lobbyServer';
 import { broadcastArenaDirectoryDelta } from '@/lib/realtime/serverBroadcast';
 import { extractTraceId } from '@/lib/latencyTrace';
 
+const lobbyCreateSchema = z
+    .object({
+        walletAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+        roomCode: z.string().trim().max(24).optional(),
+        matchShape: z.string().optional(),
+        matchType: z.string().optional(),
+        gameMode: z.string().optional(),
+        entryFee: z.union([z.number(), z.string()]).optional(),
+        joinPolicy: z.string().optional(),
+        idempotencyKey: z.string().max(128).optional(),
+        traceId: z.string().max(128).optional(),
+        allowInspect: z.boolean().optional(),
+        allowBetting: z.boolean().optional(),
+    })
+    .passthrough();
+
 export async function POST(request: Request) {
     try {
-        const body = await request.json().catch(() => ({})) as Record<string, unknown>;
+        const parsed = await parseJsonBody(request, lobbyCreateSchema);
+        if (!parsed.ok) return parsed.response;
+        const body = parsed.data as Record<string, unknown>;
         const session = await requireSession(request, 'app', 'lobby.manage');
         const actorWallet =
             session?.wallet ||

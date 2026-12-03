@@ -45,5 +45,5 @@ test('PW-1: /api/match/state resolves viewer session and redacts opponent power 
     assert.match(src, /seat\.wallet\.toLowerCase\(\)\s*===\s*lowWallet/);
     assert.match(src, /viewerColor\s*=\s*seatColor/);
     // Checks that sanitized state uses viewerColor
-    assert.match(src, /sanitizeGameStateForWire\(data\.state\s+as\s+unknown\s+as\s+GameState,\s*viewerColor/);
+    assert.match(src, /sanitizeGameStateForWire\(effectiveState(?:\s+as\s+unknown\s+as\s+GameState)?,\s*viewerColor/);
 });

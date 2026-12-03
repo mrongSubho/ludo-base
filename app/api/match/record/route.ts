@@ -1,17 +1,38 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- lint burn-down quarantine 2026-09-23 */
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { buildMatchRecordMessage, isFreshIssuedAt } from '@/lib/matchProof';
 import { verifyPersonalSign } from '@/lib/walletVerify';
 import { serviceDb, requireSession } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
 import { rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import { checkRateLimitShared } from '@/lib/rateLimitShared';
 import { TEAM_ID } from '@/lib/constants';
 import { isSeatPermanentlyLocked } from '@/lib/afkPolicy';
 
+const matchRecordSchema = z
+    .object({
+        winnerAddress: z.string().optional().nullable(),
+        roomCode: z.string().max(64).optional().nullable(),
+        gameMode: z.string().max(32).optional(),
+        participants: z.array(z.string()).min(1).max(4),
+        wager: z.number().min(0).optional(),
+        matchId: z.string().trim().min(1).max(128),
+        message: z.string().optional(),
+        signature: z.string().optional(),
+        issuedAt: z.string().optional(),
+        captures: z.record(z.string(), z.union([z.number(), z.string()])).optional().nullable(),
+        fixtureId: z.string().optional(),
+        fixture_id: z.string().optional(),
+    })
+    .passthrough();
+
 export async function POST(request: Request) {
     try {
         const supabase = serviceDb();
-        const body = await request.json();
+        const parsed = await parseJsonBody(request, matchRecordSchema);
+        if (!parsed.ok) return parsed.response;
+        const body = parsed.data;
         const {
             winnerAddress,
             roomCode,
@@ -53,7 +74,7 @@ export async function POST(request: Request) {
                 return NextResponse.json({ error: 'Missing session or signature proof' }, { status: 401 });
             }
             authenticatedWallet = session.wallet.toLowerCase();
-        } else if (!isFreshIssuedAt(issuedAt)) {
+        } else if (!issuedAt || !isFreshIssuedAt(issuedAt)) {
             return NextResponse.json({ error: 'Proof expired' }, { status: 401 });
         }
 
@@ -104,11 +125,11 @@ export async function POST(request: Request) {
             }
         }
 
-        if (hasSignatureProof) {
+        if (hasSignatureProof && message && signature && issuedAt) {
             // Canonical message must match exactly what the client claims to have signed.
             const expected = buildMatchRecordMessage({
                 winnerAddress: winnerAddress || null,
-                roomCode,
+                roomCode: roomCode ?? '',
                 gameMode: gameMode || 'classic',
                 participants,
                 wager,

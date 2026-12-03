@@ -1,7 +1,28 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- legacy RPC response casts; tracked burn-down */
  
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireAppSession, requireSessionWallet, serviceDb } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
+
+const mmJoinSchema = z
+    .object({
+        playerId: z.string().trim().min(1).max(128),
+        sessionId: z.string().optional(),
+        gameMode: z.string().trim().min(1).max(32),
+        matchType: z.string().trim().min(1).max(16),
+        wager: z.union([z.number(), z.string()]).optional(),
+        wagerMin: z.union([z.number(), z.string()]).optional().nullable(),
+        wagerMax: z.union([z.number(), z.string()]).optional().nullable(),
+        roomCode: z.string().max(24).optional().nullable(),
+        slotsNeeded: z.number().optional().nullable(),
+        partyWallets: z.array(z.string()).max(4).optional(),
+        isHybrid: z.boolean().optional(),
+        ranked: z.boolean().optional(),
+        idempotencyKey: z.string().max(128).optional(),
+        traceId: z.string().max(128).optional(),
+    })
+    .passthrough();
 import { rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import { checkRateLimitShared } from '@/lib/rateLimitShared';
 import { complianceErrorResponse, requirePaidPlayCompliance } from '@/lib/compliance';
@@ -66,22 +87,9 @@ export async function POST(request: Request) {
     const apiStart = performance.now();
     try {
         const supabase = serviceDb();
-        const body = await request.json() as {
-            playerId: string;
-            sessionId: string;
-            gameMode: string;
-            matchType: string;
-            wager: number;
-            wagerMin: number;
-            wagerMax: number;
-            roomCode: string;
-            slotsNeeded: number;
-            partyWallets?: string[];
-            isHybrid: boolean;
-            ranked?: boolean;
-            idempotencyKey?: string;
-            traceId?: string;
-        };
+        const parsed = await parseJsonBody(request, mmJoinSchema);
+        if (!parsed.ok) return parsed.response;
+        const body = parsed.data as any;
         const traceId = extractTraceId(request, body.traceId);
         let playerId = body.playerId;
         const {

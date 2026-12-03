@@ -1,25 +1,31 @@
 /**
- * Dual-chain source of truth (Base mainnet + Base Sepolia).
+ * Environment-driven chain source of truth (Base Sepolia 84532 / Base Mainnet 8453).
  *
- * App runs on **Base Sepolia only** (84532) until mainnet launch.
- * Mainnet (8453) stays in the type for a future cutover but is **not**
- * accepted until then. Every signature path (SIWE, match session, move/power,
- * settle, vouchers) validates `chainId` against this allowlist.
- *
- * RPC discipline (Base skill): production reads go through a dedicated
- * provider proxied by backend env vars — never public endpoints in prod,
- * never API keys client-side. `http()` with no URL (public endpoint) is
- * dev/test fallback only.
+ * Wave 9.4: Reads `NEXT_PUBLIC_CHAIN_ID` (default `84532`) so staging (Base
+ * Sepolia) and production (Base Mainnet) deploy from the exact same artifact
+ * while maintaining strict single-chain signature isolation per deployment.
  */
 import { base, baseSepolia } from 'viem/chains';
 
-/** Chain IDs wallet signatures are accepted on. No others, ever. */
-export const SUPPORTED_CHAIN_IDS = [84532] as const;
+export type SupportedChainId = 8453 | 84532;
 
-export type SupportedChainId = (typeof SUPPORTED_CHAIN_IDS)[number];
+function resolveActiveChainId(): SupportedChainId {
+    const raw = (typeof process !== 'undefined' ? process.env?.NEXT_PUBLIC_CHAIN_ID : undefined)?.trim();
+    if (!raw || raw === '84532') return 84532;
+    if (raw === '8453') return 8453;
+    throw new Error(`Unsupported NEXT_PUBLIC_CHAIN_ID="${raw}". Expected "8453" (Base) or "84532" (Base Sepolia).`);
+}
 
-/** Default / only signing chain until mainnet launch (Base Sepolia). */
-export const DEFAULT_CHAIN_ID: SupportedChainId = 84532;
+export const ACTIVE_CHAIN_ID: SupportedChainId = resolveActiveChainId();
+export const IS_MAINNET: boolean = ACTIVE_CHAIN_ID === 8453;
+export const ACTIVE_CHAIN = IS_MAINNET ? base : baseSepolia;
+export const ACTIVE_CHAIN_NAME = IS_MAINNET ? 'Base' : 'Base Sepolia';
+
+/** Chain IDs wallet signatures are accepted on for this deployment. No others, ever. */
+export const SUPPORTED_CHAIN_IDS = [ACTIVE_CHAIN_ID] as const;
+
+/** Default / active signing chain for this deployment. */
+export const DEFAULT_CHAIN_ID: SupportedChainId = ACTIVE_CHAIN_ID;
 
 /** Strict allowlist check. Accepts numbers and numeric strings; rejects all else. */
 export function parseChainId(input: unknown): SupportedChainId | null {
@@ -29,7 +35,7 @@ export function parseChainId(input: unknown): SupportedChainId | null {
             : typeof input === 'string' && input.trim() !== ''
               ? Number(input.trim())
               : NaN;
-    if (n === 84532) return n;
+    if (n === ACTIVE_CHAIN_ID) return ACTIVE_CHAIN_ID;
     return null;
 }
 

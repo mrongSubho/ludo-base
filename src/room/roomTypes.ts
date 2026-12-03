@@ -3,7 +3,7 @@
  * Kept free of `cloudflare:workers` imports so Node tests can import directly.
  */
 
-import type { PlayerColor } from './engine';
+import type { PlayerColor } from '../../lib/engine/core';
 
 export interface RoomCtx {
   id?: { toString(): string };
@@ -13,6 +13,7 @@ export interface RoomCtx {
     setAlarm?(scheduledTime: number): Promise<void>;
     deleteAlarm?(): Promise<void>;
   };
+  waitUntil?(promise: Promise<unknown>): void;
   acceptWebSocket(ws: WebSocket): void;
   getWebSockets(): WebSocket[];
 }
@@ -69,7 +70,8 @@ export interface ScheduledTimer {
     | 'reconnect_grace'
     | 'TURN_TIMEOUT'
     | 'BET_TIMEOUT'
-    | 'dead_match';
+    | 'dead_match'
+    | 'checkpoint_flush';
   deadlineAt: number;
   durationMs?: number;
   color?: PlayerColor;

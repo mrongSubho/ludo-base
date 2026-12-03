@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireSession } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
 import {
     validateCsrf,
     parseSessionToken,
@@ -7,6 +9,13 @@ import {
     getCapabilitiesForScope,
     type SessionScope,
 } from '@/lib/sessionV2';
+
+const authMatchSchema = z
+    .object({
+        matchId: z.string().trim().min(1).max(200),
+        as: z.enum(['match', 'spectator']).optional(),
+    })
+    .passthrough();
 
 export async function POST(request: Request) {
     try {
@@ -20,13 +29,10 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Valid app session required' }, { status: 401 });
         }
 
-        const body = await request.json().catch(() => null);
-        if (!body || !body.matchId) {
-            return NextResponse.json({ error: 'Missing matchId' }, { status: 400 });
-        }
-
-        const matchId = String(body.matchId);
-        const asRole = body.as === 'spectator' ? 'spectator' : 'match';
+        const parsed = await parseJsonBody(request, authMatchSchema);
+        if (!parsed.ok) return parsed.response;
+        const { matchId, as } = parsed.data;
+        const asRole = as === 'spectator' ? 'spectator' : 'match';
 
         const { token, session, ticket, cookieHeader } = await issueMatchSession({
             appSessionToken: appToken,

@@ -1,6 +1,19 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- lint burn-down quarantine 2026-09-23 */
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { parseJsonBody } from '@/lib/apiValidation';
+
+const liveChatPostSchema = z
+    .object({
+        wallet: z.string().optional(),
+        sessionId: z.string().optional(),
+        content: z.string().optional(),
+        roomCode: z.string().max(24).optional().nullable(),
+        roomOpen: z.boolean().optional(),
+        traceId: z.string().max(128).optional(),
+    })
+    .passthrough();
 import { supabase } from '@/lib/supabase';
 import { requireSessionWallet, requireAppSession, ensurePlayerRow } from '@/lib/serverAuth';
 import { MAX_CHAT_LEN } from '@/lib/constants';
@@ -81,7 +94,9 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
     const apiStart = performance.now();
     try {
-        const body = await request.json();
+        const parsed = await parseJsonBody(request, liveChatPostSchema);
+        if (!parsed.ok) return parsed.response;
+        const body = parsed.data;
         const traceId = extractTraceId(request, body.traceId);
         const rawWallet = (body.wallet || '').toLowerCase();
         // DB-16: the route cap is the shared constant, equal to the

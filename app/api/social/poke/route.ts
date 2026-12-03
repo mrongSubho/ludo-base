@@ -1,30 +1,29 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- lint burn-down quarantine 2026-09-23 */
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireSessionWallet, requireAppSession, serviceDb, ensurePlayerRow } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
 import { loadMissionDef, periodBucketFor } from '@/lib/missionCatalog';
 import { issueMissionVoucher, type IssuedVoucher } from '@/lib/missionVoucherIssue';
 import { reportProgress } from '@/lib/missionOracle';
 import { isBlockedBetween } from '@/lib/moderation';
 
-/**
- * POKE SYSTEM LOGIC
- * A pokes B -> (sent)
- * B pokes A -> (poked_back) -> poker-back gets a CHIPS voucher
- * (`daily_poke_back`, 6 CHIPS). Coins are frozen (202609300001): the old
- * `players.coins + 100` credit for both sides is gone — it wrote into a
- * frozen column and was a no-op. The receiver claims their own voucher when
- * they poke someone back; each side is capped at one voucher per UTC day by
- * the `mission_vouchers` claim lock.
- */
+const pokePostSchema = z
+    .object({
+        sender: z.string().trim().min(1).max(128),
+        receiver: z.string().trim().min(1).max(128),
+        sessionId: z.string().optional(),
+        walletAddress: z.string().optional(),
+    })
+    .passthrough();
+
 const POKE_BACK_MISSION = 'daily_poke_back';
 
 export async function POST(request: Request) {
     try {
-        const { sender, receiver, sessionId, walletAddress } = await request.json();
-
-        if (!sender || !receiver) {
-            return NextResponse.json({ error: 'Missing addresses' }, { status: 400 });
-        }
+        const parsed = await parseJsonBody(request, pokePostSchema);
+        if (!parsed.ok) return parsed.response;
+        const { sender, receiver, sessionId, walletAddress } = parsed.data;
         // Session-scoped: the caller must own the sender's app session.
         const authed =
             (await requireSessionWallet(request, { scope: 'app', expectedWallet: walletAddress ?? sender })) ||

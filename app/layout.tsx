@@ -2,8 +2,6 @@ import { Metadata, Viewport } from 'next';
 import './globals.css';
 import { Providers } from './Providers';
 import { fontVariables } from './fonts';
-import { cookies } from 'next/headers';
-
 import { CANONICAL_APP_URL } from '@/lib/appUrl';
 
 const APP_URL = CANONICAL_APP_URL;
@@ -38,10 +36,6 @@ export const metadata: Metadata = {
   },
 };
 
-// REA-15: the manual <meta name="viewport"> in the body is deleted. Keeping
-// both meant two viewport tags, and the browser honours the FIRST one — the
-// hardcoded one — so this export was inert. `maximumScale` +
-// `interactiveWidget` move here, where Next actually emits and controls them.
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
@@ -50,42 +44,27 @@ export const viewport: Viewport = {
   interactiveWidget: 'resizes-content',
 };
 
-export default async function RootLayout({
+/**
+ * Wave 9.3 — Synchronous pre-paint boot script replacing root `await cookies()`.
+ * Reconciles `ludo-theme`, `token-style`, and `ludo-motion` cookies onto
+ * `document.body.className` before first paint so static routes (`/about`,
+ * `/privacy`, `/terms`) can be statically rendered & edge-cached with zero FOUC.
+ */
+const PREPAINT_PREFS_SCRIPT = `(function(){try{var c=document.cookie||'';var get=function(k){var m=c.match(new RegExp('(?:^|;\\\\s*)'+k+'=([^;]*)'));return m?decodeURIComponent(m[1]):'';};var t=get('ludo-theme');var s=get('token-style');var mp=get('ludo-motion');var tc='theme-3077';if(t==='retro'||t==='dark'||t==='ui')tc='theme-retro-futurism';else if(t==='light'||t==='porcelain')tc='theme-daybreak';var tok=s==='pawn'?'':' token-style-orb';var mot=mp==='full'?' motion-force-full':mp==='reduced'?' motion-force-reduced':'';var apply=function(){if(document.body){document.body.className=tc+tok+mot;}};if(document.body){apply();}else{document.addEventListener('DOMContentLoaded',apply,{once:true});}}catch(_){}})();`;
+
+export default function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const cookieStore = await cookies();
-  const theme = cookieStore.get('ludo-theme')?.value;
-  const tokenStyle = cookieStore.get('token-style')?.value;
-  const motionPref = cookieStore.get('ludo-motion')?.value;
-
-  // Three themes: 3077 (flagship cyber-tactical HUD, default), Retro-Futurism (dark), and Daybreak (soft-UI light).
-  // Legacy 'dark'/'ui' cookies migrate to Retro-Futurism; legacy 'porcelain'
-  // cookies migrate to Daybreak.
-  let themeClass = 'theme-3077'; // Default flagship
-  if (theme === 'retro' || theme === 'dark' || theme === 'ui') themeClass = 'theme-retro-futurism';
-  else if (theme === 'light' || theme === 'porcelain') themeClass = 'theme-daybreak';
-
-  // Orb is the DEFAULT token style: the class must be on <body> at first
-  // paint, or `board.css`'s `body.token-style-orb .ludo-token svg` never hides
-  // the chess pawns and every fresh visitor saw them despite orb being the
-  // default. Only an explicit 'pawn' cookie suppresses it. The client
-  // re-asserts this in usePreferences' mount effect.
-  const tokenClass = tokenStyle === 'pawn' ? '' : ' token-style-orb';
-  const motionClass =
-    motionPref === 'full'
-      ? ' motion-force-full'
-      : motionPref === 'reduced'
-        ? ' motion-force-reduced'
-        : '';
-    return (
-        <html lang="en" className={fontVariables}>
-            <head>
-            </head>
-            <body className={`${themeClass}${tokenClass}${motionClass}`} suppressHydrationWarning>
-                <Providers>{children}</Providers>
-            </body>
-        </html>
-    );
+  return (
+    <html lang="en" className={fontVariables}>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: PREPAINT_PREFS_SCRIPT }} />
+      </head>
+      <body className="theme-3077 token-style-orb" suppressHydrationWarning>
+        <Providers>{children}</Providers>
+      </body>
+    </html>
+  );
 }

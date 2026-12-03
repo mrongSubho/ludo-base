@@ -1,5 +1,16 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireSessionWallet, requireAppSession, serviceDb, ensurePlayerRow } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
+
+const onboardingProgressSchema = z
+    .object({
+        walletAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+        track: z.string().optional(),
+        delta: z.union([z.number(), z.string()]).optional().nullable(),
+    })
+    .passthrough();
 import {
     ONBOARDING_TRACKS,
     ONBOARDING_TRACK_KEYS,
@@ -84,10 +95,12 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
     try {
-        const body = await request.json();
+        const parsed = await parseJsonBody(request, onboardingProgressSchema);
+        if (!parsed.ok) return parsed.response;
+        const body = parsed.data;
         const wallet =
-            (await requireSessionWallet(request, { scope: 'app', expectedWallet: body?.walletAddress })) ||
-            (await requireAppSession(body?.walletAddress, body?.sessionId));
+            (await requireSessionWallet(request, { scope: 'app', expectedWallet: body.walletAddress })) ||
+            (await requireAppSession(body.walletAddress, body.sessionId));
         if (!wallet) return NextResponse.json({ error: 'Invalid session' }, { status: 401 });
 
         const track = body?.track;

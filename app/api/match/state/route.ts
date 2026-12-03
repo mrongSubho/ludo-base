@@ -16,13 +16,51 @@ export async function GET(request: Request) {
         const { searchParams } = new URL(request.url);
         const matchId = searchParams.get('matchId');
         if (!matchId) return NextResponse.json({ error: 'matchId is required' }, { status: 400 });
+
+        // Wave 8.2: Read live un-flushed state from MatchRoom DO first when running in
+        // Cloudflare Workers so spectators & hard reloads see zero checkpoint lag.
+        let doSnapshot: { seq: number; state: GameState } | null = null;
+        const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+        if (serviceKey && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(matchId)) {
+            try {
+                const { getCloudflareContext } = await import('@opennextjs/cloudflare');
+                const cfEnv = (await getCloudflareContext({ async: true })).env as unknown as {
+                    MATCH_ROOM?: {
+                        idFromName(name: string): unknown;
+                        get(id: unknown): { fetch(req: Request): Promise<Response> };
+                    };
+                };
+                if (cfEnv?.MATCH_ROOM) {
+                    const stub = cfEnv.MATCH_ROOM.get(cfEnv.MATCH_ROOM.idFromName(matchId));
+                    const res = await stub.fetch(
+                        new Request(`https://room.internal/api/room/${encodeURIComponent(matchId)}/snapshot`, {
+                            headers: { Authorization: `Bearer ${serviceKey}` },
+                        }),
+                    );
+                    if (res.ok) {
+                        const body = (await res.json().catch(() => null)) as { ok?: boolean; seq?: number; state?: GameState } | null;
+                        if (body?.ok && body.state && typeof body.seq === 'number') {
+                            doSnapshot = { seq: body.seq, state: body.state };
+                        }
+                    }
+                }
+            } catch {
+                // Non-CF runtime or transient DO error — fall back to Postgres match_states
+            }
+        }
+
         const { data, error } = await serviceDb()
             .from('match_states')
             .select('seq, state, color_corner, player_seats')
             .eq('match_id', matchId)
             .maybeSingle();
         if (error) throw error;
-        if (!data) return NextResponse.json({ error: 'Match not found', code: 'MATCH_NOT_FOUND' }, { status: 404 });
+        if (!data && !doSnapshot) return NextResponse.json({ error: 'Match not found', code: 'MATCH_NOT_FOUND' }, { status: 404 });
+
+        const effectiveSeq = doSnapshot && (!data || doSnapshot.seq >= (data.seq ?? 0)) ? doSnapshot.seq : data!.seq;
+        const effectiveState = (doSnapshot && (!data || doSnapshot.seq >= (data.seq ?? 0)) ? doSnapshot.state : data!.state) as unknown as GameState;
+        const effectiveColorCorner = data?.color_corner ?? effectiveState?.initialBoardConfig?.colorCorner ?? null;
+        const effectivePlayerSeats = data?.player_seats ?? effectiveState?.initialBoardConfig?.players ?? null;
 
         // PW-1: Resolve viewer session if provided to allow player to see their own hand,
         // while masking all other players' power types (and masking all for spectators).
@@ -34,10 +72,10 @@ export async function GET(request: Request) {
             const session =
                 (await requireSession(request, { scope: 'match', matchId })) ||
                 (await requireSession(request, { scope: 'app' }));
-            if (session?.wallet && data.player_seats) {
+            if (session?.wallet && effectivePlayerSeats) {
                 const lowWallet = session.wallet.toLowerCase();
-                if (Array.isArray(data.player_seats)) {
-                    for (const rawSeat of data.player_seats as Array<{ color?: string; wallet?: string; walletAddress?: string }>) {
+                if (Array.isArray(effectivePlayerSeats)) {
+                    for (const rawSeat of effectivePlayerSeats as Array<{ color?: string; wallet?: string; walletAddress?: string }>) {
                         const seatColor = rawSeat?.color;
                         const seatWallet = rawSeat?.wallet ?? rawSeat?.walletAddress;
                         if (seatColor && seatWallet && seatWallet.toLowerCase() === lowWallet) {
@@ -46,7 +84,7 @@ export async function GET(request: Request) {
                         }
                     }
                 } else {
-                    const seats = data.player_seats as Record<string, { kind?: string; wallet?: string; walletAddress?: string }>;
+                    const seats = effectivePlayerSeats as Record<string, { kind?: string; wallet?: string; walletAddress?: string }>;
                     for (const [seatColor, seat] of Object.entries(seats)) {
                         if (
                             (seat?.wallet && seat.wallet.toLowerCase() === lowWallet) ||
@@ -65,9 +103,9 @@ export async function GET(request: Request) {
         // ENG-07 & PW-1: power-tile types are authority-only; opponent hands are redacted.
         // `state` is jsonb in the schema; the wire sanitizer wants the GameState shape.
         return NextResponse.json({
-            seq: data.seq,
-            color_corner: data.color_corner,
-            state: sanitizeGameStateForWire(data.state as unknown as GameState, viewerColor as PlayerColor),
+            seq: effectiveSeq,
+            color_corner: effectiveColorCorner,
+            state: sanitizeGameStateForWire(effectiveState, viewerColor as PlayerColor),
         });
     } catch (error) {
         return NextResponse.json({ error: (error as Error).message }, { status: 500 });

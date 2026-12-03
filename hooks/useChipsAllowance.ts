@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo } from "react";
 import { useAccount, useReadContract, useWriteContract, useSwitchChain } from "wagmi";
-import { baseSepolia } from "wagmi/chains";
+import { ACTIVE_CHAIN, ACTIVE_CHAIN_ID } from "@/lib/chains";
 import {
     createPublicClient,
     http,
@@ -23,7 +23,7 @@ import {
     isChipsConfigured,
 } from "@/lib/chips";
 
-export const CHIPS_CHAIN_ID = baseSepolia.id;
+export const CHIPS_CHAIN_ID = ACTIVE_CHAIN_ID;
 
 export type AllowanceTokenType = "chips" | "usdc";
 
@@ -136,7 +136,7 @@ export function marketplaceSpenderAddress(): Address | undefined {
 
 function getRpcClient() {
     return createPublicClient({
-        chain: baseSepolia,
+        chain: ACTIVE_CHAIN,
         transport: http(),
     });
 }

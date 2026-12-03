@@ -1,5 +1,16 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { parseJsonBody } from '@/lib/apiValidation';
 import { INITIAL_GAME_STATE, getLegalTokenIndices } from '@/lib/gameLogic';
+
+const power4pPatchSchema = z
+    .object({
+        arenaKey: z.string().trim().min(1).max(64),
+        authorityId: z.string().trim().min(1).max(128),
+        walletAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+    })
+    .passthrough();
 import { applyPower, clearShieldsOnTurnChange, lcg32, rollPowerTypeLcg, rollUnbiasedDie, resolveControllableColor, resolveNetworkedMove, seatedColorsFor, type EngineGameState } from '@/lib/engine/core';
 import { assignCornersForShape, BOT_TEMPLATES, CORNER_TO_POSITION, getBoardCoordinate } from '@/lib/boardLayout';
 import { POWER_TILES_COUNT } from '@/lib/constants';
@@ -238,7 +249,9 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
-    const { arenaKey, authorityId, walletAddress, sessionId } = await request.json();
+    const parsed = await parseJsonBody(request, power4pPatchSchema);
+    if (!parsed.ok) return parsed.response;
+    const { arenaKey, authorityId, walletAddress, sessionId } = parsed.data;
     const ex = getDemoExhibitionByKey(arenaKey);
     if (!ex || !authorityId) {
       return NextResponse.json({ error: 'Missing or invalid authority payload' }, { status: 400 });

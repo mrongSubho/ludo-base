@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useConnect, Connector } from 'wagmi';
-import { baseSepolia } from 'wagmi/chains';
+import { ACTIVE_CHAIN_ID } from '@/lib/chains';
 import { IoClose } from 'react-icons/io5';
 import { motion, AnimatePresence } from 'framer-motion';
 import InGameWalletPanel from './InGameWalletPanel';
@@ -140,7 +140,7 @@ export default function LudoWalletModal({ isOpen, onClose }: LudoWalletModalProp
             connectors.find((c) => c.name.toLowerCase().includes('coinbase'));
         if (baseConn) {
             connect(
-                { connector: baseConn, chainId: baseSepolia.id },
+                { connector: baseConn, chainId: ACTIVE_CHAIN_ID },
                 { onSuccess: () => writeWalletMode('external') },
             );
         }
@@ -153,7 +153,7 @@ export default function LudoWalletModal({ isOpen, onClose }: LudoWalletModalProp
             return;
         }
         connect(
-            { connector, chainId: baseSepolia.id },
+            { connector, chainId: ACTIVE_CHAIN_ID },
             {
                 onSuccess: () => writeWalletMode('external'),
                 onError: () => {
@@ -171,7 +171,7 @@ export default function LudoWalletModal({ isOpen, onClose }: LudoWalletModalProp
                               : injectedConn;
                     if (!fallbackConn || fallbackConn.id === connector.id) return;
                     connect(
-                        { connector: fallbackConn, chainId: baseSepolia.id },
+                        { connector: fallbackConn, chainId: ACTIVE_CHAIN_ID },
                         { onSuccess: () => writeWalletMode('external') },
                     );
                 },

@@ -1,5 +1,18 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { serviceDb, requireAppSession, requireSessionWallet } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
+
+const matchStartSchema = z
+    .object({
+        roomCode: z.string().trim().min(1).max(64),
+        gameMode: z.string().max(32).optional(),
+        matchShape: z.string().optional(),
+        participants: z.array(z.string()).min(1).max(4),
+        walletAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+    })
+    .passthrough();
 import { GAME_MODE_CODE } from '@/lib/constants';
 import { resolveRoomVersion } from '@/lib/serverAuthority';
 import { assignAndPersistSeats } from '@/lib/matchSeats';
@@ -43,7 +56,9 @@ const ADDRESS_RE = /^0x[a-f0-9]{40}$/i;
 export async function POST(request: Request) {
     try {
         const supabase = serviceDb();
-        const body = await request.json();
+        const parsed = await parseJsonBody(request, matchStartSchema);
+        if (!parsed.ok) return parsed.response;
+        const body = parsed.data;
         const {
             roomCode,
             gameMode,

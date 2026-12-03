@@ -1,11 +1,34 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { relaySettlePool } from '@/lib/poolRelayer';
 import { requireAppSession, requireSessionWallet } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
 import type { Address, Hex } from 'viem';
+
+const settleRelaySchema = z
+    .object({
+        walletAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+        poolId: z.string().trim().min(1).max(200),
+        plan: z.array(
+            z.object({
+                addr: z.string().trim().min(1),
+                amount: z.union([z.string(), z.number(), z.bigint()]),
+            }),
+        ),
+        deadline: z.union([z.string(), z.number(), z.bigint()]),
+        nonce: z.union([z.string(), z.number(), z.bigint()]),
+        hostSig: z.string().optional(),
+        edgeSig: z.string().trim().min(1),
+        winnerAddresses: z.array(z.string()).optional(),
+        participants: z.array(z.string()).optional(),
+    })
+    .passthrough();
 
 export async function POST(request: Request) {
     try {
-        const body = await request.json();
+        const parsed = await parseJsonBody(request, settleRelaySchema);
+        if (!parsed.ok) return parsed.response;
         const {
             walletAddress,
             sessionId,
@@ -17,19 +40,16 @@ export async function POST(request: Request) {
             edgeSig,
             winnerAddresses,
             participants,
-        } = body ?? {};
+        } = parsed.data;
 
         const wallet =
             (await requireSessionWallet(request, { scope: 'app', expectedWallet: walletAddress })) ||
             (walletAddress && sessionId ? await requireAppSession(walletAddress, sessionId) : null);
 
         if (!wallet) return NextResponse.json({ error: 'Invalid session' }, { status: 401 });
-        if (!poolId || !Array.isArray(plan) || !deadline || !nonce || !edgeSig) {
-            return NextResponse.json({ error: 'Missing settle parameters' }, { status: 400 });
-        }
 
-        const payoutPlan = plan.map((p: { addr: Address; amount: string | bigint }) => ({
-            addr: p.addr,
+        const payoutPlan = plan.map((p) => ({
+            addr: p.addr as Address,
             amount: BigInt(p.amount),
         }));
 

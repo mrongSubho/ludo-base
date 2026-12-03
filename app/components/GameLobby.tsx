@@ -2,8 +2,6 @@
 
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { useTeamUpContext } from '@/hooks/TeamUpContext';
-import { generateRoomCode } from '@/lib/gameLogic';
 import { ActionDice } from './ActionDice';
 import { PanelErrorBoundary } from './PanelErrorBoundary';
 import { LiveBroadcastCard } from './ActivityFeed';
@@ -12,19 +10,13 @@ const TeamUpMatchPanel = dynamic(() => import('./TeamUpMatchPanel').then(m => m.
 const OfflineMatchPanel = dynamic(() => import('./OfflineMatchPanel').then(m => m.OfflineMatchPanel));
 const QuickMatchPanel = dynamic(() => import('./QuickMatchPanel').then(m => m.QuickMatchPanel));
 import { useSoundEffects } from '../hooks/useSoundEffects';
-import { useGuestWall } from '@/hooks/GuestWallContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
-import { useAppSession } from '@/hooks/useAppSession';
-import { useToast } from './Toast';
 import SecurityLadderChip from './SecurityLadderChip';
 import ThemeNudge from './ThemeNudge';
 import { usePreferences } from '@/hooks/usePreferences';
-import { useArenaVault } from '@/hooks/useArenaVault';
 import { useChipsBalance } from '@/hooks/useChipsBalance';
 import { formatUnits } from 'viem';
 import { Button } from './Button';
-import { HudCornerTicks } from './HudPrimitives';
-import { ThinkingOrb } from './ThinkingOrb';
 import {
     CheckGlyphIcon,
     ChevronGlyphIcon,
@@ -41,7 +33,8 @@ import { OrbitalFeeDock } from './OrbitalFeeDock';
 import { RetroSynthFeeFader } from './RetroSynthFeeFader';
 import { useDeployTheme } from '@/lib/deployTheme';
 import ComplianceGateModal from './ComplianceGateModal';
-import { useComplianceConsent } from '@/hooks/useComplianceConsent';
+import { HUNT_TIMEOUT_S, useLobbyLaunch } from '@/hooks/useLobbyLaunch';
+import { LobbyJoinModals } from './lobby/LobbyJoinModals';
 
 const RETRO_FEE_PALETTES = {
     arena: { hex: '#5CE1FF', rgb: '92, 225, 255', bright: '#A5F3FC' },
@@ -113,61 +106,36 @@ export default function GameLobby({
     pendingRematchSearch,
     onConsumeRematchSearch,
 }: GameLobbyProps) {
-    const {
-        roomId,
-        isLobbyConnected,
-        isHost,
-        createLobbyRoom,
-        joinLobbyRoom,
-        startLobbyMatch,
-        lobbyState,
-        sendInvite,
-        swapPlayers,
-        kickPlayer,
-        leaveGame,
-        allowOpenJoins,
-        lowerEntryFee,
-    } = useTeamUpContext();
-    const hostCreationInFlightRef = useRef(false);
     const { address, profile } = useCurrentUser();
     const coins = profile?.coins ?? 0;
     const chipsBal = useChipsBalance();
-    const vault = useArenaVault();
+    const { preferences } = usePreferences();
+    const is3077 = preferences.theme === '3077';
+    const isRetro = preferences.theme === 'retro';
+    const { theme: deployTheme } = useDeployTheme();
+    const { playSelect } = useSoundEffects();
+
+    const launch = useLobbyLaunch({
+        address,
+        gameMode,
+        setGameMode,
+        matchType,
+        setMatchType,
+        wager,
+        setWager,
+        playSelect,
+        onStartGame,
+        pendingRematchSearch,
+        onConsumeRematchSearch,
+    });
+    const { vault, compliance, lobbyState } = launch;
+
     const walletChips =
         chipsBal.balance !== undefined ? Math.floor(Number(formatUnits(chipsBal.balance, 18))) : 0;
     const playableChips =
         chipsBal.balance !== undefined || vault.availableChips > 0
             ? walletChips + vault.availableChips
             : coins;
-    // Guests can only enter offline/bot matches — online entry shows the wall.
-    const { guard } = useGuestWall();
-    const { ensureAppSession } = useAppSession();
-    const toast = useToast();
-    const compliance = useComplianceConsent(address ?? undefined);
-    const reservedTeamUpRef = useRef<Set<string>>(new Set());
-
-    // Configuration State
-    const { preferences } = usePreferences();
-    const is3077 = preferences.theme === '3077';
-    const isRetro = preferences.theme === 'retro';
-    const { theme: deployTheme } = useDeployTheme();
-    const { playSelect } = useSoundEffects();
-    const [showTeamUpOptions, setShowTeamUpOptions] = useState(false);
-    const [showOfflineOptions, setShowOfflineOptions] = useState(false);
-    const [isQuickMatchActive, setIsQuickMatchActive] = useState(false);
-    const [hybridParams, setHybridParams] = useState<{ roomCode: string; slotsNeeded: number; matchType: '1v1' | '2v2' | '4P'; partyWallets?: string[] } | null>(null);
-    const HUNT_TIMEOUT_S = 40;
-    const [embeddedHunt, setEmbeddedHunt] = useState(false);
-    const [huntExpired, setHuntExpired] = useState(false);
-    const huntingRef = useRef(false);
-    huntingRef.current = embeddedHunt;
-    const huntTimers = useRef<{ stop?: ReturnType<typeof setTimeout>; back?: ReturnType<typeof setTimeout> }>({});
-    const clearHuntTimers = useCallback(() => {
-        if (huntTimers.current.stop) clearTimeout(huntTimers.current.stop);
-        if (huntTimers.current.back) clearTimeout(huntTimers.current.back);
-        huntTimers.current = {};
-    }, []);
-    useEffect(() => () => clearHuntTimers(), [clearHuntTimers]);
 
     const setupRef = useRef<HTMLDivElement | null>(null);
     const [lobbyCompact, setLobbyCompact] = useState(false);
@@ -189,33 +157,11 @@ export default function GameLobby({
             ro?.disconnect();
         };
     }, []);
-    const [searchId, setSearchId] = useState(0);
 
-    useEffect(() => {
-        if (!pendingRematchSearch) return;
-        clearHuntTimers();
-        if (pendingRematchSearch.mode === 'hybrid' && pendingRematchSearch.roomCode) {
-            allowOpenJoins();
-            setHybridParams({
-                roomCode: pendingRematchSearch.roomCode,
-                slotsNeeded: pendingRematchSearch.slotsNeeded ?? 1,
-                matchType: pendingRematchSearch.matchType,
-            });
-        } else {
-            setHybridParams(null);
-        }
-        setSearchId((prev) => prev + 1);
-        setIsQuickMatchActive(true);
-        onConsumeRematchSearch?.();
-    }, [pendingRematchSearch, onConsumeRematchSearch, allowOpenJoins, clearHuntTimers]);
-
-    const [pendingJoin, setPendingJoin] = useState<{ code: string; since: number } | null>(null);
-    const [joinError, setJoinError] = useState<string | null>(null);
     const [showFee, setShowFee] = useState(false);
     const [dialWager, setDialWager] = useState(wager);
     const [dialWarning, setDialWarning] = useState<string | null>(null);
     const feeTierRef = useRef<HTMLDivElement | null>(null);
-    const lastJoinRef = useRef<{ code: string; seat?: number; secret?: string | null } | null>(null);
     const feeInitRef = useRef(false);
 
     const openFeeSelector = useCallback(() => {
@@ -253,7 +199,6 @@ export default function GameLobby({
         };
     }, [showFee]);
 
-    // Smart default fee from real CHIPS + Match Vault balance; clamp if balance can't cover current stake.
     useEffect(() => {
         if (playableChips <= 0) return;
         if (!feeInitRef.current) {
@@ -266,269 +211,17 @@ export default function GameLobby({
             setWager(suggestedEntryFee(playableChips));
         }
     }, [playableChips, setWager, wager]);
-    const lobbyRef = useRef(lobbyState);
-    lobbyRef.current = lobbyState;
-    const joinedCodeRef = useRef<string | null>(null);
-
-    const startPartyJoin = useCallback(async (code: string, seat?: number, secret?: string | null) => {
-        guard('online-play', async () => {
-            setJoinError(null);
-            joinedCodeRef.current = code;
-            lastJoinRef.current = { code, seat, secret };
-
-            const session = await ensureAppSession({
-                context: 'teamup',
-                title: 'PARTY SIGN-IN REQUIRED',
-                statusText: 'Please approve the sign-in request in your wallet to join this party.',
-            });
-            if (!session) {
-                toast('Sign-in cancelled. Could not join party.', 'error');
-                return;
-            }
-
-            setPendingJoin({ code, since: Date.now() });
-            const res = await joinLobbyRoom({
-                roomCode: code,
-                secret: secret ?? undefined,
-                desiredSeat: seat,
-            });
-            joinedCodeRef.current = null;
-            setPendingJoin(null);
-            if (res.ok) {
-                setShowTeamUpOptions(true);
-                return;
-            }
-            const errCode = res.error || '';
-            if (errCode === 'PLAYER_ALREADY_IN_MATCH') {
-                setJoinError('You already have an active match or lobby. Exit or finish it before joining another.');
-            } else if (errCode === 'INSUFFICIENT_VAULT_BALANCE') {
-                setJoinError('This paid lobby requires chips in your Match Vault. Deposit CHIPS first and retry.');
-            } else if (errCode === 'INVITE_REQUIRED') {
-                setJoinError('This room is invite-only. Use the full invite link with the room secret.');
-            } else if (errCode === 'LOBBY_KICKED') {
-                setJoinError('You were removed from this lobby by the host.');
-            } else if (errCode === 'LOBBY_FULL') {
-                setJoinError('This lobby is already full.');
-            } else if (errCode === 'LOBBY_ALREADY_STARTED') {
-                setJoinError('This match has already started.');
-            } else if (errCode === 'LOBBY_EXPIRED' || errCode === 'LOBBY_CLOSED' || errCode === 'LOBBY_NOT_FOUND') {
-                setJoinError('Room unavailable — it may have closed or expired.');
-            } else {
-                setJoinError("Couldn't join the room. Check the code or ask the host for a fresh invite.");
-            }
-        });
-    }, [guard, joinLobbyRoom, ensureAppSession, toast]);
-
-    useEffect(() => {
-        if (typeof window === 'undefined') return;
-        const onOpenTeamUp = () => setShowTeamUpOptions(true);
-        window.addEventListener('ludo-open-teamup', onOpenTeamUp);
-        return () => window.removeEventListener('ludo-open-teamup', onOpenTeamUp);
-    }, []);
-
-    useEffect(() => {
-        if (!lobbyState) return;
-        const code = joinedCodeRef.current;
-        if (!code) return;
-        const me = address?.toLowerCase();
-        if (lobbyState.roomCode?.toUpperCase() === code &&
-            (lobbyState.slots || []).some(s => s.status === 'joined' && s.playerId?.toLowerCase() === me)) {
-            joinedCodeRef.current = null;
-            setPendingJoin(null);
-            setJoinError(null);
-            setShowTeamUpOptions(true);
-        }
-    }, [lobbyState, address]);
-
-    useEffect(() => {
-        if (!lobbyState || !address || isHost) return;
-        if (lobbyState.status !== 'forming') return;
-        const me = address.toLowerCase();
-        const seated = (lobbyState.slots || []).some(
-            s => s.status === 'joined' && s.playerId?.toLowerCase() === me,
-        );
-        if (seated) {
-            setPendingJoin(null);
-            setJoinError(null);
-            setShowTeamUpOptions(true);
-
-            const roomKey = `room:${lobbyState.roomCode}`;
-            if (lobbyState.entryFee > 0 && !reservedTeamUpRef.current.has(roomKey)) {
-                reservedTeamUpRef.current.add(roomKey);
-                void (async () => {
-                    const compliant = await compliance.ensureCompliance();
-                    if (!compliant) {
-                        reservedTeamUpRef.current.delete(roomKey);
-                        toast('Age 18+ and Terms confirmation required to join paid room', 'error');
-                        leaveGame();
-                        setShowTeamUpOptions(false);
-                        return;
-                    }
-                    await vault.ensureVaultAndReserve({
-                        matchKey: roomKey,
-                        entryFeeChips: lobbyState.entryFee,
-                    });
-                })().catch((err: unknown) => {
-                    reservedTeamUpRef.current.delete(roomKey);
-                    const msg = err instanceof Error ? err.message : undefined;
-                    toast(msg || 'Match fee approval required to join paid room', 'error');
-                    leaveGame();
-                    setShowTeamUpOptions(false);
-                });
-            }
-        }
-    }, [lobbyState, address, isHost, vault, compliance, leaveGame, toast]);
-
-    useEffect(() => {
-        try {
-            const params = new URLSearchParams(window.location.search);
-            const code = params.get('room');
-            if (!code || code.trim().length < 3) return;
-            const seatRaw = params.get('seat');
-            const seat = seatRaw !== null && /^\d+$/.test(seatRaw) ? parseInt(seatRaw, 10) : undefined;
-            const secret = params.get('s');
-            window.history.replaceState(null, '', window.location.pathname);
-            void startPartyJoin(code.trim().toUpperCase(), seat, secret);
-        } catch { /* no link — normal entry */ }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
-
-    const handleStartQuickMatch = useCallback((_overrideMode?: 'classic' | 'power' | 'quicky', _overrideMatchType?: '1v1' | '2v2' | '4P', overrideWager?: number) => {
-        guard('online-play', async () => {
-            const targetWager = typeof overrideWager === 'number' ? overrideWager : wager;
-            const myAddr = address?.toLowerCase();
-            if (!myAddr) return;
-
-            const session = await ensureAppSession({ context: 'quick-match' });
-            if (!session) {
-                toast('Sign-in cancelled. Please approve the wallet request to search for matches.', 'error');
-                return;
-            }
-
-            if (targetWager > 0) {
-                const compliant = await compliance.ensureCompliance(session);
-                if (!compliant) {
-                    toast('Age 18+ and Terms confirmation required for paid matches.', 'error');
-                    return;
-                }
-                try {
-                    await vault.ensureVaultAndReserve({
-                        matchKey: `qm:${myAddr}`,
-                        entryFeeChips: targetWager,
-                    });
-                } catch (err: unknown) {
-                    const msg = err instanceof Error ? err.message : undefined;
-                    toast(msg || 'Vault deposit cancelled. Match search aborted.', 'error');
-                    return;
-                }
-            }
-
-            setSearchId(prev => prev + 1);
-            setIsQuickMatchActive(true);
-        });
-    }, [guard, address, ensureAppSession, compliance, toast, wager, vault]);
-
-    useEffect(() => {
-        const handleJoinPool = (e: Event) => {
-            const pool = (e as CustomEvent<{
-                entryFee?: number;
-                mode?: 'classic' | 'power' | 'quicky';
-                matchType?: '1v1' | '2v2' | '4P';
-            }>)?.detail;
-            if (pool && pool.mode && pool.matchType) {
-                console.log('📡 [Lobby] Joining pool from feed:', pool);
-                const fee = Number(pool.entryFee ?? 0);
-                setWager(fee);
-                setGameMode(pool.mode);
-                setMatchType(pool.matchType);
-                setTimeout(() => {
-                    handleStartQuickMatch(pool.mode, pool.matchType, fee);
-                }, 100);
-            }
-        };
-        window.addEventListener('join_pool', handleJoinPool);
-        const handleJoinParty = (e: Event) => {
-            const detail = (e as CustomEvent<{ roomCode?: string; seat?: number }>)?.detail;
-            const code = detail?.roomCode;
-            if (typeof code === 'string' && code.trim().length >= 3) {
-                console.log('📡 [Lobby] Joining party from feed:', code);
-                const seat = typeof detail?.seat === 'number' ? detail.seat : undefined;
-                void startPartyJoin(code.trim().toUpperCase(), seat);
-            }
-        };
-        window.addEventListener('join_party', handleJoinParty);
-        return () => {
-            window.removeEventListener('join_pool', handleJoinPool);
-            window.removeEventListener('join_party', handleJoinParty);
-        };
-    }, [setWager, setGameMode, setMatchType, handleStartQuickMatch, startPartyJoin]);
-
-    const handleStartTeamUp = useCallback(() => {
-        guard('teamup', async () => {
-            const session = await ensureAppSession({ context: 'teamup' });
-            if (!session) {
-                toast('Sign-in cancelled. You must approve the request to access Team Up.', 'error');
-                return;
-            }
-            if (wager > 0) {
-                const compliant = await compliance.ensureCompliance(session);
-                if (!compliant) {
-                    toast('Age 18+ and Terms confirmation required for paid matches.', 'error');
-                    return;
-                }
-            }
-            setShowTeamUpOptions(true);
-        });
-    }, [guard, ensureAppSession, wager, compliance, toast]);
-
-    const handleCancelQuickMatch = useCallback(() => {
-        clearHuntTimers();
-        setIsQuickMatchActive(false);
-        setHybridParams(null);
-        setEmbeddedHunt(false);
-        setHuntExpired(false);
-    }, [clearHuntTimers]);
-
-    const handleFillWithQuickMatch = () => {
-        if (!lobbyState || !isHost) return;
-        const empty = lobbyState.slots.filter(s => s.status === 'empty').length;
-        if (empty === 0) return;
-        const partyWallets = lobbyState.slots
-            .filter(s => s.status === 'joined' && s.playerId)
-            .map(s => String(s.playerId).toLowerCase());
-        playSelect();
-        allowOpenJoins();
-        setHybridParams({ roomCode: lobbyState.roomCode, slotsNeeded: empty, matchType: lobbyState.matchType, partyWallets });
-        setSearchId(prev => prev + 1);
-        setHuntExpired(false);
-        setEmbeddedHunt(true);
-        clearHuntTimers();
-        huntTimers.current.stop = setTimeout(() => {
-            if (!huntingRef.current) return;
-            setHuntExpired(true);
-            huntTimers.current.back = setTimeout(() => handleCancelQuickMatch(), 3500);
-        }, HUNT_TIMEOUT_S * 1000);
-    };
-
-    useEffect(() => {
-        if (!embeddedHunt || !lobbyState) return;
-        const empty = lobbyState.slots.filter(s => s.status === 'empty').length;
-        if (empty === 0) handleCancelQuickMatch();
-    }, [embeddedHunt, lobbyState, handleCancelQuickMatch]);
 
     return (
         <div className={`ludo-lobby-scope relative isolate w-full max-w-4xl mx-auto ${isRetro ? 'px-1 sm:px-2' : 'px-3 sm:px-4'} py-2 sm:py-4 min-h-0 h-full flex flex-col items-center justify-start ${showFee ? 'fee-open overflow-visible' : 'overflow-hidden'}${lobbyCompact ? ' lobby-compact' : ''}`}>
-            {/* Theme photo backdrop (fixed layer, behind everything, taps pass through) */}
             <div className="lobby-backdrop" aria-hidden />
 
-            {/* 1. INITIAL SETUP PANEL */}
-            {(!isQuickMatchActive && lobbyState?.status !== 'quickmatch') && (
+            {(!launch.isQuickMatchActive && lobbyState?.status !== 'quickmatch') && (
                 <div
                     key="setup"
                     ref={setupRef}
                     className={`w-full ${isRetro ? 'max-w-[480px]' : 'max-w-[420px]'} mx-auto flex flex-col gap-2 sm:gap-3 min-h-0 h-full setup-tier ${showFee ? 'overflow-visible' : 'overflow-hidden'}`}
                 >
-                    {/* 1. SELECTION GROUP + ENTRY FEE */}
                     {is3077 ? (
                         <div className="relative z-50 w-full flex flex-col items-center">
                             <div className="flex justify-center w-full mb-1.5 mt-0.5">
@@ -1018,16 +711,14 @@ export default function GameLobby({
                         );
                     })()}
 
-                    {/* 3. ACTION DICE */}
                     <div className={`w-full flex-1 flex items-center justify-center relative isolate z-10 min-h-0 transition-opacity duration-150 ${showFee ? 'pointer-events-none opacity-25' : 'opacity-100'}`}>
                         <ActionDice
-                            onSelectQuickMatch={() => handleStartQuickMatch()}
-                            onSelectTeamUp={handleStartTeamUp}
-                            onSelectOfflineMatch={() => setShowOfflineOptions(true)}
+                            onSelectQuickMatch={() => launch.handleStartQuickMatch()}
+                            onSelectTeamUp={launch.handleStartTeamUp}
+                            onSelectOfflineMatch={() => launch.setShowOfflineOptions(true)}
                         />
                     </div>
 
-                    {/* 4. LIVE BROADCAST */}
                     <div className="broadcast-anchor w-full mt-auto pt-2">
                         <LiveBroadcastCard
                             onOpenProfile={onOpenProfile}
@@ -1038,183 +729,45 @@ export default function GameLobby({
                 </div>
             )}
 
-            {/* --- OVERLAY PANELS --- */}
-            {pendingJoin && (
-                <div className="fixed inset-0 z-[250] flex items-center justify-center px-6 bg-surface-page/75 backdrop-blur-sm">
-                    <div
-                        className="panel-shell-3077 relative w-full max-w-[320px] rounded-[24px] border border-line-strong bg-surface-panel px-6 py-8 flex flex-col items-center gap-4 text-center shadow-2xl overflow-hidden"
-                        style={{ backdropFilter: 'blur(32px)' }}
-                    >
-                        <HudCornerTicks />
-                        <ThinkingOrb state="searching" size={32} tone="accent" label="Joining room" />
-                        <p className="text-ludo-xs font-extrabold uppercase tracking-[0.3em] text-accent">
-                            Joining room
-                        </p>
-                        <p className="text-2xl font-extrabold text-ink-strong tracking-[0.25em]">{pendingJoin.code}</p>
-                        <p className="text-ludo-sm text-ink-muted font-bold uppercase tracking-wider">
-                            Waiting for host…
-                        </p>
-                    </div>
-                </div>
-            )}
+            <LobbyJoinModals
+                pendingJoin={launch.pendingJoin}
+                joinError={launch.joinError}
+                canRetry={Boolean(launch.lastJoinRef.current)}
+                onDismissError={() => launch.setJoinError(null)}
+                onRetryJoin={() => {
+                    const j = launch.lastJoinRef.current;
+                    launch.setJoinError(null);
+                    if (j) void launch.startPartyJoin(j.code, j.seat, j.secret);
+                }}
+            />
 
-            {joinError && (
-                <div
-                    className="fixed inset-0 z-[200] flex items-center justify-center px-6 bg-surface-page/75 backdrop-blur-sm"
-                    onClick={() => setJoinError(null)}
-                >
-                    <div
-                        className="panel-shell-3077 relative w-full max-w-[340px] rounded-[24px] border border-line-strong bg-surface-panel px-6 py-6 flex flex-col items-center gap-2.5 text-center shadow-2xl overflow-hidden"
-                        style={{ backdropFilter: 'blur(32px)' }}
-                        onClick={e => e.stopPropagation()}
-                    >
-                        <HudCornerTicks />
-                        <p className="text-ludo-xs font-extrabold uppercase tracking-[0.3em] text-warn">
-                            Room unavailable
-                        </p>
-                        <p className="text-ludo-md font-bold text-ink-strong leading-relaxed">
-                            {joinError}
-                        </p>
-                        <p className="text-ludo-sm text-ink-muted leading-relaxed">
-                            Use the full invite link (with the secret), or ask the host to copy it again.
-                        </p>
-                        {lastJoinRef.current && (
-                            <Button
-                                variant="primary"
-                                size="md"
-                                fullWidth
-                                onClick={() => {
-                                    const j = lastJoinRef.current;
-                                    setJoinError(null);
-                                    if (j) void startPartyJoin(j.code, j.seat, j.secret);
-                                }}
-                                className="mt-1 uppercase tracking-[0.2em]"
-                            >
-                                Try again
-                            </Button>
-                        )}
-                        <Button
-                            variant="secondary"
-                            size="md"
-                            fullWidth
-                            onClick={() => setJoinError(null)}
-                            className="mt-1 uppercase tracking-[0.2em]"
-                        >
-                            Got it
-                        </Button>
-                    </div>
-                </div>
-            )}
-
-            {/* Hide Team Up while a join is in flight so the Joining overlay is visible */}
-            {showTeamUpOptions && !pendingJoin && (
+            {launch.showTeamUpOptions && !launch.pendingJoin && (
                 <PanelErrorBoundary
                     name="teamup"
                     onClose={() => {
-                        leaveGame();
-                        setShowTeamUpOptions(false);
+                        launch.leaveGame();
+                        launch.setShowTeamUpOptions(false);
                     }}
                 >
                     <TeamUpMatchPanel
                         key="teamup"
-                        onClose={() => {
-                            const closingCode = lobbyState?.roomCode || roomId;
-                            if (closingCode && reservedTeamUpRef.current.has(`room:${closingCode}`)) {
-                                const key = `room:${closingCode}`;
-                                reservedTeamUpRef.current.delete(key);
-                                void vault.releaseMatchStake(key).then((released) => {
-                                    if (released > 0) {
-                                        toast(
-                                            `${released.toLocaleString()} CHIPS returned to your Match Vault for your next match (0 gas).`,
-                                            'info',
-                                        );
-                                    }
-                                });
-                            }
-                            leaveGame();
-                            setShowTeamUpOptions(false);
-                        }}
-                        onJoin={(code: string, secret?: string) => void startPartyJoin(code, undefined, secret || null)}
-                        onHost={() => {
-                            if (hostCreationInFlightRef.current || lobbyState?.matchId) return;
-                            hostCreationInFlightRef.current = true;
-                            const code = generateRoomCode();
-                            void (async () => {
-                                try {
-                                    if (wager > 0) {
-                                        const key = `room:${code}`;
-                                        reservedTeamUpRef.current.add(key);
-                                        await vault.ensureVaultAndReserve({ matchKey: key, entryFeeChips: wager });
-                                    }
-                                    const created = await createLobbyRoom({
-                                        roomCode: code,
-                                        matchType,
-                                        gameMode,
-                                        entryFee: wager,
-                                        joinPolicy: 'invite',
-                                    });
-                                    if (!created) {
-                                        const key = `room:${code}`;
-                                        if (reservedTeamUpRef.current.has(key)) {
-                                            reservedTeamUpRef.current.delete(key);
-                                            void vault.releaseMatchStake(key);
-                                        }
-                                        toast('Could not create TeamUp room. You may already have an active match.', 'error');
-                                    }
-                                } catch (err: unknown) {
-                                    const key = `room:${code}`;
-                                    reservedTeamUpRef.current.delete(key);
-                                    void vault.releaseMatchStake(key);
-                                    const msg = err instanceof Error ? err.message : undefined;
-                                    toast(msg || 'Match fee approval required to host a paid room.', 'error');
-                                } finally {
-                                    hostCreationInFlightRef.current = false;
-                                }
-                            })();
-                        }}
-                        currentRoomId={roomId}
-                        isHost={isHost}
-                        isLobbyConnected={isLobbyConnected}
+                        onClose={launch.handleCloseTeamUp}
+                        onJoin={(code: string, secret?: string) => void launch.startPartyJoin(code, undefined, secret || null)}
+                        onHost={launch.handleHostTeamUp}
+                        currentRoomId={launch.roomId}
+                        isHost={launch.isHost}
+                        isLobbyConnected={launch.isLobbyConnected}
                         lobbyState={lobbyState}
-                        onStartMatch={() => {
-                            void (async () => {
-                                if (lobbyState?.matchId) {
-                                    const res = await startLobbyMatch();
-                                    if (!res.ok) {
-                                        toast(res.error || 'Could not start match yet.', 'error');
-                                        return;
-                                    }
-                                }
-                                setShowTeamUpOptions(false);
-                                onStartGame();
-                            })();
-                        }}
-                        onSwapPlayers={swapPlayers}
-                        onKickPlayer={kickPlayer}
-                        onSendInvite={sendInvite}
-                        onQuickMatch={handleFillWithQuickMatch}
-                        onLowerFee={() => {
-                            lowerEntryFee();
-                            const activeCode = lobbyState?.roomCode || roomId;
-                            const feeOrder = [10_000_000, 1_000_000, 500_000, 100_000, 10_000, 1_000, 500, 0];
-                            const cur = lobbyState?.entryFee ?? wager;
-                            const next = feeOrder.find(p => p < cur);
-                            if (activeCode && next !== undefined) {
-                                const key = `room:${activeCode}`;
-                                if (next === 0) {
-                                    reservedTeamUpRef.current.delete(key);
-                                    void vault.releaseMatchStake(key).then((rel) => {
-                                        if (rel > 0) toast(`${rel.toLocaleString()} CHIPS returned to your Match Vault (0 gas).`, 'info');
-                                    });
-                                } else {
-                                    void vault.ensureVaultAndReserve({ matchKey: key, entryFeeChips: next });
-                                }
-                            }
-                        }}
-                        hunting={embeddedHunt}
-                        huntExpired={huntExpired}
+                        onStartMatch={launch.handleStartTeamUpMatch}
+                        onSwapPlayers={launch.swapPlayers}
+                        onKickPlayer={launch.kickPlayer}
+                        onSendInvite={launch.sendInvite}
+                        onQuickMatch={launch.handleFillWithQuickMatch}
+                        onLowerFee={launch.handleLowerTeamUpFee}
+                        hunting={launch.embeddedHunt}
+                        huntExpired={launch.huntExpired}
                         huntTimeoutS={HUNT_TIMEOUT_S}
-                        onCancelHunt={handleCancelQuickMatch}
+                        onCancelHunt={launch.handleCancelQuickMatch}
                         matchType={matchType}
                         gameMode={gameMode}
                         entryFee={wager}
@@ -1222,40 +775,39 @@ export default function GameLobby({
                 </PanelErrorBoundary>
             )}
 
-            {showOfflineOptions && (
+            {launch.showOfflineOptions && (
                 <OfflineMatchPanel
                     key="offline"
                     gameMode={gameMode}
                     matchType={matchType}
-                    onClose={() => setShowOfflineOptions(false)}
+                    onClose={() => launch.setShowOfflineOptions(false)}
                     onStartOfflineGame={(difficulty) => {
-                        setShowOfflineOptions(false);
+                        launch.setShowOfflineOptions(false);
                         onStartGame(true, difficulty);
                     }}
                     onStartPassAndPlay={() => {
-                        setShowOfflineOptions(false);
+                        launch.setShowOfflineOptions(false);
                         onStartPassAndPlay?.();
                     }}
                 />
             )}
 
-            {/* Solo or Hybrid radar (own overlay) */}
-            {(isQuickMatchActive || lobbyState?.status === 'quickmatch') && (
+            {(launch.isQuickMatchActive || lobbyState?.status === 'quickmatch') && (
                 <QuickMatchPanel
-                    key={`quickmatch-${searchId}`}
+                    key={`quickmatch-${launch.searchId}`}
                     gameMode={gameMode}
                     matchType={matchType}
                     wager={wager}
                     onStartGame={onStartGame}
-                    onCancel={handleCancelQuickMatch}
-                    isHybrid={Boolean(hybridParams) || lobbyState?.status === 'quickmatch'}
-                    roomCode={hybridParams?.roomCode || roomId}
+                    onCancel={launch.handleCancelQuickMatch}
+                    isHybrid={Boolean(launch.hybridParams) || lobbyState?.status === 'quickmatch'}
+                    roomCode={launch.hybridParams?.roomCode || launch.roomId}
                     slotsNeeded={
-                        hybridParams?.slotsNeeded ??
+                        launch.hybridParams?.slotsNeeded ??
                         lobbyState?.slots.filter(s => s.status === 'empty').length
                     }
                     partyWallets={
-                        hybridParams?.partyWallets ??
+                        launch.hybridParams?.partyWallets ??
                         lobbyState?.slots
                             .filter(s => s.status === 'joined' && s.playerId)
                             .map(s => String(s.playerId).toLowerCase())
@@ -1263,20 +815,19 @@ export default function GameLobby({
                 />
             )}
 
-            {/* Embedded hunt engine */}
-            {embeddedHunt && hybridParams && (
+            {launch.embeddedHunt && launch.hybridParams && (
                 <div className="hidden" aria-hidden>
                     <QuickMatchPanel
-                        key={`quickmatch-${searchId}`}
+                        key={`quickmatch-${launch.searchId}`}
                         gameMode={gameMode}
-                        matchType={hybridParams.matchType}
+                        matchType={launch.hybridParams.matchType}
                         wager={wager}
                         onStartGame={onStartGame}
-                        onCancel={handleCancelQuickMatch}
+                        onCancel={launch.handleCancelQuickMatch}
                         isHybrid
-                        roomCode={hybridParams.roomCode}
-                        slotsNeeded={hybridParams.slotsNeeded}
-                        partyWallets={hybridParams.partyWallets}
+                        roomCode={launch.hybridParams.roomCode}
+                        slotsNeeded={launch.hybridParams.slotsNeeded}
+                        partyWallets={launch.hybridParams.partyWallets}
                     />
                 </div>
             )}

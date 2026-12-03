@@ -17,7 +17,7 @@
  * voucher path.
  */
 import { createPublicClient, http } from "viem";
-import { baseSepolia } from "viem/chains";
+import { ACTIVE_CHAIN } from "./chains";
 import { keccak256, toBytes, type Address, type Hex } from "viem";
 
 export const MISSION_SYSTEM_ABI = [
@@ -138,7 +138,7 @@ function makeClient() {
   const rpc = process.env.NEXT_PUBLIC_MISSION_RPC_URL?.trim();
   // Empty url -> viem falls back to the chain's public endpoint (dev/test only).
   return createPublicClient({
-    chain: baseSepolia,
+    chain: ACTIVE_CHAIN,
     transport: http(rpc || undefined),
   });
 }

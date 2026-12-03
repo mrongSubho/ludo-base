@@ -3,6 +3,8 @@
 -- 2. Add atomic siwe_used_nonces table + ensure unique index on app_sessions.nonce.
 -- 3. Add parameterized search_active_clans RPC to eliminate PostgREST .or() filter injection.
 
+BEGIN;
+
 ALTER TABLE public.auth_challenges
     ADD COLUMN IF NOT EXISTS domain TEXT,
     ADD COLUMN IF NOT EXISTS chain_id INTEGER;
@@ -73,3 +75,5 @@ $$;
 
 REVOKE ALL ON FUNCTION public.search_active_clans(TEXT, TEXT, INTEGER, INTEGER) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.search_active_clans(TEXT, TEXT, INTEGER, INTEGER) TO service_role;
+
+COMMIT;

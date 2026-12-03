@@ -13,7 +13,7 @@ import {
     formatEther,
     type Hex,
 } from 'viem';
-import { baseSepolia } from 'viem/chains';
+import { ACTIVE_CHAIN, ACTIVE_CHAIN_ID } from './chains';
 import { createFallbackRpcTransport } from './rpcTransport';
 import { MISSION_SYSTEM_ABI, missionSystemAddress } from './missionSystem';
 import {
@@ -54,8 +54,8 @@ export interface PreflightTelemetry {
 
 function getSimulationClient() {
     return createPublicClient({
-        chain: baseSepolia,
-        transport: createFallbackRpcTransport(baseSepolia.id),
+        chain: ACTIVE_CHAIN,
+        transport: createFallbackRpcTransport(ACTIVE_CHAIN_ID),
     });
 }
 

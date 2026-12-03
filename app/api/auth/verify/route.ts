@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { parseJsonBody } from '@/lib/apiValidation';
 import {
     validateCsrf,
     verifyAndConsumeChallenge,
@@ -6,21 +8,27 @@ import {
     getCapabilitiesForScope,
 } from '@/lib/sessionV2';
 
+const authVerifySchema = z
+    .object({
+        challengeId: z.string().trim().min(1).max(200),
+        signature: z.string().trim().min(1).max(4096),
+        wallet: z.string().trim().min(1).max(128),
+        message: z.string().min(1).max(4096),
+        chainId: z.number().int().positive().optional(),
+        deviceId: z.string().max(256).optional().nullable(),
+    })
+    .passthrough();
+
 export async function POST(request: Request) {
     try {
         if (!validateCsrf(request)) {
             return NextResponse.json({ error: 'CSRF validation failed' }, { status: 403 });
         }
 
-        const body = await request.json().catch(() => null);
-        if (!body) {
-            return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-        }
+        const parsed = await parseJsonBody(request, authVerifySchema);
+        if (!parsed.ok) return parsed.response;
 
-        const { challengeId, signature, wallet, message, chainId, deviceId } = body;
-        if (!challengeId || !signature || !wallet || !message) {
-            return NextResponse.json({ error: 'Missing required authentication fields' }, { status: 400 });
-        }
+        const { challengeId, signature, wallet, message, chainId, deviceId } = parsed.data;
 
         // Verify and consume the challenge
         const verification = await verifyAndConsumeChallenge({

@@ -3,6 +3,7 @@
  * Addresses live in env (NEXT_PUBLIC_*); fill TOKEN_PARAMS.md at deploy.
  */
 import { encodeAbiParameters, getAddress, isAddress, keccak256, parseAbiParameters, toBytes, toHex } from "viem";
+import { IS_MAINNET } from "./chains";
 
 export const MATCH_POOL_ABI = [
     {
@@ -333,7 +334,7 @@ export function seasonClaimAddress(): `0x${string}` | undefined {
 export const DEFAULT_CLAN_CLAIM_ADDRESS = "0x72c1EFe1d56d1dB2E4Ce7452835636c622Cc1802" as const;
 
 export function clanClaimAddress(): `0x${string}` | undefined {
-    const a = process.env.NEXT_PUBLIC_CLAN_CLAIM_ADDRESS || DEFAULT_CLAN_CLAIM_ADDRESS;
+    const a = process.env.NEXT_PUBLIC_CLAN_CLAIM_ADDRESS || (IS_MAINNET ? undefined : DEFAULT_CLAN_CLAIM_ADDRESS);
     if (!a || !isAddress(a)) return undefined;
     return getAddress(a);
 }
@@ -405,7 +406,7 @@ export const CLAN_CLAIM_DEPOSIT_ABI = [
 ] as const;
 
 export function arenaVaultAddress(): `0x${string}` | undefined {
-    const a = process.env.NEXT_PUBLIC_ARENA_VAULT_ADDRESS || "0xadace69584e7c301d177636101277F7f0a53a9F0";
+    const a = process.env.NEXT_PUBLIC_ARENA_VAULT_ADDRESS || (IS_MAINNET ? undefined : "0xadace69584e7c301d177636101277F7f0a53a9F0");
     if (!a || !isAddress(a)) return undefined;
     return getAddress(a);
 }

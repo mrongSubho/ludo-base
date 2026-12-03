@@ -142,6 +142,7 @@ const MATRIX = {
     'siwe/verify':            { methods: ['POST'], auth: 'public', resource: 'none', serviceRole: true },
     'farcaster':              { methods: ['GET'],  auth: 'public', resource: 'none', serviceRole: false },
     'config':                 { methods: ['GET'],  auth: 'public', resource: 'none', serviceRole: false },
+    'csp-report':             { methods: ['POST'], auth: 'public', resource: 'none', serviceRole: false },
     'compliance/consent':     { methods: ['GET', 'POST'], auth: 'session', resource: 'self', serviceRole: true },
     'push/subscribe':         { methods: ['POST'], auth: 'session', resource: 'self', serviceRole: true },
     'push/test':              { methods: ['POST'], auth: 'session', resource: 'self', serviceRole: true },
@@ -269,6 +270,16 @@ for (const r of found) {
             /requireAppSession|requireSession|requireSessionWallet|requireWalletSession|verifyPersonalSign|verifyTypedDataSign/.test(src);
         if (!guarded) {
             fail(`${r}: matrix says auth='${auth}' but the handler calls no session/signature guard`);
+        }
+    }
+
+    // Wave 10.2: every active mutating route must validate JSON bodies via `parseJsonBody`
+    // unless explicitly exempted (empty-body logout, raw HMAC webhook, raw CSP report, or retired 410 stub).
+    const RAW_BODY_EXEMPT = new Set(['auth/logout', 'galxe/callback', 'csp-report']);
+    const hasMutatingMethod = actual.some((m) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(m));
+    if (hasMutatingMethod && auth !== 'retired' && !RAW_BODY_EXEMPT.has(r)) {
+        if (!/\bparseJsonBody\s*\(/.test(src)) {
+            fail(`${r}: mutating route must validate request bodies with parseJsonBody() from lib/apiValidation.ts`);
         }
     }
 }

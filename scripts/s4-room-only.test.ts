@@ -47,7 +47,10 @@ describe('S4 Room-Only Joining & Dev Room Sidecar', () => {
         const presenceSrc = read('hooks/useClientPresence.ts');
         assert.doesNotMatch(presenceSrc, /'p2p'/);
 
-        const boardSrc = read('app/components/Board.tsx');
+        const boardSrc =
+            read('app/components/Board.tsx') +
+            '\n' +
+            read('app/components/board/BoardReconnectOverlay.tsx');
         assert.match(boardSrc, /roomError === 'not-deployed'/);
         assert.match(boardSrc, /roomError === 'auth-expired'/);
         assert.match(boardSrc, /roomError === 'protocol-mismatch'/);

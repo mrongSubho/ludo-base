@@ -1,5 +1,16 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireSessionWallet, requireAppSession, serviceDb, ensurePlayerRow } from '@/lib/serverAuth';
+import { parseJsonBody } from '@/lib/apiValidation';
+
+const onboardingReferralSchema = z
+    .object({
+        walletAddress: z.string().optional(),
+        sessionId: z.string().optional(),
+        code: z.string().optional(),
+        referralCode: z.string().optional(),
+    })
+    .passthrough();
 import {
     REFERRAL_SLOTS,
     REFERRAL_TIER_TAIL,
@@ -70,10 +81,12 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
     try {
-        const body = await request.json();
+        const parsedBody = await parseJsonBody(request, onboardingReferralSchema);
+        if (!parsedBody.ok) return parsedBody.response;
+        const body = parsedBody.data;
         const wallet =
-            (await requireSessionWallet(request, { scope: 'app', expectedWallet: body?.walletAddress })) ||
-            (await requireAppSession(body?.walletAddress, body?.sessionId));
+            (await requireSessionWallet(request, { scope: 'app', expectedWallet: body.walletAddress })) ||
+            (await requireAppSession(body.walletAddress, body.sessionId));
         if (!wallet) return NextResponse.json({ error: 'Invalid session' }, { status: 401 });
 
         const parsed = normalizeReferralCode(body?.code ?? body?.referralCode);
