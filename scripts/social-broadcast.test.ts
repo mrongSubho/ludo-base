@@ -284,7 +284,15 @@ test('Client social broadcast, CyberStickers normalization, TeamUp Squad Comms &
     assert.match(rcSrc, /this\.role !== 'seat'/, 'RoomClient.sendSocial must guard on joined seat role');
     assert.match(rcSrc, /scope !== 'social'/, 'RoomClient must not tear down match WS on social rejections');
 
-    const panelSrc = readFileSync(join(root, 'app/components/TeamUpMatchPanel.tsx'), 'utf8');
+    const panelSrc = [
+        'app/components/TeamUpMatchPanel.tsx',
+        'app/components/teamup/TeamSeatViews.tsx',
+        'app/components/teamup/JoinCodeView.tsx',
+        'app/components/teamup/InvitePopupSheet.tsx',
+        'app/components/teamup/SquadCommsSheet.tsx',
+    ]
+        .map((rel) => readFileSync(join(root, rel), 'utf8'))
+        .join('\n');
     assert.match(panelSrc, /grid-cols-3/, '4P rivals box must lay out 3 seats in a single row');
     assert.match(panelSrc, /PilotAvatar/, 'TeamUp seats must render PilotAvatar for avatar:pilot-* cutouts');
     assert.doesNotMatch(panelSrc, /Copy invite link/, 'Standalone Copy invite link removed from main header');

@@ -86,7 +86,7 @@ test('BootSequence & page.tsx: syncs twin cyber-shutter transition into pre-moun
     assert.match(pageSrc, /lobbyRevealing/);
     assert.match(pageSrc, /handleBootComplete/);
     assert.match(pageSrc, /BootSequence/);
-    assert.match(pageSrc, /Ludo3077Emblem/);
+    assert.match(readRepoFile('app/components/SplashScreen.tsx'), /Ludo3077Emblem/);
 });
 
 test('Ludo3077Emblem: official brand mark is wired across Sign-In, Boot, Splash, Navbar, Modal & SVG asset', () => {

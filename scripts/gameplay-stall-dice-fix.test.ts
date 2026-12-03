@@ -299,7 +299,7 @@ describe('Gameplay Stall, Dice Face Desync & Home-Base Roll-6 Regression Gate', 
         assert.match(modalSrc, /Permanent Bot Takeover/);
         assert.match(modalSrc, /Close/);
 
-        const pageSrc = read('app/page.tsx');
+        const pageSrc = read('app/page.tsx') + '\n' + read('hooks/useActiveMatchRejoin.ts');
         assert.match(pageSrc, /\/api\/matches\/active/);
         assert.match(pageSrc, /readOfflineMatchSnapshot/);
         assert.match(pageSrc, /<RejoinMatchModal/);

@@ -14,13 +14,18 @@ import NoticeStrip from './components/NoticeStrip';
 import { SessionAuthBanner } from './components/SessionAuthBanner';
 import { HeaderNavPanel, TokenIcon } from './components/HeaderNavPanel';
 import { HudCornerTicks } from './components/HudPrimitives';
-import { Ludo3077Emblem } from './components/Ludo3077Logo';
+import { SplashScreen } from './components/SplashScreen';
+import { StreamToggle } from './components/StreamToggle';
+import { MatchStatusStrip } from './components/MatchStatusStrip';
+import { QuitMatchDialog } from './components/QuitMatchDialog';
 import { BootSequence } from './components/BootSequence';
 import { BurnPanel } from './components/BurnPanel';
 import { FooterNavPanel } from './components/FooterNavPanel';
 import { ConnectionBadge } from './components/ConnectionBadge';
 import LandscapeGuard from './components/LandscapeGuard';
 import { useAppSession } from '../hooks/useAppSession';
+import { useActiveMatchRejoin } from '@/hooks/useActiveMatchRejoin';
+import { useSpectatorController } from '@/hooks/useSpectatorController';
 
 // ─── Phase 3 loading diet: heavy/below-fold surfaces split into lazy chunks.
 // First paint ships lobby + chrome only; board and panels load on demand. ──
@@ -71,18 +76,8 @@ import { getDemoExhibitionByRoomCode } from '@/lib/arena/demoArenas';
 import type { ArenaDirectoryRoom } from '@/lib/arena/types';
 import { buildStreamMessage } from '@/lib/matchProof';
 import { isSeatPermanentlyLocked } from '@/lib/afkPolicy';
-import {
-  clearActiveOnlineMatch,
-  clearOfflineMatchSnapshot,
-  isKickedMatchDismissed,
-  markKickedMatchDismissed,
-  offlineSnapshotToActiveSummary,
-  readActiveOnlineMatch,
-  readOfflineMatchSnapshot,
-} from '@/lib/activeMatchStorage';
+import { clearActiveOnlineMatch, clearOfflineMatchSnapshot } from '@/lib/activeMatchStorage';
 import { RejoinMatchModal } from './components/RejoinMatchModal';
-import type { ActiveMatchSummary } from './api/matches/active/route';
-import { RoomClient } from '@/lib/netcode/roomClient';
 import { useToast } from './components/Toast';
 
 // ─── User Profile Dashboard (slides in from right) ───────────────────────────
@@ -95,209 +90,11 @@ const SPLASH_MIN_DWELL_MS = 600;
 /** Hard safety timeout so splash never hangs indefinitely if providers stall. */
 const SPLASH_MAX_TIMEOUT_MS = 2500;
 
-// Mock user data has been removed
-
-const SplashScreen = () => (
-  <div
-    className="ludo-splash-scope fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-surface-page text-ink-strong overflow-hidden"
-    style={{
-      backgroundImage:
-        'linear-gradient(color-mix(in srgb, var(--accent) 6%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in srgb, var(--accent) 6%, transparent) 1px, transparent 1px), radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--accent) 14%, transparent) 0%, transparent 60%)',
-      backgroundSize: '32px 32px, 32px 32px, 100% 100%',
-    }}
-  >
-    <HudCornerTicks className="m-4" />
-
-    <div className="flex flex-col items-center relative z-10 px-6">
-      {/* Official 3077 Hatch-Dial Emblem + Orbiting Reticles */}
-      <Ludo3077Emblem size="lg" showReticle className="mb-5" />
-
-      <h1 className="text-4xl md:text-5xl font-extrabold tracking-wider mb-1.5 text-center uppercase">
-        <span className="text-ink-strong">LUDO </span>
-        <span className="text-accent">3077</span>
-      </h1>
-      <p className="font-mono text-accent font-bold tracking-[0.32em] uppercase text-ludo-xs mb-10 text-center">
-        {'// THE ONCHAIN ARENA //'}
-      </p>
-
-      {/* Compositor-only segmented boot rail (scaleX, zero layout animation) */}
-      <div className="w-64 flex flex-col gap-2">
-        <div className="relative w-full h-1.5 bg-surface-recessed border border-line-strong rounded-sm overflow-hidden">
-          <div className="h-full w-full bg-accent shadow-[0_0_10px_color-mix(in_srgb,var(--accent)_70%,transparent)] animate-hud-boot-bar" />
-          <div
-            className="pointer-events-none absolute inset-0"
-            style={{
-              backgroundImage:
-                'repeating-linear-gradient(90deg, transparent, transparent 10px, color-mix(in srgb, var(--surface-page) 80%, transparent) 10px, color-mix(in srgb, var(--surface-page) 80%, transparent) 12px)',
-            }}
-          />
-        </div>
-        <div className="flex items-center justify-between font-mono text-ludo-xs tracking-[0.2em] uppercase text-ink-muted">
-          <span>INITIATING ARENA LINK</span>
-          <span className="text-accent">SYS.OK</span>
-        </div>
-      </div>
-    </div>
-  </div>
-);
-
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useGameData } from '@/hooks/GameDataContext';
 import { useNotifications } from '@/hooks/useNotifications';
 import { prefersReducedMotion } from '@/lib/motion';
 import { getSoundEngine } from '@/lib/audio/SoundEngine';
-
-const StreamToggle = ({ matchId, roomCode, hostAddress, isHost, small }: {
-   matchId?: string;
-   roomCode?: string | null;
-   hostAddress?: string;
-   isHost: boolean;
-   small?: boolean;
-}) => {
-   const [isStreaming, setIsStreaming] = useState(false);
-   const [isPending, setIsPending] = useState(false);
-   const [err, setErr] = useState<string | null>(null);
-   const { signMessageAsync } = useSignMessage();
-
-   if (!isHost || !matchId || !roomCode) return null;
-
-   const toggleStream = async () => {
-     setIsPending(true);
-     setErr(null);
-     let hidePrompt: (() => void) | undefined;
-     try {
-       if (!hostAddress) throw new Error('Host wallet unavailable');
-       const issuedAt = new Date().toISOString();
-       const message = buildStreamMessage({ matchId, roomCode: String(roomCode), hostAddress, enabled: !isStreaming, issuedAt });
-       hidePrompt = showAuthPrompt({
-         context: 'social',
-         title: isStreaming ? 'DISABLE LIVE STREAM' : 'BROADCAST LIVE STREAM',
-         badgeText: 'Awaiting Signature',
-         statusText: isStreaming ? 'Sign to disable the live match stream.' : 'Sign to enable the live match stream for spectators.',
-         explanationText: 'Zero gas fee. Proves host authority over match broadcast.',
-       });
-       const signature = await signMessageAsync({ account: hostAddress as `0x${string}`, message });
-       const res = await fetch('/api/match/stream', {
-         method: 'POST',
-         headers: { 'Content-Type': 'application/json' },
-         signal: AbortSignal.timeout(15000),
-         body: JSON.stringify({
-           matchId,
-           roomCode,
-           hostAddress,
-           enabled: !isStreaming,
-           message, signature, issuedAt,
-         }),
-       });
-       const data = await res.json().catch(() => ({}));
-       if (res.ok) {
-         setIsStreaming(!isStreaming);
-       } else {
-         setErr(data?.error || 'Stream toggle failed');
-       }
-     } catch (e) {
-       const name = (e as { name?: string })?.name;
-       setErr(name === 'TimeoutError' || name === 'AbortError'
-         ? 'Timed out — Supabase slow or unreachable'
-         : 'Network error');
-     } finally {
-       hidePrompt?.();
-       setIsPending(false);
-     }
-   };
-
-   return (
-      <div className="flex flex-col items-end gap-0.5">
-        <button
-           onClick={toggleStream}
-           disabled={isPending}
-           aria-pressed={isStreaming}
-           className={`stream-toggle-btn flex items-center gap-1.5 rounded-full font-black tracking-widest transition-all ${small ? 'px-2 py-1 text-ludo-xs' : 'px-3 py-1.5 text-ludo-xs'} ${isStreaming ? 'bg-pink-500/20 text-pink-400 border border-pink-500/30 shadow-[0_0_15px_rgba(236,72,153,0.3)]' : 'bg-white/5 text-white/50 border border-white/10 hover:text-white/80'} ${isPending ? 'opacity-70 cursor-wait' : ''}`}
-        >
-           <div className={`stream-toggle-dot w-1.5 h-1.5 rounded-full ${isPending ? 'bg-cyan-400 animate-pulse' : isStreaming ? 'bg-pink-400 animate-pulse' : 'bg-white/30'}`} />
-           {isPending ? (isStreaming ? 'Stopping…' : 'Going live…') : isStreaming ? 'LIVE' : 'Go live'}
-        </button>
-        {err && (
-          <span className="text-ludo-xs font-bold text-amber-300 max-w-[160px] text-right leading-tight">{err}</span>
-        )}
-      </div>
-   );
-}
-
-const MatchStatusStrip = ({
-  modeLabel,
-  spectators = 0,
-  watching = false,
-  matchConnectionStatus,
-  streamNode,
-  revealToken = 0,
-}: {
-  modeLabel: string;
-  spectators?: number;
-  watching?: boolean;
-  matchConnectionStatus?: import('@/lib/matchProtocol').MatchConnectionStatus;
-  streamNode?: React.ReactNode;
-  revealToken?: number;
-}) => {
-  const [visible, setVisible] = useState(true);
-  const [mode, format = '1v1', wager = 'Free'] = modeLabel.split(' · ');
-  const connectionLabel = matchConnectionStatus === 'connected'
-    ? 'NET'
-    : matchConnectionStatus === 'reconnecting'
-      ? 'DEGRADED'
-      : matchConnectionStatus === 'syncing'
-        ? 'RESYNC'
-        : 'LOCAL';
-  const qualityLevel = matchConnectionStatus === 'connected'
-    ? 4
-    : matchConnectionStatus === 'reconnecting'
-      ? 2
-      : matchConnectionStatus === 'syncing'
-        ? 1
-        : 3;
-
-  useEffect(() => {
-    setVisible(true);
-    const timer = window.setTimeout(() => setVisible(false), 3000);
-    return () => window.clearTimeout(timer);
-  }, [modeLabel, revealToken]);
-
-  return (
-    <div className={`match-status-strip ${visible ? 'is-visible' : 'is-hidden'}`} aria-label="Match status">
-      <button
-        type="button"
-        className="match-status-panel"
-        onClick={() => setVisible(false)}
-        aria-label="Hide match status"
-      >
-        <span className="match-status-side match-status-left">
-          <span className="match-status-pill match-status-connection-pill">{connectionLabel}</span>
-          <span className={`match-status-quality quality-${qualityLevel}`} aria-label={`${connectionLabel} connection quality`}>
-            <i /><i /><i /><i />
-          </span>
-        </span>
-        <span className="match-status-center">
-          <span className="match-status-mode">{mode}</span>
-          <span className="match-status-separator">·</span>
-          <span>{format}</span>
-          <span className="match-status-separator">·</span>
-          <span>{wager}</span>
-        </span>
-        <span className="match-status-side match-status-right">
-          <span className={`match-status-pill match-status-live-pill ${watching ? 'watching' : ''}`}>
-            <span className="match-status-live-dot" />
-            {watching ? 'Inspecting' : 'Live'}
-          </span>
-          {spectators > 0 && <span className="match-status-spectator-count">◉ {spectators}</span>}
-        </span>
-      </button>
-      {streamNode && visible && (
-        <span className="match-status-stream">{streamNode}</span>
-      )}
-    </div>
-  );
-};
-
 
 export default function Page() {
   const [appState, setAppState] = useState<AppState>('dashboard');
@@ -307,7 +104,6 @@ export default function Page() {
   const [showSplash, setShowSplash] = useState(true);
   const [matchStatusReveal, setMatchStatusReveal] = useState(0);
   const [selectedProfileAddress, setSelectedProfileAddress] = useState<string | null>(null);
-  const [spectatingRoomCode, setSpectatingRoomCode] = useState<string | null>(null);
   const [broadcastOpen, setBroadcastOpen] = useState(false);
   const [arenaInitialTab, setArenaInitialTab] = useState<'arena' | 'comms'>('arena');
   const broadcastData = useBroadcastData();
@@ -367,9 +163,6 @@ export default function Page() {
   const [boardSeed, setBoardSeed] = useState<{ players: Player[]; colorCorner: any; isBotMatch: boolean } | null>(null);
   const [boardInstanceKey, setBoardInstanceKey] = useState(0);
   const [pendingRematchSearch, setPendingRematchSearch] = useState<PendingRematchSearch | null>(null);
-  const [pendingRejoinMatch, setPendingRejoinMatch] = useState<ActiveMatchSummary | null>(null);
-  const [resumedOfflineState, setResumedOfflineState] = useState<import('@/lib/types').GameState | null>(null);
-  const checkedActiveMatchForRef = useRef<string | null>(null);
   // First-run setup (per device): theme + tokens before the lobby.
   const [onboarded, setOnboarded] = useState<boolean>(() => hasOnboarded());
 
@@ -415,14 +208,24 @@ export default function Page() {
     }
   }, [level]);
 
-  // ─── Spectator mode hooks (only active when spectatingRoomCode is set) ───────
+  // ─── Spectator mode & demo exhibition sync ───────
   const {
-    matchId: spectatorMatchId,
-    gameState: spectatorGameState,
+    spectatingRoomCode,
+    setSpectatingRoomCode,
+    spectatorMatchId,
+    spectatorGameState,
     activeBetWindow,
-    isConnected: spectatorConnected,
-  } = useSpectatorSync(spectatingRoomCode);
-  const { spectatorCount } = useSpectatorPresence(spectatingRoomCode, address?.toLowerCase());
+    spectatorConnected,
+    spectatorCount,
+    handleWatchMatch,
+    handleLeaveSpectating,
+  } = useSpectatorController({
+    appState,
+    address,
+    ensureAppSession,
+    peekAppSession,
+    setAppState,
+  });
 
   // Screen stays on while playing, spectating, reading DMs or watching the
   // live broadcast feed; released everywhere else.
@@ -433,70 +236,6 @@ export default function Page() {
   const { spectatorCount: liveSpectators } = useSpectatorPresence(
     appState === 'game' ? (lobbyState?.roomCode ?? null) : null
   );
-
-  /**
-   * SEC-07: the arena is host-gated. A session is required to open it, and the
-   * first session-holding caller becomes its host. Only the host drives the
-   * tick; other spectators watch the same broadcast stream without writing.
-   */
-  const [arenaIsHost, setArenaIsHost] = useState(false);
-  const [watchingArenaKey, setWatchingArenaKey] = useState<string | null>(null);
-
-  const handleWatchMatch = useCallback(async (roomCode: string) => {
-    // REA-17: the arena bootstrap was unguarded, so a slow/hostile endpoint hung
-    // the listener on an icon with no feedback. Bounded + exception-safe.
-    let resolvedRoom = roomCode;
-    const demoExhibition = getDemoExhibitionByRoomCode(roomCode);
-    if (demoExhibition) {
-      const sid = await ensureAppSession();
-      if (!sid || !address) return;
-      const qs = new URLSearchParams({
-        walletAddress: address.toLowerCase(),
-        sessionId: sid,
-        arenaKey: demoExhibition.arenaKey,
-      });
-      const response = await fetch(`/api/live-arena/power4p?${qs.toString()}`, { method: 'POST', signal: AbortSignal.timeout(15000) });
-      const data = await response.json();
-      if (!response.ok || !data.roomCode) return;
-      resolvedRoom = data.roomCode;
-      setWatchingArenaKey(data.arenaKey || demoExhibition.arenaKey);
-      setArenaIsHost(Boolean(data.isHost));
-    } else {
-      setWatchingArenaKey(null);
-      setArenaIsHost(false);
-    }
-    setSpectatingRoomCode(resolvedRoom);
-    setAppState('spectating');
-  }, [address, ensureAppSession]);
-
-  useEffect(() => {
-    if (appState !== 'spectating' || !watchingArenaKey) return;
-    // Not the host: watch only. Sending a tick would just earn a 403.
-    if (!arenaIsHost || !address) return;
-    const authorityId = crypto.randomUUID();
-    const sid = peekAppSession();
-    if (!sid) return;
-    const tick = () => fetch('/api/live-arena/power4p', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        arenaKey: watchingArenaKey,
-        authorityId,
-        walletAddress: address.toLowerCase(),
-        sessionId: sid,
-      }),
-    }).catch(() => undefined);
-    void tick();
-    const timer = window.setInterval(tick, 3000);
-    return () => window.clearInterval(timer);
-  }, [appState, watchingArenaKey, arenaIsHost, address, peekAppSession]);
-
-  const handleLeaveSpectating = useCallback(() => {
-    setSpectatingRoomCode(null);
-    setWatchingArenaKey(null);
-    setArenaIsHost(false);
-    setAppState('dashboard');
-  }, []);
 
   const [reducedMotion, setReducedMotion] = useState(false);
   const [minDwellPassed, setMinDwellPassed] = useState(false);
@@ -635,191 +374,30 @@ export default function Page() {
     }
   }, [gameState?.matchId, gameState?.winner, gameState?.abortReason]);
 
-  // Boot-time active match check: surface Rejoin / Kicked popup for BOTH offline and online matches.
-  useEffect(() => {
-    if (!isConnected || !onboarded || appState !== 'dashboard') return;
-    const lowAddr = address?.toLowerCase() || '';
-    const sid = isGuest ? null : peekAppSession();
-    const checkKey = `${lowAddr}:${sid ?? 'offline'}:${isGuest ? '1' : '0'}`;
-    if (checkedActiveMatchForRef.current === checkKey) return;
-    checkedActiveMatchForRef.current = checkKey;
-
-    let cancelled = false;
-
-    // 1. Offline match snapshot (instant, works for both wallet and guest users)
-    const offlineSnap = readOfflineMatchSnapshot();
-    if (offlineSnap) {
-      const offlineSummary = offlineSnapshotToActiveSummary(offlineSnap);
-      if (offlineSummary.seatStatus === 'kicked' && isKickedMatchDismissed(offlineSummary.matchId)) {
-        clearOfflineMatchSnapshot();
-      } else {
-        setPendingRejoinMatch(offlineSummary);
-      }
-    }
-
-    // 2. Online active match check (when authenticated with an app session)
-    if (!isGuest && lowAddr && sid) {
-      const hintMatchId = readActiveOnlineMatch();
-      const qs = new URLSearchParams({ walletAddress: lowAddr });
-      if (hintMatchId) qs.set('matchId', hintMatchId);
-
-      void fetch(`/api/matches/active?${qs.toString()}`, {
-        headers: {
-          Authorization: `Bearer ${sid}`,
-          'x-session-id': sid,
-        },
-      })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data: { activeMatch?: ActiveMatchSummary | null } | null) => {
-          if (cancelled) return;
-          const found = data?.activeMatch ?? null;
-          if (!found) {
-            if (hintMatchId) clearActiveOnlineMatch(hintMatchId);
-            return;
-          }
-          if (found.seatStatus === 'kicked' && isKickedMatchDismissed(found.matchId)) {
-            clearActiveOnlineMatch(found.matchId);
-            return;
-          }
-          setPendingRejoinMatch(found);
-        })
-        .catch(() => {
-          // Non-fatal: dashboard stays usable if the check fails.
-        });
-    }
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isConnected, onboarded, isGuest, appState, address, peekAppSession]);
-
-  const handleRejoinActiveMatch = useCallback((match: ActiveMatchSummary) => {
-    setPendingRejoinMatch(null);
-    if (match.isOffline) {
-      const snap = readOfflineMatchSnapshot();
-      if (!snap) {
-        toast('Offline match snapshot expired.', 'error');
-        return;
-      }
-      setSelectedMode(snap.gameMode);
-      setPlayerCount(snap.playerCount);
-      setIsBotMatch(snap.isBotMatch);
-      setBotDifficulty(snap.botDifficulty);
-      setBoardSeed({
-        players: snap.players as Player[],
-        colorCorner: snap.colorCorner,
-        isBotMatch: snap.isBotMatch,
-      });
-      setResumedOfflineState(snap.gameState);
-      setBoardInstanceKey((k) => k + 1);
-      setAppState('game');
-      return;
-    }
-
-    setResumedOfflineState(null);
-    setSelectedMode(match.gameMode);
-    setPlayerCount(match.playerCount);
-    setIsBotMatch(false);
-    if (match.lifecycleStatus === 'forming') {
-      connectRoom(match.matchId);
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('ludo-open-teamup'));
-      }
-      return;
-    }
-    if (match.initialBoardConfig?.players?.length && match.initialBoardConfig?.colorCorner) {
-      setBoardSeed({
-        players: match.initialBoardConfig.players as Player[],
-        colorCorner: match.initialBoardConfig.colorCorner,
-        isBotMatch: false,
-      });
-    }
-    connectRoom(match.matchId);
-    setAppState('game');
-  }, [connectRoom, toast]);
-
-  const handleDismissKickedModal = useCallback((match: ActiveMatchSummary) => {
-    markKickedMatchDismissed(match.matchId);
-    if (match.isOffline) {
-      clearOfflineMatchSnapshot();
-      setResumedOfflineState(null);
-    } else {
-      clearActiveOnlineMatch(match.matchId);
-    }
-    setPendingRejoinMatch(null);
-  }, []);
-
-  const handleExitActiveMatch = useCallback(async (match: ActiveMatchSummary) => {
-    markKickedMatchDismissed(match.matchId);
-    if (match.isOffline) {
-      clearOfflineMatchSnapshot();
-      setResumedOfflineState(null);
-      setPendingRejoinMatch(null);
-      return;
-    }
-    clearActiveOnlineMatch(match.matchId);
-    try {
-      const sid = peekAppSession();
-      if (sid) {
-        await fetch('/api/lobby/leave', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${sid}`,
-            'x-session-id': sid,
-          },
-          body: JSON.stringify({ matchId: match.matchId }),
-        }).catch(() => null);
-        const authRes = await fetch('/api/auth/match', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${sid}`,
-            'x-session-id': sid,
-          },
-          body: JSON.stringify({ matchId: match.matchId, as: 'match' }),
-        });
-        if (authRes.ok) {
-          const authData = (await authRes.json().catch(() => ({}))) as { token?: string; ticket?: string };
-          await new Promise<void>((resolve) => {
-            const client = new RoomClient({
-              matchId: match.matchId,
-              ticket: authData.ticket,
-              inBandToken: authData.token,
-              onState: () => {},
-              onStatusChange: (st) => {
-                if (st === 'connected') {
-                  void Promise.race([
-                    client.sendIntent('CMD_LEAVE_MATCH', {}),
-                    new Promise((r) => setTimeout(r, 1500)),
-                  ]).finally(() => {
-                    client.disconnect();
-                    resolve();
-                  });
-                }
-              },
-              onError: () => {
-                client.disconnect();
-                resolve();
-              },
-              onReconnectExhausted: () => {
-                client.disconnect();
-                resolve();
-              },
-            });
-            client.connect();
-            setTimeout(() => {
-              client.disconnect();
-              resolve();
-            }, 3000);
-          });
-        }
-      }
-    } catch {
-      // Best-effort server leave; local dismissal already completed.
-    }
-    setPendingRejoinMatch(null);
-  }, [peekAppSession]);
+  const {
+    pendingRejoinMatch,
+    resumedOfflineState,
+    setResumedOfflineState,
+    handleRejoinActiveMatch,
+    handleDismissKickedModal,
+    handleExitActiveMatch,
+  } = useActiveMatchRejoin({
+    isConnected,
+    onboarded,
+    isGuest,
+    appState,
+    address,
+    peekAppSession,
+    connectRoom,
+    toast,
+    setSelectedMode,
+    setPlayerCount,
+    setIsBotMatch,
+    setBotDifficulty,
+    setBoardSeed,
+    setBoardInstanceKey,
+    setAppState,
+  });
 
   // REA-16: re-check whenever identity flips — wallet connect, disconnect, OR
   // guest mode. The old effect fired only on `isConnected`, so a returning guest
@@ -1609,43 +1187,16 @@ export default function Page() {
                 <WalletPanel key="wallet-game" onClose={closeTab} />
               )}
 
-              {/* ── Quit Match Warning Overlay ── */}
-              {showQuitWarning && (
-                <div className="absolute inset-0 z-[999] bg-black/60 backdrop-blur-md flex items-center justify-center p-5">
-                  <div
-                    className="ludo-quit-scope border border-white/10 rounded-[32px] shadow-2xl max-w-sm w-full text-center p-5"
-                    style={{ background: 'var(--panel-bg-image, var(--ludo-bg-cosmic))', backgroundColor: 'var(--panel-bg, rgba(13,13,13,0.92))', backdropFilter: 'blur(32px)' }}
-                  >
-                    <h2 className="text-xl font-bold text-white mb-1">Leave &amp; Forfeit Match?</h2>
-                    <p className="text-white/60 text-sm font-medium mb-4">
-                      {roomAuthority
-                        ? playerCount === '1v1'
-                          ? 'Leaving forfeits 100% of your entry fee and awards immediate victory to your opponent.'
-                          : playerCount === '2v2'
-                            ? 'Leaving forfeits 100% of your entry fee (0 rewards) while our bot continues your seat. If your teammate also leaves, opponents win immediately.'
-                            : 'Leaving forfeits 100% of your entry fee, records you as 4th, and replaces your seat with an AI.'
-                        : 'All progress will be lost. Are you sure you want to quit?'}
-                    </p>
-                    <div className="flex gap-2 justify-center">
-                      <button
-                        onClick={() => setShowQuitWarning(false)}
-                        className="flex-1 py-3 px-4 rounded-2xl text-sm font-black uppercase tracking-[0.2em] text-white bg-white/10 hover:bg-white/20 transition-all active:scale-95"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        onClick={() => {
-                          setShowQuitWarning(false);
-                          handleBackToSubMenu();
-                        }}
-                        className="flex-1 py-3 px-4 rounded-2xl text-sm font-black uppercase tracking-[0.2em] text-white bg-red-600/80 hover:bg-red-500 transition-all active:scale-95"
-                      >
-                        Quit Game
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
+              <QuitMatchDialog
+                open={showQuitWarning}
+                roomAuthority={roomAuthority}
+                playerCount={playerCount}
+                onCancel={() => setShowQuitWarning(false)}
+                onConfirmQuit={() => {
+                  setShowQuitWarning(false);
+                  handleBackToSubMenu();
+                }}
+              />
 
               {/* ── Host Migration Overlay ── */}
               {/* Only show for Guest if connection is lost after game started.

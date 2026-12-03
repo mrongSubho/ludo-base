@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import { motion, AnimatePresence } from 'framer-motion';
-import { LuClipboardPaste, LuCopy, LuSend, LuSmile } from 'react-icons/lu';
+import { LuCopy, LuSmile } from 'react-icons/lu';
 import { useGameData } from '@/hooks/GameDataContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAppSession } from '@/hooks/useAppSession';
@@ -20,67 +21,30 @@ import { useSoundEffects } from '../hooks/useSoundEffects';
 import { getSoundEngine } from '@/lib/audio/SoundEngine';
 import { emoteSoundIdFor } from '@/lib/audio/boardAudioState';
 import { GamePanelShell } from './GamePanelShell';
-import { PanelTabs } from './PanelTabs';
 import { Button } from './Button';
 import { useToast } from './Toast';
-import { ThinkingOrb } from './ThinkingOrb';
 import { HudCornerTicks, HudSectionLabel } from './HudPrimitives';
-import { ChatIcon, CheckGlyphIcon, CloseReticleIcon, SquadRoomIcon } from './icons';
-import { PilotAvatar } from './PilotAvatar';
-import { EmoteTray, getEmoteGlyph, parseEmotePayload } from './EmoteTray';
-import { EmojiPickerPopover, ChatContent } from './EmojiPicker';
-import { RichChatField } from './RichChatField';
-import { CyberSticker } from './emotes/CyberStickers';
+import { ChatIcon, CheckGlyphIcon } from './icons';
+import { EmoteTray, parseEmotePayload } from './EmoteTray';
 import {
     EMOTE_TTL_MS,
-    emoteById,
     encodeChatDraft,
-    insertDraftEmote,
-    retainChatDraftEmotes,
     type ChatDraftEmote,
     type EmoteEvent,
 } from '@/lib/emotes';
 import { clampChatText, parseChatPayload, type ChatEvent } from '@/lib/chat';
+import { TeamTile, type OnlinePlayer } from './teamup/teamupHelpers';
+import { HuntView, TeamSplitView } from './teamup/TeamSeatViews';
 
-const parseJoinCodeInput = (rawInput: string): { code: string; secret?: string } => {
-    const raw = rawInput.trim();
-    if (!raw) return { code: '' };
-    let code = '';
-    let secret: string | undefined;
-    try {
-        if (raw.includes('room=') || raw.includes('?')) {
-            const u = new URL(raw, typeof window !== 'undefined' ? window.location.origin : 'https://ludobase.com');
-            const r = u.searchParams.get('room');
-            const s = u.searchParams.get('s');
-            if (r) code = r.toUpperCase();
-            if (s) secret = s;
-        } else if (raw.includes('=') || raw.includes('&')) {
-            const u = new URLSearchParams(raw.replace(/^\?/, ''));
-            const r = u.get('room');
-            const s = u.get('s');
-            if (r) code = r.toUpperCase();
-            if (s) secret = s;
-        }
-    } catch { /* fall through */ }
-    if (!code) {
-        const cleaned = raw.replace(/[^A-Za-z0-9-]/g, '');
-        const m = cleaned.match(/^([A-Za-z0-9]{4,8})(?:[sS=]*([A-Fa-f0-9-]{16,}))?/);
-        if (m) {
-            code = m[1].toUpperCase();
-            if (m[2]) secret = m[2].toLowerCase();
-        } else {
-            code = cleaned.slice(0, 6).toUpperCase();
-        }
-    }
-    return { code, secret };
-};
-
-interface OnlinePlayer {
-    wallet_address: string;
-    username?: string | null;
-    avatar_url?: string | null;
-    status?: string | null;
-}
+const JoinCodeView = dynamic(() =>
+    import('./teamup/JoinCodeView').then((m) => m.JoinCodeView),
+);
+const InvitePopupSheet = dynamic(() =>
+    import('./teamup/InvitePopupSheet').then((m) => m.InvitePopupSheet),
+);
+const SquadCommsSheet = dynamic(() =>
+    import('./teamup/SquadCommsSheet').then((m) => m.SquadCommsSheet),
+);
 
 interface TeamUpMatchPanelProps {
     onClose: () => void;
@@ -105,418 +69,6 @@ interface TeamUpMatchPanelProps {
     gameMode?: 'classic' | 'power' | 'quicky';
     entryFee?: number;
 }
-
-const LinkIcon = ({ className }: { className?: string }) => (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={className}>
-        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-    </svg>
-);
-
-const DashedRadarRing = ({ className = "" }: { className?: string }) => (
-    <motion.div
-        initial={{ opacity: 0, scale: 0.8 }}
-        animate={{ opacity: 1, scale: 1 }}
-        className={`absolute inset-0 w-full h-full pointer-events-none text-accent ${className}`}
-    >
-        <motion.svg
-            viewBox="0 0 100 100"
-            className="w-full h-full"
-            animate={{ rotate: 360 }}
-            transition={{ duration: 20, repeat: Infinity, ease: "linear" }}
-        >
-            <circle cx="50" cy="50" r="48" fill="none" stroke="currentColor" strokeWidth="1" strokeDasharray="4 4" opacity="0.45" />
-            <circle cx="50" cy="50" r="38" fill="none" stroke="currentColor" strokeWidth="0.5" strokeDasharray="2 2" opacity="0.25" />
-            <circle cx="50" cy="50" r="28" fill="none" stroke="currentColor" strokeWidth="0.5" opacity="0.14" />
-        </motion.svg>
-
-        <motion.div
-            animate={{ rotate: 360 }}
-            transition={{ duration: 4, repeat: Infinity, ease: "linear" }}
-            className="absolute inset-0 rounded-full bg-gradient-to-r from-accent/15 to-transparent"
-            style={{ clipPath: 'polygon(50% 50%, 100% 0, 100% 50%)' }}
-        />
-    </motion.div>
-);
-
-const COLOR_DOT: Record<string, string> = {
-    green: '#22c55e',
-    red: '#ef4444',
-    yellow: '#eab308',
-    blue: '#3b82f6',
-};
-
-const TeamTile = () => (
-    <div className="hud-chamfer-sm w-6 h-6 rounded-lg bg-accent-soft border border-accent/35 flex items-center justify-center">
-        <SquadRoomIcon className="w-3.5 h-3.5 text-accent" />
-    </div>
-);
-
-const HuntView = ({ empty, total, isHost, onCancel, expired, timeoutS }: {
-    empty: number; total: number; isHost: boolean; onCancel: () => void;
-    expired?: boolean; timeoutS?: number;
-}) => {
-    const span = timeoutS ?? 40;
-    const [secsLeft, setSecsLeft] = useState(span);
-    useEffect(() => {
-        if (expired) return;
-        if (secsLeft <= 0) return;
-        const t = setTimeout(() => setSecsLeft(s => Math.max(0, s - 1)), 1000);
-        return () => clearTimeout(t);
-    }, [secsLeft, expired]);
-    if (expired) {
-        return (
-            <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-2.5 p-5 mx-5 rounded-2xl bg-surface-panel border border-line-soft backdrop-blur-lg overflow-hidden animate-in fade-in duration-200">
-                <span className="text-sm font-extrabold text-ink-strong uppercase tracking-[0.2em]">
-                    No players found
-                </span>
-                <span className="text-ludo-xs font-bold text-ink-faint tracking-wide">
-                    The pool stayed empty — back to invites…
-                </span>
-            </div>
-        );
-    }
-    return (
-        <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-2.5 p-5 mx-5 rounded-2xl bg-accent-soft/40 border border-accent/30 backdrop-blur-lg overflow-hidden animate-in fade-in duration-200">
-            <span className="px-2.5 py-0.5 rounded-full bg-surface-recessed border border-line-soft text-ludo-xs font-extrabold tabular-nums text-ink-strong tracking-[0.2em]">
-                0:{String(secsLeft).padStart(2, '0')}
-            </span>
-            <div className="relative w-20 h-20">
-                <DashedRadarRing />
-                <div className="absolute inset-0 flex items-center justify-center">
-                    <span className="w-2.5 h-2.5 rounded-full bg-accent animate-ping" />
-                </div>
-                <div className="absolute inset-0 flex items-center justify-center">
-                    <span className="w-2.5 h-2.5 rounded-full bg-accent" />
-                </div>
-            </div>
-            <p className="text-sm font-extrabold text-ink-strong uppercase tracking-[0.2em]">
-                Hunting {empty} player{empty === 1 ? '' : 's'}…
-            </p>
-            <p className="text-ludo-xs font-extrabold text-accent uppercase tracking-[0.25em]">
-                {total - empty}/{total} seated · room live
-            </p>
-            <p className="text-ludo-xs font-bold text-ink-faint tracking-wide">
-                Strangers join straight into this room
-            </p>
-            {isHost && (
-                <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={onCancel}
-                    className="mt-1 rounded-full px-5 uppercase tracking-[0.2em]"
-                >
-                    Cancel hunt
-                </Button>
-            )}
-        </div>
-    );
-};
-
-const PersonPlusIcon = ({ className }: { className?: string }) => (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
-        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-        <circle cx="9" cy="7" r="4" />
-        <line x1="19" y1="8" x2="19" y2="14" /><line x1="22" y1="11" x2="16" y2="11" />
-    </svg>
-);
-
-const TeamDisc = ({
-    slot,
-    tint,
-    you,
-    sizeMode = '4P',
-    activeEmote,
-    recentlySpoke = false,
-    onInvite,
-    onKick,
-    onDragStart,
-    onDrop,
-    selected,
-    onSelect,
-    entryFee = 0,
-    showLowBadge = false,
-}: {
-    slot: LobbySlot | null | undefined;
-    tint: 'accent' | 'rival';
-    you?: boolean;
-    sizeMode?: '1v1' | '2v2' | '4P';
-    activeEmote?: EmoteEvent;
-    recentlySpoke?: boolean;
-    onInvite?: () => void;
-    onKick?: () => void;
-    onDragStart?: () => void;
-    onDrop?: () => void;
-    selected?: boolean;
-    onSelect?: () => void;
-    entryFee?: number;
-    showLowBadge?: boolean;
-}) => {
-    const filled = !!slot && slot.status === 'joined';
-    const invited = !!slot && slot.status === 'invited';
-    const canKick = filled && !!onKick && !you && slot?.role !== 'host';
-    const lowBalance = showLowBadge
-        && filled
-        && entryFee > 0
-        && typeof slot?.playerCoins === 'number'
-        && slot.playerCoins < entryFee;
-    const ring = selected
-        ? 'border-warn shadow-[0_0_20px_rgba(252,211,77,0.45)]'
-        : recentlySpoke
-            ? 'border-accent shadow-[0_0_16px_color-mix(in_srgb,var(--accent)_45%,transparent)]'
-            : filled
-                ? (tint === 'accent' ? 'border-accent/70 shadow-[0_0_16px_color-mix(in_srgb,var(--accent)_25%,transparent)]' : 'border-negative/60 shadow-[0_0_16px_rgba(251,113,133,0.24)]')
-                : invited
-                    ? 'border-dashed border-line-strong bg-surface-recessed'
-                    : 'border-dashed border-line-soft bg-surface-recessed hover:border-accent/70 active:scale-90 cursor-pointer';
-    const discSize =
-        sizeMode === '1v1'
-            ? 'w-20 h-20 sm:w-24 sm:h-24'
-            : sizeMode === '2v2'
-                ? 'w-14 h-14 sm:w-[74px] sm:h-[74px]'
-                : 'w-12 h-12 sm:w-16 sm:h-16';
-    const nameWidth =
-        sizeMode === '1v1'
-            ? 'max-w-[116px] sm:max-w-[140px]'
-            : sizeMode === '2v2'
-                ? 'max-w-[80px] sm:max-w-[96px]'
-                : 'max-w-[66px] sm:max-w-[84px]';
-    const inviteIconSize =
-        sizeMode === '1v1' ? 'w-7 h-7 text-ink-faint' : sizeMode === '2v2' ? 'w-6 h-6 text-ink-faint' : 'w-5 h-5 sm:w-6 sm:h-6 text-ink-faint';
-    const emoteLabel = activeEmote
-        ? (activeEmote.emoteId === 'custom' ? (activeEmote.customText || 'Reaction') : emoteById(activeEmote.emoteId)?.text)
-        : null;
-
-    return (
-        <div className="relative flex flex-col items-center gap-1.5 min-w-0">
-            <AnimatePresence>
-                {activeEmote && emoteLabel && (
-                    <motion.div
-                        key={`disc-emote-${activeEmote.color}-${activeEmote.t}`}
-                        initial={{ opacity: 0, y: 8, scale: 0.75 }}
-                        animate={{ opacity: 1, y: -4, scale: 1 }}
-                        exit={{ opacity: 0, y: -12, scale: 0.8 }}
-                        transition={{ duration: 0.2 }}
-                        className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 z-20 flex items-center justify-center"
-                    >
-                        {activeEmote.assetUrl?.includes('/cyber-orb/') ? (
-                            <div className="rounded-2xl bg-surface-panel/95 border border-accent/45 p-1 shadow-lg">
-                                <CyberSticker id={activeEmote.assetUrl} size={44} alt={emoteLabel} />
-                            </div>
-                        ) : activeEmote.assetUrl ? (
-                            <div className="rounded-2xl bg-surface-panel/95 border border-accent/45 p-1 shadow-lg">
-                                <img src={activeEmote.assetUrl} alt={emoteLabel} width={44} height={44} className="w-11 h-11 object-contain" />
-                            </div>
-                        ) : (
-                            <div className="px-2 py-0.5 rounded-full bg-surface-panel/95 border border-accent/55 shadow-lg flex items-center gap-1 whitespace-nowrap">
-                                <span className="text-ludo-xs text-accent font-extrabold" aria-hidden="true">
-                                    {getEmoteGlyph(activeEmote.emoteId)}
-                                </span>
-                                <span className="text-ludo-xs font-extrabold text-ink-strong uppercase tracking-wider max-w-[96px] truncate">
-                                    {emoteLabel}
-                                </span>
-                            </div>
-                        )}
-                    </motion.div>
-                )}
-            </AnimatePresence>
-
-            <button
-                type="button"
-                disabled={!filled && !onInvite && !onDrop}
-                draggable={!!onDragStart}
-                onDragStart={(e) => {
-                    if (!onDragStart) return;
-                    e.dataTransfer.effectAllowed = 'move';
-                    e.dataTransfer.setData('text/plain', slot?.slotIndex != null ? String(slot.slotIndex) : '');
-                    onDragStart();
-                }}
-                onDragOver={(e) => { if (onDrop) e.preventDefault(); }}
-                onDrop={(e) => {
-                    if (!onDrop) return;
-                    e.preventDefault();
-                    onDrop();
-                }}
-                onClick={filled ? onSelect : onInvite}
-                className="flex flex-col items-center gap-1 min-w-0"
-            >
-                <span className={`relative ${discSize} rounded-full overflow-hidden flex items-center justify-center border-2 transition-all ${ring} bg-surface-recessed ${selected ? 'scale-105' : ''}`}>
-                    {filled ? (
-                        <PilotAvatar
-                            avatarUrl={slot?.playerAvatar}
-                            name={slot?.playerName || 'Player'}
-                            className="!w-full !h-full !rounded-none !border-0 !ring-0"
-                        />
-                    ) : invited ? (
-                        <span className="text-ludo-xs font-extrabold uppercase tracking-[0.12em] text-warn px-1 text-center leading-tight">Sent…</span>
-                    ) : (
-                        <PersonPlusIcon className={inviteIconSize} />
-                    )}
-                    {you && (
-                        <span className="absolute bottom-0 inset-x-0 py-px bg-accent text-ludo-xs font-extrabold uppercase tracking-[0.18em] text-accent-ink">
-                            You
-                        </span>
-                    )}
-                    {lowBalance && (
-                        <span
-                            className="absolute top-0 inset-x-0 py-px bg-warn text-ludo-xs font-extrabold uppercase tracking-[0.12em] text-accent-ink text-center"
-                            title={`${slot?.playerName || 'Player'} has ${(slot?.playerCoins ?? 0).toLocaleString()} · entry ${entryFee.toLocaleString()}`}
-                        >
-                            Low
-                        </span>
-                    )}
-                </span>
-                <span className={`text-ludo-xs font-extrabold text-ink-strong uppercase tracking-wider truncate ${nameWidth}`}>
-                    {filled ? slot?.playerName : invited ? 'Invited' : 'Invite'}
-                </span>
-                <span className="flex items-center gap-1 text-ludo-xs font-bold uppercase tracking-[0.12em] text-ink-faint">
-                    {slot?.color && <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: COLOR_DOT[slot.color] || '#94a3b8' }} />}
-                    {slot?.role === 'teammate' ? 'Partner' : slot?.role === 'opponent' ? 'Rival' : slot?.role === 'host' ? 'Host' : 'Open'}
-                </span>
-            </button>
-            {canKick && (
-                <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); onKick?.(); }}
-                    aria-label={`Kick ${slot?.playerName || 'player'}`}
-                    title="Remove from seat"
-                    className="absolute -top-0.5 -right-0.5 w-5 h-5 rounded-full bg-surface-panel border border-negative/60 text-negative text-ludo-xs font-extrabold flex items-center justify-center hover:bg-negative hover:text-accent-ink transition-all z-10"
-                >
-                    ×
-                </button>
-            )}
-        </div>
-    );
-};
-
-const TeamSplitView = ({
-    slots,
-    mode,
-    isSelfHost,
-    myAddress,
-    emoteFloats = [],
-    recentSpeakerColors,
-    onInviteSlot,
-    onSwapPlayers,
-    onKickPlayer,
-    entryFee = 0,
-    showLowBadges = false,
-}: {
-    slots: LobbySlot[];
-    mode: '1v1' | '2v2' | '4P';
-    isSelfHost: boolean;
-    myAddress?: string;
-    emoteFloats?: EmoteEvent[];
-    recentSpeakerColors?: Set<PlayerColor>;
-    onInviteSlot: (slot: LobbySlot) => void;
-    onSwapPlayers?: (a: number, b: number) => void;
-    onKickPlayer?: (slotIndex: number) => void;
-    entryFee?: number;
-    showLowBadges?: boolean;
-}) => {
-    const [selectedSeat, setSelectedSeat] = useState<number | null>(null);
-    const dragFromRef = useRef<number | null>(null);
-    const mine = Array.isArray(slots) ? slots.filter(s => s && (s.role === 'host' || s.role === 'teammate')) : [];
-    const theirs = Array.isArray(slots) ? slots.filter(s => s && s.role === 'opponent') : [];
-    const mineTitle = mode === '2v2' ? 'Your team' : 'You';
-    const theirsTitle = mode === '1v1' ? 'Rival' : 'Rivals';
-    const meLower = myAddress?.toLowerCase();
-
-    const handleSeatClick = (s: LobbySlot) => {
-        if (!isSelfHost || !onSwapPlayers) return;
-        if (s.status !== 'joined') return;
-        if (s.role === 'host') return;
-        if (selectedSeat === null) {
-            setSelectedSeat(s.slotIndex);
-            return;
-        }
-        if (selectedSeat === s.slotIndex) {
-            setSelectedSeat(null);
-            return;
-        }
-        onSwapPlayers(selectedSeat, s.slotIndex);
-        setSelectedSeat(null);
-    };
-
-    const dropOn = (s: LobbySlot) => {
-        if (!isSelfHost || !onSwapPlayers) return;
-        const from = dragFromRef.current;
-        dragFromRef.current = null;
-        if (from === null || from === s.slotIndex) return;
-        onSwapPlayers(from, s.slotIndex);
-        setSelectedSeat(null);
-    };
-
-    const emoteForSlot = (s: LobbySlot): EmoteEvent | undefined => {
-        const slotWallet = s.playerId?.toLowerCase();
-        for (let i = emoteFloats.length - 1; i >= 0; i -= 1) {
-            const ev = emoteFloats[i];
-            if (ev.color && s.color && ev.color === s.color) return ev;
-            if (ev.actor && slotWallet && ev.actor.toLowerCase() === slotWallet) return ev;
-        }
-        return undefined;
-    };
-
-    const is4P = mode === '4P';
-    const is1v1 = mode === '1v1';
-    const half = (title: string, tone: 'accent' | 'rival', list: LobbySlot[]) => {
-        const is4PMine = is4P && tone === 'accent';
-        const is4PRivals = is4P && tone === 'rival';
-        const cardWidthClass = is4PMine ? 'w-[104px] sm:w-[136px] shrink-0' : 'flex-1 min-w-0';
-        const cardPadClass = is1v1
-            ? 'px-4 py-5 sm:px-6 sm:py-6 gap-3'
-            : is4P
-                ? 'px-2 py-4 sm:px-3.5 sm:py-5 gap-2.5'
-                : 'px-3 py-4 sm:px-5 sm:py-5 gap-3';
-        const rowLayoutClass = is4PRivals
-            ? 'w-full grid grid-cols-3 gap-1 sm:gap-2.5 justify-items-center items-start'
-            : is1v1
-                ? 'w-full flex items-start justify-center'
-                : 'w-full flex items-start justify-center gap-2 sm:gap-4';
-        return (
-            <div
-                className={`${cardWidthClass} rounded-3xl border backdrop-blur-lg ${cardPadClass} flex flex-col items-center justify-center ${tone === 'accent' ? 'bg-accent-soft/45 border-accent/30' : 'bg-negative/10 border-negative/30'}`}
-            >
-                <span className={`text-ludo-xs font-extrabold uppercase tracking-[0.22em] ${tone === 'accent' ? 'text-accent' : 'text-negative'}`}>
-                    {title}
-                </span>
-                <div className={rowLayoutClass}>
-                    {list.map(s => (
-                        <TeamDisc
-                            key={s.slotIndex}
-                            slot={s}
-                            tint={tone}
-                            sizeMode={mode}
-                            you={Boolean((meLower && s.playerId?.toLowerCase() === meLower) || (isSelfHost && s.role === 'host'))}
-                            activeEmote={s.status === 'joined' ? emoteForSlot(s) : undefined}
-                            recentlySpoke={Boolean(s.color && recentSpeakerColors?.has(s.color))}
-                            onInvite={s.status === 'empty' ? () => onInviteSlot(s) : undefined}
-                            onKick={isSelfHost && onKickPlayer && s.status === 'joined' && s.role !== 'host'
-                                ? () => onKickPlayer(s.slotIndex)
-                                : undefined}
-                            onDragStart={isSelfHost && s.status === 'joined' && s.role !== 'host'
-                                ? () => { dragFromRef.current = s.slotIndex; setSelectedSeat(s.slotIndex); }
-                                : undefined}
-                            onDrop={isSelfHost && onSwapPlayers ? () => dropOn(s) : undefined}
-                            selected={selectedSeat === s.slotIndex}
-                            onSelect={() => handleSeatClick(s)}
-                            entryFee={entryFee}
-                            showLowBadge={showLowBadges}
-                        />
-                    ))}
-                </div>
-            </div>
-        );
-    };
-
-    return (
-        <div className="w-full shrink-0 flex items-stretch gap-0 animate-in fade-in duration-200">
-            {half(mineTitle, 'accent', mine)}
-            <div className="w-px self-stretch mx-1.5 sm:mx-2 bg-gradient-to-b from-transparent via-line-strong to-transparent -skew-x-12 shrink-0" aria-hidden />
-            {half(theirsTitle, 'rival', theirs)}
-        </div>
-    );
-};
 
 export const TeamUpMatchPanel = ({
     onClose,
@@ -1331,403 +883,89 @@ export const TeamUpMatchPanel = ({
                                     </div>
                                 )}
 
-                                {view === 'join' && (() => {
-                                    const parsedJoin = parseJoinCodeInput(joinSecret);
-                                    const canJoin = parsedJoin.code.length >= 3;
-                                    const handlePasteClick = async () => {
-                                        playSelect();
-                                        try {
-                                            const clip = await navigator.clipboard.readText();
-                                            const cleaned = clip.trim();
-                                            if (cleaned) {
-                                                setJoinSecret(cleaned);
-                                                setPastedCode(true);
-                                                window.setTimeout(() => setPastedCode(false), 1600);
-                                            } else {
-                                                toast('Clipboard is empty', 'error');
-                                                joinInputRef.current?.focus();
-                                            }
-                                        } catch {
-                                            toast('Tap the field and paste your code', 'error');
-                                            joinInputRef.current?.focus();
-                                        }
-                                    };
-                                    return (
-                                        <div className="flex-1 min-h-0 flex flex-col justify-center px-5 py-3 animate-in zoom-in-95 duration-200 overflow-y-auto no-scrollbar">
-                                            <div className="w-full rounded-3xl border border-line-soft bg-surface-panel/90 p-5 flex flex-col gap-4 shadow-xl">
-                                                <div className="flex items-center gap-3">
-                                                    <div className="w-10 h-10 rounded-2xl bg-accent-soft border border-accent/35 flex items-center justify-center text-accent shrink-0">
-                                                        <SquadRoomIcon className="w-5 h-5" />
-                                                    </div>
-                                                    <div className="min-w-0">
-                                                        <h4 className="text-ludo-lg font-extrabold text-ink-strong uppercase tracking-[0.12em] leading-tight">
-                                                            Join Room
-                                                        </h4>
-                                                        <p className="text-ludo-xs font-bold text-ink-faint uppercase tracking-[0.16em] mt-0.5">
-                                                            Enter code or paste invite link
-                                                        </p>
-                                                    </div>
-                                                </div>
-
-                                                <div className="flex flex-col gap-2">
-                                                    <div className="flex items-center gap-1.5 rounded-2xl bg-surface-recessed border-2 border-line-soft focus-within:border-accent px-3 py-2 transition-colors">
-                                                        <input
-                                                            ref={joinInputRef}
-                                                            type="text"
-                                                            value={joinSecret}
-                                                            onChange={(e) => setJoinSecret(e.target.value.trim())}
-                                                            onKeyDown={(e) => {
-                                                                if (e.key === 'Enter' && canJoin) {
-                                                                    e.preventDefault();
-                                                                    setRoomCode(parsedJoin.code);
-                                                                    onJoin(parsedJoin.code, parsedJoin.secret);
-                                                                }
-                                                            }}
-                                                            placeholder="e.g. 4OA2J5 or invite URL"
-                                                            autoComplete="off"
-                                                            autoCorrect="off"
-                                                            autoCapitalize="none"
-                                                            spellCheck={false}
-                                                            autoFocus
-                                                            aria-label="Room code or invite link"
-                                                            className="flex-1 min-w-0 bg-transparent py-1.5 text-ludo-base font-mono font-bold text-accent placeholder:text-ink-faint outline-none tracking-[0.08em]"
-                                                        />
-                                                        {joinSecret && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    setJoinSecret('');
-                                                                    joinInputRef.current?.focus();
-                                                                }}
-                                                                aria-label="Clear room code"
-                                                                className="w-7 h-7 rounded-xl flex items-center justify-center text-ink-faint hover:text-ink-strong hover:bg-surface-panel transition-colors shrink-0"
-                                                            >
-                                                                <CloseReticleIcon className="w-3.5 h-3.5" />
-                                                            </button>
-                                                        )}
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => void handlePasteClick()}
-                                                            aria-label="Paste room code or invite link"
-                                                            title="Paste from clipboard"
-                                                            className={`h-8 px-2.5 rounded-xl border flex items-center justify-center gap-1.5 text-ludo-xs font-extrabold uppercase tracking-wider transition-all active:scale-95 shrink-0 ${
-                                                                pastedCode
-                                                                    ? 'bg-positive/15 border-positive/45 text-positive'
-                                                                    : 'bg-surface-panel border-line-soft text-ink-muted hover:text-accent hover:border-accent/45'
-                                                            }`}
-                                                        >
-                                                            {pastedCode ? (
-                                                                <CheckGlyphIcon className="w-3.5 h-3.5" />
-                                                            ) : (
-                                                                <LuClipboardPaste className="w-3.5 h-3.5" />
-                                                            )}
-                                                        </button>
-                                                    </div>
-
-                                                    <div className="flex items-center justify-between gap-2 px-1 min-h-[20px]">
-                                                        <span className="text-ludo-xs text-ink-faint leading-snug">
-                                                            6-char room codes and full invite links both work
-                                                        </span>
-                                                        {canJoin && (
-                                                            <span className="shrink-0 px-2 py-0.5 rounded-md bg-accent-soft border border-accent/35 font-mono text-ludo-xs font-extrabold text-accent tracking-[0.14em]">
-                                                                {parsedJoin.code}
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                </div>
-
-                                                <div className="flex flex-col gap-2 pt-1">
-                                                    <Button
-                                                        variant="primary"
-                                                        size="lg"
-                                                        fullWidth
-                                                        onClick={() => {
-                                                            if (!canJoin) return;
-                                                            setRoomCode(parsedJoin.code);
-                                                            onJoin(parsedJoin.code, parsedJoin.secret);
-                                                        }}
-                                                        disabled={!canJoin}
-                                                        className="uppercase tracking-[0.2em]"
-                                                    >
-                                                        Join Room
-                                                    </Button>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="sm"
-                                                        onClick={() => {
-                                                            setRoomCode('');
-                                                            setJoinSecret('');
-                                                            setView('console');
-                                                        }}
-                                                        className="uppercase tracking-[0.26em]"
-                                                    >
-                                                        Back to Lobby
-                                                    </Button>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    );
-                                })()}
+                                {view === 'join' && (
+                                    <JoinCodeView
+                                        joinSecret={joinSecret}
+                                        pastedCode={pastedCode}
+                                        joinInputRef={joinInputRef}
+                                        onJoinSecretChange={setJoinSecret}
+                                        onPasteClick={() => {
+                                            playSelect();
+                                            void (async () => {
+                                                try {
+                                                    const clip = await navigator.clipboard.readText();
+                                                    const cleaned = clip.trim();
+                                                    if (cleaned) {
+                                                        setJoinSecret(cleaned);
+                                                        setPastedCode(true);
+                                                        window.setTimeout(() => setPastedCode(false), 1600);
+                                                    } else {
+                                                        toast('Clipboard is empty', 'error');
+                                                        joinInputRef.current?.focus();
+                                                    }
+                                                } catch {
+                                                    toast('Tap the field and paste your code', 'error');
+                                                    joinInputRef.current?.focus();
+                                                }
+                                            })();
+                                        }}
+                                        onJoinSubmit={(code, secret) => {
+                                            setRoomCode(code);
+                                            onJoin(code, secret);
+                                        }}
+                                        onBackToLobby={() => {
+                                            setRoomCode('');
+                                            setJoinSecret('');
+                                            setView('console');
+                                        }}
+                                    />
+                                )}
                             </>
                         )}
                     </div>
 
-                    {/* Invite popup: bottom sheet pre-targeted at the tapped seat */}
-                    {invitePopup && (
-                        <div className="absolute inset-0 z-30 flex flex-col justify-end">
-                            <div
-                                className="absolute inset-0 bg-surface-page/75 backdrop-blur-[2px]"
-                                onClick={() => setInvitePopup(null)}
-                                aria-hidden
-                            />
-                            <div className="relative mx-3 mb-3 rounded-3xl border border-line-strong bg-surface-panel backdrop-blur-xl p-4 flex flex-col gap-2.5 max-h-[78%] shadow-2xl animate-in slide-in-from-bottom-4 duration-200">
-                                <div className="flex items-center justify-between">
-                                    <span className="text-ludo-sm font-extrabold uppercase tracking-[0.2em] text-ink-strong">
-                                        Invite {invitePopup.role === 'teammate' ? 'Partner' : 'Rival'}
-                                        <span className="ml-2 px-1.5 py-0.5 rounded-md bg-surface-recessed border border-line-soft text-ludo-xs text-ink-muted">
-                                            Seat {invitePopup.seat + 1}
-                                        </span>
-                                    </span>
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        onClick={() => setInvitePopup(null)}
-                                        aria-label="Close invite sheet"
-                                        className="h-8 w-8 rounded-full p-0 justify-center"
-                                        leftIcon={<CloseReticleIcon className="icon-sm" />}
-                                    />
-                                </div>
-                                {roomCodeValue && (
-                                    <button
-                                        onClick={() => void copyText(inviteLinkFor(invitePopup.seat), 'popup-link')}
-                                        className="flex items-center justify-between px-4 py-2.5 rounded-2xl bg-accent-soft border border-accent/30 hover:bg-accent/20 transition-all"
-                                    >
-                                        <span className="text-ludo-xs font-extrabold text-accent uppercase tracking-widest truncate">
-                                            {inviteLinkFor(invitePopup.seat)}
-                                        </span>
-                                        {copiedKey === 'popup-link' ? (
-                                            <CheckGlyphIcon className="w-4 h-4 text-positive shrink-0 ml-2" />
-                                        ) : (
-                                            <LinkIcon className="w-4 h-4 text-accent shrink-0 ml-2" />
-                                        )}
-                                    </button>
-                                )}
-                                {roomCodeValue && (
-                                    <button
-                                        onClick={() => void copyText(inviteLinkFor(), 'popup-room-link')}
-                                        className="-mt-1 text-ludo-xs font-bold text-ink-faint hover:text-accent tracking-wide transition-colors"
-                                    >
-                                        {copiedKey === 'popup-room-link' ? 'Room link copied!' : 'Copy room link instead — fills any open seat'}
-                                    </button>
-                                )}
-                                <PanelTabs
-                                    value={ftab}
-                                    onPick={setFtab}
-                                    options={[
-                                        { value: 'social', label: `Social (${(friendsData.gameFriends || []).filter((f: OnlinePlayer) => rankOf(f) < 2).length})` },
-                                        { value: 'global', label: `Global (${globalOnline.length}${onlineHasMore ? '+' : ''})` },
-                                    ]}
-                                />
-                                <div className="flex-1 min-h-[140px] overflow-y-auto overscroll-contain no-scrollbar flex flex-col gap-2 pb-1">
-                                    {(ftab === 'global' ? (loadingOnline && globalOnline.length === 0) : isLoadingFriends) ? (
-                                        <div className="py-8 flex items-center justify-center">
-                                            <ThinkingOrb state="searching" size={32} tone="accent" label="Loading players" />
-                                        </div>
-                                    ) : (
-                                        (() => {
-                                            const pool = (ftab === 'social' ? friendsData.gameFriends : globalOnline) as OnlinePlayer[];
-                                            const visible = pool
-                                                .filter((f) => rankOf(f) < 2)
-                                                .sort((a, b) => rankOf(a) - rankOf(b));
-                                            return visible.length > 0 ? (
-                                                visible.map((f, i) => (
-                                                    <div key={f.wallet_address || i} className="flex items-center justify-between p-3 rounded-2xl bg-surface-recessed border border-line-soft hover:border-accent/40 transition-colors group">
-                                                        <div className="flex items-center gap-3 min-w-0">
-                                                            <PilotAvatar
-                                                                avatarUrl={f.avatar_url}
-                                                                name={(f.username && !f.username.startsWith('0x')) ? f.username : `User ${f.wallet_address.slice(-4).toUpperCase()}`}
-                                                                size="sm"
-                                                                className="!rounded-xl border border-line-soft shrink-0"
-                                                            />
-                                                            <div className="flex flex-col min-w-0">
-                                                                <span className="text-xs font-bold text-ink-strong uppercase tracking-tight truncate">
-                                                                    {(f.username && !f.username.startsWith('0x')) ? f.username : `User ${f.wallet_address.slice(-4).toUpperCase()}`}
-                                                                </span>
-                                                                <span className={`text-ludo-xs font-extrabold uppercase tracking-widest ${rankOf(f) === 0 ? 'text-positive' : 'text-warn'}`}>
-                                                                    {rankOf(f) === 0 ? 'ONLINE · FREE TO PLAY' : 'IN MATCH'}
-                                                                </span>
-                                                            </div>
-                                                        </div>
-                                                        {(() => {
-                                                            const inv = inviteStateFor(f.wallet_address);
-                                                            return (
-                                                                <button
-                                                                    disabled={inv.disabled}
-                                                                    onClick={() => handleInvite(f)}
-                                                                    className={`shrink-0 ml-2 min-w-[72px] px-3 py-2 rounded-xl text-ludo-xs font-extrabold uppercase transition-all tabular-nums ${inv.disabled
-                                                                        ? inv.label === 'Max invites'
-                                                                            ? 'bg-negative/15 border border-negative/40 text-negative cursor-default'
-                                                                            : 'bg-warn/15 border border-warn/40 text-warn cursor-default'
-                                                                        : 'bg-surface-panel border border-line-soft text-ink-strong hover:bg-accent hover:text-accent-ink'}`}
-                                                                >
-                                                                    {inv.label}
-                                                                </button>
-                                                            );
-                                                        })()}
-                                                    </div>
-                                                ))
-                                            ) : (
-                                                <div className="py-6 flex flex-col items-center justify-center gap-1.5 text-center">
-                                                    <span className="text-ludo-xs font-extrabold uppercase tracking-widest text-ink-muted">
-                                                        {ftab === 'global' ? 'No players online' : 'No friends online'}
-                                                    </span>
-                                                    <span className="text-ludo-xs font-bold text-ink-faint max-w-[240px]">
-                                                        Only live players list here — free first, in-match second. Share the seat link above instead.
-                                                    </span>
-                                                </div>
-                                            );
-                                        })()
-                                    )}
-                                    {ftab === 'global' && loadingOnline && globalOnline.length > 0 && (
-                                        <div className="py-3 flex items-center justify-center">
-                                            <ThinkingOrb state="searching" size={20} label="Loading more players" />
-                                        </div>
-                                    )}
-                                    {ftab === 'global' && onlineHasMore && !loadingOnline && (
-                                        <Button
-                                            variant="secondary"
-                                            fullWidth
-                                            onClick={() => void fetchOnlinePage(onlinePage + 1, true)}
-                                            className="mt-1 tracking-[0.18em] uppercase"
-                                        >
-                                            Show more online players
-                                        </Button>
-                                    )}
-                                </div>
-                            </div>
-                        </div>
-                    )}
+                    <InvitePopupSheet
+                        invitePopup={invitePopup}
+                        roomCodeValue={roomCodeValue}
+                        copiedKey={copiedKey}
+                        ftab={ftab}
+                        friendsList={(friendsData.gameFriends || []) as OnlinePlayer[]}
+                        isLoadingFriends={isLoadingFriends}
+                        globalOnline={globalOnline}
+                        loadingOnline={loadingOnline}
+                        onlineHasMore={onlineHasMore}
+                        onlinePage={onlinePage}
+                        inviteLinkFor={inviteLinkFor}
+                        rankOf={rankOf}
+                        inviteStateFor={inviteStateFor}
+                        onClose={() => setInvitePopup(null)}
+                        onCopyText={(text, key) => void copyText(text, key)}
+                        onPickTab={setFtab}
+                        onInvite={handleInvite}
+                        onLoadMoreOnline={(page) => void fetchOnlinePage(page, true)}
+                    />
 
                     {/* Footer: Squad Comms Sheet + Privacy Change Popup + Controls + Emotes/Chat Bar */}
                     {roomCodeValue && view === 'console' && (
                         <div className="w-full mt-1 flex flex-col gap-2 px-5 pb-3.5 pt-2.5 border-t border-line-soft relative z-20 shrink-0">
-                            <AnimatePresence>
-                                {commsOpen && view === 'console' && !hunting && (
-                                    <motion.div
-                                        key="squad-comms-sheet"
-                                        initial={{ opacity: 0, y: 16 }}
-                                        animate={{ opacity: 1, y: 0 }}
-                                        exit={{ opacity: 0, y: 12 }}
-                                        transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                                        role="dialog"
-                                        aria-label="Squad Comms"
-                                        className="squad-comms-sheet absolute bottom-0 inset-x-0 z-50 rounded-t-2xl border-t border-accent/35 bg-surface-panel/98 backdrop-blur-xl px-4 pt-3 pb-3.5 shadow-[0_-14px_34px_rgba(0,0,0,0.45)] flex flex-col gap-2"
-                                    >
-                                        <div className="chat-sheet-head">
-                                            <span className="chat-sheet-dot" />
-                                            <span className="chat-sheet-title">Squad Comms</span>
-                                            {matchType === '2v2' && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setTeamChatOnly((v) => !v)}
-                                                    className={`shrink-0 px-2 py-0.5 rounded-full border text-ludo-xs font-extrabold uppercase tracking-wider transition-colors ${
-                                                        teamChatOnly
-                                                            ? 'bg-accent/15 border-accent/45 text-accent'
-                                                            : 'bg-surface-recessed border-line-soft text-ink-muted'
-                                                    }`}
-                                                >
-                                                    {teamChatOnly ? 'Team' : 'All'}
-                                                </button>
-                                            )}
-                                            <button
-                                                type="button"
-                                                className="chat-sheet-x flex items-center justify-center shrink-0"
-                                                onClick={() => { setCommsOpen(false); setChatEmojiOpen(false); }}
-                                                aria-label="Close squad comms"
-                                            >
-                                                ×
-                                            </button>
-                                        </div>
-
-                                        <div
-                                            ref={commsFeedRef}
-                                            className="squad-comms-feed min-h-[56px] max-h-[136px] overflow-y-auto no-scrollbar flex flex-col gap-1.5 pr-1"
-                                        >
-                                            {lobbyChats.length === 0 ? (
-                                                <div className="py-3 flex items-center justify-center text-center text-ludo-xs text-ink-faint font-mono uppercase tracking-wider">
-                                                    Squad comms ready · say hi to your squad
-                                                </div>
-                                            ) : (
-                                                lobbyChats.map((msg, idx) => (
-                                                    <div key={`${msg.color}-${msg.t}-${idx}`} className="flex items-start gap-1.5 text-ludo-xs leading-snug min-w-0">
-                                                        <span
-                                                            className="w-1.5 h-1.5 rounded-full mt-1.5 shrink-0"
-                                                            style={{ background: COLOR_DOT[msg.color] || '#94a3b8' }}
-                                                        />
-                                                        <span className="font-extrabold text-ink-strong uppercase tracking-wide shrink-0">
-                                                            {resolveSenderName(msg.color, msg.actor, msg.senderName)}:
-                                                        </span>
-                                                        {msg.audience === 'team' && (
-                                                            <span className="px-1 py-px rounded bg-accent/15 text-accent font-extrabold uppercase shrink-0">
-                                                                Team
-                                                            </span>
-                                                        )}
-                                                        <span className="text-ink-muted min-w-0 break-words">
-                                                            <ChatContent value={msg.text} />
-                                                        </span>
-                                                    </div>
-                                                ))
-                                            )}
-                                        </div>
-
-                                        <div className="flex items-center gap-1.5 pt-1.5 border-t border-line-soft/60 relative">
-                                            <RichChatField
-                                                value={chatDraft}
-                                                emotes={chatDraftEmotes}
-                                                onChange={(next) => {
-                                                    setChatDraft(next);
-                                                    setChatDraftEmotes((items) => retainChatDraftEmotes(next, items));
-                                                }}
-                                                onKeyDown={(e) => {
-                                                    if (e.key === 'Enter') {
-                                                        e.preventDefault();
-                                                        sendSquadChat();
-                                                    } else if (e.key === 'Escape') {
-                                                        setCommsOpen(false);
-                                                        setChatEmojiOpen(false);
-                                                    }
-                                                }}
-                                                placeholder={teamChatOnly && matchType === '2v2' ? 'Message partner…' : 'Say hi to squad…'}
-                                                maxLength={80}
-                                                autoFocus
-                                                ariaLabel="Squad lobby chat"
-                                            />
-                                            <EmojiPickerPopover
-                                                open={chatEmojiOpen}
-                                                onToggle={() => setChatEmojiOpen((v) => !v)}
-                                                onSelect={(emote) => {
-                                                    setChatDraft((draft) => {
-                                                        const next = insertDraftEmote(emote, draft, chatDraftEmotes, 80, 120, 1);
-                                                        setChatDraftEmotes(next.emotes);
-                                                        return next.value;
-                                                    });
-                                                    setChatEmojiOpen(false);
-                                                }}
-                                                label="Add emoji"
-                                            />
-                                            <button
-                                                type="button"
-                                                className="chat-composer-send shrink-0"
-                                                onClick={sendSquadChat}
-                                                disabled={!chatDraft.trim()}
-                                                aria-label="Send chat message"
-                                            >
-                                                <LuSend className="w-3.5 h-3.5" />
-                                            </button>
-                                        </div>
-                                    </motion.div>
-                                )}
-                            </AnimatePresence>
+                            <SquadCommsSheet
+                                open={Boolean(commsOpen && view === 'console' && !hunting)}
+                                matchType={matchType}
+                                teamChatOnly={teamChatOnly}
+                                lobbyChats={lobbyChats}
+                                chatDraft={chatDraft}
+                                chatDraftEmotes={chatDraftEmotes}
+                                chatEmojiOpen={chatEmojiOpen}
+                                commsFeedRef={commsFeedRef}
+                                resolveSenderName={resolveSenderName}
+                                onToggleTeamChat={() => setTeamChatOnly((v) => !v)}
+                                onClose={() => { setCommsOpen(false); setChatEmojiOpen(false); }}
+                                onChatDraftChange={setChatDraft}
+                                onChatDraftEmotesChange={setChatDraftEmotes}
+                                onToggleEmoji={() => setChatEmojiOpen((v) => !v)}
+                                onCloseEmoji={() => setChatEmojiOpen(false)}
+                                onSendChat={sendSquadChat}
+                            />
 
                             <AnimatePresence>
                                 {privacyNotice && (

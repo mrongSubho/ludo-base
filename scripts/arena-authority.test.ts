@@ -24,7 +24,7 @@ const code = (p: string) =>
         .join('\n');
 
 const route = code('app/api/live-arena/power4p/route.ts');
-const page = code('app/page.tsx');
+const page = code('hooks/useSpectatorController.ts');
 
 // ── requestedMatchId must be gone ───────────────────────────────────────────
 

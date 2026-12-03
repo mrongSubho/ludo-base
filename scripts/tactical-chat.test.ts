@@ -40,7 +40,7 @@ describe('Unified Tactical Chat & Clan > Hall Emote Composer', () => {
         assert.match(composerSrc, /rounded-full shrink-0 whitespace-nowrap font-mono/);
         assert.match(composerSrc, /bg-accent-soft border-accent\/35 text-ink-strong rounded-tr-sm/);
 
-        const clan = read('app/components/ClanPanel.tsx');
+        const clan = read('app/components/clan/ClanHallTab.tsx');
         assert.match(clan, /<TacticalMessageBubble/);
         assert.match(clan, /<TacticalChatComposer/);
         assert.match(clan, /maxEncodedLength=\{280\}/);
