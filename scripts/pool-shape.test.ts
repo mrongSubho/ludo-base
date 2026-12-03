@@ -79,11 +79,11 @@ test('the lobby ticket signs the shape, so it cannot be swapped after issuance',
     // The struct hash must actually encode it, not just the type string.
     const hashBody = ts.slice(ts.indexOf('lobbyTicketStructHash'), ts.indexOf('export function payoutPlanHash'));
     assert.match(hashBody, /t\.shape/, 'struct hash must include t.shape');
-    assert.match(hashBody, /uint8, uint8, uint8, uint64/, 'abi.encode must carry the extra uint8');
+    assert.match(hashBody, /uint8, uint8, uint8, uint8, uint128, uint128, uint128, uint64, uint64/, 'abi.encode must carry the signed ticket fields');
 
     // The contract must rebuild the same struct from PoolConfig when verifying.
-    const bind = sol.slice(sol.indexOf('function bindPoolSeats'), sol.indexOf('function joinPool'));
-    assert.match(bind, /shape: a\.shape/, 'bindPoolSeats must feed PoolConfig.shape into the ticket');
+    const bind = sol.slice(sol.indexOf('function _bindPoolSeats'), sol.indexOf('function joinPool'));
+    assert.match(bind, /shape: a\.shape/, '_bindPoolSeats must feed PoolConfig.shape into the ticket');
 });
 
 // ── static guards against the exact regressions ─────────────────────────────

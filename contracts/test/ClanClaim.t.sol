@@ -153,7 +153,13 @@ contract ClanClaimTest is Test {
     // ── 3. Batch Claims ────────────────────────────────────────────────────────
 
     function test_ClaimBatchMultipleVouchers() public {
-        chips.mint(address(clanClaim), 50_000e18);
+        // Fund and settle a war so totalSettledWarClaimPool backs the war claim vouchers (H4)
+        vm.prank(alice);
+        clanClaim.depositWarStake(war1, clanA, 5_000e18);
+        vm.prank(bob);
+        clanClaim.depositWarStake(war1, clanB, 5_000e18);
+        vm.prank(oracle);
+        clanClaim.settleWar(war1, clanA, 0, 0);
 
         ClanClaim.ClaimVoucher[] memory vouchers = new ClanClaim.ClaimVoucher[](2);
         bytes[] memory sigs = new bytes[](2);

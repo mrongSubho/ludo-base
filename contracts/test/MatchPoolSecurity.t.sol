@@ -72,11 +72,13 @@ contract MatchPoolSecurityTest is Test {
             entryFee: FEE,
             protocolBps: 500,
             burnBps: 200,
+            lobbyTtl: 30 minutes,
             windowClosedAt: 0,
             parentPoolId: bytes32(0),
             ticketIssuedAt: uint64(block.timestamp)
         });
         MatchPool.LobbyTicket memory t = MatchPool.LobbyTicket({
+            poolId: c.poolId,
             roomCode: c.roomCode,
             matchId: c.matchId,
             host: c.host,
@@ -84,6 +86,11 @@ contract MatchPoolSecurityTest is Test {
             gameMode: c.gameMode,
             shape: c.shape,
             maxSeats: c.maxSeats,
+            poolKind: c.poolKind,
+            entryFee: c.entryFee,
+            protocolBps: c.protocolBps,
+            burnBps: c.burnBps,
+            lobbyTtl: c.lobbyTtl,
             issuedAt: c.ticketIssuedAt
         });
         pool.createPool(c, seats, colors, _sign(edgePk, pool.lobbyTicketHash(t)));
@@ -407,6 +414,15 @@ contract MatchPoolSecurityTest is Test {
         uint256 burnAfter;
         (burnAfter,) = pool.burnRatioInputs();
         assertEq(burnAfter - burnBefore, FEE / 2);
+
+        // C3: replaying the exact same dual-abandon digest must revert
+        vm.expectRevert(MatchPool.AbandonAlreadyUsed.selector);
+        pool.submitAbandonDual(poolId, p1, 0, 1, 3, deadline, _sign(edgePk, d), _sign(hostPk, d));
+
+        // C3: a fresh dual-abandon digest against the same already-abandoned seat must revert
+        bytes32 d2 = _abandonDigest(p1, 2, 3, deadline, 0);
+        vm.expectRevert(MatchPool.AlreadyAbandoned.selector);
+        pool.submitAbandonDual(poolId, p1, 0, 2, 3, deadline, _sign(edgePk, d2), _sign(hostPk, d2));
     }
 
     function test_cancel_open_then_refund_join() public {
@@ -429,11 +445,13 @@ contract MatchPoolSecurityTest is Test {
             entryFee: FEE,
             protocolBps: 500,
             burnBps: 200,
+            lobbyTtl: 30 minutes,
             windowClosedAt: 0,
             parentPoolId: bytes32(0),
             ticketIssuedAt: uint64(block.timestamp)
         });
         MatchPool.LobbyTicket memory t = MatchPool.LobbyTicket({
+            poolId: c.poolId,
             roomCode: roomCode,
             matchId: matchId,
             host: host,
@@ -441,6 +459,11 @@ contract MatchPoolSecurityTest is Test {
             gameMode: 0,
             shape: 0,
             maxSeats: 2,
+            poolKind: c.poolKind,
+            entryFee: c.entryFee,
+            protocolBps: c.protocolBps,
+            burnBps: c.burnBps,
+            lobbyTtl: c.lobbyTtl,
             issuedAt: c.ticketIssuedAt
         });
         pool.createPool(c, seats, colors, _sign(edgePk, pool.lobbyTicketHash(t)));
@@ -459,7 +482,7 @@ contract MatchPoolSecurityTest is Test {
 
     function test_timeout_refund_requires_edge_unresolvable() public {
         _createAndLock();
-        uint64 settleBy = _settleBy(poolId);
+        (, uint128 hostBond, uint64 settleBy) = _summary(poolId);
         vm.warp(uint256(settleBy) + 3 minutes + 1);
 
         bytes32 msgHash =
@@ -473,8 +496,11 @@ contract MatchPoolSecurityTest is Test {
         pool.timeoutRefund(poolId, true, _sign(p1Pk, msgHash));
 
         pool.timeoutRefund(poolId, true, _sign(edgePk, msgHash));
+        // H3 Option A: non-host seated player receives FEE + slashed hostBond
+        uint256 p1Before = chips.balanceOf(p1);
         vm.prank(p1);
         pool.refundJoin(poolId);
+        assertEq(chips.balanceOf(p1) - p1Before, FEE + uint256(hostBond));
     }
 
     function _sep() internal view returns (bytes32) {

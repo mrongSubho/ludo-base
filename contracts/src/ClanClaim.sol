@@ -5,15 +5,15 @@ import {IChips} from "./interfaces/IChips.sol";
 import {ECDSA} from "./lib/ECDSA.sol";
 import {EIP712} from "./lib/EIP712.sol";
 import {ReentrancyGuard} from "./lib/ReentrancyGuard.sol";
+import {Ownable2StepPausable} from "./lib/Ownable2StepPausable.sol";
 
 /// @title ClanClaim
 /// @notice Non-custodial war escrow, Clan Treasury sub-ledger, and pull-based reward claims for Ludo Base Clans.
-/// @dev Implements EIP-712 voucher validation for instant user pull-claims and batch execution.
-///      Users pay gas on Base Sepolia (`84532`) for their own claims (D16).
-contract ClanClaim is ReentrancyGuard {
+/// @dev Hardened (H4): 2-step ownership, emergency pause, and isolated reserve ledgers so war escrow,
+///      clan treasuries, settled war payouts, and vault reserves can never cross-drain each other.
+contract ClanClaim is Ownable2StepPausable, ReentrancyGuard {
     using ECDSA for bytes32;
 
-    error OnlyOwner();
     error OnlyOracle();
     error BadParam();
     error Expired();
@@ -23,6 +23,8 @@ contract ClanClaim is ReentrancyGuard {
     error Unauthorized();
     error InsufficientTreasury();
     error InsufficientEscrow();
+    error InsufficientReserve();
+    error InsufficientClaimPool();
     error ArrayLengthMismatch();
 
     bytes32 public constant CLAIM_TYPEHASH = keccak256(
@@ -49,7 +51,6 @@ contract ClanClaim is ReentrancyGuard {
     }
 
     IChips public immutable chips;
-    address public owner;
     address public settlementOracle;
     address public protocolTreasury;
 
@@ -60,10 +61,15 @@ contract ClanClaim is ReentrancyGuard {
     mapping(bytes32 => uint256) public warEscrowBalance;
     mapping(bytes32 => bool) public warSettled;
 
+    // Isolated global solvency buckets
+    uint256 public totalActiveWarEscrow;
+    uint256 public totalClanTreasury;
+    uint256 public totalSettledWarClaimPool;
+    uint256 public vaultReserveBalance;
+
     // Replay protection for pull claims: claimId => executed
     mapping(bytes32 => bool) public claimExecuted;
 
-    event OwnerUpdated(address indexed newOwner);
     event OracleUpdated(address indexed newOracle);
     event ProtocolTreasuryUpdated(address indexed newTreasury);
     event WarStakeDeposited(bytes32 indexed warId, bytes32 indexed clanId, address indexed contributor, uint256 amount);
@@ -75,11 +81,6 @@ contract ClanClaim is ReentrancyGuard {
     event VaultReserveFunded(address indexed funder, uint256 amount);
     event RewardClaimed(bytes32 indexed claimId, bytes32 indexed clanId, address indexed recipient, uint256 amount, uint8 claimType);
 
-    modifier onlyOwner() {
-        if (msg.sender != owner) revert OnlyOwner();
-        _;
-    }
-
     modifier onlyOracle() {
         if (msg.sender != settlementOracle) revert OnlyOracle();
         _;
@@ -90,27 +91,19 @@ contract ClanClaim is ReentrancyGuard {
         address owner_,
         address settlementOracle_,
         address protocolTreasury_
-    ) {
+    ) Ownable2StepPausable(owner_) {
         if (
             address(chips_) == address(0) ||
-            owner_ == address(0) ||
             settlementOracle_ == address(0) ||
             protocolTreasury_ == address(0)
         ) revert BadParam();
 
         chips = chips_;
-        owner = owner_;
         settlementOracle = settlementOracle_;
         protocolTreasury = protocolTreasury_;
     }
 
     // ── Admin Functions ────────────────────────────────────────────────────────
-
-    function setOwner(address newOwner) external onlyOwner {
-        if (newOwner == address(0)) revert BadParam();
-        owner = newOwner;
-        emit OwnerUpdated(newOwner);
-    }
 
     function setSettlementOracle(address newOracle) external onlyOwner {
         if (newOracle == address(0)) revert BadParam();
@@ -127,9 +120,10 @@ contract ClanClaim is ReentrancyGuard {
     // ── Non-Custodial War Escrow ───────────────────────────────────────────────
 
     /// @notice Lock an individual player or officer's war fee stake into the contract.
-    function depositWarStake(bytes32 warId, bytes32 clanId, uint256 amount) external nonReentrant {
+    function depositWarStake(bytes32 warId, bytes32 clanId, uint256 amount) external whenNotPaused nonReentrant {
         if (amount == 0 || warSettled[warId]) revert BadParam();
         warEscrowBalance[warId] += amount;
+        totalActiveWarEscrow += amount;
 
         bool success = chips.transferFrom(msg.sender, address(this), amount);
         if (!success) revert BadParam();
@@ -138,28 +132,33 @@ contract ClanClaim is ReentrancyGuard {
     }
 
     /// @notice Lock a portion of a war stake directly from the Clan's on-chain treasury balance.
-    function depositWarStakeFromTreasury(bytes32 warId, bytes32 clanId, uint256 amount) external onlyOracle {
+    function depositWarStakeFromTreasury(bytes32 warId, bytes32 clanId, uint256 amount) external onlyOracle whenNotPaused {
         if (amount == 0 || warSettled[warId]) revert BadParam();
         if (clanTreasuryBalance[clanId] < amount) revert InsufficientTreasury();
 
         clanTreasuryBalance[clanId] -= amount;
+        totalClanTreasury -= amount;
         warEscrowBalance[warId] += amount;
+        totalActiveWarEscrow += amount;
 
         emit WarStakeDepositedFromTreasury(warId, clanId, amount);
     }
 
-    /// @notice Settle a war on-chain: transfers the 5% protocol rake to the treasury and credits the winning clan treasury.
+    /// @notice Settle a war on-chain: transfers the protocol rake, credits winning clan treasury,
+    ///         and moves the remainder into the isolated settled-war claim pool.
     function settleWar(
         bytes32 warId,
         bytes32 winningClanId,
         uint256 protocolRake,
         uint256 winningClanTreasuryCut
-    ) external onlyOracle nonReentrant {
+    ) external onlyOracle whenNotPaused nonReentrant {
         if (warSettled[warId]) revert AlreadySettled();
         uint256 totalEscrow = warEscrowBalance[warId];
         if (totalEscrow < protocolRake + winningClanTreasuryCut) revert InsufficientEscrow();
 
         warSettled[warId] = true;
+        warEscrowBalance[warId] = 0;
+        totalActiveWarEscrow -= totalEscrow;
 
         if (protocolRake > 0) {
             bool rakeSuccess = chips.transfer(protocolTreasury, protocolRake);
@@ -168,8 +167,12 @@ contract ClanClaim is ReentrancyGuard {
 
         if (winningClanTreasuryCut > 0) {
             clanTreasuryBalance[winningClanId] += winningClanTreasuryCut;
+            totalClanTreasury += winningClanTreasuryCut;
             emit ClanTreasuryCredited(winningClanId, winningClanTreasuryCut, keccak256("war_profit_cut"));
         }
+
+        uint256 claimablePot = totalEscrow - protocolRake - winningClanTreasuryCut;
+        totalSettledWarClaimPool += claimablePot;
 
         uint256 netPot = totalEscrow - protocolRake;
         emit WarSettled(warId, winningClanId, netPot, protocolRake);
@@ -178,9 +181,10 @@ contract ClanClaim is ReentrancyGuard {
     // ── Clan Treasury Operations ───────────────────────────────────────────────
 
     /// @notice Anyone (e.g. clan members) can voluntarily fund their clan's treasury.
-    function fundTreasury(bytes32 clanId, uint256 amount) external nonReentrant {
+    function fundTreasury(bytes32 clanId, uint256 amount) external whenNotPaused nonReentrant {
         if (amount == 0) revert BadParam();
         clanTreasuryBalance[clanId] += amount;
+        totalClanTreasury += amount;
 
         bool success = chips.transferFrom(msg.sender, address(this), amount);
         if (!success) revert BadParam();
@@ -188,19 +192,23 @@ contract ClanClaim is ReentrancyGuard {
         emit ClanTreasuryFunded(clanId, msg.sender, amount);
     }
 
-    /// @notice Oracle credits treasury (e.g., from external fee distribution or season rewards).
-    function creditTreasury(bytes32 clanId, uint256 amount, bytes32 reason) external onlyOracle {
+    /// @notice Oracle credits treasury strictly backed by `vaultReserveBalance` (never unbacked).
+    function creditTreasury(bytes32 clanId, uint256 amount, bytes32 reason) external onlyOracle whenNotPaused {
         if (amount == 0) revert BadParam();
+        if (vaultReserveBalance < amount) revert InsufficientReserve();
+        vaultReserveBalance -= amount;
         clanTreasuryBalance[clanId] += amount;
+        totalClanTreasury += amount;
         emit ClanTreasuryCredited(clanId, amount, reason);
     }
 
     /// @notice Oracle debits treasury for member grants, rename fees, or tag upgrades.
-    function debitTreasury(bytes32 clanId, uint256 amount, address recipient, bytes32 reason) external onlyOracle nonReentrant {
+    function debitTreasury(bytes32 clanId, uint256 amount, address recipient, bytes32 reason) external onlyOracle whenNotPaused nonReentrant {
         if (amount == 0 || recipient == address(0)) revert BadParam();
         if (clanTreasuryBalance[clanId] < amount) revert InsufficientTreasury();
 
         clanTreasuryBalance[clanId] -= amount;
+        totalClanTreasury -= amount;
 
         bool success = chips.transfer(recipient, amount);
         if (!success) revert BadParam();
@@ -209,8 +217,9 @@ contract ClanClaim is ReentrancyGuard {
     }
 
     /// @notice Fund vault reward reserve from Playing Rewards / Protocol emissions.
-    function fundVaultReserve(uint256 amount) external nonReentrant {
+    function fundVaultReserve(uint256 amount) external whenNotPaused nonReentrant {
         if (amount == 0) revert BadParam();
+        vaultReserveBalance += amount;
 
         bool success = chips.transferFrom(msg.sender, address(this), amount);
         if (!success) revert BadParam();
@@ -221,12 +230,12 @@ contract ClanClaim is ReentrancyGuard {
     // ── Pull-Based Claims (100% User Gas — D16) ────────────────────────────────
 
     /// @notice Claim an individual reward, principal return, or refund voucher.
-    function claimReward(ClaimVoucher calldata voucher, bytes calldata signature) external nonReentrant {
+    function claimReward(ClaimVoucher calldata voucher, bytes calldata signature) external whenNotPaused nonReentrant {
         _executeClaim(voucher, signature);
     }
 
     /// @notice Batch claim multiple rewards/refunds in a single gas-efficient transaction.
-    function claimBatch(ClaimVoucher[] calldata vouchers, bytes[] calldata signatures) external nonReentrant {
+    function claimBatch(ClaimVoucher[] calldata vouchers, bytes[] calldata signatures) external whenNotPaused nonReentrant {
         if (vouchers.length != signatures.length) revert ArrayLengthMismatch();
         for (uint256 i = 0; i < vouchers.length; i++) {
             _executeClaim(vouchers[i], signatures[i]);
@@ -238,6 +247,7 @@ contract ClanClaim is ReentrancyGuard {
         if (claimExecuted[voucher.claimId]) revert AlreadyClaimed();
         if (msg.sender != voucher.recipient) revert Unauthorized();
         if (voucher.amount == 0) revert BadParam();
+        if (voucher.claimType > uint8(ClaimType.TreasuryGrant)) revert BadParam();
 
         bytes32 structHash = keccak256(
             abi.encode(
@@ -257,6 +267,19 @@ contract ClanClaim is ReentrancyGuard {
         address recoveredSigner = digest.recover(signature);
 
         if (recoveredSigner != settlementOracle) revert Unauthorized();
+
+        // Enforce strict per-bucket reserve isolation before transfer
+        if (voucher.claimType == uint8(ClaimType.WeeklyVault)) {
+            if (vaultReserveBalance < voucher.amount) revert InsufficientReserve();
+            vaultReserveBalance -= voucher.amount;
+        } else if (voucher.claimType == uint8(ClaimType.TreasuryGrant)) {
+            if (clanTreasuryBalance[voucher.clanId] < voucher.amount) revert InsufficientTreasury();
+            clanTreasuryBalance[voucher.clanId] -= voucher.amount;
+            totalClanTreasury -= voucher.amount;
+        } else {
+            if (totalSettledWarClaimPool < voucher.amount) revert InsufficientClaimPool();
+            totalSettledWarClaimPool -= voucher.amount;
+        }
 
         claimExecuted[voucher.claimId] = true;
 

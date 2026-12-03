@@ -93,11 +93,13 @@ contract MatchPoolSettlementIntegrityTest is Test {
             entryFee: FEE,
             protocolBps: 500,
             burnBps: 200,
+            lobbyTtl: 30 minutes,
             windowClosedAt: 0,
             parentPoolId: bytes32(0),
             ticketIssuedAt: uint64(block.timestamp)
         });
         MatchPool.LobbyTicket memory t = MatchPool.LobbyTicket({
+            poolId: c.poolId,
             roomCode: c.roomCode,
             matchId: c.matchId,
             host: c.host,
@@ -105,6 +107,11 @@ contract MatchPoolSettlementIntegrityTest is Test {
             gameMode: c.gameMode,
             shape: c.shape,
             maxSeats: c.maxSeats,
+            poolKind: c.poolKind,
+            entryFee: c.entryFee,
+            protocolBps: c.protocolBps,
+            burnBps: c.burnBps,
+            lobbyTtl: c.lobbyTtl,
             issuedAt: c.ticketIssuedAt
         });
         pool.createPool(c, seats, colors, _sign(edgePk, pool.lobbyTicketHash(t)));

@@ -68,6 +68,7 @@ contract MatchPoolTest is Test {
             entryFee: fee,
             protocolBps: 500,
             burnBps: 200,
+            lobbyTtl: 30 minutes,
             windowClosedAt: 0,
             parentPoolId: bytes32(0),
             ticketIssuedAt: uint64(block.timestamp)
@@ -76,6 +77,7 @@ contract MatchPoolTest is Test {
 
     function _ticketSig(MatchPool.PoolConfig memory c) internal view returns (bytes memory) {
         MatchPool.LobbyTicket memory t = MatchPool.LobbyTicket({
+            poolId: c.poolId,
             roomCode: c.roomCode,
             matchId: c.matchId,
             host: c.host,
@@ -83,6 +85,11 @@ contract MatchPoolTest is Test {
             gameMode: c.gameMode,
             shape: c.shape,
             maxSeats: c.maxSeats,
+            poolKind: c.poolKind,
+            entryFee: c.entryFee,
+            protocolBps: c.protocolBps,
+            burnBps: c.burnBps,
+            lobbyTtl: c.lobbyTtl,
             issuedAt: c.ticketIssuedAt
         });
         return _sign(edgePk, pool.lobbyTicketHash(t));
@@ -103,8 +110,10 @@ contract MatchPoolTest is Test {
 
     function test_create_reverts_bad_fee_tier() public {
         MatchPool.PoolConfig memory c = _cfg(55e18);
+        (address[] memory seats, uint8[] memory colors) = _seatsMem();
+        bytes memory sig = _ticketSig(c);
         vm.expectRevert(MatchPool.BadFeeTier.selector);
-        pool.openPoolShell(c);
+        pool.createPool(c, seats, colors, sig);
     }
 
     function test_join_squat_reverts() public {

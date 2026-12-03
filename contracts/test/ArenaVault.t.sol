@@ -79,8 +79,16 @@ contract ArenaVaultTest is Test {
         assertEq(chips.balanceOf(alice), beforeBal + 19_000e18);
         assertTrue(vault.claimExecuted(prize.claimId));
 
-        // Oracle sweeps 1,000 CHIPS protocol rake
+        // Oracle accrues 1,000 CHIPS protocol rake, owner withdraws to treasury (H4)
         vm.prank(oracle);
+        vault.accrueRake(keccak256("match-prize-1"), 1_000e18);
+
+        // Non-owner cannot withdraw rake
+        vm.prank(oracle);
+        vm.expectRevert();
+        vault.withdrawRake(1_000e18);
+
+        vm.prank(owner);
         vault.withdrawRake(1_000e18);
         assertEq(chips.balanceOf(treasury), 1_000e18);
     }

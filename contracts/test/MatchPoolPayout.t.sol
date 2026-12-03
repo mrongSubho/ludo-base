@@ -90,11 +90,13 @@ contract MatchPoolPayoutTest is Test {
             entryFee: FEE,
             protocolBps: 500,
             burnBps: 200,
+            lobbyTtl: 30 minutes,
             windowClosedAt: 0,
             parentPoolId: bytes32(0),
             ticketIssuedAt: uint64(block.timestamp)
         });
         MatchPool.LobbyTicket memory t = MatchPool.LobbyTicket({
+            poolId: cfg.poolId,
             roomCode: cfg.roomCode,
             matchId: cfg.matchId,
             host: host,
@@ -102,6 +104,11 @@ contract MatchPoolPayoutTest is Test {
             gameMode: 0,
             shape: uint8(shape),
             maxSeats: 4,
+            poolKind: cfg.poolKind,
+            entryFee: cfg.entryFee,
+            protocolBps: cfg.protocolBps,
+            burnBps: cfg.burnBps,
+            lobbyTtl: cfg.lobbyTtl,
             issuedAt: cfg.ticketIssuedAt
         });
         pool.createPool(cfg, seats, cols, _sign(edgePk, pool.lobbyTicketHash(t)));
@@ -260,11 +267,13 @@ contract MatchPoolPayoutTest is Test {
             entryFee: FEE,
             protocolBps: 500,
             burnBps: 200,
+            lobbyTtl: 30 minutes,
             windowClosedAt: 0,
             parentPoolId: bytes32(0),
             ticketIssuedAt: uint64(block.timestamp)
         });
         MatchPool.LobbyTicket memory t = MatchPool.LobbyTicket({
+            poolId: cfg.poolId,
             roomCode: cfg.roomCode,
             matchId: cfg.matchId,
             host: cfg.host,
@@ -272,6 +281,11 @@ contract MatchPoolPayoutTest is Test {
             gameMode: cfg.gameMode,
             shape: cfg.shape,
             maxSeats: cfg.maxSeats,
+            poolKind: cfg.poolKind,
+            entryFee: cfg.entryFee,
+            protocolBps: cfg.protocolBps,
+            burnBps: cfg.burnBps,
+            lobbyTtl: cfg.lobbyTtl,
             issuedAt: cfg.ticketIssuedAt
         });
         bytes memory sig = _sign(edgePk, pool.lobbyTicketHash(t));
@@ -322,12 +336,30 @@ contract MatchPoolPayoutTest is Test {
             entryFee: FEE,
             protocolBps: 500,
             burnBps: 200,
+            lobbyTtl: 30 minutes,
             windowClosedAt: 0,
             parentPoolId: bytes32(0),
             ticketIssuedAt: uint64(block.timestamp)
         });
+        MatchPool.LobbyTicket memory t = MatchPool.LobbyTicket({
+            poolId: cfg.poolId,
+            roomCode: cfg.roomCode,
+            matchId: cfg.matchId,
+            host: cfg.host,
+            seatsHash: cfg.seatsHash,
+            gameMode: cfg.gameMode,
+            shape: cfg.shape,
+            maxSeats: cfg.maxSeats,
+            poolKind: cfg.poolKind,
+            entryFee: cfg.entryFee,
+            protocolBps: cfg.protocolBps,
+            burnBps: cfg.burnBps,
+            lobbyTtl: cfg.lobbyTtl,
+            issuedAt: cfg.ticketIssuedAt
+        });
+        bytes memory sig = _sign(edgePk, pool.lobbyTicketHash(t));
         vm.expectRevert(MatchPool.InvalidParam.selector);
-        pool.openPoolShell(cfg);
+        pool.createPool(cfg, seats, cols, sig);
     }
 
     function test_4p_wrong_ratio_reverts() public {

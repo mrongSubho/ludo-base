@@ -27,6 +27,7 @@ assert(SETTLE_TYPEHASH.length === 66, "SETTLE_TYPEHASH is 32 bytes");
 assert(ABANDON_TYPEHASH.length === 66, "ABANDON_TYPEHASH is 32 bytes");
 
 const th = lobbyTicketStructHash({
+    poolId: `0x${"00".repeat(32)}`,
     roomCode: `0x${"11".repeat(32)}`,
     matchId: `0x${"22".repeat(32)}`,
     host: "0x0000000000000000000000000000000000000001",
@@ -34,6 +35,11 @@ const th = lobbyTicketStructHash({
     gameMode: 0,
     shape: 0,
     maxSeats: 2,
+    poolKind: 0,
+    entryFee: BigInt(100) * BigInt(10) ** BigInt(18),
+    protocolBps: BigInt(500),
+    burnBps: BigInt(200),
+    lobbyTtl: BigInt(1800),
     issuedAt: BigInt(1),
 });
 assert(th.length === 66, "lobby structHash length");

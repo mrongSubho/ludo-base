@@ -58,6 +58,7 @@ contract SmokeSepolia is Script {
         bytes32 sHash = keccak256(abi.encode(seats, colors));
 
         MatchPool.LobbyTicket memory t = MatchPool.LobbyTicket({
+            poolId: poolId,
             roomCode: keccak256("SMOKE-ROOM"),
             matchId: keccak256("SMOKE-MATCH"),
             host: host,
@@ -65,6 +66,11 @@ contract SmokeSepolia is Script {
             gameMode: 0,
             shape: 0,
             maxSeats: 2,
+            poolKind: 0,
+            entryFee: 1000e18,
+            protocolBps: 500,
+            burnBps: 200,
+            lobbyTtl: 30 minutes,
             issuedAt: uint64(block.timestamp)
         });
         bytes memory ticketSig = _sign(_smokePk(), pool.lobbyTicketHash(t));
@@ -82,6 +88,7 @@ contract SmokeSepolia is Script {
             entryFee: 1000e18,
             protocolBps: 500,
             burnBps: 200,
+            lobbyTtl: 30 minutes,
             windowClosedAt: 0,
             parentPoolId: bytes32(0),
             ticketIssuedAt: t.issuedAt

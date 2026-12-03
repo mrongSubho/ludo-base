@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {IChips} from "./interfaces/IChips.sol";
 import {ReentrancyGuard} from "./lib/ReentrancyGuard.sol";
+import {Ownable2StepPausable} from "./lib/Ownable2StepPausable.sol";
 import {ECDSA} from "./lib/ECDSA.sol";
 import {EIP712} from "./lib/EIP712.sol";
 
@@ -15,11 +16,9 @@ import {EIP712} from "./lib/EIP712.sol";
 ///   4. Reaching target marks the mission completed and claimable.
 ///   5. Player calls `claimMission(missionId)` individually to pull their reward (player pays gas).
 ///   6. Period rolls over every UTC midnight (DAY) or Sunday 00:00 UTC (WEEK). Past unclaimed rewards are forfeited.
-contract MissionSystem is ReentrancyGuard {
+contract MissionSystem is Ownable2StepPausable, ReentrancyGuard {
     IChips public immutable chips;
-    address public owner;
     address public progressOracle;
-    bool public paused;
 
     enum MissionKind { ONCE, DAY, WEEK }
 
@@ -96,16 +95,13 @@ contract MissionSystem is ReentrancyGuard {
     event PayoutPending(address indexed wallet, bytes32 indexed missionId, bytes32 period, uint256 reward);
     event PayoutClaimed(address indexed wallet, bytes32 indexed missionId, bytes32 period, uint256 reward);
     event ProgressOracleSet(address indexed oracle);
-    event PausedSet(bool paused);
     event Funded(address indexed from, uint256 amount, uint256 contractBalance);
     event Withdrawn(address indexed to, uint256 amount, uint256 contractBalance);
     event MinReserveSet(uint256 minReserve);
     event ReservesLow(uint256 balance, uint256 minReserve);
 
-    error OnlyOwner();
     error OnlyOracle();
     error BadParam();
-    error Paused();
     error NotFound();
     error NotActive();
     error AlreadyCompleted();
@@ -114,15 +110,9 @@ contract MissionSystem is ReentrancyGuard {
     error InsufficientReserves();
     error ReserveFloor();
 
-    modifier onlyOwner() {
-        if (msg.sender != owner) revert OnlyOwner();
-        _;
-    }
-
-    constructor(IChips chips_, address progressOracle_, address owner_) {
-        if (address(chips_) == address(0) || owner_ == address(0)) revert BadParam();
+    constructor(IChips chips_, address progressOracle_, address owner_) Ownable2StepPausable(owner_) {
+        if (address(chips_) == address(0)) revert BadParam();
         chips = chips_;
-        owner = owner_;
         progressOracle = progressOracle_ == address(0) ? owner_ : progressOracle_;
     }
 
@@ -132,11 +122,6 @@ contract MissionSystem is ReentrancyGuard {
         if (oracle == address(0)) revert BadParam();
         progressOracle = oracle;
         emit ProgressOracleSet(oracle);
-    }
-
-    function setPaused(bool p) external onlyOwner {
-        paused = p;
-        emit PausedSet(p);
     }
 
     function setMinReserve(uint256 r) external onlyOwner {

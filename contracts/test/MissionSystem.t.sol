@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
 import {MissionSystem} from "../src/MissionSystem.sol";
+import {Ownable2StepPausable} from "../src/lib/Ownable2StepPausable.sol";
 import {MockChips} from "./MockChips.sol";
 import {EIP712} from "../src/lib/EIP712.sol";
 
@@ -76,7 +77,7 @@ contract MissionSystemTest is Test {
 
     function test_setMission_onlyOwner_and_valid() public {
         vm.prank(mallory);
-        vm.expectRevert(MissionSystem.OnlyOwner.selector);
+        vm.expectRevert(Ownable2StepPausable.OnlyOwner.selector);
         missions.setMission(DAILY, MissionSystem.MissionKind.DAY, 10e18, 3, bytes32(0), true);
 
         vm.prank(owner);
@@ -379,7 +380,7 @@ contract MissionSystemTest is Test {
         missions.setPaused(true);
 
         vm.prank(alice);
-        vm.expectRevert(MissionSystem.Paused.selector);
+        vm.expectRevert(Ownable2StepPausable.Paused.selector);
         missions.claimMission(DAILY);
 
         vm.prank(owner);
@@ -391,10 +392,10 @@ contract MissionSystemTest is Test {
 
     function test_setPaused_and_setOracle_onlyOwner() public {
         vm.prank(mallory);
-        vm.expectRevert(MissionSystem.OnlyOwner.selector);
+        vm.expectRevert(Ownable2StepPausable.OnlyOwner.selector);
         missions.setPaused(true);
         vm.prank(mallory);
-        vm.expectRevert(MissionSystem.OnlyOwner.selector);
+        vm.expectRevert(Ownable2StepPausable.OnlyOwner.selector);
         missions.setProgressOracle(oracle);
     }
 
@@ -434,7 +435,7 @@ contract MissionSystemTest is Test {
 
     function test_withdraw_surplus_onlyOwner() public {
         vm.prank(mallory);
-        vm.expectRevert(MissionSystem.OnlyOwner.selector);
+        vm.expectRevert(Ownable2StepPausable.OnlyOwner.selector);
         missions.withdrawSurplus(1);
     }
 }

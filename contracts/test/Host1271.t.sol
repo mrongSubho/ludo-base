@@ -76,11 +76,13 @@ contract Host1271Test is Test {
             entryFee: 1000e18,
             protocolBps: 500,
             burnBps: 200,
+            lobbyTtl: 30 minutes,
             windowClosedAt: 0,
             parentPoolId: bytes32(0),
             ticketIssuedAt: uint64(block.timestamp)
         });
         MatchPool.LobbyTicket memory t = MatchPool.LobbyTicket({
+            poolId: c.poolId,
             roomCode: c.roomCode,
             matchId: c.matchId,
             host: c.host,
@@ -88,6 +90,11 @@ contract Host1271Test is Test {
             gameMode: c.gameMode,
             shape: c.shape,
             maxSeats: c.maxSeats,
+            poolKind: c.poolKind,
+            entryFee: c.entryFee,
+            protocolBps: c.protocolBps,
+            burnBps: c.burnBps,
+            lobbyTtl: c.lobbyTtl,
             issuedAt: c.ticketIssuedAt
         });
         bytes memory ticketSig = _sign(edgePk, pool.lobbyTicketHash(t));

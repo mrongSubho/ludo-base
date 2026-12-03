@@ -6,10 +6,11 @@ import {IERC1271} from "./interfaces/IERC1271.sol";
 import {ECDSA} from "./lib/ECDSA.sol";
 import {EIP712} from "./lib/EIP712.sol";
 import {ReentrancyGuard} from "./lib/ReentrancyGuard.sol";
+import {Ownable2StepPausable} from "./lib/Ownable2StepPausable.sol";
 
 /// @title MatchPool
-/// @notice Visible on-chain pots for paid Ludo Base matches (CHIPS_PLANNING v4.3).
-contract MatchPool is ReentrancyGuard {
+/// @notice Visible on-chain pots for paid Ludo Base matches (CHIPS_PLANNING v4.3 + Wave 3 Security Hardening).
+contract MatchPool is Ownable2StepPausable, ReentrancyGuard {
     enum Status {
         Open,
         Funded,
@@ -24,28 +25,11 @@ contract MatchPool is ReentrancyGuard {
         Predict
     }
 
-    /// @notice Why the Edge signer is adjudicating an abandon (SEC-03c).
-    ///
-    /// Previously the signed payload carried only `seqAtDisconnect` and
-    /// `afkStrikes`, so two different adjudications produced the same digest
-    /// shape and the contract could enforce nothing about the claimed cause. The
-    /// reason is now signed, and each value carries its own on-chain
-    /// precondition.
     enum AbandonReason {
-        /// Accused seat disconnected repeatedly: requires afkStrikes to have
-        /// reached AFK_STRIKES_REQUIRED.
         AfkDisconnect,
-        /// Pool was locked and the host never settled: no strike requirement, but
-        /// the window must already have closed.
         HostWithheld
     }
 
-    /// @notice Declared pool shape. ECO-08: settlement used to *infer* this from
-    /// seat colours plus winner count, which was wrong. In 4P the lobby assigns
-    /// seats green,red,yellow,blue, so the top-2 finishers can legitimately be
-    /// seats 1 and 4 — the exact pair `_isTeamPair` treats as teammates. That
-    /// silently paid a 4P podium 50/50 instead of 75/25. The shape is now
-    /// declared, signed in the lobby ticket, and enforced.
     enum PoolShape {
         OneVsOne,
         TwoVsTwo,
@@ -53,6 +37,7 @@ contract MatchPool is ReentrancyGuard {
     }
 
     struct LobbyTicket {
+        bytes32 poolId;
         bytes32 roomCode;
         bytes32 matchId;
         address host;
@@ -60,6 +45,11 @@ contract MatchPool is ReentrancyGuard {
         uint8 gameMode;
         uint8 shape;
         uint8 maxSeats;
+        uint8 poolKind;
+        uint128 entryFee;
+        uint128 protocolBps;
+        uint128 burnBps;
+        uint64 lobbyTtl;
         uint64 issuedAt;
     }
 
@@ -76,6 +66,7 @@ contract MatchPool is ReentrancyGuard {
         uint128 entryFee;
         uint128 protocolBps;
         uint128 burnBps;
+        uint64 lobbyTtl;
         uint64 windowClosedAt;
         bytes32 parentPoolId;
         uint64 ticketIssuedAt;
@@ -101,6 +92,7 @@ contract MatchPool is ReentrancyGuard {
         uint128 hostBond;
         bytes32 resultHash;
         uint64 createdAt;
+        uint64 expiresAt;
         uint64 lockedAt;
         uint64 settleBy;
         uint64 pauseDelta;
@@ -119,7 +111,7 @@ contract MatchPool is ReentrancyGuard {
     }
 
     bytes32 public constant LOBBY_TYPEHASH = keccak256(
-        "LobbyTicket(bytes32 roomCode,bytes32 matchId,address host,bytes32 seatsHash,uint8 gameMode,uint8 shape,uint8 maxSeats,uint64 issuedAt)"
+        "LobbyTicket(bytes32 poolId,bytes32 roomCode,bytes32 matchId,address host,bytes32 seatsHash,uint8 gameMode,uint8 shape,uint8 maxSeats,uint8 poolKind,uint128 entryFee,uint128 protocolBps,uint128 burnBps,uint64 lobbyTtl,uint64 issuedAt)"
     );
     bytes32 public constant SETTLE_TYPEHASH = keccak256(
         "ChipsMatchSettle(bytes32 poolId,bytes32 planHash,uint256 nonce,uint64 deadline,address authority)"
@@ -128,10 +120,6 @@ contract MatchPool is ReentrancyGuard {
         "ChipsMatchAbandon(bytes32 poolId,address accusedSeat,uint8 reason,uint64 seqAtDisconnect,uint8 afkStrikes,uint64 deadline)"
     );
 
-    /// @notice Strikes an accused seat must accumulate before an AFK abandon is
-    /// valid. Mirrors hooks/useAFKManager.ts (`AFK_STRIKES_REQUIRED`) and
-    /// lib/poolAuthority.ts, so the contract cannot be stricter or looser than
-    /// the netcode it adjudicates.
     uint8 public constant AFK_STRIKES_REQUIRED = 3;
 
     bytes32 public constant MEMO_FEE = keccak256("match:fee");
@@ -146,9 +134,11 @@ contract MatchPool is ReentrancyGuard {
     uint256 public constant MAX_PREDICT_CUTOFF_EXTRA = 10 minutes;
     uint256 public constant BOND_BPS_OF_PRIZE = 200;
     uint256 public constant BOND_BPS_OF_GROSS = 100;
+    uint64 public constant MIN_LOBBY_TTL = 10 minutes;
+    uint64 public constant DEFAULT_LOBBY_TTL = 30 minutes;
+    uint64 public constant MAX_LOBBY_TTL = 24 hours;
 
     IChips public immutable chips;
-    address public owner;
     address public edgeSigner;
     address public claimHub;
 
@@ -160,6 +150,8 @@ contract MatchPool is ReentrancyGuard {
     mapping(bytes32 => mapping(address => uint256)) public credit;
     mapping(bytes32 => mapping(address => bool)) public creditedJoin;
     mapping(bytes32 => mapping(address => bool)) public claimed;
+    mapping(bytes32 => bool) public usedTickets;
+    mapping(bytes32 => bool) public usedAbandonDigest;
 
     uint256 public cumulativeBurned;
     uint256 public cumulativeFees;
@@ -184,13 +176,14 @@ contract MatchPool is ReentrancyGuard {
     event ClaimHubUpdated(address claimHub);
     event EntryTierSet(uint256 entryFee, bool allowed);
 
-    error OnlyOwner();
     error OnlyHost();
     error OnlyClaimHub();
     error InvalidParam();
     error BadStatus();
     error NotSeated();
     error AlreadyJoined();
+    error AlreadyAbandoned();
+    error AbandonAlreadyUsed();
     error BadTicket();
     error BadFeeTier();
     error BadSignature();
@@ -203,18 +196,8 @@ contract MatchPool is ReentrancyGuard {
     error SeatSquat();
     error TeamPairing();
     error SumMismatch();
-
-    /// @notice A 2v2 pool settled to two winners who are not the teammate pair.
-    /// @dev ECO-08. Previously a 4P pool whose top-2 happened to occupy the
-    /// green/blue seats was silently paid as 2v2; the shape is now authoritative.
     error NotTeammates();
-
-    /// @notice An AFK abandon was signed without the accused seat having reached
-    /// AFK_STRIKES_REQUIRED strikes. SEC-03b.
     error InsufficientStrikes();
-
-    /// @notice An abandon deadline was placed after the pool's settle window had
-    /// closed, so it could never be adjudicated on time. SEC-03b.
     error DeadlineAfterWindow();
     error TransferFailed();
     error BurnFailed();
@@ -222,18 +205,12 @@ contract MatchPool is ReentrancyGuard {
     error NoBond();
     error PredictCutoff();
 
-    modifier onlyOwner() {
-        if (msg.sender != owner) revert OnlyOwner();
-        _;
-    }
-
-    constructor(IChips chips_, address edgeSigner_, address owner_) {
-        if (address(chips_) == address(0) || edgeSigner_ == address(0) || owner_ == address(0)) {
+    constructor(IChips chips_, address edgeSigner_, address owner_) Ownable2StepPausable(owner_) {
+        if (address(chips_) == address(0) || edgeSigner_ == address(0)) {
             revert InvalidParam();
         }
         chips = chips_;
         edgeSigner = edgeSigner_;
-        owner = owner_;
         entryTierAllowed[1_000e18] = true;
         entryTierAllowed[10_000e18] = true;
     }
@@ -255,9 +232,6 @@ contract MatchPool is ReentrancyGuard {
         emit EntryTierSet(entryFee, allowed);
     }
 
-    /// @notice Extend effective settleBy while TRANSFER|BURN is paused (section 4.3).
-    /// @dev Phase 1: owner/Security multisig reports duration after unpause. Locked
-    ///      pools only. Never shortens the deadline. `deltaSec` = unpauseAt - pauseAt.
     function addPauseDelta(bytes32 poolId, uint64 deltaSec) external onlyOwner {
         Pool storage p = _pools[poolId];
         if (p.status != Status.Locked) revert BadStatus();
@@ -282,7 +256,6 @@ contract MatchPool is ReentrancyGuard {
         return (cumulativeBurned, cumulativeFees);
     }
 
-    /// @notice Compact pool summary (avoids auto-getter stack blowup on the full struct).
     function getPoolSummary(bytes32 poolId)
         external
         view
@@ -318,17 +291,18 @@ contract MatchPool is ReentrancyGuard {
         );
     }
 
+    /// @notice Atomically open and bind a pool using an Edge-signed LobbyTicket (H2).
     function createPool(
         PoolConfig calldata a,
         address[] calldata seatWallets,
         uint8[] calldata seatColors,
         bytes calldata edgeTicketSig
-    ) external {
-        openPoolShell(a);
-        bindPoolSeats(a, seatWallets, seatColors, edgeTicketSig);
+    ) external whenNotPaused {
+        _openPoolShell(a);
+        _bindPoolSeats(a, seatWallets, seatColors, edgeTicketSig);
     }
 
-    function openPoolShell(PoolConfig calldata a) public {
+    function _openPoolShell(PoolConfig calldata a) internal {
         bytes32 poolId = a.poolId;
         if (_pools[poolId].createdAt != 0) revert BadStatus();
         if (a.maxSeats != 2 && a.maxSeats != 4) revert InvalidParam();
@@ -342,6 +316,9 @@ contract MatchPool is ReentrancyGuard {
         if (a.protocolBps > MAX_PROTOCOL_BPS || a.burnBps > MAX_BURN_BPS) revert InvalidParam();
         if (a.host == address(0)) revert BadTicket();
 
+        uint64 ttl = a.lobbyTtl == 0 ? DEFAULT_LOBBY_TTL : a.lobbyTtl;
+        if (ttl < MIN_LOBBY_TTL || ttl > MAX_LOBBY_TTL) revert InvalidParam();
+
         Pool storage p = _pools[poolId];
         p.poolId = poolId;
         p.gameMode = a.gameMode;
@@ -354,18 +331,19 @@ contract MatchPool is ReentrancyGuard {
         p.protocolBps = a.protocolBps;
         p.burnBps = a.burnBps;
         p.createdAt = uint64(block.timestamp);
+        p.expiresAt = uint64(block.timestamp) + ttl;
         p.refundGrace = uint64(DEFAULT_REFUND_GRACE);
         p.windowClosedAt = a.windowClosedAt;
         p.parentPoolId = a.parentPoolId;
         p.settleNonce = 1;
     }
 
-    function bindPoolSeats(
+    function _bindPoolSeats(
         PoolConfig calldata a,
         address[] calldata seatWallets,
         uint8[] calldata seatColors,
         bytes calldata edgeTicketSig
-    ) public {
+    ) internal {
         bytes32 poolId = a.poolId;
         Pool storage p = _pools[poolId];
         if (p.createdAt == 0 || p.status != Status.Open) revert BadStatus();
@@ -378,6 +356,7 @@ contract MatchPool is ReentrancyGuard {
         if (a.seatsHash != seatsHash) revert BadTicket();
 
         LobbyTicket memory t = LobbyTicket({
+            poolId: a.poolId,
             roomCode: a.roomCode,
             matchId: a.matchId,
             host: a.host,
@@ -385,10 +364,17 @@ contract MatchPool is ReentrancyGuard {
             gameMode: a.gameMode,
             shape: a.shape,
             maxSeats: a.maxSeats,
+            poolKind: a.poolKind,
+            entryFee: a.entryFee,
+            protocolBps: a.protocolBps,
+            burnBps: a.burnBps,
+            lobbyTtl: a.lobbyTtl,
             issuedAt: a.ticketIssuedAt
         });
         bytes32 th = lobbyTicketHash(t);
+        if (usedTickets[th]) revert BadTicket();
         if (_recover(th, edgeTicketSig) != edgeSigner) revert BadTicket();
+        usedTickets[th] = true;
         p.ticketHash = th;
 
         if (p.poolKind == uint8(PoolKind.Predict)) {
@@ -409,7 +395,7 @@ contract MatchPool is ReentrancyGuard {
         emit PoolCreated(poolId, p.authority, p.entryFee, p.maxSeats);
     }
 
-    function joinPool(bytes32 poolId) external nonReentrant {
+    function joinPool(bytes32 poolId) external whenNotPaused nonReentrant {
         Pool storage p = _pools[poolId];
         if (p.status != Status.Open) revert BadStatus();
         if (_seats[poolId].length == 0) revert BadStatus();
@@ -444,7 +430,7 @@ contract MatchPool is ReentrancyGuard {
         emit PoolJoined(poolId, msg.sender, uint8(idx), fee);
     }
 
-    function lockPool(bytes32 poolId, uint64 settleWindow) external {
+    function lockPool(bytes32 poolId, uint64 settleWindow) external whenNotPaused {
         Pool storage p = _pools[poolId];
         if (msg.sender != p.authority) revert OnlyHost();
         if (p.status != Status.Funded) revert BadStatus();
@@ -477,10 +463,11 @@ contract MatchPool is ReentrancyGuard {
         emit PoolCancelled(poolId, "host-pre-lock", false);
     }
 
-    function expirePool(bytes32 poolId, uint64 lobbyTtl) external {
+    /// @notice Expire an Open or Funded pool strictly after its signed `expiresAt` timestamp (H1).
+    function expirePool(bytes32 poolId) external {
         Pool storage p = _pools[poolId];
         if (p.status != Status.Open && p.status != Status.Funded) revert BadStatus();
-        if (block.timestamp < p.createdAt + lobbyTtl) revert TooEarly();
+        if (block.timestamp < p.expiresAt) revert TooEarly();
         p.status = Status.Expired;
         emit PoolExpired(poolId);
     }
@@ -569,8 +556,11 @@ contract MatchPool is ReentrancyGuard {
             if (block.timestamp < p.claimUnlockAt) revert DisputeLocked();
             amt = credit[poolId][msg.sender];
         } else if (p.status == Status.Cancelled || p.status == Status.Expired) {
-            amt =
-                creditedJoin[poolId][msg.sender] ? uint256(p.entryFee) : credit[poolId][msg.sender];
+            // H3 Option A: prefer explicit `credit` (which may include slashed host bond share)
+            // before falling back to bare `entryFee` for simple pre-lock cancels/expirations.
+            amt = credit[poolId][msg.sender] != 0
+                ? credit[poolId][msg.sender]
+                : (creditedJoin[poolId][msg.sender] ? uint256(p.entryFee) : 0);
         } else {
             revert BadStatus();
         }
@@ -595,12 +585,16 @@ contract MatchPool is ReentrancyGuard {
         bytes32 msgHash =
             keccak256(abi.encodePacked("Ludo unresolvable", poolId, block.chainid, address(this)));
         if (_recover(msgHash, attestationSig) != edgeSigner) revert BadSignature();
+
+        uint256 slashed;
         if (p.hostBond != 0 && !p.bondSlashed) {
+            slashed = p.hostBond;
+            p.hostBond = 0;
             p.bondSlashed = true;
-            emit BondSlashed(poolId, p.hostBond);
+            emit BondSlashed(poolId, slashed);
         }
         p.status = Status.Cancelled;
-        _refundAllJoins(poolId, p);
+        _refundAllJoins(poolId, p, slashed);
         emit PoolCancelled(poolId, "unresolvable", p.bondSlashed);
     }
 
@@ -619,6 +613,7 @@ contract MatchPool is ReentrancyGuard {
         bytes32 structHash = keccak256(
             abi.encode(
                 LOBBY_TYPEHASH,
+                t.poolId,
                 t.roomCode,
                 t.matchId,
                 t.host,
@@ -626,6 +621,11 @@ contract MatchPool is ReentrancyGuard {
                 t.gameMode,
                 t.shape,
                 t.maxSeats,
+                t.poolKind,
+                t.entryFee,
+                t.protocolBps,
+                t.burnBps,
+                t.lobbyTtl,
                 t.issuedAt
             )
         );
@@ -642,14 +642,6 @@ contract MatchPool is ReentrancyGuard {
         }
         if (sum != p.prizeFund) revert SumMismatch();
 
-        // 4-seat, 2 winners: 2v2 teammates (50/50) OR 4P podium (75/25).
-        //
-        // ECO-08: the branch used to be chosen by `_isTeamPair`, which infers
-        // "teammates" from seat colours. That is wrong for 4P — the lobby seats
-        // 4P as green,red,yellow,blue, so the top-2 can be seats 1 and 4, the
-        // exact pair _isTeamPair calls teammates. A 4P podium was then paid
-        // 50/50 instead of 75/25, with no revert. The shape is now declared in
-        // PoolConfig, signed in the lobby ticket, and stored on the pool.
         if (p.maxSeats == 4 && payoutPlan.length == 2) {
             address first = payoutPlan[0].addr;
             address second = payoutPlan[1].addr;
@@ -665,25 +657,24 @@ contract MatchPool is ReentrancyGuard {
             uint256 hi = aAmt >= bAmt ? aAmt : bAmt;
             uint256 lo = aAmt >= bAmt ? bAmt : aAmt;
             if (p.shape == uint8(PoolShape.TwoVsTwo)) {
-                // 2v2: the winners must actually be the declared teammate pair,
-                // and the split must be exactly 50-50 with dust to the lower seat.
                 if (!_isTeamPair(poolId, first, second)) revert NotTeammates();
                 uint256 half = uint256(p.prizeFund) / 2;
                 uint256 dust = uint256(p.prizeFund) % 2;
                 if (aAmt != half + dust || bAmt != half) revert SumMismatch();
             } else {
-                // 4P top-2: 1st 75%, 2nd 25% (remainder to 2nd keeps sum exact).
-                // Payout amounts encode rank: the larger share is 1st.
                 uint256 firstDue = (uint256(p.prizeFund) * 75) / 100;
                 uint256 secondDue = uint256(p.prizeFund) - firstDue;
                 if (hi != firstDue || lo != secondDue) revert SumMismatch();
             }
         }
 
+        uint256 slashed;
         bool slashBond = modeB && p.hostBond != 0 && !p.bondSlashed;
         if (slashBond) {
+            slashed = p.hostBond;
+            p.hostBond = 0;
             p.bondSlashed = true;
-            emit BondSlashed(poolId, p.hostBond);
+            emit BondSlashed(poolId, slashed);
         }
 
         p.resultHash = keccak256(abi.encode(payoutPlan));
@@ -693,22 +684,22 @@ contract MatchPool is ReentrancyGuard {
             p.entryFee >= 10_000e18 ? 10 minutes : p.entryFee >= 1_000e18 ? 5 minutes : 2 minutes;
         p.claimUnlockAt = p.settledAt + dw;
 
-        // ECO-01: accumulate rather than overwrite. The sum check above counts a
-        // repeated address once per entry, so a plan containing the same address
-        // twice passes `sum == prizeFund`; with `=` the second write clobbered the
-        // first and the difference was stranded in the contract with no recovery
-        // path. `+=` keeps sum(credit) == prizeFund for every accepted plan.
         for (uint256 i = 0; i < payoutPlan.length; i++) {
             credit[poolId][payoutPlan[i].addr] += payoutPlan[i].amount;
         }
-        if (slashBond && payoutPlan.length == 1) {
-            credit[poolId][payoutPlan[0].addr] += p.hostBond;
+        // H3: distribute slashed host bond proportionally across ALL winners (1v1, 2v2, 4P)
+        if (slashed != 0 && payoutPlan.length > 0) {
+            uint256 distributed;
+            for (uint256 i = 0; i < payoutPlan.length; i++) {
+                uint256 share = (slashed * payoutPlan[i].amount) / p.prizeFund;
+                credit[poolId][payoutPlan[i].addr] += share;
+                distributed += share;
+            }
+            if (slashed > distributed) {
+                credit[poolId][payoutPlan[0].addr] += (slashed - distributed);
+            }
         }
 
-        // ECO-03: IChips.burnWithMemo returns nothing, so success cannot be read
-        // off the call. Verify it by measuring totalSupply across the burn rather
-        // than assuming it worked — previously a silent failure would still
-        // increment cumulativeBurned and emit a settled pool.
         if (p.burnAmount != 0) {
             uint256 supplyBefore = chips.totalSupply();
             chips.burnWithMemo(p.burnAmount, MEMO_BURN);
@@ -716,9 +707,6 @@ contract MatchPool is ReentrancyGuard {
             if (burned != p.burnAmount) revert BurnFailed();
             cumulativeBurned += burned;
         }
-        // ECO-03: transferWithMemo returns bool; check it. An unchecked `false`
-        // previously let the pool settle as Settled while protocol fees were
-        // never collected, with cumulativeFees still reporting them as taken.
         if (p.protocolAmount != 0) {
             if (!chips.transferWithMemo(owner, p.protocolAmount, MEMO_FEE)) {
                 revert TransferFailed();
@@ -726,10 +714,11 @@ contract MatchPool is ReentrancyGuard {
             cumulativeFees += p.protocolAmount;
         }
         if (p.hostBond != 0 && !p.bondSlashed) {
-            if (!chips.transferWithMemo(p.authority, p.hostBond, MEMO_BOND)) {
+            uint256 bond = p.hostBond;
+            p.hostBond = 0;
+            if (!chips.transferWithMemo(p.authority, bond, MEMO_BOND)) {
                 revert TransferFailed();
             }
-            p.hostBond = 0;
         }
         emit PoolSettled(poolId, modeB ? 1 : 0, p.resultHash, p.prizeFund);
     }
@@ -772,15 +761,6 @@ contract MatchPool is ReentrancyGuard {
         bytes32 d = EIP712.digest(_domainSep(), structHash);
         if (_recover(d, edgeSig) != edgeSigner) revert BadSignature();
 
-        // SEC-03b. Both checks were missing, so an Edge signature over any
-        // afkStrikes/deadline pair was acceptable on-chain. `seqAtDisconnect`
-        // stays in the digest as evidence but cannot be verified here: match
-        // state lives in the app database, not the contract. That is precisely
-        // why the signed payload now names a reason the contract CAN check.
-        //
-        // Deliberately AFTER the signature check: these preconditions must be
-        // enforced on authenticated values, otherwise anyone can probe the
-        // threshold and the settle window from an unsigned call's revert reason.
         if (reason == uint8(AbandonReason.AfkDisconnect) && afkStrikes < AFK_STRIKES_REQUIRED) {
             revert InsufficientStrikes();
         }
@@ -791,40 +771,95 @@ contract MatchPool is ReentrancyGuard {
             }
         }
 
+        // C3: single-use abandon digest replay protection
+        if (usedAbandonDigest[d]) revert AbandonAlreadyUsed();
+        usedAbandonDigest[d] = true;
+
         uint256 burned;
         if (!dual) {
             p.status = Status.Cancelled;
-            _refundAllJoins(poolId, p);
+            _refundAllJoins(poolId, p, 0);
         } else {
+            // C3: accusedSeat must still hold a credited join; prevent double-slash & recalculate from gross
+            if (!creditedJoin[poolId][accusedSeat]) revert AlreadyAbandoned();
+            creditedJoin[poolId][accusedSeat] = false;
+
             uint256 stake = p.entryFee;
             burned = stake / 2;
-            p.prizeFund += uint128(stake - burned);
             if (burned != 0) {
+                uint256 supplyBefore = chips.totalSupply();
                 chips.burnWithMemo(burned, MEMO_ABANDON);
-                cumulativeBurned += burned;
+                uint256 actualBurned = supplyBefore - chips.totalSupply();
+                if (actualBurned != burned) revert BurnFailed();
+                cumulativeBurned += actualBurned;
             }
-            creditedJoin[poolId][accusedSeat] = false;
+            p.gross -= uint128(burned);
+            p.protocolAmount = uint128((uint256(p.gross) * p.protocolBps) / 10_000);
+            p.burnAmount = uint128((uint256(p.gross) * p.burnBps) / 10_000);
+            p.prizeFund = p.gross - p.protocolAmount - p.burnAmount;
         }
         emit AbandonResolved(poolId, accusedSeat, dual, burned);
     }
 
-    function _refundAllJoins(bytes32 poolId, Pool storage p) private {
+    function _refundAllJoins(bytes32 poolId, Pool storage p, uint256 slashedBond) private {
         address[] storage seats = _seats[poolId];
+        uint256 creditedCount;
+        uint256 nonHostCount;
+        address firstNonHost;
+
         for (uint256 i = 0; i < seats.length; i++) {
-            if (creditedJoin[poolId][seats[i]] && !claimed[poolId][seats[i]]) {
-                credit[poolId][seats[i]] = p.entryFee;
+            address s = seats[i];
+            if (creditedJoin[poolId][s] && !claimed[poolId][s]) {
+                credit[poolId][s] = p.entryFee;
+                creditedCount += 1;
+                if (s != p.authority) {
+                    nonHostCount += 1;
+                    if (firstNonHost == address(0)) firstNonHost = s;
+                }
             }
         }
+
+        // H3 Option A: split slashed host bond equally across non-host seated players
+        if (slashedBond != 0) {
+            if (nonHostCount > 0) {
+                uint256 share = slashedBond / nonHostCount;
+                uint256 rem = slashedBond % nonHostCount;
+                for (uint256 i = 0; i < seats.length; i++) {
+                    address s = seats[i];
+                    if (s != p.authority && creditedJoin[poolId][s] && !claimed[poolId][s]) {
+                        credit[poolId][s] += share;
+                    }
+                }
+                if (rem != 0 && firstNonHost != address(0)) {
+                    credit[poolId][firstNonHost] += rem;
+                }
+            } else {
+                if (!chips.transferWithMemo(owner, slashedBond, MEMO_BOND)) {
+                    revert TransferFailed();
+                }
+            }
+        }
+
+        // Sweep any residual forfeited surplus from a prior dual-abandon so zero CHIPS are stranded
+        uint256 refundedTotal = creditedCount * uint256(p.entryFee);
+        if (p.gross > refundedTotal) {
+            uint256 surplus = uint256(p.gross) - refundedTotal;
+            p.gross = uint128(refundedTotal);
+            if (!chips.transferWithMemo(owner, surplus, MEMO_FEE)) {
+                revert TransferFailed();
+            }
+            cumulativeFees += surplus;
+        }
+
         if (p.hostBond != 0 && !p.bondSlashed) {
-            chips.transferWithMemo(p.authority, p.hostBond, MEMO_BOND);
+            uint256 bond = p.hostBond;
             p.hostBond = 0;
+            if (!chips.transferWithMemo(p.authority, bond, MEMO_BOND)) {
+                revert TransferFailed();
+            }
         }
     }
 
-    /// @dev TEAM_PAIRINGS Green+Blue vs Red+Yellow. Colors: 1=G, 2=Y, 3=R, 4=B.
-    /// @dev Declared shape must agree with the seat count, otherwise a 2-seat
-    /// pool could claim TwoVsTwo (50/50 across two opponents) or a 4-seat pool
-    /// claim OneVsOne (which would skip the podium check entirely).
     function _requireShapeSeats(uint8 shape, uint8 maxSeats) private pure {
         if (shape > uint8(PoolShape.FourPlayer)) revert InvalidParam();
         if (shape == uint8(PoolShape.OneVsOne) && maxSeats != 2) revert InvalidParam();
@@ -847,8 +882,6 @@ contract MatchPool is ReentrancyGuard {
         return ECDSA.recover(digestHash, sig);
     }
 
-    /// @dev Host may be an EOA (ECDSA) or a deployed smart wallet (ERC-1271).
-    ///      Counterfactual ERC-6492 wrappers are not unwrapped on-chain — deploy first.
     function _verifyHost(bytes32 digestHash, bytes memory sig, address host)
         private
         view

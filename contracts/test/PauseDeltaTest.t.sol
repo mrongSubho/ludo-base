@@ -72,11 +72,13 @@ contract PauseDeltaTest is Test {
             entryFee: FEE,
             protocolBps: 500,
             burnBps: 200,
+            lobbyTtl: 30 minutes,
             windowClosedAt: 0,
             parentPoolId: bytes32(0),
             ticketIssuedAt: uint64(block.timestamp)
         });
         MatchPool.LobbyTicket memory t = MatchPool.LobbyTicket({
+            poolId: cfg.poolId,
             roomCode: cfg.roomCode,
             matchId: cfg.matchId,
             host: host,
@@ -84,6 +86,11 @@ contract PauseDeltaTest is Test {
             gameMode: 0,
             shape: 0,
             maxSeats: 2,
+            poolKind: cfg.poolKind,
+            entryFee: cfg.entryFee,
+            protocolBps: cfg.protocolBps,
+            burnBps: cfg.burnBps,
+            lobbyTtl: cfg.lobbyTtl,
             issuedAt: cfg.ticketIssuedAt
         });
         pool.createPool(cfg, seats, colors, _sign(edgePk, pool.lobbyTicketHash(t)));

@@ -91,6 +91,7 @@ contract ForbiddenTransitions is Test {
             entryFee: fee,
             protocolBps: 500,
             burnBps: 200,
+            lobbyTtl: LOBBY_TTL,
             windowClosedAt: 0,
             parentPoolId: bytes32(0),
             ticketIssuedAt: uint64(block.timestamp)
@@ -99,6 +100,7 @@ contract ForbiddenTransitions is Test {
 
     function _ticketSig(MatchPool.PoolConfig memory c) internal view returns (bytes memory) {
         MatchPool.LobbyTicket memory t = MatchPool.LobbyTicket({
+            poolId: c.poolId,
             roomCode: c.roomCode,
             matchId: c.matchId,
             host: c.host,
@@ -106,6 +108,11 @@ contract ForbiddenTransitions is Test {
             gameMode: c.gameMode,
             shape: c.shape,
             maxSeats: c.maxSeats,
+            poolKind: c.poolKind,
+            entryFee: c.entryFee,
+            protocolBps: c.protocolBps,
+            burnBps: c.burnBps,
+            lobbyTtl: c.lobbyTtl,
             issuedAt: c.ticketIssuedAt
         });
         return _sign(edgePk, pool.lobbyTicketHash(t));
@@ -185,7 +192,7 @@ contract ForbiddenTransitions is Test {
         } else if (status == S_EXPIRED) {
             _create(pid);
             vm.warp(block.timestamp + 2 hours);
-            pool.expirePool(pid, LOBBY_TTL);
+            pool.expirePool(pid);
         } else {
             revert("bad status id");
         }
@@ -203,7 +210,7 @@ contract ForbiddenTransitions is Test {
             vm.prank(host);
             pool.cancelOpen(pid);
         } else if (action == A_EXPIRE) {
-            pool.expirePool(pid, LOBBY_TTL);
+            pool.expirePool(pid);
         } else if (action == A_SETTLE) {
             MatchPool.Payout[] memory plan = new MatchPool.Payout[](1);
             plan[0] = MatchPool.Payout({addr: p1, amount: 1});
@@ -221,10 +228,6 @@ contract ForbiddenTransitions is Test {
         } else if (action == A_PAUSE) {
             vm.prank(owner);
             pool.addPauseDelta(pid, 60);
-        } else if (action == A_BIND) {
-            MatchPool.PoolConfig memory c = _cfg(pid, FEE);
-            (address[] memory seats, uint8[] memory colors) = _seatsMem();
-            pool.bindPoolSeats(c, seats, colors, "");
         } else {
             revert("bad action id");
         }
@@ -242,7 +245,6 @@ contract ForbiddenTransitions is Test {
         if (a == A_TIMEOUT) return s == S_LOCKED;
         if (a == A_ABANDON) return s == S_LOCKED;
         if (a == A_PAUSE) return s == S_LOCKED;
-        if (a == A_BIND) return false; // driver always binds via createPool
         return false;
     }
 
@@ -328,9 +330,9 @@ contract ForbiddenTransitions is Test {
     // ----------------------------------------------------------- the big table
 
     function test_forbidden_transition_table() public {
-        // statuses 0..6, actions 0..10
+        // statuses 0..6, actions 0..9 (A_BIND is now internal to createPool)
         for (uint8 s = 0; s <= 6; s++) {
-            for (uint8 a = 0; a <= 10; a++) {
+            for (uint8 a = 0; a <= 9; a++) {
                 if (_isLegal(s, a)) continue;
                 bytes4 expected = _expectedError(s, a);
                 bytes32 pid = keccak256(abi.encodePacked("ft", s, a));
@@ -454,21 +456,11 @@ contract ForbiddenTransitions is Test {
         pool.createPool(c, seats, colors, sig);
     }
 
-    function test_bind_twice_reverts() public {
-        bytes32 pid = keccak256("bind-twice");
-        _create(pid);
-        MatchPool.PoolConfig memory c = _cfg(pid, FEE);
-        (address[] memory seats, uint8[] memory colors) = _seatsMem();
-        bytes memory sig = _ticketSig(c);
-        vm.expectRevert(MatchPool.BadStatus.selector);
-        pool.bindPoolSeats(c, seats, colors, sig);
-    }
-
     function test_expire_too_early_reverts() public {
         bytes32 pid = keccak256("expire-early");
         _create(pid);
         vm.expectRevert(MatchPool.TooEarly.selector);
-        pool.expirePool(pid, LOBBY_TTL);
+        pool.expirePool(pid);
     }
 
     function test_timeout_refund_too_early_reverts() public {

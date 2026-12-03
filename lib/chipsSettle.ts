@@ -27,7 +27,7 @@ export const EIP712_VERSION = "1";
 
 export const LOBBY_TYPEHASH = keccak256(
     toBytes(
-        "LobbyTicket(bytes32 roomCode,bytes32 matchId,address host,bytes32 seatsHash,uint8 gameMode,uint8 shape,uint8 maxSeats,uint64 issuedAt)",
+        "LobbyTicket(bytes32 poolId,bytes32 roomCode,bytes32 matchId,address host,bytes32 seatsHash,uint8 gameMode,uint8 shape,uint8 maxSeats,uint8 poolKind,uint128 entryFee,uint128 protocolBps,uint128 burnBps,uint64 lobbyTtl,uint64 issuedAt)",
     ),
 );
 export const SETTLE_TYPEHASH = keccak256(
@@ -42,6 +42,7 @@ export const ABANDON_TYPEHASH = keccak256(
 );
 
 export interface LobbyTicketFields {
+    poolId: Hex;
     roomCode: Hex;
     matchId: Hex;
     host: Address;
@@ -51,6 +52,11 @@ export interface LobbyTicketFields {
      *  swap it after issuance to unlock the other payout branch. */
     shape: number;
     maxSeats: number;
+    poolKind: number;
+    entryFee: bigint;
+    protocolBps: bigint;
+    burnBps: bigint;
+    lobbyTtl: bigint;
     issuedAt: bigint;
 }
 
@@ -85,9 +91,12 @@ export function eip712Digest(domainSep: Hex, structHash: Hex): Hex {
 export function lobbyTicketStructHash(t: LobbyTicketFields): Hex {
     return keccak256(
         encodeAbiParameters(
-            parseAbiParameters("bytes32, bytes32, bytes32, address, bytes32, uint8, uint8, uint8, uint64"),
+            parseAbiParameters(
+                "bytes32, bytes32, bytes32, bytes32, address, bytes32, uint8, uint8, uint8, uint8, uint128, uint128, uint128, uint64, uint64",
+            ),
             [
                 LOBBY_TYPEHASH,
+                t.poolId,
                 t.roomCode,
                 t.matchId,
                 t.host,
@@ -95,6 +104,11 @@ export function lobbyTicketStructHash(t: LobbyTicketFields): Hex {
                 t.gameMode,
                 t.shape,
                 t.maxSeats,
+                t.poolKind,
+                t.entryFee,
+                t.protocolBps,
+                t.burnBps,
+                t.lobbyTtl,
                 t.issuedAt,
             ],
         ),
@@ -111,7 +125,6 @@ export function lobbyTicketDigest(
 
 /** MatchPool.settleStructHash — keccak(abi.encode(Payout[])) then flat settle struct. */
 export function payoutPlanHash(plan: PayoutEntry[]): Hex {
-    // Solidity abi.encode(Payout[] memory): 0x20 offset ++ length ++ (addr ++ amount)*
     const encoded = encodeAbiParameters(
         [
             {
@@ -173,9 +186,7 @@ export function settleDigest(
 
 /** MatchPool.AbandonReason. Must stay in sync with contracts/src/MatchPool.sol. */
 export const ABANDON_REASON = {
-    /** Accused seat disconnected repeatedly; needs AFK_STRIKES_REQUIRED strikes. */
     AfkDisconnect: 0,
-    /** Pool locked and the host never settled; no strike requirement. */
     HostWithheld: 1,
 } as const;
 
@@ -183,7 +194,6 @@ export function abandonDigest(
     params: {
         poolId: Hex;
         accusedSeat: Address;
-        /** Declared cause. Signed, so it cannot be relabelled after issuance. */
         reason: number;
         seqAtDisconnect: bigint;
         afkStrikes: number;
@@ -216,10 +226,6 @@ export function seatsHash(seatWallets: Address[], seatColors: number[]): Hex {
     );
 }
 
-/**
- * Edge / settlement co-signer. Phase 1: env private key on the Edge/API host.
- * Mainnet: replace with threshold/HSM — same interface.
- */
 export function edgeSettlePrivateKey(): Hex {
     const pk = process.env.EDGE_SETTLE_PRIVATE_KEY;
     if (!pk) throw new Error("EDGE_SETTLE_PRIVATE_KEY not configured");
@@ -230,7 +236,6 @@ export function edgeSignerAddress(): Address {
     return privateKeyToAccount(edgeSettlePrivateKey()).address;
 }
 
-/** Sign a raw EIP-712 digest with the Edge settlement key (65-byte r‖s‖v). */
 export async function edgeSign(digest: Hex): Promise<Hex> {
     const account = privateKeyToAccount(edgeSettlePrivateKey());
     return (await account.sign({ hash: digest })) as Hex;
@@ -247,10 +252,6 @@ export function toHex32(s: string): Hex {
     return keccak256(toBytes(s));
 }
 
-/**
- * Wallet `signTypedData` payload that hashes to the same digest as
- * MatchPool.settleStructHash + EIP-712 domain (flat struct, planHash).
- */
 export function buildSettleTypedData(params: {
     poolId: Hex;
     planHash: Hex;
@@ -287,7 +288,6 @@ export function buildSettleTypedData(params: {
     } as const;
 }
 
-/** Wallet signTypedData payload for lobby tickets (Edge co-signs separately). */
 export function buildLobbyTicketTypedData(t: LobbyTicketFields, matchPool: Address, chainId: SupportedChainId) {
     return {
         domain: {
@@ -298,6 +298,7 @@ export function buildLobbyTicketTypedData(t: LobbyTicketFields, matchPool: Addre
         },
         types: {
             LobbyTicket: [
+                { name: "poolId", type: "bytes32" },
                 { name: "roomCode", type: "bytes32" },
                 { name: "matchId", type: "bytes32" },
                 { name: "host", type: "address" },
@@ -305,11 +306,17 @@ export function buildLobbyTicketTypedData(t: LobbyTicketFields, matchPool: Addre
                 { name: "gameMode", type: "uint8" },
                 { name: "shape", type: "uint8" },
                 { name: "maxSeats", type: "uint8" },
+                { name: "poolKind", type: "uint8" },
+                { name: "entryFee", type: "uint128" },
+                { name: "protocolBps", type: "uint128" },
+                { name: "burnBps", type: "uint128" },
+                { name: "lobbyTtl", type: "uint64" },
                 { name: "issuedAt", type: "uint64" },
             ],
         },
         primaryType: "LobbyTicket",
         message: {
+            poolId: t.poolId,
             roomCode: t.roomCode,
             matchId: t.matchId,
             host: t.host,
@@ -317,6 +324,11 @@ export function buildLobbyTicketTypedData(t: LobbyTicketFields, matchPool: Addre
             gameMode: t.gameMode,
             shape: t.shape,
             maxSeats: t.maxSeats,
+            poolKind: t.poolKind,
+            entryFee: t.entryFee,
+            protocolBps: t.protocolBps,
+            burnBps: t.burnBps,
+            lobbyTtl: t.lobbyTtl,
             issuedAt: t.issuedAt,
         },
     } as const;
