@@ -714,11 +714,11 @@ Coins are frozen (`202609300001`) and CHIPS became the only money. Rewards had b
 | Contract | Purpose | Base Sepolia Address | Config Env Var |
 | --- | --- | --- | --- |
 | `CHIPS` (B20 ERC-20) | Core gameplay, clan, & marketplace token | `0xB200000000000000000000821408122b9Ed3d05B` | `NEXT_PUBLIC_CHIPS_ADDRESS` |
-| `ArenaVault` | Reusable Quick Match & TeamUp match vault + EIP-712 prize/withdrawal claims | `0x603754F0Dd62702a6DCd19F4049393151618a713` | `NEXT_PUBLIC_ARENA_VAULT_ADDRESS` |
-| `ClanClaim` | Non-custodial clan war escrow (`depositWarStake`) + EIP-712 war/refund pull claims | `0xF3570340E2A298Bf5424efC9C62E464528DA6df0` | `NEXT_PUBLIC_CLAN_CLAIM_ADDRESS` |
-| `MatchPool` | Ranked per-match escrow pool (with `ClaimHub` settlement) | `0x4740048bdBAF5A5bbD37c7ce6dce666910993091` | `NEXT_PUBLIC_MATCH_POOL_ADDRESS` |
-| `ClaimHub` | Batch claim router / marketplace address | `0x15dF536466Ef58f77e95D7432089DeEBDf276821` | `NEXT_PUBLIC_CLAIM_HUB_ADDRESS` |
-| `MissionSystem` | On-chain match telemetry sync & mission progress oracle | `0xdfB78b0A8c1877156f00858c764CA72Ba4a6e2C6` | `NEXT_PUBLIC_MISSION_SYSTEM_ADDRESS` |
+| `ArenaVault` | Reusable Quick Match & TeamUp match vault + EIP-712 prize/withdrawal claims | `0xadace69584e7c301d177636101277F7f0a53a9F0` | `NEXT_PUBLIC_ARENA_VAULT_ADDRESS` |
+| `ClanClaim` | Non-custodial clan war escrow (`depositWarStake`) + EIP-712 war/refund pull claims | `0x72c1EFe1d56d1dB2E4Ce7452835636c622Cc1802` | `NEXT_PUBLIC_CLAN_CLAIM_ADDRESS` |
+| `MatchPool` | Ranked per-match escrow pool (with `ClaimHub` settlement) | `0xd832D8da5F9196296E29a9EE2473E722DB81af83` | `NEXT_PUBLIC_MATCH_POOL_ADDRESS` |
+| `ClaimHub` | Batch claim router / marketplace address | `0x9C974e80D3aA806864f33FCA32d35BD29Cb18DbE` | `NEXT_PUBLIC_CLAIM_HUB_ADDRESS` |
+| `MissionSystem` | On-chain match telemetry sync & mission progress oracle | `0x0055bcf6B6102AaEE33E27537cbAC8209f7C4509` | `NEXT_PUBLIC_MISSION_SYSTEM_ADDRESS` |
 | `MissionClaim` | Mission voucher reward claims | `0x1A3371805ACff5eea1B1A5C9A231a7d9d78Cacd9` | `NEXT_PUBLIC_MISSION_CLAIM_ADDRESS` |
 | `SeasonClaim` | Season Merkle reward claims | `0x1A27120eab8638e40ed8eEf60fAe13cC18277bd3` | `NEXT_PUBLIC_SEASON_CLAIM_ADDRESS` |
 | `LegacyClaim` | Legacy coin-to-CHIPS conversion claims | `0x6f9E12D5F9d81132214cdA8369410ab7c187227F` | `NEXT_PUBLIC_LEGACY_CLAIM_ADDRESS` |

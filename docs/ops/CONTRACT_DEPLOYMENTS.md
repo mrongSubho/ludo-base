@@ -34,24 +34,23 @@ After any deploy (`--broadcast`):
   server env only; never commit it.
 - The deploy keystore is named **`mydeployer`** (NOT `deployer`). The runner and npm scripts default to it.
 
-## Current deployment — Base Sepolia (as of 2026-10-16)
+## Current deployment — Base Sepolia (as of 2026-12-03)
 
 | Contract | Address | Env var(s) | Verify |
 |---|---|---|---|
 | CHIPS (B20 token) | `0xB200000000000000000000821408122b9Ed3d05B` | `CHIPS_ADDRESS`, `NEXT_PUBLIC_CHIPS_ADDRESS` | existing |
-| ClaimHub | `0x15dF536466Ef58f77e95D7432089DeEBDf276821` | `CLAIM_HUB_ADDRESS`, `NEXT_PUBLIC_CLAIM_HUB_ADDRESS` | existing |
-| MatchPool | `0x4740048bdBAF5A5bbD37c7ce6dce666910993091` | `MATCH_POOL_ADDRESS`, `NEXT_PUBLIC_MATCH_POOL_ADDRESS` | Basescan · Sourcify |
+| ClaimHub | `0x9C974e80D3aA806864f33FCA32d35BD29Cb18DbE` | `CLAIM_HUB_ADDRESS`, `NEXT_PUBLIC_CLAIM_HUB_ADDRESS` | Basescan · Sourcify |
+| MatchPool | `0xd832D8da5F9196296E29a9EE2473E722DB81af83` | `MATCH_POOL_ADDRESS`, `NEXT_PUBLIC_MATCH_POOL_ADDRESS` | Basescan · Sourcify |
+| ArenaVault | `0xadace69584e7c301d177636101277F7f0a53a9F0` | `ARENA_VAULT_ADDRESS`, `NEXT_PUBLIC_ARENA_VAULT_ADDRESS` | Basescan · Sourcify |
+| MissionSystem | `0x0055bcf6B6102AaEE33E27537cbAC8209f7C4509` | `MISSION_SYSTEM_ADDRESS`, `NEXT_PUBLIC_MISSION_SYSTEM_ADDRESS` | Basescan · Sourcify |
 | MissionClaim | `0x1A3371805ACff5eea1B1A5C9A231a7d9d78Cacd9` | `MISSION_CLAIM_ADDRESS`, `NEXT_PUBLIC_MISSION_CLAIM_ADDRESS` | Basescan · Sourcify |
-| ClanClaim | `0xF3570340E2A298Bf5424efC9C62E464528DA6df0` | `CLAN_CLAIM_ADDRESS`, `NEXT_PUBLIC_CLAN_CLAIM_ADDRESS` | Basescan · Sourcify |
+| ClanClaim | `0x72c1EFe1d56d1dB2E4Ce7452835636c622Cc1802` | `CLAN_CLAIM_ADDRESS`, `NEXT_PUBLIC_CLAN_CLAIM_ADDRESS` | Basescan · Sourcify |
 | SeasonClaim | `0x1A27120eab8638e40ed8eEf60fAe13cC18277bd3` | `SEASON_CLAIM_ADDRESS`, `NEXT_PUBLIC_SEASON_CLAIM_ADDRESS` | Basescan · Sourcify |
 | LegacyClaim | `0x6f9E12D5F9d81132214cdA8369410ab7c187227F` | `LEGACY_CLAIM_ADDRESS`, `NEXT_PUBLIC_LEGACY_CLAIM_ADDRESS` | Basescan · Sourcify |
 
-**Wiring:** `MatchPool.setClaimHub → ClaimHub (0x15dF…821)`. The three claim contracts are
-independent (they do **not** reference the hub); each is configured via its own `Init`/`Set*` script.
+**Wiring:** `MatchPool.setClaimHub → ClaimHub (0x9C97…DbE)`. All core v2 contracts inherit `Ownable2StepPausable` (`owner` = `0xbcCa5…`) and are verified on Basescan and Sourcify.
 
-**MissionClaim state (2026-10-16):** 23 missions registered (6 daily + 6 weekly + 11 onboarding);
-per-period ceiling 100,000 CHIPS; `minReserve` 500 CHIPS; funded 500 CHIPS (reserve floor = deposit,
-so `availableReserves` = 0); `opKey` = `0xbcCa5…`; `paused` false.
+**MissionSystem state (2026-12-03):** 23 missions registered (6 daily + 6 weekly + 11 onboarding); per-period ceiling 100,000 CHIPS; `minReserve` 0; funded 9,890 CHIPS (rolled over from paused v1 `0xdfB78…2C6`, `availableReserves` = 9,890 CHIPS); `progressOracle` = `0xCE2C06…`; `paused` false.
 
 ## History
 
@@ -61,6 +60,7 @@ so `availableReserves` = 0); `opKey` = `0xbcCa5…`; `paused` false.
 | 2026-10-16 | `npm run claim:init` | 23 missions, ceiling 100k, minReserve 500, day+week windows opened |
 | 2026-10-16 | `npm run claim:fund` (500 CHIPS) | `approve` + `fund` landed on 84532 |
 | 2026-11-17 | Deploy ClanClaim (`0xF3570340E2A298Bf5424efC9C62E464528DA6df0`) | Non-custodial war escrow, Clan Treasury sub-ledger & EIP-712 pull claims on 84532 |
+| 2026-12-03 | Deploy v2 `MatchPool`, `ClaimHub`, `ArenaVault`, `ClanClaim`, `MissionSystem` | Solidity v2 security hardening (`Ownable2StepPausable`, zero-amount guards, replay/sweep hardening); paused & drained old `MissionSystem` (`9,890 CHIPS`), initialized 23 missions and funded `9,890 CHIPS` on `0x0055…4509` |
 
 ## Tooling conventions (non-obvious — capture so they aren't re-learned)
 

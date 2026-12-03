@@ -330,7 +330,7 @@ export function seasonClaimAddress(): `0x${string}` | undefined {
     return a && a.startsWith("0x") ? (a as `0x${string}`) : undefined;
 }
 
-export const DEFAULT_CLAN_CLAIM_ADDRESS = "0xF3570340E2A298Bf5424efC9C62E464528DA6df0" as const;
+export const DEFAULT_CLAN_CLAIM_ADDRESS = "0x72c1EFe1d56d1dB2E4Ce7452835636c622Cc1802" as const;
 
 export function clanClaimAddress(): `0x${string}` | undefined {
     const a = process.env.NEXT_PUBLIC_CLAN_CLAIM_ADDRESS || DEFAULT_CLAN_CLAIM_ADDRESS;
@@ -405,7 +405,7 @@ export const CLAN_CLAIM_DEPOSIT_ABI = [
 ] as const;
 
 export function arenaVaultAddress(): `0x${string}` | undefined {
-    const a = process.env.NEXT_PUBLIC_ARENA_VAULT_ADDRESS || "0x603754F0Dd62702a6DCd19F4049393151618a713";
+    const a = process.env.NEXT_PUBLIC_ARENA_VAULT_ADDRESS || "0xadace69584e7c301d177636101277F7f0a53a9F0";
     if (!a || !isAddress(a)) return undefined;
     return getAddress(a);
 }
