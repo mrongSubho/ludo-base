@@ -55,7 +55,10 @@ export function useMessages(currentUserAddress: string | undefined | null, selec
             // Inbox poll — cached session only (no wallet popup on open).
             const sessionId = peekAppSession();
             if (sessionId) {
-                const response = await fetch(`/api/messages?walletAddress=${encodeURIComponent(currentAddrLower)}&sessionId=${encodeURIComponent(sessionId)}`);
+                const response = await fetch(
+                    `/api/messages?walletAddress=${encodeURIComponent(currentAddrLower)}`,
+                    { headers: { Authorization: `Bearer ${sessionId}` } },
+                );
                 if (response.ok) {
                     const data = await response.json();
                     setRawConversations(data.conversations || []);

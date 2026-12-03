@@ -119,10 +119,11 @@ export const OnboardingPanel = () => {
                 setTracks([]);
                 return;
             }
-            const qs = `walletAddress=${encodeURIComponent(address)}&sessionId=${encodeURIComponent(sessionId)}`;
+            const qs = `walletAddress=${encodeURIComponent(address)}`;
+            const authHeaders = { Authorization: `Bearer ${sessionId}` };
             const [progRes, refRes] = await Promise.all([
-                fetch(`/api/onboarding/progress?${qs}`),
-                fetch(`/api/onboarding/referral?${qs}`),
+                fetch(`/api/onboarding/progress?${qs}`, { headers: authHeaders }),
+                fetch(`/api/onboarding/referral?${qs}`, { headers: authHeaders }),
             ]);
             const progData: ProgressResponse & { error?: string } = await progRes.json();
             if (!progRes.ok) throw new Error(progData?.error || 'progress failed');

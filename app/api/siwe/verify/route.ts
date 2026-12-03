@@ -1,64 +1,25 @@
 import { NextResponse } from 'next/server';
-import { buildSiweMessage, APP_SESSION_TTL_MS } from '@/lib/sessionProof';
+import { allowedAuthDomains, buildSiweMessage, APP_SESSION_TTL_MS } from '@/lib/sessionProof';
 import { parseChainId, DEFAULT_CHAIN_ID } from '@/lib/chains';
 import { verifyPersonalSign } from '@/lib/walletVerify';
 import { pickRandomPilotAvatar } from '@/lib/avatars';
-import { buildClearCookieHeader, issueAppSession } from '@/lib/sessionV2';
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
-
-/** Lazy client — module eval at build time must not require secrets. */
-let _sb: SupabaseClient | null = null;
-function supabase(): SupabaseClient {
-    if (_sb) return _sb;
-    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    if (!url || !key) {
-        throw new Error('Supabase service key is not configured');
-    }
-    _sb = createClient(url, key);
-    return _sb;
-}
-
-/**
- * Domains this deployment will issue a session for.
- *
- * The request `Host` is the primary answer — it is what the user actually
- * reached. `SIWE_ALLOWED_DOMAINS` adds anything else this deployment is served
- * from (a custom domain, a preview host), because the Host header alone would
- * reject a legitimate alias and there is no safe default for that.
- */
-function allowedDomains(host: string): Set<string> {
-    const set = new Set<string>();
-    if (host) {
-        const lower = host.toLowerCase();
-        set.add(lower);
-        const hostWithoutPort = lower.replace(/:\d+$/, '');
-        set.add(hostWithoutPort);
-    }
-    for (const d of (process.env.SIWE_ALLOWED_DOMAINS || '').split(',')) {
-        const t = d.trim().toLowerCase();
-        if (t) {
-            set.add(t);
-            const dWithoutPort = t.replace(/:\d+$/, '');
-            set.add(dWithoutPort);
-        }
-    }
-    return set;
-}
+import { issueAppSession, validateCsrf } from '@/lib/sessionV2';
+import { serviceDb } from '@/lib/serverAuth';
 
 /**
  * SIWE app session for chat / profile / settings.
  * NOT for match moves (those use match_sessions / move-auth).
  *
- * SEC-21: `domain` arrives in the body and is inside the signed message — which
- * sounds like protection and is not. The server rebuilt the message using the
- * same attacker-chosen domain, verified the signature against it, and issued a
- * session. So a signature harvested on a phishing site (`domain: evil.example`)
- * replayed straight into this endpoint and minted a session here. The domain has
- * to be compared against the request we are actually serving.
+ * Unified on Session v2 (`sessions` table) with atomic nonce consumption via
+ * `siwe_used_nonces` (handling Postgres 23505 -> 409) so cookie and returned
+ * `sessionId` carry the exact same revocable token.
  */
 export async function POST(request: Request) {
     try {
+        if (!validateCsrf(request)) {
+            return NextResponse.json({ error: 'CSRF validation failed' }, { status: 403 });
+        }
+
         const body = await request.json();
         const { domain, address, nonce, issuedAt, expirationTime, signature } = body;
         if (!domain || !address || !nonce || !issuedAt || !expirationTime || !signature) {
@@ -79,7 +40,7 @@ export async function POST(request: Request) {
 
         // SEC-21 (1): the domain must be one we are actually serving.
         const host = request.headers.get('host') || '';
-        const allowed = allowedDomains(host);
+        const allowed = allowedAuthDomains(host);
         if (!allowed.has(String(domain).toLowerCase())) {
             console.warn('[siwe] rejected domain', JSON.stringify({ domain, host }));
             return NextResponse.json({ error: 'Domain not allowed' }, { status: 401 });
@@ -99,7 +60,6 @@ export async function POST(request: Request) {
 
         // 6492-aware: plain ecrecover for EOAs, universal-validator
         // (1271 + counterfactual 6492) for smart accounts on the message chain.
-        // Distinct codes so storms are observable, not silent.
         const verdict = await verifyPersonalSign({
             address: String(address),
             message,
@@ -112,10 +72,8 @@ export async function POST(request: Request) {
         }
         const recovered = String(address).toLowerCase();
 
-        const db = supabase();
-        // First-time wallets have no players row yet, and app_sessions FKs to
-        // it — provision minimally or every fresh sign-in 500s in a retry
-        // storm (constant signing popups). Idempotent, defaults fill the rest.
+        const db = serviceDb();
+        // Provision player row idempotently before issuing session
         const { error: playerError } = await db
             .from('players')
             .upsert(
@@ -128,58 +86,51 @@ export async function POST(request: Request) {
             }));
             return NextResponse.json({ error: 'Could not provision profile' }, { status: 500 });
         }
+
+        // SEC-21 (2) + M6: Atomic single-use nonce claim via primary-key insert.
+        // Also check legacy app_sessions so pre-migration nonces cannot be replayed.
+        const { data: legacyNonce } = await db
+            .from('app_sessions')
+            .select('id')
+            .eq('nonce', String(nonce))
+            .limit(1);
+        if (legacyNonce && legacyNonce.length > 0) {
+            return NextResponse.json({ error: 'Nonce already used' }, { status: 409 });
+        }
+
+        const { error: nonceErr } = await (db as unknown as {
+            from: (t: string) => { insert: (v: Record<string, unknown>) => Promise<{ error: { code?: string; message?: string } | null }> };
+        })
+            .from('siwe_used_nonces')
+            .insert({ nonce: String(nonce), wallet_address: recovered });
+
+        if (nonceErr) {
+            if (nonceErr.code === '23505') {
+                return NextResponse.json({ error: 'Nonce already used' }, { status: 409 });
+            }
+            console.error('[siwe] nonce claim failed', JSON.stringify({
+                code: nonceErr.code, message: nonceErr.message,
+            }));
+            return NextResponse.json({ error: 'Could not create session' }, { status: 500 });
+        }
+
+        // Revoke any legacy app_sessions rows so prior legacy sessions cannot outlive re-login.
         await db
             .from('app_sessions')
             .update({ revoked_at: new Date().toISOString() })
             .eq('wallet_address', recovered)
             .is('revoked_at', null);
 
-        // SEC-21 (2): a nonce is single-use. The client used to choose it and the
-        // server only stored it, so one signature could mint unlimited sessions
-        // for the TTL. A server-issued challenge endpoint would be the full fix;
-        // refusing a nonce that has already been used gets the same replay
-        // property without adding a round trip to every sign-in.
-        const { data: seenNonce } = await db
-            .from('app_sessions')
-            .select('id')
-            .eq('nonce', nonce)
-            .limit(1);
-        if (seenNonce && seenNonce.length > 0) {
-            return NextResponse.json({ error: 'Nonce already used' }, { status: 409 });
-        }
-
-        const { data: row, error } = await db
-            .from('app_sessions')
-            .insert({
-                wallet_address: recovered,
-                nonce,
-                expires_at: new Date(expirationTime).toISOString(),
-            })
-            .select('id, expires_at')
-            .single();
-        if (error || !row) {
-            console.error('[siwe] session insert failed', JSON.stringify({
-                code: error?.code, message: error?.message, hint: error?.hint,
-            }));
-            return NextResponse.json({ error: 'Could not create session' }, { status: 500 });
-        }
+        // Issue one canonical Session v2 token used by both JSON response and HttpOnly cookie.
+        const { token, session, cookieHeader } = await issueAppSession({ wallet: recovered });
 
         const response = NextResponse.json({
             success: true,
-            sessionId: row.id,
-            expiresAt: row.expires_at,
+            sessionId: token,
+            expiresAt: session.expires_at,
             wallet: recovered,
         });
-
-        // Also issue/refresh the app-scoped cookie so cookie-only routes never remain
-        // pinned to a leftover match cookie or a previously connected wallet.
-        try {
-            const { cookieHeader } = await issueAppSession({ wallet: recovered });
-            response.headers.append('Set-Cookie', cookieHeader);
-        } catch {
-            response.headers.append('Set-Cookie', buildClearCookieHeader());
-        }
-
+        response.headers.append('Set-Cookie', cookieHeader);
         return response;
     } catch (err) {
         console.error('[siwe] unhandled', (err as Error)?.stack || String(err));

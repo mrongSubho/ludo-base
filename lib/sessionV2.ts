@@ -5,18 +5,18 @@
  * - Scope model ('app' | 'match' | 'spectator')
  * - Secure cookie transport (__Host-ludo_session)
  * - Cryptographic token hashing (SHA-256)
- * - Challenge generation & single-use verification
+ * - Challenge generation & single-use verification (nonce, domain, chain, expiry bound)
  * - Scope isolation & capabilities
- * - CSRF verification for cookie-authenticated mutations
+ * - Fail-closed CSRF verification for cookie-authenticated mutations
  *
  * See: docs/planning/SERVER_AUTHORITY_MIGRATION_PLAN.md §4.2, §4.3
  */
 
 import crypto from 'node:crypto';
 import { serviceDb } from './serverAuth';
-import { buildSiweMessage } from './sessionProof';
+import { allowedAuthDomains, buildSiweMessage, parseSiweMessage } from './sessionProof';
 import { verifyPersonalSign } from './walletVerify';
-import { DEFAULT_CHAIN_ID } from './chains';
+import { DEFAULT_CHAIN_ID, parseChainId } from './chains';
 import { pickRandomPilotAvatar } from './avatars';
 import type { Database } from '@/types/database.types';
 
@@ -47,6 +47,8 @@ export const MATCH_SESSION_TTL_MS = 2 * 60 * 60 * 1000;        // 2 hours absolu
 export const MATCH_IDLE_TTL_MS = 5 * 60 * 1000;                // 5 minutes idle grace
 export const CHALLENGE_TTL_MS = 5 * 60 * 1000;                 // 5 minutes single-use
 export const MATCH_TICKET_TTL_MS = 30 * 1000;                  // 30s single-use WS ticket
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // ─── Cookie Constants & Helpers ───────────────────────────────────────────────
 
@@ -107,7 +109,7 @@ export function buildClearCookieHeader(): string {
     return parts.join('; ');
 }
 
-/** Extracts session token: explicit Bearer / x-session headers win over ambient cookies. */
+/** Extracts session token: explicit Bearer / x-session headers win over ambient cookies. Never reads URL query params. */
 export function parseSessionToken(request: Request): string | null {
     // 1. Check Authorization: Bearer <token> first so explicit app/match headers
     //    are never shadowed by an ambient browser cookie (e.g. a leftover match cookie).
@@ -135,18 +137,6 @@ export function parseSessionToken(request: Request): string | null {
         }
     }
 
-    // 4. Check URL search parameters (GET/HEAD requests or query fallback)
-    try {
-        const url = new URL(request.url);
-        const qSession =
-            url.searchParams.get('sessionId') ||
-            url.searchParams.get('token') ||
-            url.searchParams.get('session');
-        if (qSession) return qSession.trim();
-    } catch {
-        // ignore malformed URL
-    }
-
     return null;
 }
 
@@ -154,7 +144,9 @@ export function parseSessionToken(request: Request): string | null {
 
 /**
  * Validate CSRF for state-modifying requests.
- * Exempts Bearer-token requests (since custom headers cannot be set cross-site).
+ * Exempts explicit custom-header auth (`Authorization: Bearer`, `x-session-id`,
+ * `x-session-token`) which browsers cannot attach cross-site without CORS preflight.
+ * Fails closed when Origin, Referer, and Sec-Fetch-Site are all absent.
  */
 export function validateCsrf(request: Request): boolean {
     const method = request.method.toUpperCase();
@@ -162,9 +154,12 @@ export function validateCsrf(request: Request): boolean {
         return true;
     }
 
-    // Bearer auth is not subject to ambient browser cookie injection
+    // Explicit Bearer / custom session header is not subject to ambient browser cookie injection
     const authHeader = request.headers.get('authorization');
     if (authHeader && authHeader.toLowerCase().startsWith('bearer ')) {
+        return true;
+    }
+    if (request.headers.get('x-session-id') || request.headers.get('x-session-token')) {
         return true;
     }
 
@@ -174,33 +169,38 @@ export function validateCsrf(request: Request): boolean {
         return false;
     }
 
-    // Check Origin vs Host
     const origin = request.headers.get('origin');
-    const host = request.headers.get('host');
-    if (origin && host) {
+    const referer = request.headers.get('referer');
+    const host = request.headers.get('host') || '';
+    const sourceHeader = origin || referer;
+
+    if (sourceHeader) {
         try {
-            const originUrl = new URL(origin);
-            const hostClean = host.split(':')[0].toLowerCase();
+            const originUrl = new URL(sourceHeader);
             const originHostClean = originUrl.hostname.toLowerCase();
+            const allowed = allowedAuthDomains(host);
 
-            // Allow exact match or localhost in dev
-            if (originHostClean === hostClean) return true;
-            if (originHostClean === 'localhost' || originHostClean === '127.0.0.1') return true;
-
-            // Check SIWE_ALLOWED_DOMAINS
-            const allowedExtra = (process.env.SIWE_ALLOWED_DOMAINS || '')
-                .split(',')
-                .map((d) => d.trim().toLowerCase())
-                .filter(Boolean);
-            if (allowedExtra.includes(originHostClean)) return true;
-
+            if (allowed.has(originHostClean) || allowed.has(originUrl.host.toLowerCase())) {
+                return true;
+            }
+            if (
+                process.env.NODE_ENV !== 'production' &&
+                (originHostClean === 'localhost' || originHostClean === '127.0.0.1')
+            ) {
+                return true;
+            }
             return false;
         } catch {
             return false;
         }
     }
 
-    return true;
+    if (secFetchSite === 'same-origin' || secFetchSite === 'same-site') {
+        return true;
+    }
+
+    // Fail closed when Origin, Referer, and Sec-Fetch-Site are all absent
+    return false;
 }
 
 // ─── Scope & Capabilities ─────────────────────────────────────────────────────
@@ -251,8 +251,8 @@ export async function createAuthChallenge(params: {
 }): Promise<{ challengeId: string; nonce: string; message: string; expiresAt: string }> {
     const nonce = generateNonce();
     const expiresAt = new Date(Date.now() + CHALLENGE_TTL_MS).toISOString();
-    const domain = (params.host || 'ludobase.com').split(':')[0];
-    const chainId = params.chainId ?? DEFAULT_CHAIN_ID;
+    const domain = (params.host || 'play.ludobase.live').split(':')[0];
+    const chainId = parseChainId(params.chainId ?? DEFAULT_CHAIN_ID) ?? DEFAULT_CHAIN_ID;
 
     const db = serviceDb();
     const { data, error } = await db
@@ -263,7 +263,9 @@ export async function createAuthChallenge(params: {
             ip: params.ip || null,
             user_agent: params.userAgent || null,
             expires_at: expiresAt,
-        })
+            domain,
+            chain_id: chainId,
+        } as never)
         .select('id, nonce, expires_at')
         .single();
 
@@ -290,6 +292,7 @@ export async function createAuthChallenge(params: {
 
 /**
  * Atomically consumes a challenge and verifies the wallet signature (kills P4 replay).
+ * Strictly binds the signed SIWE message to the challenge nonce, domain, chainId, wallet, and expiry.
  */
 export async function verifyAndConsumeChallenge(params: {
     challengeId: string;
@@ -297,21 +300,66 @@ export async function verifyAndConsumeChallenge(params: {
     wallet: string;
     message: string;
     chainId?: number;
+    requestHost?: string;
 }): Promise<{ ok: boolean; code?: string; error?: string }> {
-    const db = serviceDb();
-    const wallet = params.wallet.toLowerCase();
-    const chainId = params.chainId ?? DEFAULT_CHAIN_ID;
+    const wallet = String(params.wallet || '').toLowerCase();
+    if (!UUID_RE.test(String(params.challengeId || ''))) {
+        return { ok: false, code: 'challenge-invalid-or-consumed', error: 'Invalid challenge ID' };
+    }
+    if (!/^0x[a-f0-9]{40}$/.test(wallet)) {
+        return { ok: false, code: 'wallet-mismatch', error: 'Invalid wallet address' };
+    }
 
-    // 1. Atomic consume: set consumed_at = now() WHERE id = challengeId AND consumed_at IS NULL AND expires_at > now()
-    const nowIso = new Date().toISOString();
-    const { data: challenge, error: challengeError } = await db
+    // 1. Strictly parse & validate the SIWE message BEFORE consuming the DB challenge
+    const parsed = parseSiweMessage(params.message);
+    if (!parsed) {
+        return { ok: false, code: 'message-invalid', error: 'Invalid or tampered sign-in message' };
+    }
+    if (parsed.address.toLowerCase() !== wallet) {
+        return { ok: false, code: 'wallet-mismatch', error: 'Signed message address does not match wallet' };
+    }
+    if (params.chainId !== undefined) {
+        const requestedChain = parseChainId(params.chainId);
+        if (requestedChain === null || requestedChain !== parsed.chainId) {
+            return { ok: false, code: 'chain-mismatch', error: 'Signed chain ID does not match request' };
+        }
+    }
+    if (params.requestHost) {
+        const allowed = allowedAuthDomains(params.requestHost);
+        if (!allowed.has(parsed.domain.toLowerCase())) {
+            return { ok: false, code: 'domain-not-allowed', error: 'Signed domain is not allowed' };
+        }
+    }
+    const nowMs = Date.now();
+    const expMs = Date.parse(parsed.expirationTime);
+    if (!Number.isFinite(expMs) || expMs <= nowMs) {
+        return { ok: false, code: 'message-expired', error: 'Sign-in message has expired' };
+    }
+    if (expMs > nowMs + CHALLENGE_TTL_MS + 60_000) {
+        return { ok: false, code: 'message-expiration-too-far', error: 'Sign-in expiration exceeds challenge TTL' };
+    }
+
+    const db = serviceDb();
+    // 2. Atomic consume: set consumed_at = now() WHERE id = challengeId AND consumed_at IS NULL AND expires_at > now()
+    const nowIso = new Date(nowMs).toISOString();
+    const { data: challenge, error: challengeError } = (await db
         .from('auth_challenges')
         .update({ consumed_at: nowIso })
         .eq('id', params.challengeId)
         .is('consumed_at', null)
         .gt('expires_at', nowIso)
-        .select('id, nonce, wallet_address, expires_at')
-        .maybeSingle();
+        .select('id, nonce, wallet_address, expires_at, domain, chain_id')
+        .maybeSingle()) as {
+            data: {
+                id: string;
+                nonce: string;
+                wallet_address: string | null;
+                expires_at: string;
+                domain?: string | null;
+                chain_id?: number | null;
+            } | null;
+            error: unknown;
+        };
 
     if (challengeError || !challenge) {
         return { ok: false, code: 'challenge-invalid-or-consumed', error: 'Challenge invalid, expired, or already used' };
@@ -320,13 +368,26 @@ export async function verifyAndConsumeChallenge(params: {
     if (challenge.wallet_address && challenge.wallet_address.toLowerCase() !== wallet) {
         return { ok: false, code: 'wallet-mismatch', error: 'Challenge was bound to a different wallet' };
     }
+    if (parsed.nonce !== challenge.nonce) {
+        return { ok: false, code: 'nonce-mismatch', error: 'Signed nonce does not match issued challenge' };
+    }
+    if (challenge.domain && parsed.domain.toLowerCase() !== challenge.domain.toLowerCase()) {
+        return { ok: false, code: 'domain-mismatch', error: 'Signed domain does not match issued challenge' };
+    }
+    if (challenge.chain_id && parsed.chainId !== challenge.chain_id) {
+        return { ok: false, code: 'chain-mismatch', error: 'Signed chain ID does not match issued challenge' };
+    }
+    const challengeExpMs = Date.parse(challenge.expires_at);
+    if (Number.isFinite(challengeExpMs) && expMs > challengeExpMs + 1_000) {
+        return { ok: false, code: 'message-expired', error: 'Signed expiration exceeds issued challenge' };
+    }
 
-    // 2. Verify signature using 6492-aware verification
+    // 3. Verify signature using 6492-aware verification
     const verdict = await verifyPersonalSign({
         address: wallet as `0x${string}`,
         message: params.message,
         signature: params.signature,
-        chainId,
+        chainId: parsed.chainId,
     });
 
     if (!verdict.ok) {
@@ -409,14 +470,6 @@ export async function issueMatchSession(params: {
     const db = serviceDb();
     const tokenHash = hashToken(params.appSessionToken);
 
-    // 1. Validate the parent app session.
-    //
-    // Dual-read `app_sessions`, exactly as `requireSession` now does. Sign-in
-    // (`/api/siwe/verify`) writes `app_sessions` — the row id IS the token — and
-    // never touches `sessions` v2. This lookup used to read `sessions` only,
-    // found nothing, and threw "Valid app session required to enter match", so
-    // `/api/auth/match` could never issue a match ticket: no client could enter a
-    // room as a seat, and a 1v1 match could never leave the linking screen.
     let parentSession: { wallet_address: string; expires_at: string; device_id?: string | null; id?: string } | null = null;
 
     const { data: v2Session } = await db
@@ -429,8 +482,8 @@ export async function issueMatchSession(params: {
 
     if (v2Session) {
         parentSession = v2Session;
-    } else {
-        // `app_sessions` has no token_hash column — the session id is the secret.
+    } else if (UUID_RE.test(params.appSessionToken)) {
+        // `app_sessions` has no token_hash column — the session id is the secret (UUID guarded).
         const { data: legacy } = await db
             .from('app_sessions')
             .select('wallet_address, expires_at, revoked_at')
@@ -507,7 +560,7 @@ export async function issueMatchSession(params: {
         .single();
 
     if (error || !session) {
-        throw new Error(`Failed to issue match session: ${error?.message || 'unknown'}`);
+        throw new Error(`Failed to issue match session: ${error?.message || 'unknown error'}`);
     }
 
     // A single-use short-lived ticket for WS upgrade (hashes to the same session token)
@@ -518,16 +571,31 @@ export async function issueMatchSession(params: {
 }
 
 /**
- * Revokes a session given its token.
+ * Revokes a session given its token (and during legacy drain, any matching app_sessions row).
  */
-export async function revokeSessionByToken(token: string): Promise<boolean> {
+export async function revokeSessionByToken(token: string, walletAddress?: string | null): Promise<boolean> {
     const db = serviceDb();
+    const nowIso = new Date().toISOString();
     const tokenHash = hashToken(token);
     const { error } = await db
         .from('sessions')
-        .update({ revoked_at: new Date().toISOString() })
+        .update({ revoked_at: nowIso })
         .eq('token_hash', tokenHash)
         .is('revoked_at', null);
+
+    if (UUID_RE.test(token)) {
+        await db
+            .from('app_sessions')
+            .update({ revoked_at: nowIso })
+            .eq('id', token)
+            .is('revoked_at', null);
+    } else if (walletAddress) {
+        await db
+            .from('app_sessions')
+            .update({ revoked_at: nowIso })
+            .eq('wallet_address', walletAddress.toLowerCase())
+            .is('revoked_at', null);
+    }
 
     return !error;
 }

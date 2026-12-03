@@ -326,8 +326,8 @@ test('P0-10: requireSession reads the table the sign-in route writes', () => {
   const serverAuth = readFileSync(join(root, 'lib', 'serverAuth.ts'), 'utf8');
   const verify = readFileSync(join(root, 'app', 'api', 'siwe', 'verify', 'route.ts'), 'utf8');
 
-  // The writer still targets app_sessions.
-  assert.match(verify, /from\('app_sessions'\)[\s\S]*?\.insert\(/, 'siwe/verify must still be inserting into app_sessions');
+  // M6: siwe/verify is unified onto Session v2 (sessions table via issueAppSession).
+  assert.match(verify, /issueAppSession\(/, 'siwe/verify must issue unified Session v2 tokens');
 
   // So the reader must fall back to it. `requireAppSession` is the existing
   // dual-read helper — the fallback must go through it rather than reimplementing.
@@ -583,12 +583,11 @@ test('P0-15: issueMatchSession reads the table sign-in actually writes', () => {
   const nextTop = fn.slice(1).search(/\nexport (?:async )?(?:function|const)/);
   const body = nextTop === -1 ? fn : fn.slice(0, nextTop + 1);
 
-  // `/api/siwe/verify` inserts into app_sessions and hands back that row's id.
+  // M6: `/api/siwe/verify` now writes unified Session v2 rows via issueAppSession.
   const verify = readFileSync(join(root, 'app', 'api', 'siwe', 'verify', 'route.ts'), 'utf8');
-  assert.match(verify, /from\('app_sessions'\)/, 'siwe/verify must still write app_sessions');
+  assert.match(verify, /issueAppSession\(/, 'siwe/verify must issue unified Session v2 tokens');
 
-  // So the parent lookup must fall back to app_sessions, keyed on the id —
-  // app_sessions has no token_hash column.
+  // And the parent lookup still falls back to app_sessions for legacy sessions, keyed on id.
   assert.match(body, /from\('app_sessions'\)/, 'issueMatchSession must dual-read app_sessions');
   assert.match(body, /\.eq\('id', params\.appSessionToken\)/, 'the legacy lookup is by session id');
   assert.match(body, /!legacy\.revoked_at/, 'and a revoked legacy session must not pass');

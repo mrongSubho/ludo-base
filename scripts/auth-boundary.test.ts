@@ -90,21 +90,23 @@ test('SEC-25: the route persists the canonical key, not the posted object', () =
 
 test('SEC-21: the signed domain is compared against the request Host', () => {
     const src = code('app/api/siwe/verify/route.ts');
+    const proof = code('lib/sessionProof.ts');
     // The bug: `domain` was signed AND used to rebuild the message, so a
     // signature harvested on an attacker's domain replayed here and minted a
     // session. Signing a value does not help when the server supplies it too.
     assert.match(src, /request\.headers\.get\('host'\)/);
-    assert.match(src, /allowedDomains\(host\)/);
+    assert.match(src, /allowedAuthDomains\(host\)/);
     assert.match(src, /allowed\.has\(String\(domain\)\.toLowerCase\(\)\)/);
     assert.match(src, /status: 401/, 'a foreign domain is refused');
     // The allowlist is extensible for aliases, since Host alone would reject
     // a legitimate custom domain with no safe default.
-    assert.match(src, /SIWE_ALLOWED_DOMAINS/);
+    assert.match(proof, /SIWE_ALLOWED_DOMAINS/);
 });
 
 test('SEC-21: a nonce is single-use', () => {
     const src = code('app/api/siwe/verify/route.ts');
-    assert.match(src, /\.eq\('nonce', nonce\)/, 'the nonce must be looked up before insert');
+    assert.match(src, /from\('siwe_used_nonces'\)/, 'the nonce must be claimed atomically via PK insert');
+    assert.match(src, /23505/);
     assert.match(src, /Nonce already used/);
     assert.match(src, /status: 409/);
 });
@@ -165,7 +167,8 @@ test('SEC-24: creating a link requires a fresh signed proof', () => {
 test('the link panel passes a session', () => {
     const src = code('app/components/WalletLinkPanel.tsx');
     assert.match(src, /peekAppSession\(\)/);
-    assert.match(src, /sessionId=\$\{encodeURIComponent\(sid\)\}/);
+    assert.match(src, /Authorization:\s*`Bearer \$\{sid\}`/);
+    assert.doesNotMatch(src, /sessionId=\$\{encodeURIComponent\(sid\)\}/, 'session tokens must not be passed in URL query strings');
     assert.match(src, /encodeURIComponent\(wallet\)/);
 });
 

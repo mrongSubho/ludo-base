@@ -100,9 +100,9 @@ test('Session v2: Token parser extracts from Cookie and Bearer header', () => {
     });
     assert.equal(parseSessionToken(bothXReq), token);
 
-    // 6. From URL search query parameters (?sessionId= or ?token=)
+    // 6. URL search query parameters (?sessionId= or ?token=) are rejected (H7)
     const queryReq = new Request(`https://ludobase.com/api/messages?walletAddress=0x123&sessionId=${token}`);
-    assert.equal(parseSessionToken(queryReq), token);
+    assert.equal(parseSessionToken(queryReq), null);
 
     // 7. Missing token returns null
     const emptyReq = new Request('https://ludobase.com/api/profile');
@@ -145,6 +145,22 @@ test('Session v2: CSRF validation enforces Origin and Sec-Fetch-Site on mutation
         },
     });
     assert.equal(validateCsrf(validPost), true);
+
+    // 5. Cookie-based mutation missing Origin, Referer, and Sec-Fetch-Site fails closed (H6)
+    const headerlessPost = new Request('https://ludobase.com/api/profile', {
+        method: 'POST',
+        headers: {
+            host: 'ludobase.com',
+        },
+    });
+    assert.equal(validateCsrf(headerlessPost), false);
+});
+
+test('Session v2 / C1: lib/serverAuth.ts contains zero PostgREST .or() filter calls', () => {
+    const serverAuthSrc = readFileSync(join(process.cwd(), 'lib/serverAuth.ts'), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/\/\/.*$/gm, '');
+    assert.doesNotMatch(serverAuthSrc, /\.or\(/, 'requireAppSession must use parameterized .eq() lookups instead of .or()');
 });
 
 test('Session v2: Scope isolation prevents privilege escalation', () => {
@@ -210,8 +226,9 @@ test('Session v2: Distributed Rate Limiting across isolates via RateLimitDO', as
 });
 
 test('Session v2 / S2: SA-3 match-scoped sessions enforce seat assignment and copy seat_color', () => {
-    // 1. Verify code contracts in sessionV2.ts and MatchRoomCore.ts
+    // 1. Verify code contracts in sessionV2.ts, roomAuth.ts, and MatchRoomCore.ts
     const sessionV2Code = readFileSync(join(process.cwd(), 'lib/sessionV2.ts'), 'utf8');
+    const roomAuthCode = readFileSync(join(process.cwd(), 'src/room/roomAuth.ts'), 'utf8');
     const matchRoomCode = readFileSync(join(process.cwd(), 'src/room/MatchRoomCore.ts'), 'utf8');
 
     // Asserts sessionV2 gates 'match' scope on match_seats
@@ -219,9 +236,9 @@ test('Session v2 / S2: SA-3 match-scoped sessions enforce seat assignment and co
     assert.match(sessionV2Code, /seat_color:\s*assignedSeatColor/);
     assert.match(sessionV2Code, /Wallet is not a participant with an assigned seat/);
 
-    // Asserts MatchRoom verifies seat_color from sessions and queries seat_color
-    assert.match(matchRoomCode, /select=wallet_address,scope,match_id,expires_at,seat_color/);
-    assert.match(matchRoomCode, /color:\s*db\.seat_color/);
+    // Asserts roomAuth verifies seat_color from sessions and queries seat_color
+    assert.match(roomAuthCode, /select=wallet_address,scope,match_id,expires_at,seat_color/);
+    assert.match(roomAuthCode, /color:\s*db\.seat_color/);
 
     // Asserts MatchRoom intent handling blocks non-matching seat colors
     assert.match(matchRoomCode, /if\s*\(meta\.role === 'seat' && \(!meta\.color \|\| meta\.color !== curColor\)\)/);

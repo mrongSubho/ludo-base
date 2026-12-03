@@ -195,9 +195,12 @@ export async function requireSessionWallet(
     return res ? res.wallet : null;
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * Dual-read legacy session validator.
- * Validates either against `sessions` (by hash or id) or `app_sessions` (by id).
+ * Validates either against `sessions` (by hash or UUID id) or `app_sessions` (by UUID id).
+ * Uses strictly parameterized `.eq()` queries (never `.or()` string interpolation).
  */
 export async function requireAppSession(walletAddress: unknown, sessionId: unknown): Promise<string | null> {
     const wallet = String(walletAddress || '').toLowerCase();
@@ -208,14 +211,27 @@ export async function requireAppSession(walletAddress: unknown, sessionId: unkno
     const db = serviceDb();
     const now = Date.now();
 
-    // 1. Check sessions table (by token hash or id)
+    // 1a. Check sessions table by token_hash (parameterized .eq, zero filter injection)
     const tokenHash = hashToken(id);
-    const { data: session } = await db
+    let { data: session } = await db
         .from('sessions')
         .select('wallet_address, expires_at, idle_expires_at, revoked_at, scope')
-        .or(`token_hash.eq.${tokenHash},id.eq.${id}`)
+        .eq('token_hash', tokenHash)
+        .eq('scope', 'app')
         .is('revoked_at', null)
         .maybeSingle();
+
+    // 1b. Only check sessions.id if `id` is a strict UUID
+    if (!session && UUID_RE.test(id)) {
+        const byId = await db
+            .from('sessions')
+            .select('wallet_address, expires_at, idle_expires_at, revoked_at, scope')
+            .eq('id', id)
+            .eq('scope', 'app')
+            .is('revoked_at', null)
+            .maybeSingle();
+        session = byId.data;
+    }
 
     if (
         session &&
@@ -227,7 +243,9 @@ export async function requireAppSession(walletAddress: unknown, sessionId: unkno
         return session.wallet_address.toLowerCase();
     }
 
-    // 2. Dual-read from app_sessions (backward compatibility)
+    // 2. Dual-read from app_sessions (backward compatibility; strict UUID guard)
+    if (!UUID_RE.test(id)) return null;
+
     const { data: legacy } = await db
         .from('app_sessions')
         .select('wallet_address, expires_at, revoked_at')

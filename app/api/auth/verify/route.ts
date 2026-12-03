@@ -29,6 +29,7 @@ export async function POST(request: Request) {
             wallet: String(wallet),
             message: String(message),
             chainId: typeof chainId === 'number' ? chainId : undefined,
+            requestHost: request.headers.get('host') || '',
         });
 
         if (!verification.ok) {

@@ -124,38 +124,30 @@ export async function searchClans(options: {
     const db = serviceDb();
     const limit = Math.min(Math.max(options.limit ?? 20, 1), 50);
     const offset = Math.max(options.offset ?? 0, 0);
+    // Strip control chars and bound length before invoking parameterized SQL RPC
+    const cleanQuery = options.query
+        ? options.query.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 32)
+        : '';
 
-    let query = (db as any)
-        .from('clans')
-        .select('*', { count: 'exact' })
-        .eq('status', 'active');
-
-    if (options.division) {
-        query = query.eq('division', options.division);
-    }
-
-    if (options.query && options.query.trim().length > 0) {
-        const q = options.query.trim();
-        query = query.or(`name.ilike.%${q}%,tag.ilike.%${q}%`);
-    }
-
-    query = query
-        .order('cwr', { ascending: false })
-        .order('level', { ascending: false })
-        .range(offset, offset + limit - 1);
-
-    const { data, count, error } = await query;
+    const { data, error } = await (db as any).rpc('search_active_clans', {
+        p_query: cleanQuery.length > 0 ? cleanQuery : null,
+        p_division: options.division || null,
+        p_limit: limit,
+        p_offset: offset,
+    });
     if (error) {
         throw new ClanServiceError(error.message, 500);
     }
 
-    const maskedClans = ((data || []) as Clan[]).map((c) =>
-        c.treasury_public ? c : { ...c, treasury_balance: 0 },
+    const rows = (data || []) as Array<{ clan: Clan; total_count: number | string }>;
+    const total = rows.length > 0 ? Number(rows[0].total_count || 0) : 0;
+    const maskedClans = rows.map((r) =>
+        r.clan.treasury_public ? r.clan : { ...r.clan, treasury_balance: 0 },
     );
 
     return {
         clans: maskedClans,
-        total: count || 0,
+        total,
     };
 }
 
@@ -1801,13 +1793,19 @@ export async function getClanProfileDossier(
     const db = serviceDb();
     const viewer = viewerWallet?.toLowerCase() ?? null;
 
-    const [members, levelConfigRes, warsRes] = await Promise.all([
+    const [members, levelConfigRes, warsARes, warsBRes] = await Promise.all([
         getClanMembers(clan.id),
         (db as any).from('clan_level_config').select('*').order('level', { ascending: true }),
         (db as any)
             .from('clan_wars')
             .select('*')
-            .or(`clan_a_id.eq.${clan.id},clan_b_id.eq.${clan.id}`)
+            .eq('clan_a_id', clan.id)
+            .order('created_at', { ascending: false })
+            .limit(40),
+        (db as any)
+            .from('clan_wars')
+            .select('*')
+            .eq('clan_b_id', clan.id)
             .order('created_at', { ascending: false })
             .limit(40),
     ]);
@@ -1817,7 +1815,15 @@ export async function getClanProfileDossier(
         : false;
     const canViewTreasury = Boolean(clan.treasury_public) || viewerIsMember;
 
-    const wars = (warsRes.data || []) as ClanWar[];
+    const seenWarIds = new Set<string>();
+    const wars = [...((warsARes.data || []) as ClanWar[]), ...((warsBRes.data || []) as ClanWar[])]
+        .filter((w) => {
+            if (seenWarIds.has(w.id)) return false;
+            seenWarIds.add(w.id);
+            return true;
+        })
+        .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+        .slice(0, 40);
     const warIds = wars.map((w) => w.id);
     const oppIds = Array.from(
         new Set(wars.map((w) => (w.clan_a_id === clan.id ? w.clan_b_id : w.clan_a_id))),

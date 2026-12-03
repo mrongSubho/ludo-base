@@ -77,11 +77,11 @@ export default function WalletLinkPanel() {
             return;
         }
         try {
-            // SEC-24: the route now needs a session for this exact wallet.
+            // SEC-24 + H7: pass session in Authorization header, never in URL query params.
             const sid = peekAppSession();
             const res = await fetch(
-                `/api/wallet-links?wallet=${encodeURIComponent(wallet)}`
-                + (sid ? `&walletAddress=${encodeURIComponent(wallet)}&sessionId=${encodeURIComponent(sid)}` : ''),
+                `/api/wallet-links?wallet=${encodeURIComponent(wallet)}`,
+                sid ? { headers: { Authorization: `Bearer ${sid}` } } : undefined,
             );
             const data = await res.json().catch(() => ({}));
             setHasLinked(Array.isArray(data?.links) && data.links.length > 0);

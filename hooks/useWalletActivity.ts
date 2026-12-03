@@ -178,11 +178,11 @@ export function useWalletActivity() {
             // Etherscan / BaseScan (server) — native ETH + token history
             let explorerRows: WalletActivityItem[] = [];
             try {
-                // SEC-23: the route now needs a session for this wallet.
+                // SEC-23 + H7: pass session in Authorization header, never in URL query params.
                 const sid = peekAppSession();
                 const res = await fetch(
-                    `/api/activity?wallet=${encodeURIComponent(address)}`
-                    + (sid ? `&walletAddress=${encodeURIComponent(address)}&sessionId=${encodeURIComponent(sid)}` : ''),
+                    `/api/activity?wallet=${encodeURIComponent(address)}`,
+                    sid ? { headers: { Authorization: `Bearer ${sid}` } } : undefined,
                 );
                 const data = await res.json().catch(() => ({}));
                 if (Array.isArray(data?.items)) explorerRows = data.items as WalletActivityItem[];

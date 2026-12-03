@@ -71,7 +71,7 @@ export function useCurrentUser() {
                 const { data, error } = await supabase
                     .from('players')
                     .select('username, avatar_url, lxp, rxp, total_wins, total_games')
-                    .or(`wallet_address.ilike.${walletForProfile},wallet_address.eq.${walletForProfile.toLowerCase()},wallet_address.eq.${walletForProfile}`)
+                    .eq('wallet_address', walletForProfile.toLowerCase())
                     .limit(1);
 
                 if (data && data.length > 0) {
@@ -154,7 +154,8 @@ export function useCurrentUser() {
         const refreshServiceProfile = async () => {
             try {
                 const res = await fetch(
-                    `/api/profile?walletAddress=${encodeURIComponent(activeWallet)}&sessionId=${encodeURIComponent(appSessionId)}`
+                    `/api/profile?walletAddress=${encodeURIComponent(activeWallet)}`,
+                    { headers: { Authorization: `Bearer ${appSessionId}` } },
                 );
                 if (!res.ok) return;
                 const data = await res.json();

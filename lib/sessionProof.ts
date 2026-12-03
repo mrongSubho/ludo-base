@@ -83,6 +83,38 @@ export function buildMatchSessionPayload(params: {
     };
 }
 
+export interface ParsedSiweMessage {
+    domain: string;
+    address: string;
+    issuedAt: string;
+    expirationTime: string;
+    nonce: string;
+    chainId: SupportedChainId;
+}
+
+/**
+ * Domains this deployment will issue a session for.
+ * Shared across `/api/siwe/verify`, `/api/auth/verify`, and CSRF origin checks.
+ */
+export function allowedAuthDomains(host: string): Set<string> {
+    const set = new Set<string>();
+    if (host) {
+        const lower = host.toLowerCase();
+        set.add(lower);
+        const hostWithoutPort = lower.replace(/:\d+$/, '');
+        set.add(hostWithoutPort);
+    }
+    for (const d of (process.env.SIWE_ALLOWED_DOMAINS || '').split(',')) {
+        const t = d.trim().toLowerCase();
+        if (t) {
+            set.add(t);
+            const dWithoutPort = t.replace(/:\d+$/, '');
+            set.add(dWithoutPort);
+        }
+    }
+    return set;
+}
+
 /** SIWE-style app session for chat / profile / settings (not match moves).
  * Short custom copy (not strict EIP-4361 prose) so wallets show plain text
  * instead of a wall of fields. Single source of truth — client and server
@@ -113,4 +145,59 @@ export function buildSiweMessage(params: {
         `Issued At: ${params.issuedAt}`,
         `Expiration Time: ${params.expirationTime}`,
     ].join('\n');
+}
+
+/**
+ * Strictly parses a SIWE message produced by `buildSiweMessage` and verifies
+ * byte-for-byte round-trip equality so arbitrary signed text can never be
+ * replayed into session issuance.
+ */
+export function parseSiweMessage(message: string): ParsedSiweMessage | null {
+    if (typeof message !== 'string' || !message) return null;
+    const lines = message.split('\n');
+    if (lines.length !== 10) return null;
+    if (lines[0] !== 'You are signing in with your Base account:') return null;
+    if (lines[2] !== '' || lines[4] !== '') return null;
+    if (lines[3] !== 'This signs you in for profile, chat and settings. Signing in never makes any transaction.') {
+        return null;
+    }
+
+    const address = lines[1];
+    if (!/^0x[0-9a-fA-F]{40}$/.test(address)) return null;
+    if (!lines[5].startsWith('URI: https://')) return null;
+    if (!lines[6].startsWith('Chain ID: ')) return null;
+    if (!lines[7].startsWith('Nonce: ')) return null;
+    if (!lines[8].startsWith('Issued At: ')) return null;
+    if (!lines[9].startsWith('Expiration Time: ')) return null;
+
+    const domain = lines[5].slice('URI: https://'.length);
+    const chainIdRaw = Number(lines[6].slice('Chain ID: '.length));
+    const chainId = parseChainId(chainIdRaw);
+    const nonce = lines[7].slice('Nonce: '.length);
+    const issuedAt = lines[8].slice('Issued At: '.length);
+    const expirationTime = lines[9].slice('Expiration Time: '.length);
+
+    if (!domain || !nonce || !issuedAt || !expirationTime || chainId === null) {
+        return null;
+    }
+    if (!Number.isFinite(Date.parse(issuedAt)) || !Number.isFinite(Date.parse(expirationTime))) {
+        return null;
+    }
+
+    const parsed: ParsedSiweMessage = {
+        domain,
+        address,
+        issuedAt,
+        expirationTime,
+        nonce,
+        chainId,
+    };
+
+    try {
+        if (buildSiweMessage(parsed) !== message) return null;
+    } catch {
+        return null;
+    }
+
+    return parsed;
 }

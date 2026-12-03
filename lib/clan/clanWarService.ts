@@ -97,12 +97,23 @@ export async function postWarNotice(params: {
         throw new ClanServiceError('Clan already has an active war notice or search', 409);
     }
 
-    const { data: activeWar } = await (db as any)
-        .from('clan_wars')
-        .select('id')
-        .or(`clan_a_id.eq.${params.clanId},clan_b_id.eq.${params.clanId}`)
-        .in('status', ['prep_phase', 'active_war', 'settling'])
-        .maybeSingle();
+    const [{ data: activeWarA }, { data: activeWarB }] = await Promise.all([
+        (db as any)
+            .from('clan_wars')
+            .select('id')
+            .eq('clan_a_id', params.clanId)
+            .in('status', ['prep_phase', 'active_war', 'settling'])
+            .limit(1)
+            .maybeSingle(),
+        (db as any)
+            .from('clan_wars')
+            .select('id')
+            .eq('clan_b_id', params.clanId)
+            .in('status', ['prep_phase', 'active_war', 'settling'])
+            .limit(1)
+            .maybeSingle(),
+    ]);
+    const activeWar = activeWarA || activeWarB;
 
     if (activeWar) {
         throw new ClanServiceError('Clan is already participating in an active war', 409);
@@ -484,20 +495,34 @@ export async function getActiveWarForClan(clanId: string): Promise<{
     fixtures: ClanWarFixture[];
 }> {
     const db = serviceDb();
-    const { data: war, error } = await (db as any)
-        .from('clan_wars')
-        .select(`
+    const selectClause = `
             *,
             clan_a:clans!clan_wars_clan_a_id_fkey ( id, name, tag, crest, level, division, cwr ),
             clan_b:clans!clan_wars_clan_b_id_fkey ( id, name, tag, crest, level, division, cwr )
-        `)
-        .or(`clan_a_id.eq.${clanId},clan_b_id.eq.${clanId}`)
-        .in('status', ['prep_phase', 'active_war', 'settling'])
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
+        `;
+    const [resA, resB] = await Promise.all([
+        (db as any)
+            .from('clan_wars')
+            .select(selectClause)
+            .eq('clan_a_id', clanId)
+            .in('status', ['prep_phase', 'active_war', 'settling'])
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle(),
+        (db as any)
+            .from('clan_wars')
+            .select(selectClause)
+            .eq('clan_b_id', clanId)
+            .in('status', ['prep_phase', 'active_war', 'settling'])
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle(),
+    ]);
+    const candidates = [resA.data, resB.data].filter(Boolean);
+    candidates.sort((a: any, b: any) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+    const war = candidates[0] ?? null;
 
-    if (error || !war) {
+    if (!war) {
         return { activeWar: null, fixtures: [] };
     }
 

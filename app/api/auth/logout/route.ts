@@ -14,10 +14,10 @@ export async function POST(request: Request) {
         }
 
         // Validate session if present
-        await requireSession(request);
+        const session = await requireSession(request);
         const token = parseSessionToken(request);
         if (token) {
-            await revokeSessionByToken(token);
+            await revokeSessionByToken(token, session?.wallet ?? null);
         }
 
         const response = NextResponse.json({ success: true });

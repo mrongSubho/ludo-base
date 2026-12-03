@@ -7,7 +7,7 @@ export async function POST(request: Request) {
         const body = await request.json().catch(() => ({}));
         const { walletAddress, chainId } = body;
 
-        const host = request.headers.get('host') || 'ludobase.com';
+        const host = request.headers.get('host') || 'play.ludobase.live';
         const userAgent = request.headers.get('user-agent');
         const ip = clientIp(request);
 
