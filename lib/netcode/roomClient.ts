@@ -839,18 +839,6 @@ export class RoomClient {
     return true;
   }
 
-  /**
-   * Seed the room with the initial match state (host only, first activation).
-   */
-  public async seedState(payload: unknown): Promise<void> {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-      throw new RoomError('NO_ROOM', 'Room is not connected', {
-        roomInstance: this.roomInstance ?? undefined,
-      });
-    }
-    this.ws.send(JSON.stringify({ v: ROOM_PROTOCOL_VERSION, t: 'seed', payload }));
-  }
-
   private rejectAllPending(err: Error): void {
     for (const [, pending] of this.pendingIntents) {
       clearTimeout(pending.timer);

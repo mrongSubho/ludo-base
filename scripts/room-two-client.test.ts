@@ -424,11 +424,19 @@ describe('Phase S3 — Match Room Two-Client Synchronization & Self-Seeding', ()
       storageMap.set('timerHeap', timers);
 
       const roomForAlarmWake = new MatchRoomCore(mockCtx as never, mockEnv);
+      const preAlarmSeq = (storageMap.get('seq') as number) ?? 0;
       const preAlarmState = storageMap.get('state') as GameState;
       const prePlayer = preAlarmState.currentPlayer;
       await roomForAlarmWake.alarm();
+      const postAlarmSeq = (storageMap.get('seq') as number) ?? 0;
       const postAlarmState = storageMap.get('state') as GameState;
-      assert.notEqual(postAlarmState.currentPlayer, prePlayer, 'Woken alarm() must rehydrate state/timers and advance turn on timeout');
+      assert.ok(postAlarmSeq > preAlarmSeq, 'Woken alarm() must rehydrate state/timers and advance seq on timeout');
+      assert.ok(
+        postAlarmState.currentPlayer !== prePlayer ||
+          postAlarmState.gamePhase !== preAlarmState.gamePhase ||
+          (postAlarmState.afkStats?.[prePlayer]?.afkTriggers ?? 0) > (preAlarmState.afkStats?.[prePlayer]?.afkTriggers ?? 0),
+        'Woken alarm() must advance turn or phase/AFK state on timeout',
+      );
     } finally {
       globalThis.fetch = originalFetch;
     }

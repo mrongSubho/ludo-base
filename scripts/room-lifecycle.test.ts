@@ -177,12 +177,45 @@ describe('Phase 4 — Match Room Clock, Lifecycle, and Relocation', () => {
       hashToken(ticketSpec),
     ]);
 
+    const cc1v1 = assignCornersForShape('1v1');
+    const seededBoard: GameState = {
+      ...INITIAL_GAME_STATE,
+      matchId,
+      playerCount: '1v1',
+      currentPlayer: 'green',
+      gamePhase: 'rolling',
+      isStarted: true,
+      status: 'playing',
+      positions: {
+        green: [25, -1, -1, -1],
+        yellow: [38, -1, -1, -1],
+        blue: [-1, -1, -1, -1],
+        red: [-1, -1, -1, -1],
+      },
+      playerPowers: {
+        green: [{ type: 'boost', expiresAt: 9_999_999 }],
+        yellow: [{ type: 'nuke', expiresAt: 9_999_999 }],
+        blue: [],
+        red: [],
+      },
+      initialBoardConfig: {
+        colorCorner: cc1v1,
+        players: [
+          { name: 'GreenSeat', level: 1, avatar: '1', color: 'green', position: 'bottom-left', isAi: false, walletAddress: walletG },
+          { name: 'YellowSeat', level: 1, avatar: '2', color: 'yellow', position: 'top-right', isAi: false, walletAddress: walletY },
+        ],
+      },
+    };
+
     const refundCalls: string[] = [];
     const commitEvents: Array<{ eventType: string; payload: Record<string, unknown> }> = [];
     const originalFetch = globalThis.fetch;
 
     globalThis.fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/rest/v1/match_states')) {
+        return new Response(JSON.stringify([{ seq: 0, state: seededBoard }]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
       if (url.includes('/rest/v1/sessions')) {
         if (url.includes(hashG)) {
           return new Response(JSON.stringify([{ wallet_address: walletG, scope: 'match', match_id: matchId, seat_color: 'green', expires_at: null, idle_expires_at: null }]), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -252,41 +285,7 @@ describe('Phase 4 — Match Room Clock, Lifecycle, and Relocation', () => {
       const sockY = await connectSock(ticketY);
       const sockSpec = await connectSock(ticketSpec);
 
-      const cc1v1 = assignCornersForShape('1v1');
-      const seededBoard: GameState = {
-        ...INITIAL_GAME_STATE,
-        matchId,
-        playerCount: '1v1',
-        currentPlayer: 'green',
-        gamePhase: 'rolling',
-        isStarted: true,
-        status: 'playing',
-        positions: {
-          green: [25, -1, -1, -1],
-          yellow: [38, -1, -1, -1],
-          blue: [-1, -1, -1, -1],
-          red: [-1, -1, -1, -1],
-        },
-        playerPowers: {
-          green: [{ type: 'boost', expiresAt: 9_999_999 }],
-          yellow: [{ type: 'nuke', expiresAt: 9_999_999 }],
-          blue: [],
-          red: [],
-        },
-        initialBoardConfig: {
-          colorCorner: cc1v1,
-          players: [
-            { name: 'GreenSeat', level: 1, avatar: '1', color: 'green', position: 'bottom-left', isAi: false, walletAddress: walletG },
-            { name: 'YellowSeat', level: 1, avatar: '2', color: 'yellow', position: 'top-right', isAi: false, walletAddress: walletY },
-          ],
-        },
-      };
-
-      // 1. Seed & verify 12s cast timer + serverNow + spectator redaction
-      await room.webSocketMessage(
-        sockG as unknown as WebSocket,
-        JSON.stringify({ v: 1, t: 'seed', payload: seededBoard }),
-      );
+      // 1. Verify hydration from Postgres match_states + 12s cast timer + serverNow + spectator redaction
       let state = storageMap.get('state') as GameState;
       assert.equal(state.turnPhaseKind, 'cast');
       assert.equal(state.turnDurationMs, TURN_TIMERS.castMs);
@@ -294,6 +293,13 @@ describe('Phase 4 — Match Room Clock, Lifecycle, and Relocation', () => {
 
       const lastG = sockG.getLastMessage();
       assert.equal(typeof lastG?.serverNow, 'number');
+
+      // H5: client-driven { t: 'seed' } must be permanently rejected with NOT_AUTHORIZED
+      await room.webSocketMessage(
+        sockG as unknown as WebSocket,
+        JSON.stringify({ v: 1, t: 'seed', payload: seededBoard }),
+      );
+      assert.equal(sockG.getLastMessage()?.code, 'NOT_AUTHORIZED');
 
       const specStateMsg = sockSpec.getAllMessages().find((m) => m.t === 'state');
       assert.ok(specStateMsg, 'spectator must receive state frame');

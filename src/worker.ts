@@ -11,6 +11,8 @@ import { handleScheduledTrigger, shouldEdgeRateLimitMutation } from "./reconcile
 export { MatchRoom } from "./room/MatchRoom";
 export { RateLimitDO } from "./rateLimit/RateLimitDO";
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export default {
   async fetch(request: Request, env: CloudflareEnv, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
@@ -20,8 +22,8 @@ export default {
       const parts = url.pathname.split("/").filter(Boolean);
       // Expected pattern: /api/room/:matchId/ws or /api/room/:matchId/info
       const matchId = parts[2];
-      if (!matchId) {
-        return new Response("Missing matchId in /api/room/:matchId/ws", { status: 400 });
+      if (!matchId || !UUID_RE.test(matchId)) {
+        return new Response("Invalid or missing matchId in /api/room/:matchId/*", { status: 400 });
       }
 
       if (!env.MATCH_ROOM) {
@@ -35,36 +37,41 @@ export default {
     // Distributed Rate Limiting (P13/G1, Rev 3 — F6 + S6 expansion):
     // Sharded by `${colo}_${routeClass}_${ipPrefix}` and applied to high-value mutations
     // including auth, matchmaking, TeamUp lobby mutations, chips, DMs, and moderation.
+    // Fails open to Next.js middleware (in-process + native RL_MUT* bindings) on DO error (M4).
     if (
       env.RATE_LIMITER &&
       shouldEdgeRateLimitMutation(request.method, url.pathname)
     ) {
-      const cf = (request as unknown as { cf?: { colo?: string } }).cf;
-      const colo = cf?.colo || 'def';
-      const clientIp =
-        request.headers.get('cf-connecting-ip') ||
-        request.headers.get('x-real-ip') ||
-        '127.0.0.1';
-      const ipPrefix = clientIp.split('.').slice(0, 3).join('.') || clientIp.slice(0, 8);
-      const routeClass = url.pathname.split('/')[2] || 'mut';
-      const shardKey = `${colo}_${routeClass}_${ipPrefix}`;
+      try {
+        const cf = (request as unknown as { cf?: { colo?: string } }).cf;
+        const colo = cf?.colo || 'def';
+        const clientIp =
+          request.headers.get('cf-connecting-ip') ||
+          request.headers.get('x-real-ip') ||
+          '127.0.0.1';
+        const ipPrefix = clientIp.split('.').slice(0, 3).join('.') || clientIp.slice(0, 8);
+        const routeClass = url.pathname.split('/')[2] || 'mut';
+        const shardKey = `${colo}_${routeClass}_${ipPrefix}`;
 
-      const limiterId = env.RATE_LIMITER.idFromName(shardKey);
-      const limiter = env.RATE_LIMITER.get(limiterId);
-      const limitKey = `${clientIp}:${url.pathname}`;
-      const checkResult = await limiter.check(limitKey, 30, 60_000);
+        const limiterId = env.RATE_LIMITER.idFromName(shardKey);
+        const limiter = env.RATE_LIMITER.get(limiterId);
+        const limitKey = `${clientIp}:${url.pathname}`;
+        const checkResult = await limiter.check(limitKey, 30, 60_000);
 
-      if (!checkResult.allowed) {
-        return new Response(
-          JSON.stringify({ error: 'Too Many Requests', code: 'RATE_LIMITED' }),
-          {
-            status: 429,
-            headers: {
-              'Content-Type': 'application/json',
-              'Retry-After': String(Math.max(1, Math.ceil((checkResult.resetAt - Date.now()) / 1000))),
+        if (!checkResult.allowed) {
+          return new Response(
+            JSON.stringify({ error: 'Too Many Requests', code: 'RATE_LIMITED' }),
+            {
+              status: 429,
+              headers: {
+                'Content-Type': 'application/json',
+                'Retry-After': String(Math.max(1, Math.ceil((checkResult.resetAt - Date.now()) / 1000))),
+              },
             },
-          },
-        );
+          );
+        }
+      } catch (err) {
+        console.warn('[worker] RateLimitDO check failed; falling back to Next middleware rate limiter:', err);
       }
     }
 

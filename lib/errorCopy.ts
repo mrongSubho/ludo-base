@@ -317,6 +317,14 @@ const EXTRA_COPY: Record<string, FriendlyError> = {
         recoverable: true,
         cta: 'Retry',
     },
+    COMMIT_FAILED: {
+        code: 'COMMIT_FAILED',
+        title: 'Save failed',
+        copy: 'The table could not persist that move and rolled back to the last confirmed state. Try again.',
+        severity: 'warning',
+        recoverable: true,
+        cta: 'Retry',
+    },
     ROOM_UNAVAILABLE: {
         code: 'ROOM_UNAVAILABLE',
         title: 'Room unavailable',

@@ -421,17 +421,10 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
     const [roomResyncCount, setRoomResyncCount] = useState(0);
     const [roomPhase, setRoomPhase] = useState<'forming' | 'joining' | 'active' | 'terminal' | null>(null);
     const lastRoomMatchIdRef = useRef<string | null>(null);
-    /**
-     * TU-4: the board the host owns at the moment the room becomes reachable. A
-     * Durable Object starts empty, so the host must write its seed or the room has
-     * nothing to resolve against. Held until the socket reports `connected`.
-     */
-    const pendingRoomSeedRef = useRef<unknown>(null);
 
     const teardownRoom = useCallback(() => {
         roomClientRef.current?.disconnect();
         roomClientRef.current = null;
-        pendingRoomSeedRef.current = null;
         lastRoomMatchIdRef.current = null;
         setRoomAuthority(false);
         setRoomInstance(null);
@@ -447,7 +440,7 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
         (rawLobby: Record<string, unknown>, phase?: 'forming' | 'joining' | 'active' | 'terminal') => void
     >(() => {});
 
-    const connectRoom = useCallback((matchId: string, seedPayload?: unknown) => {
+    const connectRoom = useCallback((matchId: string, _seedPayload?: unknown) => {
         if (!matchId || matchId === 'local' || matchId.startsWith('local-')) return;
         saveActiveOnlineMatch(matchId);
         if (roomClientRef.current) {
@@ -464,7 +457,6 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
         }
         lastRoomMatchIdRef.current = matchId;
         setRoomStatus('connecting');
-        pendingRoomSeedRef.current = seedPayload ?? null;
 
         const doConnect = async () => {
             const connectTrace = startLatencyTrace('quickmatch_to_board');
@@ -573,14 +565,6 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
                         } else if (status === 'connecting' || status === 'resyncing') {
                             if (status === 'connecting') setRoomStatus('connecting');
                             setMatchConnectionStatus('reconnecting');
-                        }
-                        // The host seeds on connect; guests skip this — the room already
-                        // holds the board and the fan-out above brings them level.
-                        if (connected && isHost && pendingRoomSeedRef.current) {
-                            void client
-                                .seedState(pendingRoomSeedRef.current)
-                                .catch((err) => console.warn('🏟️ [Room] seed failed:', err));
-                            pendingRoomSeedRef.current = null;
                         }
                     },
                     onReconnectAttempt: () => {
