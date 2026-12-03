@@ -129,9 +129,9 @@ export function usdcTokenAddress(): Address {
     return (envAddr && isAddress(envAddr) ? getAddress(envAddr) : USDC_BASE_SEPOLIA) as Address;
 }
 
-export function marketplaceSpenderAddress(): Address {
-    const envAddr = process.env.NEXT_PUBLIC_MARKETPLACE_ADDRESS || process.env.NEXT_PUBLIC_CLAIM_HUB_ADDRESS;
-    return (envAddr && isAddress(envAddr) ? getAddress(envAddr) : "0x15dF536466Ef58f77e95D7432089DeEBDf276821") as Address;
+export function marketplaceSpenderAddress(): Address | undefined {
+    const envAddr = process.env.NEXT_PUBLIC_MARKETPLACE_ADDRESS;
+    return envAddr && isAddress(envAddr) ? (getAddress(envAddr) as Address) : undefined;
 }
 
 function getRpcClient() {

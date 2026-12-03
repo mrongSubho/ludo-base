@@ -4,9 +4,12 @@ import { Providers } from './Providers';
 import { fontVariables } from './fonts';
 import { cookies } from 'next/headers';
 
-const APP_URL = 'https://ludo-base.vercel.app';
+import { CANONICAL_APP_URL } from '@/lib/appUrl';
+
+const APP_URL = CANONICAL_APP_URL;
 
 export const metadata: Metadata = {
+  metadataBase: new URL(APP_URL),
   title: 'Ludo 3077 : The Onchain Arena',
   description: 'A futuristic onchain Ludo arena built on Base',
   openGraph: {

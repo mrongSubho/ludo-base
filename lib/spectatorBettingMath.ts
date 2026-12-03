@@ -157,7 +157,7 @@ export interface PariMutuelSettlementResult {
 }
 
 /**
- * Pure Pari-Mutuel settlement math:
+ * Pure Pari-Mutuel settlement math (BigInt intermediate arithmetic for overflow safety — L4):
  * - Opposed (`winningPool > 0 && losingPool > 0`):
  *     Losing pool pays winners proportionally after 5% protocol rake.
  *     Rake is capped at `losingPool` so winners never receive less than principal.
@@ -184,27 +184,36 @@ export function calculatePariMutuelSettlement(
         };
     }
 
-    let totalPot = 0;
-    let winningPool = 0;
-    let losingPool = 0;
+    const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
+    const toSafeNumber = (v: bigint): number => {
+        if (v > MAX_SAFE) {
+            throw new RangeError(`Pari-mutuel payout overflow: ${v.toString()} exceeds MAX_SAFE_INTEGER`);
+        }
+        return Number(v);
+    };
+
+    let totalPotBig = BigInt(0);
+    let winningPoolBig = BigInt(0);
+    let losingPoolBig = BigInt(0);
     const winningBets: PariMutuelBetInput[] = [];
     const losingBets: PariMutuelBetInput[] = [];
 
     for (const bet of bets) {
         const amt = Math.max(0, Math.floor(Number(bet.amount) || 0));
         if (amt <= 0) continue;
+        const amtBig = BigInt(amt);
         const normalizedBet = { ...bet, amount: amt };
-        totalPot += amt;
+        totalPotBig += amtBig;
         if (winSet.has(bet.betValue.trim().toLowerCase())) {
-            winningPool += amt;
+            winningPoolBig += amtBig;
             winningBets.push(normalizedBet);
         } else {
-            losingPool += amt;
+            losingPoolBig += amtBig;
             losingBets.push(normalizedBet);
         }
     }
 
-    if (totalPot <= 0) {
+    if (totalPotBig <= BigInt(0)) {
         return {
             mode: 'empty',
             totalPot: 0,
@@ -216,28 +225,32 @@ export function calculatePariMutuelSettlement(
         };
     }
 
-    if (winningPool > 0 && losingPool > 0) {
-        const rawRake = Math.floor((totalPot * rakeBps) / 10_000);
-        const rake = Math.min(rawRake, losingPool);
-        const netPot = totalPot - rake;
+    const totalPot = toSafeNumber(totalPotBig);
+    const winningPool = toSafeNumber(winningPoolBig);
+    const losingPool = toSafeNumber(losingPoolBig);
 
-        let distributed = 0;
+    if (winningPoolBig > BigInt(0) && losingPoolBig > BigInt(0)) {
+        const rawRakeBig = (totalPotBig * BigInt(Math.max(0, Math.floor(rakeBps)))) / BigInt(10_000);
+        const rakeBig = rawRakeBig < losingPoolBig ? rawRakeBig : losingPoolBig;
+        const netPotBig = totalPotBig - rakeBig;
+
+        let distributedBig = BigInt(0);
         const payouts: PariMutuelPayoutItem[] = [];
 
         for (let i = 0; i < winningBets.length; i++) {
             const b = winningBets[i];
-            const payout =
+            const payoutBig =
                 i === winningBets.length - 1
-                    ? netPot - distributed
-                    : Math.floor((netPot * b.amount) / winningPool);
-            distributed += payout;
+                    ? netPotBig - distributedBig
+                    : (netPotBig * BigInt(b.amount)) / winningPoolBig;
+            distributedBig += payoutBig;
             payouts.push({
                 id: b.id,
                 playerId: b.playerId,
                 betValue: b.betValue,
                 amount: b.amount,
                 status: 'won',
-                payout,
+                payout: toSafeNumber(payoutBig),
                 claimType: 'match_prize',
                 outcome: 'parimutuel_win',
             });
@@ -261,13 +274,13 @@ export function calculatePariMutuelSettlement(
             totalPot,
             winningPool,
             losingPool,
-            rake,
-            netPot,
+            rake: toSafeNumber(rakeBig),
+            netPot: toSafeNumber(netPotBig),
             payouts,
         };
     }
 
-    if (winningPool > 0 && losingPool === 0) {
+    if (winningPoolBig > BigInt(0) && losingPoolBig === BigInt(0)) {
         return {
             mode: 'unopposed_refund',
             totalPot,

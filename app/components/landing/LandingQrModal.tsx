@@ -9,7 +9,9 @@ interface LandingQrModalProps {
   onClose: () => void;
 }
 
-const APP_URL = 'https://ludo-base.vercel.app';
+import { CANONICAL_APP_URL } from '@/lib/appUrl';
+
+const APP_URL = CANONICAL_APP_URL;
 const BASE_APP_ID = '699c46f96a71d5dab092bfb0';
 
 export default function LandingQrModal({ isOpen, onClose }: LandingQrModalProps) {

@@ -81,3 +81,9 @@ design-system/
 # Local research and APK dumps
 /research/
 
+# Editor swap / backup files
+*.swp
+*.swo
+*~
+
+

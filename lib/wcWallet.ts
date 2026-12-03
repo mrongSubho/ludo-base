@@ -9,11 +9,12 @@
 
 import { WalletKit } from "@reown/walletkit";
 import { Core } from "@walletconnect/core";
+import { CANONICAL_APP_URL } from "@/lib/appUrl";
 
 export const WC_WALLET_METADATA = {
     name: "Ludo 3077",
     description: "Ludo 3077 — The Onchain Arena",
-    url: typeof window !== "undefined" ? window.location.origin : "https://ludo-base.vercel.app",
+    url: typeof window !== "undefined" ? window.location.origin : CANONICAL_APP_URL,
     icons: [typeof window !== "undefined" ? `${window.location.origin}/ludo-base-logo.svg` : ""],
 };
 

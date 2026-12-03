@@ -19,6 +19,8 @@ export function passToCopy(nextName: string): string {
     return `Pass the device to ${nextName}`;
 }
 
+import { CANONICAL_APP_URL } from './appUrl';
+
 export function buildLocalShareUrl(opts: {
     roomCode: string;
     roomSecret?: string | null;
@@ -27,7 +29,7 @@ export function buildLocalShareUrl(opts: {
 }): string {
     const origin =
         opts.origin ??
-        (typeof window !== 'undefined' ? window.location.origin : 'https://ludo-base.vercel.app');
+        (typeof window !== 'undefined' ? window.location.origin : CANONICAL_APP_URL);
     const params = new URLSearchParams({ room: opts.roomCode });
     if (opts.roomSecret) params.set('s', opts.roomSecret);
     if (typeof opts.seat === 'number') params.set('seat', String(opts.seat));
