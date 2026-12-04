@@ -77,7 +77,7 @@ test('MINI11_SHARED_PATH has 36 unique cells, orthogonal wrap, and exact 180-deg
     }
 });
 
-test('11x11 classic compact cross partitions cleanly into 121 disjoint cells with 2 safe stars', () => {
+test('11x11 classic compact cross partitions cleanly into 121 disjoint cells with 4 safe stars', () => {
     const counts: Record<string, number> = {
         'home-base': 0,
         finish: 0,
@@ -97,8 +97,8 @@ test('11x11 classic compact cross partitions cleanly into 121 disjoint cells wit
     assert.equal(counts['home-base'], 64, '4 corner 4x4 plates = 64 cells');
     assert.equal(counts['finish'], 9, '3x3 finish center = 9 cells');
     assert.equal(counts['home-lane'], 6, '3 home-lane cells per active player = 6 cells');
-    assert.equal(counts['safe'], 2, 'strictly 2 safe stars');
-    assert.equal(counts['path'], 34, '36 loop cells minus 2 safe stars = 34 live path cells');
+    assert.equal(counts['safe'], 4, 'strictly 4 safe stars (1st & 8th positions)');
+    assert.equal(counts['path'], 32, '36 loop cells minus 4 safe stars = 32 live path cells');
     assert.equal(counts['empty'], 6, '6 muted horizontal mid-lane cells at r=6');
     assert.equal(
         Object.values(counts).reduce((a, b) => a + b, 0),
@@ -110,8 +110,8 @@ test('11x11 classic compact cross partitions cleanly into 121 disjoint cells wit
     assert.equal(pathCells.length, 42, '36 shared loop + 6 home lane = 42 rendered path cells');
     assert.equal(
         pathCells.filter((c) => c.cls.includes('star-cell')).length,
-        2,
-        'only 2 star-cells rendered',
+        4,
+        '4 star-cells rendered',
     );
 });
 
@@ -152,10 +152,12 @@ test('mini11_1v1 gate, finish, and home-gate-locked loop-around arithmetic for B
     assert.equal(calculateNextPosition(16, 4, 'yellow', MINI11_CC, 'mini11_1v1', true), 20);
 });
 
-test('mini11_1v1 enforces 2 safe stars and live captures on all other loop cells', () => {
+test('mini11_1v1 enforces 4 safe stars (1st & 8th positions) and live captures on all other loop cells', () => {
     assert.deepEqual(MINI11_SAFE_POSITIONS, [
         { r: 10, c: 5 },
+        { r: 6, c: 1 },
         { r: 2, c: 7 },
+        { r: 6, c: 11 },
     ]);
 
     const makeState = (greenPos: number, yellowPos: number): EngineGameState => ({
@@ -184,13 +186,15 @@ test('mini11_1v1 enforces 2 safe stars and live captures on all other loop cells
         powerSpentThisTurn: false,
     });
 
-    // Safe star at idx 0 (BL start) and idx 18 (TR start) cannot be captured
-    assert.equal(checkMultiCapture('green', 0, makeState(35, 0), MINI11_CC, '1v1').length, 0);
-    assert.equal(checkMultiCapture('green', 18, makeState(17, 18), MINI11_CC, '1v1').length, 0);
+    // Safe stars at idx 0 (BL 1st), 7 (BL 8th), 18 (TR 1st), and 25 (TR 8th) cannot be captured
+    const safeIndices = new Set([0, 7, 18, 25]);
+    for (const safeIdx of safeIndices) {
+        assert.equal(checkMultiCapture('green', safeIdx, makeState((safeIdx + 35) % 36, safeIdx), MINI11_CC, '1v1').length, 0);
+    }
 
     // Every other loop index is a live capture square
-    for (let idx = 1; idx < 36; idx++) {
-        if (idx === 18) continue;
+    for (let idx = 0; idx < 36; idx++) {
+        if (safeIndices.has(idx)) continue;
         const caps = checkMultiCapture('green', idx, makeState((idx + 35) % 36, idx), MINI11_CC, '1v1');
         assert.equal(caps.length, 1, `loop index ${idx} must be capturable on mini11_1v1`);
     }

@@ -3,7 +3,7 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import { getGridCellInfo, getBoardCoordinate, PathCell, ColorCorner, Corner } from '@/lib/boardLayout';
-import { getBoardProfile, isHomeGateLocked } from '@/lib/engine/core';
+import { getBoardProfile, isHomeGateLocked, seatedColorsFor } from '@/lib/engine/core';
 import { PlayerColor, BoardVariant } from '@/lib/types';
 import { Player } from '@/hooks/useGameEngine';
 import { usePreferences } from '@/hooks/usePreferences';
@@ -11,6 +11,7 @@ import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { ProximityMineIcon } from './icons';
 import { HudCornerTicks } from './HudPrimitives';
 import { PowerVfxOverlay } from './PowerVfxOverlay';
+import { DiaryCornerPlate } from './board/DiaryCornerPlate';
 import type { PowerVfxEvent } from '@/lib/powerVfx';
 import type { MovePreviewTarget } from '@/lib/movePreview';
 
@@ -30,6 +31,8 @@ interface BoardGridProps {
     powerVfxEvents?: PowerVfxEvent[];
     movePreview?: MovePreviewTarget | null;
     boardVariant?: BoardVariant;
+    playerCount?: '1v1' | '4P' | '2v2';
+    lastFeedText?: string | null;
 }
 
 const ZONE_HEX: Record<string, string> = {
@@ -100,6 +103,7 @@ export function BoardGrid({
     pathCells,
     colorCorner,
     localGameState,
+    players,
     children,
     activeColor: propActiveColor,
     sweepProgress,
@@ -109,6 +113,8 @@ export function BoardGrid({
     powerVfxEvents = [],
     movePreview = null,
     boardVariant,
+    playerCount,
+    lastFeedText = null,
 }: BoardGridProps) {
     const { preferences } = usePreferences();
     const is3077 = preferences.theme === '3077';
@@ -168,11 +174,29 @@ export function BoardGrid({
             position: 'relative'
         }}>
             <HudCornerTicks className="board-chassis-ticks" />
-            {/* ── Clean Muted Inactive Corner Plates & Horizontal Mid-Lane Dividers (mini11_1v1) ── */}
-            {profile.variant === 'mini11_1v1' && (
+            {/* ── Tactile Folding Diary Corners (mini11_1v1 4×4 & Classic/Power 15×15 1v1 6×6) ── */}
+            {profile.variant === 'mini11_1v1' ? (
                 <>
-                    <div className="board-inactive-corner" data-corner="TL" style={{ gridRow: '1 / 5', gridColumn: '1 / 5' }} aria-hidden="true" />
-                    <div className="board-inactive-corner" data-corner="BR" style={{ gridRow: '8 / 12', gridColumn: '8 / 12' }} aria-hidden="true" />
+                    <DiaryCornerPlate
+                        corner="TL"
+                        gridRow="1 / 5"
+                        gridCol="1 / 5"
+                        counterRotationDeg={counterRotationDeg}
+                        players={players}
+                        localGameState={localGameState}
+                        boardVariant={profile.variant}
+                        lastFeedText={lastFeedText}
+                    />
+                    <DiaryCornerPlate
+                        corner="BR"
+                        gridRow="8 / 12"
+                        gridCol="8 / 12"
+                        counterRotationDeg={counterRotationDeg}
+                        players={players}
+                        localGameState={localGameState}
+                        boardVariant={profile.variant}
+                        lastFeedText={lastFeedText}
+                    />
                     {[2, 3, 4, 8, 9, 10].map((c) => (
                         <div
                             key={`mini11-mid-${c}`}
@@ -182,7 +206,27 @@ export function BoardGrid({
                         />
                     ))}
                 </>
-            )}
+            ) : (playerCount ?? localGameState?.playerCount) === '1v1' ? (
+                (() => {
+                    const seated = players?.length ? players.map((p) => p.color) : seatedColorsFor('1v1');
+                    const activeSet = new Set(seated.map((c) => colorCorner[c]).filter(Boolean));
+                    return (['TL', 'TR', 'BL', 'BR'] as const)
+                        .filter((c) => !activeSet.has(c))
+                        .map((c) => (
+                            <DiaryCornerPlate
+                                key={`diary-1v1-${c}`}
+                                corner={c}
+                                gridRow={profile.cornerSlots[c].gridRow}
+                                gridCol={profile.cornerSlots[c].gridCol}
+                                counterRotationDeg={counterRotationDeg}
+                                players={players}
+                                localGameState={localGameState}
+                                boardVariant={profile.variant}
+                                lastFeedText={lastFeedText}
+                            />
+                        ));
+                })()
+            ) : null}
             {/* ── Path Squares ── */}
             {(pathCells || []).map(({ row, col, cls }: PathCell) => {
                 const cellInfo = getGridCellInfo(row, col, colorCorner, profile.variant);

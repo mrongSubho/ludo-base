@@ -669,6 +669,7 @@ export default function Board({
                         pathCells={renderedPathCells}
                         colorCorner={colorCorner}
                         localGameState={localGameState}
+                        players={players}
                         activeColor={activeColor}
                         sweepProgress={smoothProgress}
                         pointRotation={pointRotation}
@@ -676,11 +677,14 @@ export default function Board({
                         powerVfxEvents={powerVfxEvents}
                         movePreview={activeMovePreview}
                         boardVariant={liveBoardVariant}
+                        playerCount={playerCount}
+                        lastFeedText={feedEvent?.text ?? null}
                     >
                         {(['green', 'red', 'yellow', 'blue'] as const).map((color) => {
                             const corner = colorCorner[color];
                             if (!liveProfile.activeCorners.includes(corner)) return null;
                             const isActivePlayer = players.some(p => p.color === color);
+                            if (playerCount === '1v1' && !isActivePlayer) return null;
                             const finishingSet = new Set(transitStatus.finishingKeys);
                             const returningSet = new Set(transitStatus.returningYardKeys);
                             const rawPositions = localGameState.positions?.[color] as number[] | undefined;

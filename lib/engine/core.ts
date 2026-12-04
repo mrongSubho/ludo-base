@@ -187,8 +187,10 @@ export const MINI11_CORNER_SLOTS: Record<Corner, CornerSlotGeometry> = {
 };
 
 export const MINI11_SAFE_POSITIONS: Point[] = [
-    { r: 10, c: 5 },
-    { r: 2, c: 7 },
+    { r: 10, c: 5 }, // idx 0  (BL 1st / start)
+    { r: 6, c: 1 },  // idx 7  (BL 8th)
+    { r: 2, c: 7 },  // idx 18 (TR 1st / start)
+    { r: 6, c: 11 }, // idx 25 (TR 8th)
 ];
 
 export const STANDARD_15X15_PROFILE: BoardProfile = {

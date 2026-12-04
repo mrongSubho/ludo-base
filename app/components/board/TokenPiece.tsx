@@ -285,16 +285,16 @@ export function TokenPiece({
                 },
             });
             finishTl
-                .to(hopRef.current, { scaleY: 0.84, scaleX: 1.18, y: 2.5, duration: 0.08, ease: 'power2.out' })
-                .to(hopRef.current, { scaleX: 1.24, scaleY: 1.24, y: -14, opacity: 0, duration: 0.24, ease: 'power2.out' })
+                .to(hopRef.current, { scaleY: 0.94, scaleX: 1.07, y: 2, duration: 0.08, ease: 'power2.out' })
+                .to(hopRef.current, { scaleX: 1.2, scaleY: 1.2, y: -14, opacity: 0, duration: 0.24, ease: 'power2.out' })
                 .to(shadowRef.current, { opacity: 0, scaleX: 0.2, duration: 0.18 }, '<');
             settleTlRef.current = finishTl;
             return;
         }
 
         const settle = gsap.timeline()
-            .to(hopRef.current, { scaleY: 0.84, scaleX: 1.16, y: 2.5, duration: 0.085, ease: 'power2.out' })
-            .to(hopRef.current, { scaleY: 1.06, scaleX: 0.96, y: -1.5, duration: 0.095, ease: 'sine.inOut' })
+            .to(hopRef.current, { scaleY: 0.94, scaleX: 1.07, y: 2, duration: 0.085, ease: 'power2.out' })
+            .to(hopRef.current, { scaleY: 1.03, scaleX: 0.98, y: -1, duration: 0.095, ease: 'sine.inOut' })
             .to(hopRef.current, { scaleY: 1, scaleX: 1, y: 0, rotate: 0, duration: 0.11, ease: 'sine.out' });
         const shadeTl = gsap.timeline()
             .to(shadowRef.current, { opacity: 1, scaleX: 1.14, scaleY: 1.08, duration: 0.08 })
@@ -344,8 +344,8 @@ export function TokenPiece({
 
         const peakY = -Math.min(36, Math.max(26, ch * 0.82));
         tl.to(glideRef.current, { x: 0, y: 0, duration: 0.42, ease: 'power2.out' }, 0);
-        tl.to(hopRef.current, { y: peakY, scaleX: 0.92, scaleY: 1.14, rotate: leanDeg, duration: 0.21, ease: 'power2.out' }, 0)
-          .to(hopRef.current, { y: 0, scaleX: 1.12, scaleY: 0.88, rotate: 0, duration: 0.21, ease: 'power2.in' }, 0.21);
+        tl.to(hopRef.current, { y: peakY, scaleX: 0.95, scaleY: 1.06, rotate: leanDeg, duration: 0.21, ease: 'power2.out' }, 0)
+          .to(hopRef.current, { y: 0, scaleX: 1.07, scaleY: 0.94, rotate: 0, duration: 0.21, ease: 'power2.in' }, 0.21);
         tl.to(shadowRef.current, { opacity: 0.28, scaleX: 0.48, scaleY: 0.48, duration: 0.21, ease: 'power2.out' }, 0)
           .to(shadowRef.current, { opacity: 0.92, scaleX: 1.12, scaleY: 1.05, duration: 0.21, ease: 'power2.in' }, 0.21);
         if (crownRef.current) {
@@ -556,7 +556,7 @@ export function TokenPiece({
                 // Brief anticipation crouch before launching into step 1
                 tl.to(
                     hop,
-                    { scaleX: 1.14, scaleY: 0.86, y: 2, duration: cadence.anticipationSec, ease: 'power1.in' },
+                    { scaleX: 1.06, scaleY: 0.95, y: 1.5, duration: cadence.anticipationSec, ease: 'power1.in' },
                     0,
                 );
                 if (crownRef.current) {
@@ -608,12 +608,12 @@ export function TokenPiece({
                     // Vertical parabolic leap -> impact squash -> quick elastic recover
                     tl.to(
                         hop,
-                        { y: -hopHeight, scaleX: 0.89, scaleY: 1.15, rotate: leanDeg, duration: cadence.upSec, ease: 'power2.out' },
+                        { y: -hopHeight, scaleX: 0.95, scaleY: 1.06, rotate: leanDeg, duration: cadence.upSec, ease: 'power2.out' },
                         t0,
                     )
                         .to(
                             hop,
-                            { y: 0, scaleX: 1.16, scaleY: 0.85, rotate: -leanDeg * 0.35, duration: cadence.downSec, ease: 'power2.in' },
+                            { y: 0, scaleX: 1.07, scaleY: 0.94, rotate: -leanDeg * 0.35, duration: cadence.downSec, ease: 'power2.in' },
                             t0 + cadence.upSec,
                         )
                         .to(
