@@ -6,6 +6,8 @@
 
 // @ts-expect-error: will be resolved by wrangler build against .open-next
 import openNextHandler from "../.open-next/worker.js";
+import type { OutboxQueueMessage } from "../lib/outboxEnqueue";
+import { handleOutboxBatch, type OutboxConsumerEnv, type QueueBatchLike } from "./outboxQueue";
 import { edgeRateLimitRuleFor, handleScheduledTrigger } from "./reconciler";
 
 export { MatchRoom } from "./room/MatchRoom";
@@ -87,6 +89,18 @@ export default {
         event,
         env as unknown as Record<string, string | undefined>,
       ).then(() => undefined),
+    );
+  },
+
+  async queue(
+    batch: QueueBatchLike<OutboxQueueMessage>,
+    env: CloudflareEnv,
+    ctx: ExecutionContext,
+  ): Promise<void> {
+    ctx.waitUntil(
+      handleOutboxBatch(batch, env as unknown as OutboxConsumerEnv).then((summary) => {
+        console.log(JSON.stringify({ scope: 'outbox_queue_batch', queue: batch.queue, ...summary }));
+      }),
     );
   },
 };

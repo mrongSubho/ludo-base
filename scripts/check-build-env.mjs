@@ -81,6 +81,7 @@ const KNOWN_OPTIONAL = {
   NEXT_PUBLIC_MARKETPLACE_ADDRESS: 'falls back to CLAIM_HUB_ADDRESS',
   NEXT_PUBLIC_CLAN_CLAIM_ADDRESS: 'falls back to deterministic testnet address until deployed',
   NEXT_PUBLIC_CONFIG_PUBKEY: 'optional ECDSA P-256 public JWK for verifying signed KV config envelopes',
+  NEXT_PUBLIC_ASSETS_BASE_URL: 'optional CDN base URL for R2 media; falls back to /api/media/*',
 };
 
 /** Every NEXT_PUBLIC_* var the app actually reads, scanned from source. */

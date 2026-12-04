@@ -47,6 +47,7 @@ import {
   getNextPlayer,
   getTeammateColor,
   getLegalTokenIndices,
+  isHomeGateLocked,
   resolveNetworkedMove,
   resolveRollWithBoost,
   resolveControllableColor,
@@ -93,6 +94,7 @@ import {
   fetchLobbyStateFromPostgres,
   ackSeatJoiningInPostgres,
   invokeVaultRefundInPostgres,
+  enqueueReplayArchive,
   type CommitResult,
 } from './roomPersistence';
 import {
@@ -1997,6 +1999,7 @@ export class MatchRoomCore {
   ): Promise<void> {
     const prevState = this.state;
     const prevSeq = this.seq;
+    const wasFinished = this.isFinishedState(prevState);
     const prevDurationMs = this.state?.turnDurationMs ?? null;
     const prevPhaseKind = this.state?.turnPhaseKind ?? null;
     this.state = { ...newState };
@@ -2070,6 +2073,15 @@ export class MatchRoomCore {
         }
       } else {
         await this.scheduleWalFlushTimer(WAL_FLUSH_DEBOUNCE_MS);
+      }
+    }
+
+    if (finished && !wasFinished && this.matchId) {
+      const archiveTask = enqueueReplayArchive(this.env, this.matchId, this.state, this.seq);
+      if (typeof this.ctx.waitUntil === 'function') {
+        this.ctx.waitUntil(archiveTask);
+      } else {
+        void archiveTask;
       }
     }
 
@@ -2257,7 +2269,8 @@ export class MatchRoomCore {
     const timeoutEvents = buildTimeoutEvents(color, workingState, opts);
     const targetColor = resolveControllableColor(workingState.positions, color, workingState.playerCount, workingState.boardVariant);
     const stepVal = workingState.diceValue;
-    const legalMoves = getLegalTokenIndices(workingState.positions, targetColor, stepVal, cc, workingState.boardVariant);
+    const gateLocked = isHomeGateLocked(workingState as unknown as EngineGameState, targetColor);
+    const legalMoves = getLegalTokenIndices(workingState.positions, targetColor, stepVal, cc, workingState.boardVariant, gateLocked);
 
     if (legalMoves.length === 0) {
       const nextPlayer = getNextPlayer(color, workingState.playerCount, activeColors, cc);
@@ -2286,7 +2299,7 @@ export class MatchRoomCore {
 
     const chosenMove =
       tier === 'tier1_random'
-        ? pickTier1RandomMove(workingState.positions, color, stepVal, cc, workingState.playerCount, Math.random, workingState.boardVariant)
+        ? pickTier1RandomMove(workingState.positions, color, stepVal, cc, workingState.playerCount, Math.random, workingState.boardVariant, gateLocked)
         : getBestMove(
             workingState.positions,
             color,

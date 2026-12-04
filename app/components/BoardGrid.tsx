@@ -3,7 +3,7 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import { getGridCellInfo, getBoardCoordinate, PathCell, ColorCorner, Corner } from '@/lib/boardLayout';
-import { getBoardProfile } from '@/lib/engine/core';
+import { getBoardProfile, isHomeGateLocked } from '@/lib/engine/core';
 import { PlayerColor, BoardVariant } from '@/lib/types';
 import { Player } from '@/hooks/useGameEngine';
 import { usePreferences } from '@/hooks/usePreferences';
@@ -81,10 +81,10 @@ function getZoneColorForSafeCell(r: number, c: number, cc: ColorCorner, is3077 =
     return is3077 ? '#FFD000' : '#eab308';
 }
 
-const ArrowMarker = ({ dir, color = "#ffffff" }: { dir: 'up' | 'down' | 'left' | 'right', color?: string }) => {
+const ArrowMarker = ({ dir, color = "#ffffff", locked = false }: { dir: 'up' | 'down' | 'left' | 'right'; color?: string; locked?: boolean }) => {
     const rotation = { right: 0, down: 90, left: 180, up: 270 }[dir];
     return (
-        <motion.div style={{ rotate: rotation }}>
+        <motion.div style={{ rotate: rotation }} className={locked ? 'home-arrow-locked' : undefined} title={locked ? 'Score 1 kick to unlock Home Lane for your final token' : undefined}>
             <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 arrow-standard" style={{ filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.6))' }}>
                 <path fill={color} d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z" />
             </svg>
@@ -168,13 +168,19 @@ export function BoardGrid({
             position: 'relative'
         }}>
             <HudCornerTicks className="board-chassis-ticks" />
-            {/* ── Recessed Interior Chassis Bays (mini9_1v1 20 empty cells) ── */}
-            {profile.variant === 'mini9_1v1' && (
+            {/* ── Clean Muted Inactive Corner Plates & Horizontal Mid-Lane Dividers (mini11_1v1) ── */}
+            {profile.variant === 'mini11_1v1' && (
                 <>
-                    <div className="board-recessed-bay" data-bay="TL" style={{ gridRow: '2 / 6', gridColumn: '2 / 4' }} aria-hidden="true" />
-                    <div className="board-recessed-shoulder" data-bay="TL-shoulder" style={{ gridRow: '2 / 4', gridColumn: '4 / 5' }} aria-hidden="true" />
-                    <div className="board-recessed-bay" data-bay="BR" style={{ gridRow: '5 / 9', gridColumn: '7 / 9' }} aria-hidden="true" />
-                    <div className="board-recessed-shoulder" data-bay="BR-shoulder" style={{ gridRow: '7 / 9', gridColumn: '6 / 7' }} aria-hidden="true" />
+                    <div className="board-inactive-corner" data-corner="TL" style={{ gridRow: '1 / 5', gridColumn: '1 / 5' }} aria-hidden="true" />
+                    <div className="board-inactive-corner" data-corner="BR" style={{ gridRow: '8 / 12', gridColumn: '8 / 12' }} aria-hidden="true" />
+                    {[2, 3, 4, 8, 9, 10].map((c) => (
+                        <div
+                            key={`mini11-mid-${c}`}
+                            className="board-cell mini11-muted-lane"
+                            style={{ gridRow: 6, gridColumn: c }}
+                            aria-hidden="true"
+                        />
+                    ))}
                 </>
             )}
             {/* ── Path Squares ── */}
@@ -245,7 +251,8 @@ export function BoardGrid({
                             if (!profile.activeCorners.includes(corner)) return null;
                             const slot = profile.cornerSlots[corner];
                             if (slot.arrowCell.r === row && slot.arrowCell.c === col) {
-                                return <ArrowMarker key={corner} dir={slot.arrowDir} />;
+                                const locked = Boolean(localGameState && isHomeGateLocked(localGameState, color));
+                                return <ArrowMarker key={corner} dir={slot.arrowDir} locked={locked} />;
                             }
                             return null;
                         })}

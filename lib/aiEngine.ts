@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- lint burn-down quarantine 2026-09-23 */
 import type { PlayerColor, PowerType, GameState, BoardVariant } from './types';
 import { checkMultiCapture, getTeamForceAtPoint, getTeam, getTeammateColor, calculateNextPosition, getLegalTokenIndices } from './gameLogic';
-import { countNukeVictims as countNukeVictimsCore, getBoardProfile, nearestStarAhead, resolveControllableColor, type EngineGameState } from './engine/core';
+import { computeQuickyScore, computeQuickyTeamScore, countNukeVictims as countNukeVictimsCore, getBoardProfile, isHomeGateLocked, nearestStarAhead, QUICKY_2V2_WIN_TARGET, QUICKY_WIN_TARGET, resolveControllableColor, type EngineGameState } from './engine/core';
 import { Point, ColorCorner, getBoardCoordinate } from './boardLayout';
 import {
     BASE_INDEX,
@@ -53,8 +53,9 @@ export function getBestMove(
     const actingColor = (playerCount === '2v2' && selfFinished && teammate) ? teammate : playerId;
     const actingColorTyped = actingColor as PlayerColor;
 
-    // Engine-accurate legality (gate crossing, base exit, overshoot)
-    const options = getLegalTokenIndices(positions, actingColorTyped, roll, colorCorner, boardVariant);
+    // Engine-accurate legality (gate crossing, base exit, overshoot, Quicky 2nd-token kick gate)
+    const gateLocked = state ? isHomeGateLocked({ ...state, positions } as unknown as EngineGameState, actingColorTyped) : false;
+    const options = getLegalTokenIndices(positions, actingColorTyped, roll, colorCorner, boardVariant, gateLocked);
 
     if (options.length === 0) return null; // No valid moves
 
@@ -209,7 +210,12 @@ export function calculateMoveScore(
     const boardVariant = state?.boardVariant;
     const profile = getBoardProfile(boardVariant);
     const currentPos = positions[actingColor][tokenIdx];
-    const nextPos = calculateNextPosition(currentPos, roll, actingColor, colorCorner, boardVariant);
+    const gateLocked = state ? isHomeGateLocked({ ...state, positions } as unknown as EngineGameState, actingColor) : false;
+    const nextPos = calculateNextPosition(currentPos, roll, actingColor, colorCorner, boardVariant, gateLocked);
+    const isQuicky = state?.gameMode === 'quicky';
+    const mate = playerCount === '2v2' ? getTeammateColor(actingColor, '2v2') : null;
+    const ownKicks = (state?.matchStats?.[actingColor]?.kicks ?? 0) + (mate ? (state?.matchStats?.[mate]?.kicks ?? 0) : 0);
+    const needsQuickyUnlockKick = isQuicky && ownKicks === 0;
     let score = 0;
 
     // Reach Finish Zone (+1500) - The ultimate objective
@@ -291,7 +297,22 @@ export function calculateMoveScore(
         const captures = checkMultiCapture(actingColor, nextPos, dummyState, colorCorner, playerCount);
         if (captures.length > 0) {
             captureCount = captures.length;
-            score += captureCount * AI_SCORES.CAPTURE_TOKEN * DIFFICULTY_PARAMS[difficulty].capture;
+            const quickyMult = needsQuickyUnlockKick ? 1.6 : 1;
+            score += captureCount * AI_SCORES.CAPTURE_TOKEN * DIFFICULTY_PARAMS[difficulty].capture * quickyMult;
+            if (isQuicky && state) {
+                if (playerCount === '2v2') {
+                    const teamNum = getTeam(actingColor, '2v2') === 1 ? 1 : 2;
+                    const curTeamPts = computeQuickyTeamScore(positions, state.matchStats, teamNum, boardVariant).total;
+                    if (curTeamPts + captureCount >= QUICKY_2V2_WIN_TARGET) {
+                        score += AI_SCORES.REACH_FINISH;
+                    }
+                } else {
+                    const curPts = computeQuickyScore(positions, state.matchStats, actingColor, boardVariant).total;
+                    if (curPts + captureCount >= QUICKY_WIN_TARGET) {
+                        score += AI_SCORES.REACH_FINISH;
+                    }
+                }
+            }
         }
     }
 
@@ -327,9 +348,9 @@ export function calculateMoveScore(
         score += AI_SCORES.ENTER_SAFE_ZONE;
     }
 
-    // Stage 4: collideChessBefore (Pursuit Positioning: +250)
+    // Stage 4: collideChessBefore (Pursuit Positioning: +250; ×1.6 in Quicky when hunting unlocking kick)
     if (nextPos < profile.homeLaneStart && isPursuitPosition(nextPos, actingColor, moved, colorCorner, playerCount, movedState)) {
-        score += AI_SCORES.PURSUIT_POSITION;
+        score += AI_SCORES.PURSUIT_POSITION * (needsQuickyUnlockKick ? 1.6 : 1);
     }
 
     // Stage 5: getBestMoveIndex (Endgame Push)

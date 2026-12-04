@@ -134,21 +134,23 @@ test('the authority rules are single-sourced, not reimplemented in hooks', () =>
     }
 });
 
-test('getBoardCoordinate & calculateNextPosition agree for mini9_1v1', () => {
+test('getBoardCoordinate & calculateNextPosition agree for mini11_1v1', () => {
     const cc = boardLayout.assignCornersForShape('1v1', 'quicky');
     for (const color of ['green', 'yellow'] as const) {
-        for (let pos = -1; pos <= 32; pos++) {
+        for (let pos = -1; pos <= 39; pos++) {
             assert.deepEqual(
-                engine.getBoardCoordinate(pos, color, cc, 'mini9_1v1'),
-                boardLayout.getBoardCoordinate(pos, color, cc, 'mini9_1v1'),
-                `mini9_1v1 coordinate drift at pos=${pos} color=${color}`,
+                engine.getBoardCoordinate(pos, color, cc, 'mini11_1v1'),
+                boardLayout.getBoardCoordinate(pos, color, cc, 'mini11_1v1'),
+                `mini11_1v1 coordinate drift at pos=${pos} color=${color}`,
             );
-            for (let steps = 1; steps <= 6; steps++) {
-                assert.equal(
-                    engine.calculateNextPosition(pos, steps, color, cc, 'mini9_1v1'),
-                    glNextPosition(pos, steps, color, cc, 'mini9_1v1'),
-                    `mini9_1v1 next-position drift at pos=${pos} steps=${steps} color=${color}`,
-                );
+            for (const gateLocked of [false, true]) {
+                for (let steps = 1; steps <= 6; steps++) {
+                    assert.equal(
+                        engine.calculateNextPosition(pos, steps, color, cc, 'mini11_1v1', gateLocked),
+                        glNextPosition(pos, steps, color, cc, 'mini11_1v1', gateLocked),
+                        `mini11_1v1 next-position drift at pos=${pos} steps=${steps} color=${color} locked=${gateLocked}`,
+                    );
+                }
             }
         }
     }

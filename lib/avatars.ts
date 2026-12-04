@@ -165,9 +165,23 @@ export function resolveAvatarDef(ref: string | null | undefined): AvatarDef | nu
     return AVATARS.find((a) => a.id === id) || null;
 }
 
-/** Legacy avatar values (full URLs) still render directly. */
+import { resolveR2AssetUrl } from './r2Media';
+
+/** Legacy avatar values (full URLs) and R2-backed `r2:<key>` assets render directly. */
 export function isDirectImage(ref: string | null | undefined): boolean {
-    return !!ref && !ref.startsWith('avatar:') && (/^https?:\/\//.test(ref) || ref.startsWith('/'));
+    if (!ref || ref.startsWith('avatar:')) return false;
+    return ref.startsWith('r2:') || /^https?:\/\//.test(ref) || ref.startsWith('/');
+}
+
+/** Resolve a direct image avatar reference (`r2:...`, `https://...`, or `/...`) to a renderable URL. */
+export function resolveAvatarImageUrl(
+    ref: string | null | undefined,
+    assetsBaseUrl?: string,
+): string | null {
+    if (!ref || ref.startsWith('avatar:')) return null;
+    if (ref.startsWith('r2:')) return resolveR2AssetUrl(ref, assetsBaseUrl);
+    if (/^https?:\/\//.test(ref) || ref.startsWith('/')) return ref;
+    return null;
 }
 
 // ─── Profile name rules (single source of truth) ────────────────────────────

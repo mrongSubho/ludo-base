@@ -5,7 +5,15 @@
  */
 
 import type { GameState } from '../../lib/types';
+import { getCircuitBreaker } from '../../lib/circuitBreaker';
 import type { RoomEnv } from './roomTypes';
+
+function getRoomPersistenceBreaker() {
+  return getCircuitBreaker('supabase:room_persistence', {
+    failureThreshold: 5,
+    cooldownMs: 20_000,
+  });
+}
 
 export function getPostgresEnv(env: RoomEnv): { supabaseUrl?: string; serviceKey?: string } {
   const supabaseUrl =
@@ -32,6 +40,16 @@ export async function commitStateToPostgres(
   const { supabaseUrl, serviceKey } = getPostgresEnv(env);
   if (!supabaseUrl || !serviceKey) {
     return { ok: false, kind: 'unconfigured', error: 'Supabase env not configured' };
+  }
+
+  const breaker = getRoomPersistenceBreaker();
+  const gate = breaker.acquire();
+  if (!gate.allowed) {
+    return {
+      ok: false,
+      kind: 'transient',
+      error: `Circuit open: ${breaker.name} (retry in ${Math.ceil(gate.retryAfterMs / 1000)}s)`,
+    };
   }
 
   const backoffs = [0, 100, 300];
@@ -62,9 +80,11 @@ export async function commitStateToPostgres(
         if (res.status >= 500 || res.status === 429) {
           continue;
         }
+        breaker.recordSuccess();
         console.error('[MatchRoom] match_commit_action fatal HTTP:', res.status, errText);
         return { ok: false, kind: 'fatal', error: lastErr };
       }
+      breaker.recordSuccess();
       const body = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; current_seq?: number } | null;
       if (body && body.ok === false) {
         console.error('[MatchRoom] match_commit_action rejected:', body.error, { expectedSeq, current_seq: body.current_seq });
@@ -81,6 +101,7 @@ export async function commitStateToPostgres(
       console.warn('[MatchRoom] match_commit_action attempt failed:', attempt + 1, lastErr);
     }
   }
+  breaker.recordFailure(new Error(lastErr));
   return { ok: false, kind: 'transient', error: lastErr };
 }
 
@@ -100,6 +121,16 @@ export async function commitCheckpointToPostgres(
   const { supabaseUrl, serviceKey } = getPostgresEnv(env);
   if (!supabaseUrl || !serviceKey) {
     return { ok: false, kind: 'unconfigured', error: 'Supabase env not configured' };
+  }
+
+  const breaker = getRoomPersistenceBreaker();
+  const gate = breaker.acquire();
+  if (!gate.allowed) {
+    return {
+      ok: false,
+      kind: 'transient',
+      error: `Circuit open: ${breaker.name} (retry in ${Math.ceil(gate.retryAfterMs / 1000)}s)`,
+    };
   }
 
   const backoffs = [0, 100, 300];
@@ -125,6 +156,7 @@ export async function commitCheckpointToPostgres(
         }),
       });
       if (res.status === 404) {
+        breaker.recordSuccess();
         // Graceful fallback for test mocks or pre-migration environments that only expose match_commit_action
         const lastEv = events[events.length - 1];
         return commitStateToPostgres(
@@ -142,9 +174,11 @@ export async function commitCheckpointToPostgres(
         if (res.status >= 500 || res.status === 429) {
           continue;
         }
+        breaker.recordSuccess();
         console.error('[MatchRoom] match_commit_checkpoint fatal HTTP:', res.status, errText);
         return { ok: false, kind: 'fatal', error: lastErr };
       }
+      breaker.recordSuccess();
       const body = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; current_seq?: number } | null;
       if (body && body.ok === false) {
         console.error('[MatchRoom] match_commit_checkpoint rejected:', body.error, { expectedSeq, targetSeq, current_seq: body.current_seq });
@@ -161,6 +195,7 @@ export async function commitCheckpointToPostgres(
       console.warn('[MatchRoom] match_commit_checkpoint attempt failed:', attempt + 1, lastErr);
     }
   }
+  breaker.recordFailure(new Error(lastErr));
   return { ok: false, kind: 'transient', error: lastErr };
 }
 
@@ -280,4 +315,88 @@ export async function invokeVaultRefundInPostgres(env: RoomEnv, matchId: string)
   } catch (e) {
     console.warn('[MatchRoom] arena_vault_refund_match warning:', e);
   }
+}
+
+/**
+ * Durable + fast-path replay archival hook called once when a MatchRoom
+ * transitions into a terminal state (winner or abortReason).
+ *
+ * 1. Inserts an idempotent `replay_archive` row into `public.match_outbox`.
+ * 2. Pushes a fast-path message to `env.OUTBOX_QUEUE` so the Cloudflare Queue
+ *    consumer gzips and writes the replay to R2 (`LUDO_ASSETS`).
+ *
+ * Always fails open — never blocks or throws on match completion.
+ */
+export async function enqueueReplayArchive(
+  env: RoomEnv,
+  matchId: string,
+  finalState: GameState,
+  finalSeq: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ inserted: boolean; queued: boolean }> {
+  if (!matchId) return { inserted: false, queued: false };
+  const dedupKey = `replay_archive:${matchId}`;
+  const payload: Record<string, unknown> = {
+    match_id: matchId,
+    finalSeq,
+    winner: finalState.winner ?? null,
+    abortReason: finalState.abortReason ?? null,
+    gameMode: finalState.gameMode,
+    playerCount: finalState.playerCount,
+    roomId: finalState.roomId ?? null,
+    finishedAt: new Date().toISOString(),
+    finalState,
+  };
+
+  let inserted = false;
+  const { supabaseUrl, serviceKey } = getPostgresEnv(env);
+  if (supabaseUrl && serviceKey) {
+    try {
+      const res = await fetchFn(
+        `${supabaseUrl.replace(/\/+$/, '')}/rest/v1/match_outbox?on_conflict=dedup_key`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            apikey: serviceKey,
+            Authorization: `Bearer ${serviceKey}`,
+            Prefer: 'resolution=ignore-duplicates,return=minimal',
+          },
+          body: JSON.stringify({
+            match_id: matchId,
+            operation_type: 'replay_archive',
+            dedup_key: dedupKey,
+            payload,
+            status: 'pending',
+          }),
+          signal: AbortSignal.timeout(5_000),
+        },
+      );
+      inserted = res.ok;
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        console.warn('[MatchRoom] replay_archive outbox insert failed:', res.status, errText.slice(0, 160));
+      }
+    } catch (err) {
+      console.warn('[MatchRoom] replay_archive outbox insert error:', (err as Error)?.message);
+    }
+  }
+
+  let queued = false;
+  if (env.OUTBOX_QUEUE) {
+    try {
+      await env.OUTBOX_QUEUE.send({
+        dedupKey,
+        operationType: 'replay_archive',
+        matchId,
+        payload,
+        enqueuedAt: Date.now(),
+      });
+      queued = true;
+    } catch (err) {
+      console.warn('[MatchRoom] replay_archive OUTBOX_QUEUE.send failed:', (err as Error)?.message);
+    }
+  }
+
+  return { inserted, queued };
 }

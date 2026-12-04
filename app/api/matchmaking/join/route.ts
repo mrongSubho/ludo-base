@@ -294,7 +294,7 @@ export async function POST(request: Request) {
             const others = resultData.participants
                 .map((p: unknown) => String(p || '').toLowerCase())
                 .filter((addr: string) => addr && addr !== playerId.toLowerCase());
-            void broadcastMatchFoundSignals(others, {
+            const broadcastOk = await broadcastMatchFoundSignals(others, {
                 matchId: String(resultData.match_id),
                 roomCode: typeof resultData.room_code === 'string' ? resultData.room_code : undefined,
                 traceId,
@@ -311,10 +311,24 @@ export async function POST(request: Request) {
                 traceId,
                 sentAt,
             });
-            await supabase
-                .from('match_outbox')
-                .update({ status: 'completed', completed_at: new Date().toISOString() })
-                .eq('dedup_key', `match_found_hint:${resultData.match_id}`);
+            if (broadcastOk) {
+                await supabase
+                    .from('match_outbox')
+                    .update({ status: 'completed', completed_at: new Date().toISOString() })
+                    .eq('dedup_key', `match_found_hint:${resultData.match_id}`);
+            } else {
+                const { enqueueOutboxMessage } = await import('@/lib/outboxEnqueue');
+                void enqueueOutboxMessage({
+                    dedupKey: `match_found_hint:${resultData.match_id}`,
+                    operationType: 'match_found_hint',
+                    matchId: String(resultData.match_id),
+                    payload: {
+                        match_id: resultData.match_id,
+                        room_code: resultData.room_code,
+                        participants: others,
+                    },
+                });
+            }
         } else {
             void broadcastArenaDirectoryDelta({
                 event: 'queue_changed',

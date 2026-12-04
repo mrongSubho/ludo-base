@@ -16,7 +16,11 @@ import {
 } from './constants';
 import {
     clearShieldsOnTurnChange,
+    computeQuickyScore,
+    evaluateVictory,
     getBoardProfile,
+    isHomeGateLocked,
+    QUICKY_WIN_TARGET,
     calculateNextPosition as coreCalculateNextPosition,
     getLegalTokenIndices as coreGetLegalTokenIndices,
 } from './engine/core';
@@ -217,8 +221,9 @@ export function calculateNextPosition(
     color: PlayerColor,
     cc: ColorCorner,
     variant?: BoardVariant,
+    homeGateLocked: boolean = false,
 ): number {
-    return coreCalculateNextPosition(currentPos, steps, color, cc, variant);
+    return coreCalculateNextPosition(currentPos, steps, color, cc, variant, homeGateLocked);
 }
 
 /**
@@ -233,12 +238,14 @@ export function getIntermediatePathCoords(
     variant?: BoardVariant,
 ): Point[] {
     if (fromPos === BASE_INDEX || toPos === BASE_INDEX || fromPos === toPos) return [];
+    const profile = getBoardProfile(variant);
+    const stayOnOuterLoop = toPos < profile.homeLaneStart;
 
     const coords: Point[] = [];
     let current = fromPos;
 
     for (let i = 0; i < 16; i++) {
-        const next = calculateNextPosition(current, 1, color, cc, variant);
+        const next = calculateNextPosition(current, 1, color, cc, variant, stayOnOuterLoop);
         if (next === current) break;
         current = next;
         const pt = getBoardCoordinate(current, color, cc, variant);
@@ -403,8 +410,9 @@ export function getLegalTokenIndices(
     roll: number,
     cc: ColorCorner,
     variant?: BoardVariant,
+    homeGateLocked: boolean = false,
 ): number[] {
-    return coreGetLegalTokenIndices(positions, color, roll, cc, variant);
+    return coreGetLegalTokenIndices(positions, color, roll, cc, variant, homeGateLocked);
 }
 
 export function processMove(
@@ -422,7 +430,8 @@ export function processMove(
     if (state.winner) return { newState: state, captured: false, finishedToken: false, bonusRoll: false };
 
     const initialPos = state.positions[tokenColor][tokenIndex];
-    const nextPos = calculateNextPosition(initialPos, steps, tokenColor, cc, profile.variant);
+    const homeGateLocked = isHomeGateLocked(state, tokenColor);
+    const nextPos = calculateNextPosition(initialPos, steps, tokenColor, cc, profile.variant, homeGateLocked);
 
     if (nextPos === initialPos && steps !== 0) {
         return { newState: state, captured: false, finishedToken: false, bonusRoll: false };
@@ -453,37 +462,29 @@ export function processMove(
         ? applyCaptureEvents(state.matchStats, actingColor, captureList)
         : (state.matchStats ?? emptyMatchStats());
 
-    // 3. Check Win Status — team membership from TEAM_PAIRINGS/TEAM_ID only
-    const allFinished = (c: PlayerColor) =>
-        newPositions[c].length > 0 && newPositions[c].every(p => p === profile.finishIndex);
-    const teamWon = (t: number) => {
-        const members = (['green', 'red', 'yellow', 'blue'] as PlayerColor[])
-            .filter(c => TEAM_ID[c] === t);
-        return members.length > 0 && members.every(c => allFinished(c));
-    };
-
-    let winner = state.winner;
-    let status = state.status;
-
-    if (playerCount === '2v2') {
-        const teamId = getTeam(tokenColor, playerCount);
-        if (teamWon(teamId)) {
-            winner = `Team ${teamId}`;
-            status = 'finished';
-        }
-    } else {
-        if (allFinished(tokenColor)) {
-            winner = tokenColor;
-            status = 'finished';
-        }
-    }
+    // 3. Check Win Status — unified with core.ts (Quicky 0/3 & 2v2 team-6, Classic/Power all-home)
+    const victory = evaluateVictory(
+        newPositions,
+        playerCount,
+        state.winner,
+        state.status,
+        profile.variant,
+        state.gameMode,
+        matchStats,
+    );
+    const winner = victory.winner;
+    const status = victory.status;
 
     const finishedToken = nextPos === profile.finishIndex;
     const bonusRoll = captured || finishedToken || steps === DICE_ROLL_SIX;
     const nextPlayer = (bonusRoll && status !== 'finished') ? actingColor : getNextPlayer(actingColor, playerCount, activeColors, cc);
 
+    const hasCompletedSeat = (c: PlayerColor) =>
+        state.gameMode === 'quicky'
+            ? computeQuickyScore(newPositions, matchStats, c, profile.variant).total >= QUICKY_WIN_TARGET
+            : (newPositions[c].length > 0 && newPositions[c].every(p => p === profile.finishIndex));
     const newlyFinished = (['green', 'red', 'yellow', 'blue'] as PlayerColor[])
-        .filter(c => allFinished(c) && !state.winners.includes(c));
+        .filter(c => hasCompletedSeat(c) && !state.winners.includes(c));
 
     const shieldsAfterMove =
         nextPos >= profile.homeLaneStart

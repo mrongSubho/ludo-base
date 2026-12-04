@@ -2,7 +2,7 @@ export type PlayerColor = 'green' | 'red' | 'yellow' | 'blue';
 export type PowerType = 'shield' | 'boost' | 'nuke' | 'teleport';
 export type Corner = 'BL' | 'BR' | 'TR' | 'TL';
 export type ColorCorner = Record<PlayerColor, Corner>;
-export type BoardVariant = 'standard' | 'mini9_1v1';
+export type BoardVariant = 'standard' | 'mini11_1v1';
 import type { Dispatch, SetStateAction } from 'react';
 import type { BotDifficulty } from './constants';
 import type { RematchSignalPayload } from './rematch';
@@ -180,7 +180,7 @@ export interface GameState {
     powerSpentThisTurn: boolean;
     /** Ruleset mode ('classic' | 'power' | 'quicky'). Optional for older snapshots. */
     gameMode?: 'classic' | 'power' | 'quicky';
-    /** Board geometry variant ('standard' 15x15 | 'mini9_1v1' 9x9 Quicky 1v1). */
+    /** Board geometry variant ('standard' 15x15 | 'mini11_1v1' 11x11 Compact Cross Quicky 1v1). */
     boardVariant?: BoardVariant;
     /** Active boost owner — next roll plays a bonus 6 first, then the rolled die. */
     activeBoost: PlayerColor | null;

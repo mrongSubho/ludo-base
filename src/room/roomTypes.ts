@@ -4,6 +4,7 @@
  */
 
 import type { PlayerColor } from '../../lib/engine/core';
+import type { QueueProducerLike } from '../../lib/outboxEnqueue';
 
 export interface RoomCtx {
   id?: { toString(): string };
@@ -30,6 +31,7 @@ export interface RoomEnv {
   NEXT_PUBLIC_SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
   NEXT_PUBLIC_SUPABASE_ANON_KEY?: string;
+  OUTBOX_QUEUE?: QueueProducerLike;
 }
 
 export type IntentKind =

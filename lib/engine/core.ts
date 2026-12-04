@@ -9,7 +9,7 @@ export type Corner = 'BL' | 'BR' | 'TR' | 'TL';
 export type ColorCorner = Record<PlayerColor, Corner>;
 export type Point = { r: number; c: number };
 export type EngineGameMode = 'classic' | 'power' | 'quicky';
-export type BoardVariant = 'standard' | 'mini9_1v1';
+export type BoardVariant = 'standard' | 'mini11_1v1';
 
 export interface CornerSlotGeometry {
     startIdx: number;
@@ -24,13 +24,13 @@ export interface CornerSlotGeometry {
 
 export interface BoardProfile {
     variant: BoardVariant;
-    gridSize: 15 | 9;
-    pathLen: 52 | 30;
-    turnInDist: 50 | 28;
-    homeLaneStart: 52 | 30;
-    homeLaneLen: 5 | 2;
-    finishIndex: 57 | 32;
-    quadrantLen: 13 | 15;
+    gridSize: 15 | 11;
+    pathLen: 52 | 36;
+    turnInDist: 50 | 34;
+    homeLaneStart: 52 | 36;
+    homeLaneLen: 5 | 3;
+    finishIndex: 57 | 39;
+    quadrantLen: 13 | 18;
     centerRange: { row: string; col: string; min: number; max: number; center: Point };
     activeCorners: readonly Corner[];
     sharedPath: readonly Point[];
@@ -44,6 +44,8 @@ export const BASE_INDEX = -1;
 export const DICE_ROLL_SIX = 6;
 export const MAX_CONSECUTIVE_SIXES = 3;
 export const DEFAULT_TURN_TIMER_SECS = 15;
+export const QUICKY_WIN_TARGET = 3;
+export const QUICKY_2V2_WIN_TARGET = 6;
 
 export const TEAM_PAIRINGS = {
     green: 'blue',
@@ -123,66 +125,70 @@ export const SAFE_POSITIONS: Point[] = [
 ];
 
 /**
- * 30-cell clockwise outer-rim perimeter loop for Quicky 1v1 (`mini9_1v1`).
- * Exact 180-degree rotational symmetry: path[i + 15] === { r: 10 - p.r, c: 10 - p.c }.
+ * 36-cell clockwise Classic Compact Ludo Cross loop for Quicky 1v1 (`mini11_1v1`).
+ * Exact 180-degree rotational symmetry: path[i + 18] === { r: 12 - p.r, c: 12 - p.c }.
  */
-export const MINI9_SHARED_PATH: Point[] = [
-    { r: 8, c: 4 }, { r: 7, c: 4 },
-    { r: 6, c: 3 }, { r: 6, c: 2 }, { r: 6, c: 1 },
-    { r: 5, c: 1 }, { r: 4, c: 1 }, { r: 3, c: 1 }, { r: 2, c: 1 }, { r: 1, c: 1 },
-    { r: 1, c: 2 }, { r: 1, c: 3 }, { r: 1, c: 4 }, { r: 1, c: 5 }, { r: 1, c: 6 },
-    { r: 2, c: 6 }, { r: 3, c: 6 },
-    { r: 4, c: 7 }, { r: 4, c: 8 }, { r: 4, c: 9 },
-    { r: 5, c: 9 }, { r: 6, c: 9 }, { r: 7, c: 9 }, { r: 8, c: 9 }, { r: 9, c: 9 },
-    { r: 9, c: 8 }, { r: 9, c: 7 }, { r: 9, c: 6 }, { r: 9, c: 5 }, { r: 9, c: 4 },
+export const MINI11_SHARED_PATH: Point[] = [
+    { r: 10, c: 5 }, { r: 9, c: 5 }, { r: 8, c: 5 },
+    { r: 7, c: 4 }, { r: 7, c: 3 }, { r: 7, c: 2 }, { r: 7, c: 1 },
+    { r: 6, c: 1 }, { r: 5, c: 1 },
+    { r: 5, c: 2 }, { r: 5, c: 3 }, { r: 5, c: 4 },
+    { r: 4, c: 5 }, { r: 3, c: 5 }, { r: 2, c: 5 }, { r: 1, c: 5 },
+    { r: 1, c: 6 }, { r: 1, c: 7 },
+    { r: 2, c: 7 }, { r: 3, c: 7 }, { r: 4, c: 7 },
+    { r: 5, c: 8 }, { r: 5, c: 9 }, { r: 5, c: 10 }, { r: 5, c: 11 },
+    { r: 6, c: 11 }, { r: 7, c: 11 },
+    { r: 7, c: 10 }, { r: 7, c: 9 }, { r: 7, c: 8 },
+    { r: 8, c: 7 }, { r: 9, c: 7 }, { r: 10, c: 7 }, { r: 11, c: 7 },
+    { r: 11, c: 6 }, { r: 11, c: 5 },
 ];
 
-export const MINI9_CORNER_SLOTS: Record<Corner, CornerSlotGeometry> = {
+export const MINI11_CORNER_SLOTS: Record<Corner, CornerSlotGeometry> = {
     BL: {
         startIdx: 0,
-        homeCells: [{ r: 8, c: 5 }, { r: 7, c: 5 }],
-        finishCell: { r: 6, c: 5 },
-        startCell: { r: 8, c: 4 },
-        gridRow: '7 / 10',
-        gridCol: '1 / 4',
+        homeCells: [{ r: 10, c: 6 }, { r: 9, c: 6 }, { r: 8, c: 6 }],
+        finishCell: { r: 7, c: 6 },
+        startCell: { r: 10, c: 5 },
+        gridRow: '8 / 12',
+        gridCol: '1 / 5',
         arrowDir: 'up',
-        arrowCell: { r: 8, c: 5 },
+        arrowCell: { r: 10, c: 6 },
     },
     TR: {
-        startIdx: 15,
-        homeCells: [{ r: 2, c: 5 }, { r: 3, c: 5 }],
-        finishCell: { r: 4, c: 5 },
-        startCell: { r: 2, c: 6 },
-        gridRow: '1 / 4',
-        gridCol: '7 / 10',
+        startIdx: 18,
+        homeCells: [{ r: 2, c: 6 }, { r: 3, c: 6 }, { r: 4, c: 6 }],
+        finishCell: { r: 5, c: 6 },
+        startCell: { r: 2, c: 7 },
+        gridRow: '1 / 5',
+        gridCol: '8 / 12',
         arrowDir: 'down',
-        arrowCell: { r: 2, c: 5 },
+        arrowCell: { r: 2, c: 6 },
     },
     BR: {
         startIdx: 0,
         homeCells: [],
-        finishCell: { r: 5, c: 5 },
-        startCell: { r: 8, c: 4 },
-        gridRow: '7 / 10',
-        gridCol: '7 / 10',
+        finishCell: { r: 6, c: 6 },
+        startCell: { r: 10, c: 5 },
+        gridRow: '8 / 12',
+        gridCol: '8 / 12',
         arrowDir: 'left',
-        arrowCell: { r: 5, c: 5 },
+        arrowCell: { r: 6, c: 10 },
     },
     TL: {
-        startIdx: 15,
+        startIdx: 18,
         homeCells: [],
-        finishCell: { r: 5, c: 5 },
-        startCell: { r: 2, c: 6 },
-        gridRow: '1 / 4',
-        gridCol: '1 / 4',
+        finishCell: { r: 6, c: 6 },
+        startCell: { r: 2, c: 7 },
+        gridRow: '1 / 5',
+        gridCol: '1 / 5',
         arrowDir: 'right',
-        arrowCell: { r: 5, c: 5 },
+        arrowCell: { r: 6, c: 2 },
     },
 };
 
-export const MINI9_SAFE_POSITIONS: Point[] = [
-    { r: 8, c: 4 },
-    { r: 2, c: 6 },
+export const MINI11_SAFE_POSITIONS: Point[] = [
+    { r: 10, c: 5 },
+    { r: 2, c: 7 },
 ];
 
 export const STANDARD_15X15_PROFILE: BoardProfile = {
@@ -201,31 +207,33 @@ export const STANDARD_15X15_PROFILE: BoardProfile = {
     safePositions: SAFE_POSITIONS,
 };
 
-export const MINI9_1V1_PROFILE: BoardProfile = {
-    variant: 'mini9_1v1',
-    gridSize: 9,
-    pathLen: 30,
-    turnInDist: 28,
-    homeLaneStart: 30,
-    homeLaneLen: 2,
-    finishIndex: 32,
-    quadrantLen: 15,
-    centerRange: { row: '4 / 7', col: '4 / 7', min: 4, max: 6, center: { r: 5, c: 5 } },
+export const MINI11_1V1_PROFILE: BoardProfile = {
+    variant: 'mini11_1v1',
+    gridSize: 11,
+    pathLen: 36,
+    turnInDist: 34,
+    homeLaneStart: 36,
+    homeLaneLen: 3,
+    finishIndex: 39,
+    quadrantLen: 18,
+    centerRange: { row: '5 / 8', col: '5 / 8', min: 5, max: 7, center: { r: 6, c: 6 } },
     activeCorners: ['BL', 'TR'],
-    sharedPath: MINI9_SHARED_PATH,
-    cornerSlots: MINI9_CORNER_SLOTS,
-    safePositions: MINI9_SAFE_POSITIONS,
+    sharedPath: MINI11_SHARED_PATH,
+    cornerSlots: MINI11_CORNER_SLOTS,
+    safePositions: MINI11_SAFE_POSITIONS,
 };
 
 export function resolveBoardVariant(
     gameMode: EngineGameMode = 'classic',
     playerCount: string = '4P',
 ): BoardVariant {
-    return gameMode === 'quicky' && playerCount === '1v1' ? 'mini9_1v1' : 'standard';
+    return gameMode === 'quicky' && playerCount === '1v1' ? 'mini11_1v1' : 'standard';
 }
 
-export function getBoardProfile(variant?: BoardVariant | null): BoardProfile {
-    return variant === 'mini9_1v1' ? MINI9_1V1_PROFILE : STANDARD_15X15_PROFILE;
+export function getBoardProfile(variant?: BoardVariant | string | null): BoardProfile {
+    return variant === 'mini11_1v1' || variant === 'mini9_1v1'
+        ? MINI11_1V1_PROFILE
+        : STANDARD_15X15_PROFILE;
 }
 
 export type PowerType = 'shield' | 'boost' | 'nuke' | 'teleport';
@@ -352,7 +360,67 @@ export function getTeam(color: PlayerColor, playerCount: string = '4P'): number 
 }
 
 /**
+ * Quicky mode per-seat score: 1 point per finished token + 1 point per enemy token kicked.
+ * Target is 3/3 in 1v1 and 4P (and 6 combined points per team in 2v2).
+ */
+export function computeQuickyScore(
+    positions: Record<PlayerColor, number[]>,
+    matchStats: MatchCaptureStats | undefined,
+    color: PlayerColor,
+    variant?: BoardVariant,
+): { home: number; kicks: number; total: number; target: number } {
+    const { finishIndex } = getBoardProfile(variant);
+    const home = (positions[color] || []).filter((p) => p === finishIndex).length;
+    const kicks = matchStats?.[color]?.kicks ?? 0;
+    return { home, kicks, total: home + kicks, target: QUICKY_WIN_TARGET };
+}
+
+/**
+ * Quicky 2v2 combined team score across both teammates (target: 6 combined points).
+ */
+export function computeQuickyTeamScore(
+    positions: Record<PlayerColor, number[]>,
+    matchStats: MatchCaptureStats | undefined,
+    team: 1 | 2,
+    variant?: BoardVariant,
+): { home: number; kicks: number; total: number; target: number } {
+    const members = ALL_COLORS.filter((c) => TEAM_ID[c] === team);
+    let home = 0;
+    let kicks = 0;
+    for (const c of members) {
+        const s = computeQuickyScore(positions, matchStats, c, variant);
+        home += s.home;
+        kicks += s.kicks;
+    }
+    return { home, kicks, total: home + kicks, target: QUICKY_2V2_WIN_TARGET };
+}
+
+/**
+ * Quicky 2nd-token Home Gate lock (Option A2):
+ * A player's 1st token may enter Home Lane and finish freely for 1/3, while
+ * their 2nd (last) token stays locked out of the Home Lane and continues
+ * looping around the outer track until they (or their 2v2 team) score >= 1 kick.
+ * Prevents the 2-home + 0-kicks soft-lock while requiring combat to win.
+ */
+export function isHomeGateLocked(
+    state: Pick<EngineGameState, 'positions' | 'matchStats' | 'gameMode' | 'playerCount' | 'boardVariant'>,
+    color: PlayerColor,
+): boolean {
+    if (state.gameMode !== 'quicky') return false;
+    const mate = state.playerCount === '2v2' ? getTeammateColor(color, '2v2') : null;
+    const kicks = (state.matchStats?.[color]?.kicks ?? 0) + (mate ? (state.matchStats?.[mate]?.kicks ?? 0) : 0);
+    if (kicks >= 1) return false;
+    const { finishIndex } = getBoardProfile(state.boardVariant);
+    const arr = state.positions[color] || [];
+    if (arr.length === 0) return false;
+    const finishedCount = arr.filter((p) => p === finishIndex).length;
+    return finishedCount >= arr.length - 1;
+}
+
+/**
  * Calculate a legal destination without mutating state.
+ * When `homeGateLocked` is true (Quicky 2nd-token kick gate), a token passing
+ * `turnInDist` skips the Home Lane and keeps looping clockwise on the outer track.
  */
 export function calculateNextPosition(
     currentPos: number,
@@ -360,6 +428,7 @@ export function calculateNextPosition(
     color: PlayerColor,
     cc: ColorCorner,
     variant?: BoardVariant,
+    homeGateLocked: boolean = false,
 ): number {
     const profile = getBoardProfile(variant);
     if (currentPos === BASE_INDEX) {
@@ -382,6 +451,9 @@ export function calculateNextPosition(
     if (distanceTraveled < 0) distanceTraveled += profile.pathLen;
     const nextDistance = distanceTraveled + steps;
     if (nextDistance > profile.turnInDist) {
+        if (homeGateLocked) {
+            return (currentPos + steps) % profile.pathLen;
+        }
         const overshoot = nextDistance - profile.turnInDist;
         const nextPos = (profile.homeLaneStart - 1) + overshoot;
         if (nextPos > profile.finishIndex) return currentPos;
@@ -397,12 +469,13 @@ export function getLegalTokenIndices(
     roll: number,
     cc: ColorCorner,
     variant?: BoardVariant,
+    homeGateLocked: boolean = false,
 ): number[] {
     const { finishIndex } = getBoardProfile(variant);
     const legal: number[] = [];
     (positions[color] || []).forEach((pos, idx) => {
         if (pos === finishIndex) return;
-        const next = calculateNextPosition(pos, roll, color, cc, variant);
+        const next = calculateNextPosition(pos, roll, color, cc, variant, homeGateLocked);
         if (next !== pos) legal.push(idx);
     });
     return legal;
@@ -411,7 +484,7 @@ export function getLegalTokenIndices(
 /**
  * Create starting token positions for each color based on gameMode and boardVariant.
  * Quicky mode uses a true 2-token roster: 1 token deployed on the corner's start
- * square and 1 token in yard (`[startIdx, -1]`). On `mini9_1v1`, unseated corners
+ * square and 1 token in yard (`[startIdx, -1]`). On `mini11_1v1`, unseated corners
  * (`TL`/`BR`) are kept at `[-1, -1]` so they never place phantom tokens on BL/TR.
  */
 export function createInitialPositions(
@@ -425,7 +498,7 @@ export function createInitialPositions(
     for (const c of colors) {
         if (gameMode === 'quicky') {
             const corner = cc[c];
-            if (variant === 'mini9_1v1' && !profile.activeCorners.includes(corner)) {
+            if (profile.variant === 'mini11_1v1' && !profile.activeCorners.includes(corner)) {
                 positions[c] = [BASE_INDEX, BASE_INDEX];
             } else {
                 const startIdx = profile.cornerSlots[corner].startIdx;
@@ -587,6 +660,8 @@ export interface MoveResult {
 
 /**
  * ENG-03: the single victory rule, extracted from `processMove`.
+ * Quicky mode uses the 0/3 scoring target (home tokens + kicks >= 3 per seat,
+ * or >= 6 combined team points in 2v2). Classic/Power require all tokens home.
  */
 export function evaluateVictory(
     newPositions: Record<PlayerColor, number[]>,
@@ -594,9 +669,30 @@ export function evaluateVictory(
     prevWinner: string | null = null,
     prevStatus: 'waiting' | 'playing' | 'finished' = 'playing',
     variant?: BoardVariant,
+    gameMode?: EngineGameMode,
+    matchStats?: MatchCaptureStats,
 ): { winner: string | null; status: 'waiting' | 'playing' | 'finished' } {
     const { finishIndex } = getBoardProfile(variant);
     const allColors: PlayerColor[] = ['green', 'red', 'yellow', 'blue'];
+
+    if (gameMode === 'quicky') {
+        if (playerCount === '2v2') {
+            if (computeQuickyTeamScore(newPositions, matchStats, 1, variant).total >= QUICKY_2V2_WIN_TARGET) {
+                return { winner: 'Team 1', status: 'finished' };
+            }
+            if (computeQuickyTeamScore(newPositions, matchStats, 2, variant).total >= QUICKY_2V2_WIN_TARGET) {
+                return { winner: 'Team 2', status: 'finished' };
+            }
+            return { winner: prevWinner, status: prevStatus };
+        }
+        for (const c of seatedColorsFor(playerCount)) {
+            if (computeQuickyScore(newPositions, matchStats, c, variant).total >= QUICKY_WIN_TARGET) {
+                return { winner: c, status: 'finished' };
+            }
+        }
+        return { winner: prevWinner, status: prevStatus };
+    }
+
     const allFinished = (c: PlayerColor) => {
         const arr = newPositions[c] || [];
         return arr.length > 0 && arr.every(p => p === finishIndex);
@@ -713,7 +809,8 @@ export function processMove(
 
     const profile = getBoardProfile(state.boardVariant);
     const initialPos = state.positions[tokenColor][tokenIndex];
-    const nextPos = calculateNextPosition(initialPos, steps, tokenColor, cc, profile.variant);
+    const homeGateLocked = isHomeGateLocked(state, tokenColor);
+    const nextPos = calculateNextPosition(initialPos, steps, tokenColor, cc, profile.variant, homeGateLocked);
 
     if (steps < 1 || nextPos === initialPos) {
         return { newState: state, captured: false, finishedToken: false, bonusRoll: false, applied: false };
@@ -757,11 +854,21 @@ export function processMove(
         ? applyEngineCaptureEvents(state.matchStats, actingColor, captures)
         : (state.matchStats ?? emptyEngineMatchStats());
 
-    const allFinished = (c: PlayerColor) =>
-        newPositions[c].length > 0 && newPositions[c].every(p => p === profile.finishIndex);
-    const victory = evaluateVictory(newPositions, playerCount, state.winner, state.status, profile.variant);
+    const hasCompletedSeat = (c: PlayerColor) =>
+        state.gameMode === 'quicky'
+            ? computeQuickyScore(newPositions, matchStats, c, profile.variant).total >= QUICKY_WIN_TARGET
+            : (newPositions[c].length > 0 && newPositions[c].every(p => p === profile.finishIndex));
+    const victory = evaluateVictory(
+        newPositions,
+        playerCount,
+        state.winner,
+        state.status,
+        profile.variant,
+        state.gameMode,
+        matchStats,
+    );
     const newlyFinished = (['green', 'red', 'yellow', 'blue'] as PlayerColor[])
-        .filter(c => allFinished(c) && !state.winners.includes(c));
+        .filter(c => hasCompletedSeat(c) && !state.winners.includes(c));
 
     const finishedToken = nextPos === profile.finishIndex;
     const bonusRoll = captured || finishedToken || steps === DICE_ROLL_SIX;
@@ -1272,12 +1379,24 @@ export function applyPower(
     next.playerPowers = { ...next.playerPowers, [color]: consumeOne(inv, 'teleport') };
     next.powerSpentThisTurn = true;
     next.lastUpdate = now;
-    const victory = evaluateVictory(newPos, playerCount, state.winner, state.status, profile.variant);
+    const victory = evaluateVictory(
+        newPos,
+        playerCount,
+        state.winner,
+        state.status,
+        profile.variant,
+        state.gameMode,
+        state.matchStats,
+    );
     if (victory.status === 'finished') {
         next.winner = victory.winner;
         next.status = 'finished';
         const wonColors = (['green', 'red', 'yellow', 'blue'] as PlayerColor[])
-            .filter(c => newPos[c].length > 0 && newPos[c].every(p => p === profile.finishIndex) && !state.winners.includes(c));
+            .filter(c => (
+                state.gameMode === 'quicky'
+                    ? computeQuickyScore(newPos, state.matchStats, c, profile.variant).total >= QUICKY_WIN_TARGET
+                    : (newPos[c].length > 0 && newPos[c].every(p => p === profile.finishIndex))
+            ) && !state.winners.includes(c));
         next.winners = [...state.winners, ...wonColors];
     }
     return { ok: true, state: next, message };
@@ -1425,8 +1544,9 @@ export function resolveRollWithBoost(params: {
 
     const variant = state.boardVariant;
     const targetColor = resolveControllableColor(state.positions, color, playerCount, variant);
+    const gateLocked = isHomeGateLocked(state, targetColor);
     const boosted = state.activeBoost === color || state.activeBoost === targetColor;
-    const legalForSix = boosted ? getLegalTokenIndices(state.positions, targetColor, DICE_ROLL_SIX, cc, variant) : [];
+    const legalForSix = boosted ? getLegalTokenIndices(state.positions, targetColor, DICE_ROLL_SIX, cc, variant, gateLocked) : [];
 
     if (boosted && legalForSix.length > 0) {
         return {
@@ -1450,7 +1570,7 @@ export function resolveRollWithBoost(params: {
         };
     }
 
-    const legalMoves = getLegalTokenIndices(state.positions, targetColor, rollValue, cc, variant);
+    const legalMoves = getLegalTokenIndices(state.positions, targetColor, rollValue, cc, variant, gateLocked);
     if (legalMoves.length === 0) {
         const nextPlayer = getNextPlayer(color, playerCount, activeColors, cc);
         return {
@@ -1532,7 +1652,8 @@ export function resolveNetworkedMove(params: {
         if (dice !== DICE_ROLL_SIX) return { ok: false, error: 'Boost Step 1 must use bonus 6' };
 
         const targetColor = resolveControllableColor(state.positions, color, playerCount, profile.variant);
-        const legal = getLegalTokenIndices(state.positions, targetColor, DICE_ROLL_SIX, cc, profile.variant);
+        const step1GateLocked = isHomeGateLocked(state, targetColor);
+        const legal = getLegalTokenIndices(state.positions, targetColor, DICE_ROLL_SIX, cc, profile.variant, step1GateLocked);
         if (!legal.includes(tokenIndex)) {
             return { ok: false, error: 'Illegal token for Boost 6' };
         }
@@ -1577,7 +1698,8 @@ export function resolveNetworkedMove(params: {
         }
 
         const step2Target = resolveControllableColor(next.positions, color, playerCount, profile.variant);
-        const step2Legal = getLegalTokenIndices(next.positions, step2Target, pendingDice, cc, profile.variant);
+        const step2GateLocked = isHomeGateLocked(next, step2Target);
+        const step2Legal = getLegalTokenIndices(next.positions, step2Target, pendingDice, cc, profile.variant, step2GateLocked);
         const preservedSixes = step1StreakBreak ? 0 : (state.consecutiveSixes || 0);
 
         if (step2Legal.length > 0) {
@@ -1638,8 +1760,9 @@ export function resolveNetworkedMove(params: {
     if (sixes.forbidden) return { ok: false, error: sixes.reason, code: 'THREE_SIXES' };
 
     const targetColor = resolveControllableColor(state.positions, color, playerCount, profile.variant);
+    const gateLocked = isHomeGateLocked(state, targetColor);
     const boostedFallback = state.activeBoost === color || state.activeBoost === targetColor;
-    const legal = getLegalTokenIndices(state.positions, targetColor, dice, cc, profile.variant);
+    const legal = getLegalTokenIndices(state.positions, targetColor, dice, cc, profile.variant, gateLocked);
     if (!legal.includes(tokenIndex)) {
         return { ok: false, error: 'Illegal token for this roll' };
     }

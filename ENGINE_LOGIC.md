@@ -47,7 +47,7 @@ Match formation executes strictly via server-owned Postgres transactions and Clo
 ### 3.1 Classic, Power & Quicky Modes
 - **Power (Default):** Includes 5 hidden main-track power tiles (`Boost`, `Shield`, `Teleport`, `Nuke`) plus match traps, power inventory clocks, and tactical HUD VFX.
 - **Classic:** Pure Ludo rules (home exit, Force captures, safe stars, exact 57 finish, bonus turns, three-sixes forfeit).
-- **Quicky (`quicky`, code `2`):** True **2-token roster** across all formats (`[startIdx, BASE_INDEX]`, length `2`; 1 deployed on the start star + 1 in the yard; home pads render 2 horizontal slots with a `0/2 → 2/2` finish counter). `2v2` and `4P` play on the `15×15` (`standard`) board, while **`1v1`** plays on the custom **`9×9` outer-rim loop (`mini9_1v1`)** (`MatchPool.sol` `gameMode <= 2`).
+- **Quicky (`quicky`, code `2`):** True **2-token roster** across all formats (`[startIdx, BASE_INDEX]`, length `2`; 1 deployed on the start star + 1 in the yard; circular `1:1` 2-slot horizontal home pads). Uses the **`0/3` Quicky Scoring & Victory Rule**: `+1` point per token finished home + `+1` point per enemy token kicked (`computeQuickyScore`, target `3/3` in `1v1`/`4P`, or **`6` combined team points** in `2v2`). To prevent the `2 home + 0 kicks` soft-lock, only the **2nd (last) token** is Home-Gate-locked (`isHomeGateLocked`, looping around the outer track) until the player (or `2v2` team) scores `>= 1` kick. `2v2` and `4P` play on the `15×15` (`standard`) board, while **`1v1`** plays on the **`11×11` Classic Compact Ludo Cross (`mini11_1v1`)** (`MatchPool.sol` `gameMode <= 2`).
 
 ### 3.2 Seating, Pairings & Seat-Aware Turn Cycle (`TU-6`)
 - **Corners:** `Bottom-Left (BL)`, `Bottom-Right (BR)`, `Top-Right (TR)`, `Top-Left (TL)`, rotating anti-clockwise.
@@ -92,7 +92,7 @@ Match formation executes strictly via server-owned Postgres transactions and Clo
 ## 4. Board Intelligence [Spatial Systems]
 - **Board Profiles (`getBoardProfile(variant)` in `lib/engine/core.ts`):**
   - **`standard` (15×15 — Classic, Power, Quicky `2v2`/`4P`):** 52-cell perimeter track (`0..51`), `turnInDist = 50`, 5-cell home stretch (`52..56`), `finishIndex = 57`, 8 safe stars (`SAFE_POSITIONS`).
-  - **`mini9_1v1` (9×9 — Quicky `1v1`):** 30-cell clockwise outer-rim loop (`MINI9_SHARED_PATH`, `0..29`), `turnInDist = 28`, 2-cell home stretch (`30..31`), `finishIndex = 32`, `BL ↔ TR` active 3×3 yards (`7/10 × 1/4` and `1/4 × 7/10`), 3×3 finish center (`4/7 × 4/7`), 20 recessed interior chassis bay/shoulder cells, and **only 2 safe stars** at `{ r: 8, c: 4 }` (idx `0`) and `{ r: 2, c: 6 }` (idx `15`). Exact 180° rotational symmetry preserves viewer-bottom seating.
+  - **`mini11_1v1` (11×11 — Quicky `1v1` Classic Compact Cross):** 36-cell clockwise cross loop (`MINI11_SHARED_PATH`, `0..35`), `turnInDist = 34`, 3-cell home stretch (`36..38`), `finishIndex = 39`, `BL ↔ TR` active `4×4` yards (`8/12 × 1/5` and `1/5 × 8/12`), `3×3` finish center (`5/8 × 5/8`), clean muted `4×4` inactive `TL`/`BR` corner plates, 6 subtle neutral horizontal mid-lane divider cells (`r=6, c=2..4` and `c=8..10`), and **only 2 safe stars** at `{ r: 10, c: 5 }` (idx `0`) and `{ r: 2, c: 7 }` (idx `18`). Exact 180° rotational symmetry preserves viewer-bottom seating.
 - **Coordinate Mapping:** `getBoardCoordinate(pos, color, colorCorner, boardVariant)` resolves any position cleanly on both profiles.
 
 ---

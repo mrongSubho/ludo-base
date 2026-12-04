@@ -1,6 +1,6 @@
 import type { ColorCorner, GameState, PlayerColor } from './types';
 import { getBoardCoordinate } from './boardLayout';
-import { getBoardProfile } from './engine/core';
+import { getBoardProfile, isHomeGateLocked, type EngineGameState } from './engine/core';
 import { BASE_INDEX } from './constants';
 import { calculateNextPosition, checkMultiCapture, getTeammateColor } from './gameLogic';
 
@@ -34,8 +34,8 @@ export function computeMovePreview(params: {
     if (!Number.isFinite(pos) || pos === profile.finishIndex) return null;
 
     const effectiveSteps = Number(rawDice);
-
-    const nextPos = calculateNextPosition(pos, effectiveSteps, color, colorCorner, boardVariant);
+    const gateLocked = isHomeGateLocked(state as unknown as EngineGameState, color);
+    const nextPos = calculateNextPosition(pos, effectiveSteps, color, colorCorner, boardVariant, gateLocked);
     if (nextPos === pos || nextPos === BASE_INDEX) return null;
 
     if (nextPos === profile.finishIndex) {

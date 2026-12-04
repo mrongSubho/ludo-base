@@ -1,6 +1,6 @@
 import { BASE_INDEX } from '@/lib/constants';
 import { getTeammateColor } from '@/lib/gameLogic';
-import { getBoardProfile, seatedColorsFor } from '@/lib/engine/core';
+import { computeQuickyScore, getBoardProfile, seatedColorsFor } from '@/lib/engine/core';
 import type { GameState, PlayerColor, PowerType } from '@/lib/types';
 import type { ColorCorner } from '@/lib/boardLayout';
 
@@ -241,15 +241,23 @@ export function deriveMatchFeedEvent(
                 ? `${kickerUpper} + ${mate.toUpperCase()} SQUAD`
                 : kickerUpper;
 
+        const isQuicky = next.gameMode === 'quicky';
+        const qScore = isQuicky ? computeQuickyScore(next.positions, next.matchStats, actor, profile.variant) : null;
+        const prevKicks = prev.matchStats?.[actor]?.kicks ?? 0;
+        const unlockedHome = Boolean(isQuicky && prevKicks === 0 && (next.matchStats?.[actor]?.kicks ?? 0) >= 1);
+        const quickySuffix = qScore
+            ? (unlockedHome ? ` · +${totalKnocked} PT (${Math.min(qScore.target, qScore.total)}/${qScore.target}) · HOME LANE UNLOCKED!` : ` · +${totalKnocked} PT (${Math.min(qScore.target, qScore.total)}/${qScore.target})`)
+            : ' · BONUS ROLL';
+
         if (victimColors.length === 1) {
             const vUpper = victimColors[0].toUpperCase();
             if (totalKnocked > 1) {
-                return { text: `${vUpper} ×${totalKnocked} CRUSHED BY ${kickerTag}`, tone: 'capture' };
+                return { text: `${vUpper} ×${totalKnocked} CRUSHED BY ${kickerTag}${isQuicky ? quickySuffix : ''}`, tone: 'capture' };
             }
-            return { text: `${vUpper} KICKED BY ${kickerTag} · BONUS ROLL`, tone: 'capture' };
+            return { text: `${vUpper} KICKED BY ${kickerTag}${quickySuffix}`, tone: 'capture' };
         }
         return {
-            text: `${formatColorList(victimColors)} CRUSHED BY ${kickerTag}`,
+            text: `${formatColorList(victimColors)} CRUSHED BY ${kickerTag}${isQuicky ? quickySuffix : ''}`,
             tone: 'capture',
         };
     }
@@ -303,6 +311,13 @@ export function deriveMatchFeedEvent(
     // 8. Token finished Home
     if (newlyFinishedColor) {
         const finUpper = newlyFinishedColor.toUpperCase();
+        if (next.gameMode === 'quicky') {
+            const qScore = computeQuickyScore(next.positions, next.matchStats, newlyFinishedColor, profile.variant);
+            return {
+                text: `${finUpper} TOKEN HOME · +1 PT (${Math.min(qScore.target, qScore.total)}/${qScore.target})`,
+                tone: 'finish',
+            };
+        }
         if (newlyFinishedTotal >= newlyFinishedCap && ctx.playerCount === '2v2') {
             const mate = getTeammateColor(newlyFinishedColor, '2v2');
             if (mate && (next.positions?.[mate] ?? []).some((p) => Number(p) < profile.finishIndex)) {

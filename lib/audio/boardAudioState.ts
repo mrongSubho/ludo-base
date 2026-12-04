@@ -185,7 +185,7 @@ export function computeMatchAudioMood(
 
     const boardVariant = state.boardVariant;
     const profile = getBoardProfile(boardVariant);
-    const crunchWindow = profile.variant === 'mini9_1v1' ? 10 : 14;
+    const crunchWindow = profile.variant === 'mini11_1v1' ? 12 : 14;
     const cc = colorCorner ?? state.initialBoardConfig?.colorCorner;
     const seats = seatedColorsFor(playerCount);
 

@@ -210,9 +210,9 @@ test('Quicky mode: createInitialPositions starts true 2-token roster (1 deployed
     assert.deepEqual(pos.blue, [8, -1]);
     assert.deepEqual(pos.red, [47, -1]);
 
-    const miniPos = createInitialPositions(CC, 'quicky', 'mini9_1v1');
+    const miniPos = createInitialPositions(CC, 'quicky', 'mini11_1v1');
     assert.deepEqual(miniPos.green, [0, -1]);
-    assert.deepEqual(miniPos.blue, [15, -1]);
+    assert.deepEqual(miniPos.blue, [18, -1]);
     assert.deepEqual(miniPos.yellow, [-1, -1]);
     assert.deepEqual(miniPos.red, [-1, -1]);
 });

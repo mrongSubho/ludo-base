@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { AfkPlayerStats, KickReason, PlayerColor } from '@/lib/types';
+import { AfkPlayerStats, BoardVariant, GameState, KickReason, PlayerColor } from '@/lib/types';
 import { AFK_MAX_TRIGGERS, getKickReasonMessage } from '@/lib/afkPolicy';
 import { Player } from '@/hooks/useGameEngine';
 import { emoteById, EMOTE_TTL_MS, type EmoteEvent } from '@/lib/emotes';
 import { getEmoteGlyph } from './EmoteTray';
 import { chatTtlMs } from '@/lib/chat';
 import { getTeam } from '@/lib/gameLogic';
+import { computeQuickyScore, getBoardProfile } from '@/lib/engine/core';
 import { ChatContent } from './EmojiPicker';
 import { CyberSticker } from './emotes/CyberStickers';
 import Button from './Button';
@@ -263,9 +264,35 @@ interface NameOverlayProps {
     emoteFloats?: EmoteEvent[];
     viewerColor?: PlayerColor;
     playerCount?: string;
+    boardVariant?: BoardVariant;
+    gameMode?: string;
+    positions?: GameState['positions'];
+    matchStats?: GameState['matchStats'];
 }
 
-export function NameOverlay({ uiSlots, players, getDisplayName, counterRotationDeg = 0, chatBubbles, emoteFloats = [], viewerColor, playerCount = '4P' }: NameOverlayProps & { counterRotationDeg?: number }) {
+export function NameOverlay({
+    uiSlots,
+    players,
+    getDisplayName,
+    counterRotationDeg = 0,
+    chatBubbles,
+    emoteFloats = [],
+    viewerColor,
+    playerCount = '4P',
+    boardVariant,
+    gameMode,
+    positions,
+    matchStats,
+}: NameOverlayProps & { counterRotationDeg?: number }) {
+    const isMini11 = getBoardProfile(boardVariant).variant === 'mini11_1v1';
+    const leftCenter = isMini11 ? '18.18%' : '20%';
+    const rightCenter = isMini11 ? '81.82%' : '80%';
+    const pillWidth = isMini11 ? '31%' : '34%';
+    const zonePct = isMini11 ? 36.36 : 40;
+
+    const cornerX = (corner: 'TL' | 'TR' | 'BL' | 'BR') =>
+        corner === 'TL' || corner === 'BL' ? leftCenter : rightCenter;
+
     const renderLabel = (corner: 'TL' | 'TR' | 'BL' | 'BR', className: string, style: React.CSSProperties) => {
         const color = uiSlots[corner];
         const p = players.find(pl => pl.color === color);
@@ -283,6 +310,38 @@ export function NameOverlay({ uiSlots, players, getDisplayName, counterRotationD
         );
     };
 
+    // Rotation-proof Quicky 0/3 score pill: bottom-center of visual TL/TR yards,
+    // top-center of visual BL/BR yards — always facing the horizontal midline.
+    const renderQuickyScore = (corner: 'TL' | 'TR' | 'BL' | 'BR') => {
+        if (gameMode !== 'quicky' || !positions) return null;
+        const color = uiSlots[corner];
+        if (!color) return null;
+        const p = players.find((pl) => pl.color === color);
+        if (!p) return null;
+        const score = computeQuickyScore(positions, matchStats, color, boardVariant);
+        const shown = Math.min(score.target, score.total);
+        const isTop = corner === 'TL' || corner === 'TR';
+        const isComplete = score.total >= score.target;
+        return (
+            <div
+                key={`qscore-${corner}`}
+                className={`quicky-score-pill ${color}${isComplete ? ' is-complete' : ''}`}
+                data-visual-corner={corner}
+                style={{
+                    position: 'absolute',
+                    left: cornerX(corner),
+                    transform: 'translateX(-50%)',
+                    top: isTop ? `calc(${zonePct}% - 22px)` : undefined,
+                    bottom: isTop ? undefined : `calc(${zonePct}% - 22px)`,
+                }}
+                aria-label={`${getDisplayName(p)} score ${shown} of ${score.target}`}
+                title={`Home: ${score.home} · Kicks: ${score.kicks}`}
+            >
+                {shown}/{score.target}
+            </div>
+        );
+    };
+
     // Bubble uses the SAME seat geometry as the name pill for that corner.
     const renderBubble = (corner: 'TL' | 'TR' | 'BL' | 'BR') => {
         const color = uiSlots[corner];
@@ -294,7 +353,7 @@ export function NameOverlay({ uiSlots, players, getDisplayName, counterRotationD
         ));
         if (!msg) return null;
         const isTop = corner === 'TL' || corner === 'TR';
-        const left = corner === 'TL' || corner === 'BL' ? '20%' : '80%';
+        const left = cornerX(corner);
         return (
             <div
                 key={`${msg.color}-${msg.t}`}
@@ -317,7 +376,7 @@ export function NameOverlay({ uiSlots, players, getDisplayName, counterRotationD
         const color = uiSlots[corner];
         if (!color) return null;
         const isTop = corner === 'TL' || corner === 'TR';
-        const left = corner === 'TL' || corner === 'BL' ? '20%' : '80%';
+        const left = cornerX(corner);
         return emoteFloats
             .filter((event) => event.color === color && Date.now() - event.t < EMOTE_TTL_MS)
             .map((event) => {
@@ -365,10 +424,14 @@ export function NameOverlay({ uiSlots, players, getDisplayName, counterRotationD
                 transform: counterRotationDeg ? `rotate(${counterRotationDeg}deg)` : undefined,
             }}
         >
-            {renderLabel('TL', 'label-top-inside', { position: 'absolute', top: 0, left: '20%', width: '34%', transform: 'translateX(-50%)' })}
-            {renderLabel('TR', 'label-top-inside', { position: 'absolute', top: 0, left: '80%', width: '34%', transform: 'translateX(-50%)' })}
-            {renderLabel('BL', 'label-bottom-inside', { position: 'absolute', bottom: 0, left: '20%', width: '34%', transform: 'translateX(-50%)' })}
-            {renderLabel('BR', 'label-bottom-inside', { position: 'absolute', bottom: 0, left: '80%', width: '34%', transform: 'translateX(-50%)' })}
+            {renderLabel('TL', 'label-top-inside', { position: 'absolute', top: 0, left: leftCenter, width: pillWidth, transform: 'translateX(-50%)' })}
+            {renderLabel('TR', 'label-top-inside', { position: 'absolute', top: 0, left: rightCenter, width: pillWidth, transform: 'translateX(-50%)' })}
+            {renderLabel('BL', 'label-bottom-inside', { position: 'absolute', bottom: 0, left: leftCenter, width: pillWidth, transform: 'translateX(-50%)' })}
+            {renderLabel('BR', 'label-bottom-inside', { position: 'absolute', bottom: 0, left: rightCenter, width: pillWidth, transform: 'translateX(-50%)' })}
+            {renderQuickyScore('TL')}
+            {renderQuickyScore('TR')}
+            {renderQuickyScore('BL')}
+            {renderQuickyScore('BR')}
             {renderBubble('TL')}
             {renderBubble('TR')}
             {renderBubble('BL')}

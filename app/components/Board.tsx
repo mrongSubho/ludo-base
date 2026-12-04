@@ -769,6 +769,10 @@ export default function Board({
                         emoteFloats={emoteFloats}
                         viewerColor={ownColor}
                         playerCount={playerCount}
+                        boardVariant={liveBoardVariant}
+                        gameMode={gameMode}
+                        positions={localGameState.positions}
+                        matchStats={localGameState.matchStats}
                     />
 
                     <BoardProjectileLayer

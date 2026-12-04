@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    MINI9_SHARED_PATH,
-    MINI9_SAFE_POSITIONS,
-    MINI9_1V1_PROFILE,
+    MINI11_SHARED_PATH,
+    MINI11_SAFE_POSITIONS,
+    MINI11_1V1_PROFILE,
     STANDARD_15X15_PROFILE,
+    QUICKY_WIN_TARGET,
+    QUICKY_2V2_WIN_TARGET,
     resolveBoardVariant,
     getBoardProfile,
     createInitialPositions,
@@ -14,6 +16,10 @@ import {
     checkMultiCapture,
     processMove,
     evaluateVictory,
+    computeQuickyScore,
+    computeQuickyTeamScore,
+    isHomeGateLocked,
+    emptyEngineMatchStats,
     type EngineGameState,
 } from '../lib/engine/core';
 import {
@@ -26,44 +32,52 @@ import { computeMovePreview, computeSingleLegalMovePreview } from '../lib/movePr
 import { stepsRemainingToFinish, computeMatchAudioMood } from '../lib/audio/boardAudioState';
 import type { ColorCorner, GameState, PlayerColor } from '../lib/types';
 
-const MINI9_CC: ColorCorner = {
+const MINI11_CC: ColorCorner = {
     green: 'BL',
     yellow: 'TR',
     red: 'TL',
     blue: 'BR',
 };
 
-test('resolveBoardVariant maps only quicky+1v1 to mini9_1v1', () => {
-    assert.equal(resolveBoardVariant('quicky', '1v1'), 'mini9_1v1');
+const STD_CC: ColorCorner = {
+    green: 'BL',
+    red: 'TL',
+    yellow: 'TR',
+    blue: 'BR',
+};
+
+test('resolveBoardVariant maps only quicky+1v1 to mini11_1v1 and preserves mini9_1v1 alias', () => {
+    assert.equal(resolveBoardVariant('quicky', '1v1'), 'mini11_1v1');
     assert.equal(resolveBoardVariant('quicky', '2v2'), 'standard');
     assert.equal(resolveBoardVariant('quicky', '4P'), 'standard');
     assert.equal(resolveBoardVariant('classic', '1v1'), 'standard');
     assert.equal(resolveBoardVariant('power', '1v1'), 'standard');
     assert.equal(getBoardProfile(undefined), STANDARD_15X15_PROFILE);
-    assert.equal(getBoardProfile('mini9_1v1'), MINI9_1V1_PROFILE);
+    assert.equal(getBoardProfile('mini11_1v1'), MINI11_1V1_PROFILE);
+    assert.equal(getBoardProfile('mini9_1v1'), MINI11_1V1_PROFILE);
 });
 
-test('MINI9_SHARED_PATH has 30 unique cells, orthogonal wrap, and exact 180-degree symmetry', () => {
-    assert.equal(MINI9_SHARED_PATH.length, 30);
-    const seen = new Set(MINI9_SHARED_PATH.map((p) => `${p.r},${p.c}`));
-    assert.equal(seen.size, 30, 'all 30 loop cells must be unique');
+test('MINI11_SHARED_PATH has 36 unique cells, orthogonal wrap, and exact 180-degree symmetry', () => {
+    assert.equal(MINI11_SHARED_PATH.length, 36);
+    const seen = new Set(MINI11_SHARED_PATH.map((p) => `${p.r},${p.c}`));
+    assert.equal(seen.size, 36, 'all 36 loop cells must be unique');
 
-    // Wrap from 29:(9,4) to 0:(8,4) is orthogonal
-    const last = MINI9_SHARED_PATH[29];
-    const first = MINI9_SHARED_PATH[0];
-    assert.deepEqual(last, { r: 9, c: 4 });
-    assert.deepEqual(first, { r: 8, c: 4 });
+    // Wrap from 35:(11,5) to 0:(10,5) is orthogonal
+    const last = MINI11_SHARED_PATH[35];
+    const first = MINI11_SHARED_PATH[0];
+    assert.deepEqual(last, { r: 11, c: 5 });
+    assert.deepEqual(first, { r: 10, c: 5 });
     assert.equal(Math.abs(last.r - first.r) + Math.abs(last.c - first.c), 1);
 
-    // Exact 180° rotational symmetry across all 15 opposite pairs
-    for (let i = 0; i < 15; i++) {
-        const a = MINI9_SHARED_PATH[i];
-        const b = MINI9_SHARED_PATH[i + 15];
-        assert.deepEqual(b, { r: 10 - a.r, c: 10 - a.c }, `symmetry mismatch at index ${i}`);
+    // Exact 180° rotational symmetry across all 18 opposite pairs
+    for (let i = 0; i < 18; i++) {
+        const a = MINI11_SHARED_PATH[i];
+        const b = MINI11_SHARED_PATH[i + 18];
+        assert.deepEqual(b, { r: 12 - a.r, c: 12 - a.c }, `symmetry mismatch at index ${i}`);
     }
 });
 
-test('9x9 grid partitions cleanly into 81 disjoint cells with 2 safe stars', () => {
+test('11x11 classic compact cross partitions cleanly into 121 disjoint cells with 2 safe stars', () => {
     const counts: Record<string, number> = {
         'home-base': 0,
         finish: 0,
@@ -73,27 +87,27 @@ test('9x9 grid partitions cleanly into 81 disjoint cells with 2 safe stars', () 
         empty: 0,
     };
 
-    for (let r = 1; r <= 9; r++) {
-        for (let c = 1; c <= 9; c++) {
-            const info = getGridCellInfo(r, c, MINI9_CC, 'mini9_1v1');
+    for (let r = 1; r <= 11; r++) {
+        for (let c = 1; c <= 11; c++) {
+            const info = getGridCellInfo(r, c, MINI11_CC, 'mini11_1v1');
             counts[info.type] = (counts[info.type] ?? 0) + 1;
         }
     }
 
-    assert.equal(counts['home-base'], 18, '2 active 3x3 yards = 18 cells');
+    assert.equal(counts['home-base'], 64, '4 corner 4x4 plates = 64 cells');
     assert.equal(counts['finish'], 9, '3x3 finish center = 9 cells');
-    assert.equal(counts['home-lane'], 4, '2 home-lane cells per active player = 4 cells');
+    assert.equal(counts['home-lane'], 6, '3 home-lane cells per active player = 6 cells');
     assert.equal(counts['safe'], 2, 'strictly 2 safe stars');
-    assert.equal(counts['path'], 28, '30 loop cells minus 2 safe stars = 28 live path cells');
-    assert.equal(counts['empty'], 20, '20 recessed interior bay/shoulder cells');
+    assert.equal(counts['path'], 34, '36 loop cells minus 2 safe stars = 34 live path cells');
+    assert.equal(counts['empty'], 6, '6 muted horizontal mid-lane cells at r=6');
     assert.equal(
         Object.values(counts).reduce((a, b) => a + b, 0),
-        81,
-        'total cells must equal 81',
+        121,
+        'total cells must equal 121',
     );
 
-    const pathCells = buildPathCellsDynamic(MINI9_CC, 'mini9_1v1');
-    assert.equal(pathCells.length, 34, '30 shared loop + 4 home lane = 34 rendered path cells');
+    const pathCells = buildPathCellsDynamic(MINI11_CC, 'mini11_1v1');
+    assert.equal(pathCells.length, 42, '36 shared loop + 6 home lane = 42 rendered path cells');
     assert.equal(
         pathCells.filter((c) => c.cls.includes('star-cell')).length,
         2,
@@ -101,37 +115,51 @@ test('9x9 grid partitions cleanly into 81 disjoint cells with 2 safe stars', () 
     );
 });
 
-test('mini9_1v1 gate and finish arithmetic for BL (startIdx 0) and TR (startIdx 15)', () => {
-    // BL green at gate idx 28 (9,5)
-    assert.deepEqual(getBoardCoordinate(28, 'green', MINI9_CC, 'mini9_1v1'), { r: 9, c: 5 });
-    assert.equal(calculateNextPosition(28, 1, 'green', MINI9_CC, 'mini9_1v1'), 30);
-    assert.equal(calculateNextPosition(28, 2, 'green', MINI9_CC, 'mini9_1v1'), 31);
-    assert.equal(calculateNextPosition(28, 3, 'green', MINI9_CC, 'mini9_1v1'), 32);
-    assert.equal(calculateNextPosition(28, 4, 'green', MINI9_CC, 'mini9_1v1'), 28, 'overshoot stays at gate');
-    assert.equal(calculateNextPosition(28, 6, 'green', MINI9_CC, 'mini9_1v1'), 28, 'overshoot stays at gate');
-    assert.deepEqual(getBoardCoordinate(30, 'green', MINI9_CC, 'mini9_1v1'), { r: 8, c: 5 });
-    assert.deepEqual(getBoardCoordinate(31, 'green', MINI9_CC, 'mini9_1v1'), { r: 7, c: 5 });
-    assert.deepEqual(getBoardCoordinate(32, 'green', MINI9_CC, 'mini9_1v1'), { r: 6, c: 5 });
+test('mini11_1v1 gate, finish, and home-gate-locked loop-around arithmetic for BL and TR', () => {
+    // BL green at gate idx 34 (11,6)
+    assert.deepEqual(getBoardCoordinate(34, 'green', MINI11_CC, 'mini11_1v1'), { r: 11, c: 6 });
+    assert.equal(calculateNextPosition(34, 1, 'green', MINI11_CC, 'mini11_1v1', false), 36);
+    assert.equal(calculateNextPosition(34, 2, 'green', MINI11_CC, 'mini11_1v1', false), 37);
+    assert.equal(calculateNextPosition(34, 3, 'green', MINI11_CC, 'mini11_1v1', false), 38);
+    assert.equal(calculateNextPosition(34, 4, 'green', MINI11_CC, 'mini11_1v1', false), 39);
+    assert.equal(calculateNextPosition(34, 5, 'green', MINI11_CC, 'mini11_1v1', false), 34, 'overshoot stays at gate');
+    assert.equal(calculateNextPosition(34, 6, 'green', MINI11_CC, 'mini11_1v1', false), 34, 'overshoot stays at gate');
+    assert.deepEqual(getBoardCoordinate(36, 'green', MINI11_CC, 'mini11_1v1'), { r: 10, c: 6 });
+    assert.deepEqual(getBoardCoordinate(37, 'green', MINI11_CC, 'mini11_1v1'), { r: 9, c: 6 });
+    assert.deepEqual(getBoardCoordinate(38, 'green', MINI11_CC, 'mini11_1v1'), { r: 8, c: 6 });
+    assert.deepEqual(getBoardCoordinate(39, 'green', MINI11_CC, 'mini11_1v1'), { r: 7, c: 6 });
 
-    // TR yellow at gate idx 13 (1,5)
-    assert.deepEqual(getBoardCoordinate(13, 'yellow', MINI9_CC, 'mini9_1v1'), { r: 1, c: 5 });
-    assert.equal(calculateNextPosition(13, 1, 'yellow', MINI9_CC, 'mini9_1v1'), 30);
-    assert.equal(calculateNextPosition(13, 2, 'yellow', MINI9_CC, 'mini9_1v1'), 31);
-    assert.equal(calculateNextPosition(13, 3, 'yellow', MINI9_CC, 'mini9_1v1'), 32);
-    assert.equal(calculateNextPosition(13, 4, 'yellow', MINI9_CC, 'mini9_1v1'), 13, 'overshoot stays at gate');
-    assert.deepEqual(getBoardCoordinate(30, 'yellow', MINI9_CC, 'mini9_1v1'), { r: 2, c: 5 });
-    assert.deepEqual(getBoardCoordinate(31, 'yellow', MINI9_CC, 'mini9_1v1'), { r: 3, c: 5 });
-    assert.deepEqual(getBoardCoordinate(32, 'yellow', MINI9_CC, 'mini9_1v1'), { r: 4, c: 5 });
+    // BL green gate-locked loops clockwise past gate on outer track
+    assert.equal(calculateNextPosition(34, 1, 'green', MINI11_CC, 'mini11_1v1', true), 35);
+    assert.equal(calculateNextPosition(34, 2, 'green', MINI11_CC, 'mini11_1v1', true), 0);
+    assert.equal(calculateNextPosition(34, 4, 'green', MINI11_CC, 'mini11_1v1', true), 2);
+
+    // TR yellow at gate idx 16 (1,6)
+    assert.deepEqual(getBoardCoordinate(16, 'yellow', MINI11_CC, 'mini11_1v1'), { r: 1, c: 6 });
+    assert.equal(calculateNextPosition(16, 1, 'yellow', MINI11_CC, 'mini11_1v1', false), 36);
+    assert.equal(calculateNextPosition(16, 2, 'yellow', MINI11_CC, 'mini11_1v1', false), 37);
+    assert.equal(calculateNextPosition(16, 3, 'yellow', MINI11_CC, 'mini11_1v1', false), 38);
+    assert.equal(calculateNextPosition(16, 4, 'yellow', MINI11_CC, 'mini11_1v1', false), 39);
+    assert.equal(calculateNextPosition(16, 5, 'yellow', MINI11_CC, 'mini11_1v1', false), 16, 'overshoot stays at gate');
+    assert.deepEqual(getBoardCoordinate(36, 'yellow', MINI11_CC, 'mini11_1v1'), { r: 2, c: 6 });
+    assert.deepEqual(getBoardCoordinate(37, 'yellow', MINI11_CC, 'mini11_1v1'), { r: 3, c: 6 });
+    assert.deepEqual(getBoardCoordinate(38, 'yellow', MINI11_CC, 'mini11_1v1'), { r: 4, c: 6 });
+    assert.deepEqual(getBoardCoordinate(39, 'yellow', MINI11_CC, 'mini11_1v1'), { r: 5, c: 6 });
+
+    // TR yellow gate-locked loops clockwise past gate
+    assert.equal(calculateNextPosition(16, 1, 'yellow', MINI11_CC, 'mini11_1v1', true), 17);
+    assert.equal(calculateNextPosition(16, 2, 'yellow', MINI11_CC, 'mini11_1v1', true), 18);
+    assert.equal(calculateNextPosition(16, 4, 'yellow', MINI11_CC, 'mini11_1v1', true), 20);
 });
 
-test('mini9_1v1 enforces 2 safe stars and live captures on all other loop cells', () => {
-    assert.deepEqual(MINI9_SAFE_POSITIONS, [
-        { r: 8, c: 4 },
-        { r: 2, c: 6 },
+test('mini11_1v1 enforces 2 safe stars and live captures on all other loop cells', () => {
+    assert.deepEqual(MINI11_SAFE_POSITIONS, [
+        { r: 10, c: 5 },
+        { r: 2, c: 7 },
     ]);
 
     const makeState = (greenPos: number, yellowPos: number): EngineGameState => ({
-        boardVariant: 'mini9_1v1',
+        boardVariant: 'mini11_1v1',
         gameMode: 'quicky',
         status: 'playing',
         playerCount: '1v1',
@@ -156,38 +184,181 @@ test('mini9_1v1 enforces 2 safe stars and live captures on all other loop cells'
         powerSpentThisTurn: false,
     });
 
-    // Safe star at idx 0 (BL start) and idx 15 (TR start) cannot be captured
-    assert.equal(checkMultiCapture('green', 0, makeState(29, 0), MINI9_CC, '1v1').length, 0);
-    assert.equal(checkMultiCapture('green', 15, makeState(14, 15), MINI9_CC, '1v1').length, 0);
+    // Safe star at idx 0 (BL start) and idx 18 (TR start) cannot be captured
+    assert.equal(checkMultiCapture('green', 0, makeState(35, 0), MINI11_CC, '1v1').length, 0);
+    assert.equal(checkMultiCapture('green', 18, makeState(17, 18), MINI11_CC, '1v1').length, 0);
 
     // Every other loop index is a live capture square
-    for (let idx = 1; idx < 30; idx++) {
-        if (idx === 15) continue;
-        const caps = checkMultiCapture('green', idx, makeState((idx + 29) % 30, idx), MINI9_CC, '1v1');
-        assert.equal(caps.length, 1, `loop index ${idx} must be capturable on mini9_1v1`);
+    for (let idx = 1; idx < 36; idx++) {
+        if (idx === 18) continue;
+        const caps = checkMultiCapture('green', idx, makeState((idx + 35) % 36, idx), MINI11_CC, '1v1');
+        assert.equal(caps.length, 1, `loop index ${idx} must be capturable on mini11_1v1`);
     }
 });
 
+test('Quicky 0/3 scoring and 2nd-token kick gate (Option A2) enforce combat-to-win without soft-lock', () => {
+    const baseState = (
+        greenPos: number[],
+        yellowPos: number[],
+        greenKicks = 0,
+    ): EngineGameState => {
+        const stats = emptyEngineMatchStats();
+        stats.green.kicks = greenKicks;
+        return {
+            boardVariant: 'mini11_1v1',
+            gameMode: 'quicky',
+            status: 'playing',
+            playerCount: '1v1',
+            lastUpdate: 0,
+            positions: {
+                green: greenPos,
+                yellow: yellowPos,
+                red: [-1, -1],
+                blue: [-1, -1],
+            },
+            matchStats: stats,
+            currentPlayer: 'green',
+            diceValue: 1,
+            gamePhase: 'moving',
+            consecutiveSixes: 0,
+            winner: null,
+            winners: [],
+            activeTraps: [],
+            powerTiles: [],
+            playerPowers: { green: [], red: [], yellow: [], blue: [] },
+            activeShields: [],
+            activeBoost: null,
+            powerSpentThisTurn: false,
+        };
+    };
+
+    // 1st token can finish freely with 0 kicks for 1/3
+    const firstFinishState = baseState([38, 0], [18, -1], 0);
+    assert.equal(isHomeGateLocked(firstFinishState, 'green'), false);
+    const r1 = processMove(firstFinishState, 'green', 0, 1, '1v1', MINI11_CC);
+    assert.equal(r1.applied, true);
+    assert.equal(r1.newState.positions.green[0], 39);
+    assert.equal(computeQuickyScore(r1.newState.positions, r1.newState.matchStats, 'green', 'mini11_1v1').total, 1);
+    assert.equal(r1.newState.winner, null);
+
+    // Once 1st token is home and kicks === 0, 2nd token's Home Gate is LOCKED
+    const lockedState = baseState([39, 34], [18, -1], 0);
+    assert.equal(isHomeGateLocked(lockedState, 'green'), true);
+    const rLocked = processMove(lockedState, 'green', 1, 2, '1v1', MINI11_CC);
+    assert.equal(rLocked.applied, true);
+    assert.equal(rLocked.newState.positions.green[1], 0, 'gate-locked 2nd token loops around outer track instead of entering home lane');
+
+    // Hypothetical 2 home + 0 kicks does NOT win (2/3 < 3/3)
+    const noWin2Home = evaluateVictory(
+        { green: [39, 39], yellow: [18, -1], red: [-1, -1], blue: [-1, -1] },
+        '1v1',
+        null,
+        'playing',
+        'mini11_1v1',
+        'quicky',
+        emptyEngineMatchStats(),
+    );
+    assert.equal(noWin2Home.winner, null);
+    assert.equal(noWin2Home.status, 'playing');
+
+    // Scoring 1 kick unlocks Home Gate so 2nd token enters home lane and wins at 3/3 (2 home + 1 kick)
+    const unlockedState = baseState([39, 34], [18, -1], 1);
+    assert.equal(isHomeGateLocked(unlockedState, 'green'), false);
+    const rWin1 = processMove(unlockedState, 'green', 1, 4, '1v1', MINI11_CC);
+    assert.equal(rWin1.newState.positions.green[1], 39);
+    assert.equal(computeQuickyScore(rWin1.newState.positions, rWin1.newState.matchStats, 'green', 'mini11_1v1').total, QUICKY_WIN_TARGET);
+    assert.equal(rWin1.newState.winner, 'green');
+    assert.equal(rWin1.newState.status, 'finished');
+
+    // 1 home + 2 kicks = 3/3 wins immediately on the 2nd kick
+    const kickWinState = baseState([39, 4], [6, -1], 1);
+    const rWin2 = processMove(kickWinState, 'green', 1, 2, '1v1', MINI11_CC);
+    assert.equal(rWin2.captured, true);
+    assert.equal(rWin2.newState.matchStats?.green.kicks, 2);
+    assert.equal(rWin2.newState.winner, 'green');
+    assert.equal(rWin2.newState.status, 'finished');
+
+    // 0 home + 3 kicks = 3/3 instant KO win
+    const koState = baseState([4, -1], [6, -1], 2);
+    const rKo = processMove(koState, 'green', 0, 2, '1v1', MINI11_CC);
+    assert.equal(rKo.captured, true);
+    assert.equal(rKo.newState.matchStats?.green.kicks, 3);
+    assert.equal(rKo.newState.winner, 'green');
+    assert.equal(rKo.newState.status, 'finished');
+});
+
+test('Quicky 2v2 uses Team-6 victory target and team-shared Home Gate unlock (Option 2v2-A)', () => {
+    const stats = emptyEngineMatchStats();
+    const state2v2: EngineGameState = {
+        boardVariant: 'standard',
+        gameMode: 'quicky',
+        status: 'playing',
+        playerCount: '2v2',
+        lastUpdate: 0,
+        positions: {
+            green: [57, 34],
+            blue: [21, -1],
+            red: [47, -1],
+            yellow: [8, -1],
+        },
+        matchStats: stats,
+        currentPlayer: 'green',
+        diceValue: 1,
+        gamePhase: 'moving',
+        consecutiveSixes: 0,
+        winner: null,
+        winners: [],
+        activeTraps: [],
+        powerTiles: [],
+        playerPowers: { green: [], red: [], yellow: [], blue: [] },
+        activeShields: [],
+        activeBoost: null,
+        powerSpentThisTurn: false,
+    };
+
+    // Team 1 has 0 kicks → green's 2nd token is gate-locked
+    assert.equal(isHomeGateLocked(state2v2, 'green'), true);
+
+    // Teammate blue scores 1 kick → unlocks green's Home Gate too!
+    stats.blue.kicks = 1;
+    assert.equal(isHomeGateLocked(state2v2, 'green'), false);
+
+    // Team 1 combined score 5 (green 1 home + 2 kicks, blue 1 home + 1 kick) does NOT win
+    stats.green.kicks = 2;
+    const pos5 = { green: [57, 34], blue: [57, 21], red: [47, -1], yellow: [8, -1] };
+    assert.equal(computeQuickyTeamScore(pos5, stats, 1, 'standard').total, 5);
+    assert.equal(
+        evaluateVictory(pos5, '2v2', null, 'playing', 'standard', 'quicky', stats).winner,
+        null,
+    );
+
+    // Team 1 reaches combined 6 points → Team 1 wins
+    stats.blue.kicks = 2;
+    assert.equal(computeQuickyTeamScore(pos5, stats, 1, 'standard').total, QUICKY_2V2_WIN_TARGET);
+    const v6 = evaluateVictory(pos5, '2v2', null, 'playing', 'standard', 'quicky', stats);
+    assert.equal(v6.winner, 'Team 1');
+    assert.equal(v6.status, 'finished');
+});
+
 test('createInitialPositions produces true 2-token Quicky roster and preserves 4-token Classic/Power', () => {
-    // Quicky 1v1 on mini9_1v1: active BL/TR get [startIdx, -1]; unseated TL/BR get [-1, -1]
-    const q1v1 = createInitialPositions(MINI9_CC, 'quicky', 'mini9_1v1');
+    // Quicky 1v1 on mini11_1v1: active BL/TR get [startIdx, -1]; unseated TL/BR get [-1, -1]
+    const q1v1 = createInitialPositions(MINI11_CC, 'quicky', 'mini11_1v1');
     assert.deepEqual(q1v1.green, [0, -1]);
-    assert.deepEqual(q1v1.yellow, [15, -1]);
+    assert.deepEqual(q1v1.yellow, [18, -1]);
     assert.deepEqual(q1v1.red, [-1, -1]);
     assert.deepEqual(q1v1.blue, [-1, -1]);
 
     // Quicky 4P/2v2 on standard 15x15: all 4 colors get [startIdx, -1]
-    const stdCc: ColorCorner = { green: 'BL', red: 'TL', yellow: 'TR', blue: 'BR' };
-    const q4p = createInitialPositions(stdCc, 'quicky', 'standard');
+    const q4p = createInitialPositions(STD_CC, 'quicky', 'standard');
     assert.deepEqual(q4p.green, [34, -1]);
     assert.deepEqual(q4p.red, [47, -1]);
     assert.deepEqual(q4p.yellow, [8, -1]);
     assert.deepEqual(q4p.blue, [21, -1]);
 
     // Classic & Power remain 4-token [-1, -1, -1, -1]
-    const classic = createInitialPositions(stdCc, 'classic', 'standard');
+    const classic = createInitialPositions(STD_CC, 'classic', 'standard');
     assert.deepEqual(classic.green, [-1, -1, -1, -1]);
-    const power = createInitialPositions(stdCc, 'power', 'standard');
+    const power = createInitialPositions(STD_CC, 'power', 'standard');
     assert.deepEqual(power.green, [-1, -1, -1, -1]);
 });
 
@@ -199,7 +370,7 @@ test('assignCornersForShape pins Quicky 1v1 active players to BL and TR', () => 
     }
 });
 
-test('deterministic 200-turn bot-vs-bot simulation on mini9_1v1 completes cleanly', () => {
+test('deterministic bot-vs-bot Quicky 1v1 simulation on mini11_1v1 completes cleanly at 3/3 with zero deadlock', () => {
     let seed = 1337;
     const nextDie = () => {
         seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -207,12 +378,13 @@ test('deterministic 200-turn bot-vs-bot simulation on mini9_1v1 completes cleanl
     };
 
     let state: EngineGameState = {
-        boardVariant: 'mini9_1v1',
+        boardVariant: 'mini11_1v1',
         gameMode: 'quicky',
         status: 'playing',
         playerCount: '1v1',
         lastUpdate: 0,
-        positions: createInitialPositions(MINI9_CC, 'quicky', 'mini9_1v1'),
+        positions: createInitialPositions(MINI11_CC, 'quicky', 'mini11_1v1'),
+        matchStats: emptyEngineMatchStats(),
         currentPlayer: 'green',
         diceValue: null,
         gamePhase: 'rolling',
@@ -228,11 +400,12 @@ test('deterministic 200-turn bot-vs-bot simulation on mini9_1v1 completes cleanl
     };
 
     let turns = 0;
-    while (!state.winner && turns < 200) {
+    while (!state.winner && turns < 400) {
         turns++;
         const roll = nextDie();
         const actor = state.currentPlayer;
-        const legal = getLegalTokenIndices(state.positions, actor, roll, MINI9_CC, 'mini9_1v1');
+        const gateLocked = isHomeGateLocked(state, actor);
+        const legal = getLegalTokenIndices(state.positions, actor, roll, MINI11_CC, 'mini11_1v1', gateLocked);
         if (legal.length === 0) {
             state = { ...state, currentPlayer: actor === 'green' ? 'yellow' : 'green', diceValue: null };
             continue;
@@ -241,7 +414,7 @@ test('deterministic 200-turn bot-vs-bot simulation on mini9_1v1 completes cleanl
             state.positions,
             actor,
             roll,
-            MINI9_CC,
+            MINI11_CC,
             '1v1',
             [],
             state as unknown as GameState,
@@ -249,43 +422,43 @@ test('deterministic 200-turn bot-vs-bot simulation on mini9_1v1 completes cleanl
         );
         assert.ok(best && legal.includes(best.tokenIndex), `AI picked legal move on turn ${turns}`);
 
-        const outcome = processMove(state, best.color, best.tokenIndex, roll, '1v1', MINI9_CC);
+        const outcome = processMove(state, best.color, best.tokenIndex, roll, '1v1', MINI11_CC);
         assert.ok(outcome.applied, 'processMove must apply legal move');
         const nextPositions = outcome.newState.positions;
-        // Verify every active token position is valid in mini9_1v1 bounds
         for (const c of ['green', 'yellow'] as PlayerColor[]) {
             assert.equal(nextPositions[c].length, 2);
             for (const p of nextPositions[c]) {
-                assert.ok(p === -1 || (p >= 0 && p <= 32), `out of bounds pos ${p}`);
+                assert.ok(p === -1 || (p >= 0 && p <= 39), `out of bounds pos ${p}`);
             }
         }
-        const victory = evaluateVictory(nextPositions, '1v1', state.winner, state.status, 'mini9_1v1');
         state = {
             ...outcome.newState,
-            winner: victory.winner,
-            status: victory.status,
-            currentPlayer: outcome.bonusRoll ? actor : actor === 'green' ? 'yellow' : 'green',
+            currentPlayer: outcome.bonusRoll && !outcome.newState.winner
+                ? actor
+                : actor === 'green' ? 'yellow' : 'green',
             diceValue: null,
         };
     }
 
-    assert.ok(state.winner === 'green' || state.winner === 'yellow', `mini9_1v1 bot game finished in ${turns} turns`);
-    assert.ok(
-        state.positions[state.winner as PlayerColor].every((p) => p === 32),
-        'winner must have both tokens at finishIndex 32',
-    );
+    assert.ok(state.winner === 'green' || state.winner === 'yellow', `mini11_1v1 Quicky bot game finished in ${turns} turns`);
+    const winnerScore = computeQuickyScore(state.positions, state.matchStats, state.winner as PlayerColor, 'mini11_1v1');
+    assert.ok(winnerScore.total >= QUICKY_WIN_TARGET, `winner reached ${winnerScore.total}/3`);
+    assert.ok(winnerScore.kicks >= 1, 'winner must have at least 1 kick in Quicky mode');
 });
 
-test('movePreview and boardAudioState work accurately on mini9_1v1 and 2-token Quicky', () => {
+test('movePreview and boardAudioState work accurately on mini11_1v1 and 2-token Quicky', () => {
+    const stats = emptyEngineMatchStats();
+    stats.green.kicks = 1;
     const state = {
-        boardVariant: 'mini9_1v1',
+        boardVariant: 'mini11_1v1',
         gameMode: 'quicky',
         positions: {
-            green: [31, 32],
-            yellow: [15, -1],
+            green: [38, 39],
+            yellow: [18, -1],
             red: [-1, -1],
             blue: [-1, -1],
         },
+        matchStats: stats,
         currentPlayer: 'green',
         diceValue: 1,
         gamePhase: 'moving',
@@ -298,34 +471,34 @@ test('movePreview and boardAudioState work accurately on mini9_1v1 and 2-token Q
         activeShields: [],
         activeBoost: null,
         powerSpentThisTurn: false,
-        initialBoardConfig: { players: [], colorCorner: MINI9_CC },
+        initialBoardConfig: { players: [], colorCorner: MINI11_CC },
     } as unknown as GameState;
 
     const preview = computeMovePreview({
         state,
         color: 'green',
         tokenIndex: 0,
-        colorCorner: MINI9_CC,
+        colorCorner: MINI11_CC,
         playerCount: '1v1',
     });
-    assert.deepEqual(preview, { r: 5, c: 5, kind: 'finish', color: 'green', steps: 1 });
+    assert.deepEqual(preview, { r: 6, c: 6, kind: 'finish', color: 'green', steps: 1 });
 
     const autoPreview = computeSingleLegalMovePreview({
         state,
         myColor: 'green',
-        colorCorner: MINI9_CC,
+        colorCorner: MINI11_CC,
         playerCount: '1v1',
     });
     assert.deepEqual(autoPreview, preview);
 
-    // stepsRemainingToFinish on mini9_1v1
-    assert.equal(stepsRemainingToFinish(32, 'green', MINI9_CC, 'mini9_1v1'), 0);
-    assert.equal(stepsRemainingToFinish(31, 'green', MINI9_CC, 'mini9_1v1'), 1);
-    assert.equal(stepsRemainingToFinish(28, 'green', MINI9_CC, 'mini9_1v1'), 3);
-    assert.equal(stepsRemainingToFinish(0, 'green', MINI9_CC, 'mini9_1v1'), 31);
+    // stepsRemainingToFinish on mini11_1v1
+    assert.equal(stepsRemainingToFinish(39, 'green', MINI11_CC, 'mini11_1v1'), 0);
+    assert.equal(stepsRemainingToFinish(38, 'green', MINI11_CC, 'mini11_1v1'), 1);
+    assert.equal(stepsRemainingToFinish(34, 'green', MINI11_CC, 'mini11_1v1'), 4);
+    assert.equal(stepsRemainingToFinish(0, 'green', MINI11_CC, 'mini11_1v1'), 38);
 
     // Crunch mood activates when 1/2 tokens are home and final token is 1 step away
-    const mood = computeMatchAudioMood(state, '1v1', MINI9_CC);
+    const mood = computeMatchAudioMood(state, '1v1', MINI11_CC);
     assert.equal(mood.scene, 'match_crunch');
     assert.ok(mood.urgency > 0.8);
 });

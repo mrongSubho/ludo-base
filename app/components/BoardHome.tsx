@@ -328,15 +328,6 @@ export function HomeBlock({
             data-board-variant={profile.variant}
             style={{ gridRow, gridColumn: gridCol }}
         >
-            {tokenCount === 2 && (
-                <div
-                    className="board-home-counter"
-                    style={{ transform: `rotate(${counterRotationDeg}deg)` }}
-                    aria-label={`${finishedTokens.length} of ${tokenCount} tokens home`}
-                >
-                    {finishedTokens.length}/{tokenCount}
-                </div>
-            )}
             <div className="home-pad" data-token-count={tokenCount} ref={padRef}>
                 {slotIndices.map((idx) => {
                     const isFinished = finishedTokens.includes(idx);

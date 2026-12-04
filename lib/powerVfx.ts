@@ -11,11 +11,11 @@ export const CORNER_GRID_ANCHOR: Record<Corner, Point> = {
     BR: { r: 14, c: 14 },
 };
 
-export const MINI9_CORNER_GRID_ANCHOR: Record<Corner, Point> = {
+export const MINI11_CORNER_GRID_ANCHOR: Record<Corner, Point> = {
     TL: { r: 2, c: 2 },
-    TR: { r: 2, c: 8 },
-    BL: { r: 8, c: 2 },
-    BR: { r: 8, c: 8 },
+    TR: { r: 2, c: 10 },
+    BL: { r: 10, c: 2 },
+    BR: { r: 10, c: 10 },
 };
 
 export type PowerVfxEvent =
@@ -123,7 +123,7 @@ export function derivePowerVfxEvents(
     > = [];
 
     const profile = getBoardProfile(next.boardVariant ?? prev.boardVariant);
-    const cornerAnchors = profile.variant === 'mini9_1v1' ? MINI9_CORNER_GRID_ANCHOR : CORNER_GRID_ANCHOR;
+    const cornerAnchors = profile.variant === 'mini11_1v1' ? MINI11_CORNER_GRID_ANCHOR : CORNER_GRID_ANCHOR;
     const seats = seatedColorsFor(playerCount);
     const actor = prev.currentPlayer;
 

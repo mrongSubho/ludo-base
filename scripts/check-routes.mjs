@@ -148,6 +148,8 @@ const MATRIX = {
     'push/test':              { methods: ['POST'], auth: 'session', resource: 'self', serviceRole: true },
     'marketplace/inventory':  { methods: ['GET'],  auth: 'session', resource: 'self', serviceRole: true },
     'marketplace/purchase':   { methods: ['POST'], auth: 'session', resource: 'self', serviceRole: true },
+    'media/[...key]':         { methods: ['GET'],  auth: 'public',  resource: 'none', serviceRole: false },
+    'media/upload':           { methods: ['POST'], auth: 'session', resource: 'self', serviceRole: true },
 
     // ── Clans & Clan Wars ──────────────────────────────────────────────────
     'clans':                  { methods: ['GET', 'POST'], auth: 'session', resource: 'self', serviceRole: true },
@@ -274,8 +276,8 @@ for (const r of found) {
     }
 
     // Wave 10.2: every active mutating route must validate JSON bodies via `parseJsonBody`
-    // unless explicitly exempted (empty-body logout, raw HMAC webhook, raw CSP report, or retired 410 stub).
-    const RAW_BODY_EXEMPT = new Set(['auth/logout', 'galxe/callback', 'csp-report']);
+    // unless explicitly exempted (empty-body logout, raw HMAC webhook, raw CSP report, multipart upload, or retired 410 stub).
+    const RAW_BODY_EXEMPT = new Set(['auth/logout', 'galxe/callback', 'csp-report', 'media/upload']);
     const hasMutatingMethod = actual.some((m) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(m));
     if (hasMutatingMethod && auth !== 'retired' && !RAW_BODY_EXEMPT.has(r)) {
         if (!/\bparseJsonBody\s*\(/.test(src)) {

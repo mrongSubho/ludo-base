@@ -2,7 +2,7 @@ import { useCallback, useRef, useEffect } from 'react';
 import { PlayerColor, PowerType, PowerItem, GameState, GameStateSetter, BetType, GameActionType, GameIntentType, GameIntentPayloads, GameActionPayload } from '@/lib/types';
 import { processMove, getTeammateColor, handleThreeSixes, getNextPlayer as getNextPlayerCore, getLegalTokenIndices, getIntermediatePathCoords } from '@/lib/gameLogic';
 import { activeColorsForTurns } from '@/lib/engine';
-import { applyPower, applyPowerPickup, clearShieldsOnTurnChange, getBoardProfile, liveInventory, resolveControllableColor, sweepExpiredPowers, type EngineGameState } from '@/lib/engine/core';
+import { applyPower, applyPowerPickup, clearShieldsOnTurnChange, getBoardProfile, isHomeGateLocked, liveInventory, resolveControllableColor, sweepExpiredPowers, type EngineGameState } from '@/lib/engine/core';
 import { countNukeVictims } from '@/lib/aiEngine';
 import { Player } from './useGameEngine';
 import { ColorCorner } from '@/lib/boardLayout';
@@ -348,7 +348,8 @@ export function useGameActions({
                 if (pendingBoostDice !== null) {
                     const latestSnap = stateRef.current;
                     const step2Target = resolveControllableColor(latestSnap.positions, actingSeat, playerCount, latestSnap.boardVariant);
-                    const step2Legal = getLegalTokenIndices(latestSnap.positions, step2Target, pendingBoostDice, colorCorner, latestSnap.boardVariant);
+                    const step2GateLocked = isHomeGateLocked(latestSnap as unknown as EngineGameState, step2Target);
+                    const step2Legal = getLegalTokenIndices(latestSnap.positions, step2Target, pendingBoostDice, colorCorner, latestSnap.boardVariant, step2GateLocked);
                     if (step2Legal.length > 0) {
                         setLocalGameState((latest) => {
                             const nextStepState: GameState = {
@@ -522,8 +523,9 @@ export function useGameActions({
         const isSelfFinished = currentState.positions[color].length > 0 && currentState.positions[color].every((p: number) => p === profile.finishIndex);
         const targetColor = (playerCount === '2v2' && isSelfFinished && teammate) ? teammate : color;
         const { isThreeSixes, nextSixes } = handleThreeSixes(currentState.consecutiveSixes, rollValue);
+        const gateLocked = isHomeGateLocked(currentState as unknown as EngineGameState, targetColor);
         const boosted = !isThreeSixes && (currentState.activeBoost === color || currentState.activeBoost === targetColor);
-        const legalForSix = boosted ? getLegalTokenIndices(currentState.positions, targetColor, DICE_ROLL_SIX, colorCorner, profile.variant) : [];
+        const legalForSix = boosted ? getLegalTokenIndices(currentState.positions, targetColor, DICE_ROLL_SIX, colorCorner, profile.variant, gateLocked) : [];
         const boostSplitActive = boosted && legalForSix.length > 0;
         const activeDice = boostSplitActive ? DICE_ROLL_SIX : rollValue;
         const pendingDiceForBoost = boostSplitActive ? rollValue : null;
@@ -560,7 +562,7 @@ export function useGameActions({
             // Engine-accurate legality (gate crossing, base exit, overshoot)
             const legalIdxs = boostSplitActive
                 ? legalForSix
-                : getLegalTokenIndices(currentState.positions, targetColor, activeDice, colorCorner, profile.variant);
+                : getLegalTokenIndices(currentState.positions, targetColor, activeDice, colorCorner, profile.variant, gateLocked);
             const validMovesCount = legalIdxs.length;
             const lastValidTokenIndex = legalIdxs[legalIdxs.length - 1] ?? -1;
 
@@ -877,7 +879,8 @@ export function useGameActions({
         const autoProfile = getBoardProfile(localGameState.boardVariant);
         const targetColor = resolveControllableColor(localGameState.positions, myColor, playerCount, autoProfile.variant);
         const diceVal = localGameState.diceValue;
-        const legal = getLegalTokenIndices(localGameState.positions, targetColor, diceVal, colorCorner, autoProfile.variant);
+        const autoGateLocked = isHomeGateLocked(localGameState as unknown as EngineGameState, targetColor);
+        const legal = getLegalTokenIndices(localGameState.positions, targetColor, diceVal, colorCorner, autoProfile.variant, autoGateLocked);
         if (legal.length === 0) return;
 
         const allInBaseOnSix =

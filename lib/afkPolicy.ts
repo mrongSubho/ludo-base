@@ -130,6 +130,7 @@ export function pickTier1RandomMove(
     playerCount: string = '4P',
     rand: () => number = Math.random,
     variant?: BoardVariant,
+    homeGateLocked: boolean = false,
 ): { color: PlayerColor; tokenIndex: number } | null {
     const { finishIndex } = getBoardProfile(variant);
     const teammate = playerCount === '2v2' ? TEAM_PAIRINGS[playerId] : null;
@@ -140,7 +141,7 @@ export function pickTier1RandomMove(
             ? teammate
             : resolveControllableColor(positions, playerId, playerCount, variant);
 
-    const options = getLegalTokenIndices(positions, actingColor, roll, colorCorner, variant);
+    const options = getLegalTokenIndices(positions, actingColor, roll, colorCorner, variant, homeGateLocked);
     if (options.length === 0) return null;
 
     const raw = Number(rand());

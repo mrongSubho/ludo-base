@@ -34,11 +34,11 @@ const YARD_BLOCK_CENTER: Record<Corner, Point> = {
     BR: { r: 12.5, c: 12.5 },
 };
 
-const MINI9_YARD_BLOCK_CENTER: Record<Corner, Point> = {
-    TL: { r: 2, c: 2 },
-    TR: { r: 2, c: 8 },
-    BL: { r: 8, c: 2 },
-    BR: { r: 8, c: 8 },
+const MINI11_YARD_BLOCK_CENTER: Record<Corner, Point> = {
+    TL: { r: 2.5, c: 2.5 },
+    TR: { r: 2.5, c: 9.5 },
+    BL: { r: 9.5, c: 2.5 },
+    BR: { r: 9.5, c: 9.5 },
 };
 
 const YARD_SLOT_OFFSETS_4: readonly Point[] = [
@@ -53,9 +53,9 @@ const YARD_SLOT_OFFSETS_2_STD: readonly Point[] = [
     { r: 0, c: 0.8 },
 ];
 
-const YARD_SLOT_OFFSETS_2_MINI9: readonly Point[] = [
-    { r: 0, c: -0.55 },
-    { r: 0, c: 0.55 },
+const YARD_SLOT_OFFSETS_2_MINI11: readonly Point[] = [
+    { r: 0, c: -0.65 },
+    { r: 0, c: 0.65 },
 ];
 
 /**
@@ -67,11 +67,12 @@ export function computeYardSlotCoord(
     variant: BoardVariant = 'standard',
     tokenCount: number = 4,
 ): Point {
-    const centers = variant === 'mini9_1v1' ? MINI9_YARD_BLOCK_CENTER : YARD_BLOCK_CENTER;
+    const isMini11 = getBoardProfile(variant).variant === 'mini11_1v1';
+    const centers = isMini11 ? MINI11_YARD_BLOCK_CENTER : YARD_BLOCK_CENTER;
     const center = centers[corner] ?? centers.BL;
     const offsets =
         tokenCount <= 2
-            ? (variant === 'mini9_1v1' ? YARD_SLOT_OFFSETS_2_MINI9 : YARD_SLOT_OFFSETS_2_STD)
+            ? (isMini11 ? YARD_SLOT_OFFSETS_2_MINI11 : YARD_SLOT_OFFSETS_2_STD)
             : YARD_SLOT_OFFSETS_4;
     const clampedIdx = Math.max(0, Math.min(offsets.length - 1, Math.trunc(tokenIndex)));
     const offset = offsets[clampedIdx] ?? offsets[0];

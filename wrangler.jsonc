@@ -50,6 +50,34 @@
       "0 * * * *"
     ]
   },
+  // Cloudflare Queues: sub-second async consumer for public.match_outbox
+  // (match_found_hint, lobby_sync_hint, vault refunds/releases, R2 replay archival).
+  // The 2-minute reconciler cron stays active as a durable safety net.
+  "queues": {
+    "producers": [
+      {
+        "binding": "OUTBOX_QUEUE",
+        "queue": "ludo-outbox"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "ludo-outbox",
+        "max_batch_size": 10,
+        "max_batch_timeout": 2,
+        "max_retries": 5,
+        "dead_letter_queue": "ludo-outbox-dlq",
+        "retry_delay": 10
+      }
+    ]
+  },
+  // Cloudflare R2 Object Storage: archived match replays + custom player/clan media.
+  "r2_buckets": [
+    {
+      "binding": "LUDO_ASSETS",
+      "bucket_name": "ludo-assets"
+    }
+  ],
   // A2 (server-authority plan §5-P1): native Cloudflare Rate Limiting bindings —
   // the distributed layer of defense. The in-process Map in `lib/rateLimit.ts`
   // counts per isolate, so the effective limit was `limit x instances`; these
@@ -110,6 +138,7 @@
     "NEXT_PUBLIC_WALLET_INGAME": "1",
     "NEXT_PUBLIC_VAPID_PUBLIC_KEY": "BLKZUPgz1lB2ZFUv60t_BjJ7t5s2NY0kHAP4VbeF0CbMRz1u-ugyopRhIS76Z_0nFkFPNE7h_jAwidYxs07kvI4",
     "NEXT_PUBLIC_APP_URL": "https://play.ludobase.live",
+    "NEXT_PUBLIC_ASSETS_BASE_URL": "",
     "NEXT_PUBLIC_MISSION_SYSTEM_ADDRESS": "0x0055bcf6B6102AaEE33E27537cbAC8209f7C4509",
     "NEXT_PUBLIC_MARKETPLACE_ADDRESS": "",
     "NEXT_PUBLIC_CLAN_CLAIM_ADDRESS": "0x72c1EFe1d56d1dB2E4Ce7452835636c622Cc1802",

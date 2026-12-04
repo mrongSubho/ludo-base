@@ -14,7 +14,7 @@ import {
 import { FiHome } from 'react-icons/fi';
 import { payoutShareLabel, type MatchShape } from '@/lib/payoutPlan';
 import { TEAM_ID } from '@/lib/constants';
-import { getBoardProfile } from '@/lib/engine/core';
+import { computeQuickyScore, getBoardProfile } from '@/lib/engine/core';
 import { GameState, PlayerColor } from '@/lib/types';
 import { Player } from '@/hooks/useGameEngine';
 import { getDisplayNameHelper } from './PlayerInfoRow';
@@ -184,13 +184,19 @@ export function MatchStatsOverlay({
                 const home = tokensHome(gameState.positions, p.color, finishIndex);
                 const won = playerDidWin(p, gameState, playerCount);
                 const combat = combatFor(p.color, gameState);
-                return { player: p, home, totalTokens, won, ...combat };
+                const quickyScore = gameMode === 'quicky'
+                    ? computeQuickyScore(gameState.positions, gameState.matchStats, p.color, gameState.boardVariant)
+                    : null;
+                return { player: p, home, totalTokens, won, quickyScore, ...combat };
             })
             .sort((a, b) => {
                 if (a.won !== b.won) return a.won ? -1 : 1;
+                if (a.quickyScore && b.quickyScore && b.quickyScore.total !== a.quickyScore.total) {
+                    return b.quickyScore.total - a.quickyScore.total;
+                }
                 return b.home - a.home;
             });
-    }, [players, gameState, playerCount]);
+    }, [players, gameState, playerCount, finishIndex, gameMode]);
 
     const winnerCount = Math.max(1, rows.filter((r) => r.won).length);
     const iWon = !!myPlayer && rows.find((r) => r.player.color === myPlayer.color)?.won;
@@ -444,8 +450,19 @@ export function MatchStatsOverlay({
                                             </div>
                                         </div>
 
-                                        {/* Line 2: Compact Telemetry Strip (Home, Kicked, Captured) */}
+                                        {/* Line 2: Compact Telemetry Strip (Quicky PTS, Home, Kicked, Captured) */}
                                         <div className="flex items-center flex-wrap gap-1.5 pl-6 text-ludo-xs font-mono leading-none">
+                                            {row.quickyScore && (
+                                                <span
+                                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-accent/15 border border-accent/40 font-bold text-accent"
+                                                    title={`Quicky Score: ${row.quickyScore.home} Home + ${row.quickyScore.kicks} Kicks`}
+                                                >
+                                                    <span className="tabular-nums font-bold">{row.quickyScore.total}/{row.quickyScore.target}</span>
+                                                    <span className="text-ludo-xs uppercase tracking-tight opacity-85">
+                                                        PTS
+                                                    </span>
+                                                </span>
+                                            )}
                                             <span
                                                 className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-recessed border border-line-soft font-bold text-positive"
                                                 title="Tokens Home"

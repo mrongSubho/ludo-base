@@ -4,8 +4,8 @@ import { calculateLevel } from './progression';
 import {
     getBoardCoordinate as getCoreBoardCoordinate,
     getBoardProfile,
-    MINI9_SHARED_PATH,
-    MINI9_SAFE_POSITIONS,
+    MINI11_SHARED_PATH,
+    MINI11_SAFE_POSITIONS,
     type EngineGameMode,
 } from './engine/core';
 
@@ -216,19 +216,22 @@ export const SAFE_POSITIONS: Point[] = [
 export function getGridCellInfo(r: number, c: number, cc: ColorCorner, variant?: BoardVariant) {
     const inv = cornerToColor(cc);
 
-    if (variant === 'mini9_1v1') {
-        const isBlYard = r >= 7 && r <= 9 && c >= 1 && c <= 3;
-        const isTrYard = r >= 1 && r <= 3 && c >= 7 && c <= 9;
-        if (isBlYard || isTrYard) return { type: 'home-base' as CellType, color: null };
+    if (getBoardProfile(variant).variant === 'mini11_1v1') {
+        const isCornerYard =
+            (r <= 4 && c <= 4) ||
+            (r <= 4 && c >= 8) ||
+            (r >= 8 && c <= 4) ||
+            (r >= 8 && c >= 8);
+        if (isCornerYard) return { type: 'home-base' as CellType, color: null };
 
-        const isCenter = r >= 4 && r <= 6 && c >= 4 && c <= 6;
+        const isCenter = r >= 5 && r <= 7 && c >= 5 && c <= 7;
         if (isCenter) return { type: 'finish' as CellType, color: null };
 
-        if (c === 5 && (r === 7 || r === 8)) return { type: 'home-lane' as CellType, color: inv['BL'] };
-        if (c === 5 && (r === 2 || r === 3)) return { type: 'home-lane' as CellType, color: inv['TR'] };
+        if (c === 6 && r >= 8 && r <= 10) return { type: 'home-lane' as CellType, color: inv['BL'] };
+        if (c === 6 && r >= 2 && r <= 4) return { type: 'home-lane' as CellType, color: inv['TR'] };
 
-        if (MINI9_SHARED_PATH.some(p => p.r === r && p.c === c)) {
-            const isSafe = MINI9_SAFE_POSITIONS.some(p => p.r === r && p.c === c);
+        if (MINI11_SHARED_PATH.some(p => p.r === r && p.c === c)) {
+            const isSafe = MINI11_SAFE_POSITIONS.some(p => p.r === r && p.c === c);
             return { type: (isSafe ? 'safe' : 'path') as CellType, color: null };
         }
         return { type: 'empty' as CellType, color: null };

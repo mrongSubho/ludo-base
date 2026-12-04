@@ -5,6 +5,7 @@
  */
 
 import { ruleAppliesTo, ruleFor, type LimitRule } from '../lib/rateLimitRoutes';
+import { getCircuitBreaker } from '../lib/circuitBreaker';
 import { emitOpsAlert } from './opsAlert';
 import { runHourlySolvencyCheck } from './solvencyCheck';
 
@@ -49,19 +50,43 @@ export async function invokeSupabaseRpc(
   fnName: string,
   params: Record<string, unknown> = {},
 ): Promise<RpcInvokeResult> {
-  const url = `${supabaseUrl.replace(/\/+$/, '')}/rest/v1/rpc/${fnName}`;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'apikey': serviceKey,
-      'Authorization': `Bearer ${serviceKey}`,
-      'Content-Type': 'application/json',
-      'Prefer': 'return=representation',
-    },
-    body: JSON.stringify(params),
+  const breaker = getCircuitBreaker('supabase:reconciler', {
+    failureThreshold: 5,
+    cooldownMs: 20_000,
   });
-  const text = await res.text();
-  return { ok: res.ok, status: res.status, text };
+  const gate = breaker.acquire();
+  if (!gate.allowed) {
+    return {
+      ok: false,
+      status: 503,
+      text: `Circuit open: ${breaker.name} (retry in ${Math.ceil(gate.retryAfterMs / 1000)}s)`,
+    };
+  }
+
+  const url = `${supabaseUrl.replace(/\/+$/, '')}/rest/v1/rpc/${fnName}`;
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'apikey': serviceKey,
+        'Authorization': `Bearer ${serviceKey}`,
+        'Content-Type': 'application/json',
+        'Prefer': 'return=representation',
+      },
+      body: JSON.stringify(params),
+      signal: AbortSignal.timeout(10_000),
+    });
+    const text = await res.text();
+    if (res.status >= 500 || res.status === 429) {
+      breaker.recordFailure(new Error(`Supabase RPC ${fnName} HTTP ${res.status}`));
+    } else {
+      breaker.recordSuccess();
+    }
+    return { ok: res.ok, status: res.status, text };
+  } catch (err) {
+    breaker.recordFailure(err);
+    return { ok: false, status: 503, text: (err as Error)?.message || String(err) };
+  }
 }
 
 function summarizeReconcilePayload(rawText: string): Record<string, unknown> | null {

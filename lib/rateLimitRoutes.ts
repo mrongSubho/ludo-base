@@ -100,12 +100,14 @@ export const RATE_LIMITS: Record<string, LimitRule> = {
     'clans/war/board': { limit: 20, windowMs: 60_000, tier: 'native', methods: ['POST'] },
     'clans/war/fixture': { limit: 30, windowMs: 60_000, tier: 'native', methods: ['POST'] },
     'clans/war/notice': { limit: 20, windowMs: 60_000, tier: 'native', methods: ['POST'] },
+    'media/upload': { limit: 10, windowMs: 60_000, tier: 'native', methods: ['POST'] },
 };
 
 export const NEVER_LIMIT = new Set([
     'match/state',
     'match/stream',
     'profile',
+    'media/[...key]',
 ]);
 
 export const SESSION_GATED = new Set([
@@ -151,6 +153,7 @@ export const SESSION_GATED = new Set([
     'matchmaking/cancel',
     'matchmaking/join',
     'matchmaking/status',
+    'media/upload',
     'messages',
     'missions/claim',
     'missions/daily-bonus',

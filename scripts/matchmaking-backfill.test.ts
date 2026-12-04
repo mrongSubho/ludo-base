@@ -127,7 +127,7 @@ test('MatchRoomCore S3 self-seed hydrates seat_kind=bot with isAi=true and Quick
         assert.equal(state.isBotMatch, false);
         assert.equal(state.botDifficulty, 'master');
         assert.equal(state.gameMode, 'quicky');
-        assert.equal(state.boardVariant, 'mini9_1v1');
+        assert.equal(state.boardVariant, 'mini11_1v1');
 
         const players = state.initialBoardConfig?.players || [];
         const greenPlayer = players.find((p) => p.color === 'green');
@@ -136,10 +136,9 @@ test('MatchRoomCore S3 self-seed hydrates seat_kind=bot with isAi=true and Quick
         assert.equal(yellowBot?.isAi, true);
 
         const cc = state.initialBoardConfig!.colorCorner;
-        assert.equal(cc.green, 'BL');
-        assert.equal(cc.yellow, 'TR');
-        assert.deepEqual(state.positions.green, [0, -1]);
-        assert.deepEqual(state.positions.yellow, [15, -1]);
+        assert.deepEqual(new Set([cc.green, cc.yellow]), new Set(['BL', 'TR']));
+        assert.deepEqual(state.positions.green, [cc.green === 'BL' ? 0 : 18, -1]);
+        assert.deepEqual(state.positions.yellow, [cc.yellow === 'BL' ? 0 : 18, -1]);
     } finally {
         globalThis.fetch = originalFetch;
     }
