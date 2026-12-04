@@ -9,6 +9,34 @@ export type Corner = 'BL' | 'BR' | 'TR' | 'TL';
 export type ColorCorner = Record<PlayerColor, Corner>;
 export type Point = { r: number; c: number };
 export type EngineGameMode = 'classic' | 'power' | 'quicky';
+export type BoardVariant = 'standard' | 'mini9_1v1';
+
+export interface CornerSlotGeometry {
+    startIdx: number;
+    homeCells: Point[];
+    finishCell: Point;
+    startCell: Point;
+    gridRow: string;
+    gridCol: string;
+    arrowDir: 'up' | 'down' | 'left' | 'right';
+    arrowCell: Point;
+}
+
+export interface BoardProfile {
+    variant: BoardVariant;
+    gridSize: 15 | 9;
+    pathLen: 52 | 30;
+    turnInDist: 50 | 28;
+    homeLaneStart: 52 | 30;
+    homeLaneLen: 5 | 2;
+    finishIndex: 57 | 32;
+    quadrantLen: 13 | 15;
+    centerRange: { row: string; col: string; min: number; max: number; center: Point };
+    activeCorners: readonly Corner[];
+    sharedPath: readonly Point[];
+    cornerSlots: Record<Corner, CornerSlotGeometry>;
+    safePositions: readonly Point[];
+}
 
 export const BOARD_FINISH_INDEX = 57;
 export const HOME_LANE_START_INDEX = 52;
@@ -46,35 +74,46 @@ export const SHARED_PATH: Point[] = [
     { r: 7, c: 2 }, { r: 7, c: 3 }, { r: 7, c: 4 }, { r: 7, c: 5 }, { r: 7, c: 6 },
 ];
 
-export const CORNER_SLOTS: Record<Corner, {
-    startIdx: number;
-    homeCells: Point[];
-    finishCell: Point;
-    startCell: Point;
-}> = {
+export const CORNER_SLOTS: Record<Corner, CornerSlotGeometry> = {
     BL: {
         startIdx: 34,
         homeCells: [{ r: 14, c: 8 }, { r: 13, c: 8 }, { r: 12, c: 8 }, { r: 11, c: 8 }, { r: 10, c: 8 }],
         finishCell: { r: 9, c: 8 },
         startCell: { r: 14, c: 7 },
+        gridRow: '10 / 16',
+        gridCol: '1 / 7',
+        arrowDir: 'up',
+        arrowCell: { r: 14, c: 8 },
     },
     TR: {
         startIdx: 8,
         homeCells: [{ r: 2, c: 8 }, { r: 3, c: 8 }, { r: 4, c: 8 }, { r: 5, c: 8 }, { r: 6, c: 8 }],
         finishCell: { r: 7, c: 8 },
         startCell: { r: 2, c: 9 },
+        gridRow: '1 / 7',
+        gridCol: '10 / 16',
+        arrowDir: 'down',
+        arrowCell: { r: 2, c: 8 },
     },
     BR: {
         startIdx: 21,
         homeCells: [{ r: 8, c: 14 }, { r: 8, c: 13 }, { r: 8, c: 12 }, { r: 8, c: 11 }, { r: 8, c: 10 }],
         finishCell: { r: 8, c: 9 },
         startCell: { r: 9, c: 14 },
+        gridRow: '10 / 16',
+        gridCol: '10 / 16',
+        arrowDir: 'left',
+        arrowCell: { r: 8, c: 14 },
     },
     TL: {
         startIdx: 47,
         homeCells: [{ r: 8, c: 2 }, { r: 8, c: 3 }, { r: 8, c: 4 }, { r: 8, c: 5 }, { r: 8, c: 6 }],
         finishCell: { r: 8, c: 7 },
         startCell: { r: 7, c: 2 },
+        gridRow: '1 / 7',
+        gridCol: '1 / 7',
+        arrowDir: 'right',
+        arrowCell: { r: 8, c: 2 },
     },
 };
 
@@ -82,6 +121,112 @@ export const SAFE_POSITIONS: Point[] = [
     { r: 7, c: 2 }, { r: 2, c: 9 }, { r: 9, c: 14 }, { r: 14, c: 7 },
     { r: 3, c: 7 }, { r: 7, c: 13 }, { r: 13, c: 9 }, { r: 9, c: 3 },
 ];
+
+/**
+ * 30-cell clockwise outer-rim perimeter loop for Quicky 1v1 (`mini9_1v1`).
+ * Exact 180-degree rotational symmetry: path[i + 15] === { r: 10 - p.r, c: 10 - p.c }.
+ */
+export const MINI9_SHARED_PATH: Point[] = [
+    { r: 8, c: 4 }, { r: 7, c: 4 },
+    { r: 6, c: 3 }, { r: 6, c: 2 }, { r: 6, c: 1 },
+    { r: 5, c: 1 }, { r: 4, c: 1 }, { r: 3, c: 1 }, { r: 2, c: 1 }, { r: 1, c: 1 },
+    { r: 1, c: 2 }, { r: 1, c: 3 }, { r: 1, c: 4 }, { r: 1, c: 5 }, { r: 1, c: 6 },
+    { r: 2, c: 6 }, { r: 3, c: 6 },
+    { r: 4, c: 7 }, { r: 4, c: 8 }, { r: 4, c: 9 },
+    { r: 5, c: 9 }, { r: 6, c: 9 }, { r: 7, c: 9 }, { r: 8, c: 9 }, { r: 9, c: 9 },
+    { r: 9, c: 8 }, { r: 9, c: 7 }, { r: 9, c: 6 }, { r: 9, c: 5 }, { r: 9, c: 4 },
+];
+
+export const MINI9_CORNER_SLOTS: Record<Corner, CornerSlotGeometry> = {
+    BL: {
+        startIdx: 0,
+        homeCells: [{ r: 8, c: 5 }, { r: 7, c: 5 }],
+        finishCell: { r: 6, c: 5 },
+        startCell: { r: 8, c: 4 },
+        gridRow: '7 / 10',
+        gridCol: '1 / 4',
+        arrowDir: 'up',
+        arrowCell: { r: 8, c: 5 },
+    },
+    TR: {
+        startIdx: 15,
+        homeCells: [{ r: 2, c: 5 }, { r: 3, c: 5 }],
+        finishCell: { r: 4, c: 5 },
+        startCell: { r: 2, c: 6 },
+        gridRow: '1 / 4',
+        gridCol: '7 / 10',
+        arrowDir: 'down',
+        arrowCell: { r: 2, c: 5 },
+    },
+    BR: {
+        startIdx: 0,
+        homeCells: [],
+        finishCell: { r: 5, c: 5 },
+        startCell: { r: 8, c: 4 },
+        gridRow: '7 / 10',
+        gridCol: '7 / 10',
+        arrowDir: 'left',
+        arrowCell: { r: 5, c: 5 },
+    },
+    TL: {
+        startIdx: 15,
+        homeCells: [],
+        finishCell: { r: 5, c: 5 },
+        startCell: { r: 2, c: 6 },
+        gridRow: '1 / 4',
+        gridCol: '1 / 4',
+        arrowDir: 'right',
+        arrowCell: { r: 5, c: 5 },
+    },
+};
+
+export const MINI9_SAFE_POSITIONS: Point[] = [
+    { r: 8, c: 4 },
+    { r: 2, c: 6 },
+];
+
+export const STANDARD_15X15_PROFILE: BoardProfile = {
+    variant: 'standard',
+    gridSize: 15,
+    pathLen: 52,
+    turnInDist: 50,
+    homeLaneStart: 52,
+    homeLaneLen: 5,
+    finishIndex: 57,
+    quadrantLen: 13,
+    centerRange: { row: '7 / 10', col: '7 / 10', min: 7, max: 9, center: { r: 8, c: 8 } },
+    activeCorners: ['BL', 'BR', 'TR', 'TL'],
+    sharedPath: SHARED_PATH,
+    cornerSlots: CORNER_SLOTS,
+    safePositions: SAFE_POSITIONS,
+};
+
+export const MINI9_1V1_PROFILE: BoardProfile = {
+    variant: 'mini9_1v1',
+    gridSize: 9,
+    pathLen: 30,
+    turnInDist: 28,
+    homeLaneStart: 30,
+    homeLaneLen: 2,
+    finishIndex: 32,
+    quadrantLen: 15,
+    centerRange: { row: '4 / 7', col: '4 / 7', min: 4, max: 6, center: { r: 5, c: 5 } },
+    activeCorners: ['BL', 'TR'],
+    sharedPath: MINI9_SHARED_PATH,
+    cornerSlots: MINI9_CORNER_SLOTS,
+    safePositions: MINI9_SAFE_POSITIONS,
+};
+
+export function resolveBoardVariant(
+    gameMode: EngineGameMode = 'classic',
+    playerCount: string = '4P',
+): BoardVariant {
+    return gameMode === 'quicky' && playerCount === '1v1' ? 'mini9_1v1' : 'standard';
+}
+
+export function getBoardProfile(variant?: BoardVariant | null): BoardProfile {
+    return variant === 'mini9_1v1' ? MINI9_1V1_PROFILE : STANDARD_15X15_PROFILE;
+}
 
 export type PowerType = 'shield' | 'boost' | 'nuke' | 'teleport';
 export type PowerItem = { type: PowerType; expiresAt: number };
@@ -130,6 +275,8 @@ export interface EngineGameState {
     winners: string[];
     consecutiveSixes: number;
     playerCount: '1v1' | '4P' | '2v2';
+    gameMode?: EngineGameMode;
+    boardVariant?: BoardVariant;
     activeShields: { color: PlayerColor; tokenIdx: number }[];
     activeTraps: { r: number; c: number; owner: PlayerColor }[];
     activeBoost: PlayerColor | null;
@@ -153,14 +300,22 @@ export interface EngineGameState {
 }
 
 /** Convert a local token position into the board coordinate used by the UI. */
-export function getBoardCoordinate(pos: number, color: PlayerColor, cc: ColorCorner): Point | null {
+export function getBoardCoordinate(
+    pos: number,
+    color: PlayerColor,
+    cc: ColorCorner,
+    variant?: BoardVariant,
+): Point | null {
+    const profile = getBoardProfile(variant);
     if (pos < 0) return null;
-    if (pos < 52) return SHARED_PATH[pos];
+    if (pos < profile.homeLaneStart) return profile.sharedPath[pos] ?? null;
     const corner = cc[color];
     if (!corner) return null;
-    const slot = CORNER_SLOTS[corner];
-    if (pos === 57) return slot.finishCell;
-    if (pos >= 52 && pos <= 56) return slot.homeCells[pos - 52];
+    const slot = profile.cornerSlots[corner];
+    if (pos === profile.finishIndex) return slot.finishCell;
+    if (pos >= profile.homeLaneStart && pos < profile.finishIndex) {
+        return slot.homeCells[pos - profile.homeLaneStart] ?? null;
+    }
     return null;
 }
 
@@ -171,17 +326,18 @@ export function getTeammateColor(color: PlayerColor, playerCount: string): Playe
 }
 
 /**
- * In 2v2, a seat that has finished all 4 tokens (all at BOARD_FINISH_INDEX = 57)
+ * In 2v2, a seat that has finished all tokens (all at profile.finishIndex)
  * stays in the turn rotation (`activeColorsForTurns`) to roll for its teammate.
- * Returns the teammate's color when the turn holder has finished in 2v2, or
- * `color` otherwise.
  */
 export function resolveControllableColor(
     positions: Record<PlayerColor, number[]>,
     color: PlayerColor,
-    playerCount: string
+    playerCount: string,
+    variant?: BoardVariant,
 ): PlayerColor {
-    if (playerCount === '2v2' && positions[color]?.every(p => p === BOARD_FINISH_INDEX)) {
+    const { finishIndex } = getBoardProfile(variant);
+    const arr = positions[color];
+    if (playerCount === '2v2' && arr && arr.length > 0 && arr.every(p => p === finishIndex)) {
         const mate = getTeammateColor(color, '2v2');
         if (mate) return mate;
     }
@@ -197,42 +353,41 @@ export function getTeam(color: PlayerColor, playerCount: string = '4P'): number 
 
 /**
  * Calculate a legal destination without mutating state.
- * Base entry requires a six, and positions that overshoot the finish remain
- * unchanged. The distance arithmetic is relative to the color's gate so a
- * roll crossing index 50 enters home positions 52–57 correctly.
  */
 export function calculateNextPosition(
     currentPos: number,
     steps: number,
     color: PlayerColor,
-    cc: ColorCorner
+    cc: ColorCorner,
+    variant?: BoardVariant,
 ): number {
+    const profile = getBoardProfile(variant);
     if (currentPos === BASE_INDEX) {
         if (steps === DICE_ROLL_SIX) {
             const corner = cc[color];
             if (!corner) return BASE_INDEX;
-            return CORNER_SLOTS[corner].startIdx;
+            return profile.cornerSlots[corner].startIdx;
         }
         return BASE_INDEX;
     }
-    if (currentPos >= 52) {
+    if (currentPos >= profile.homeLaneStart) {
         const nextPos = currentPos + steps;
-        if (nextPos > 57) return currentPos;
+        if (nextPos > profile.finishIndex) return currentPos;
         return nextPos;
     }
     const corner = cc[color];
     if (!corner) return currentPos;
-    const startIdx = CORNER_SLOTS[corner].startIdx;
+    const startIdx = profile.cornerSlots[corner].startIdx;
     let distanceTraveled = currentPos - startIdx;
-    if (distanceTraveled < 0) distanceTraveled += 52;
+    if (distanceTraveled < 0) distanceTraveled += profile.pathLen;
     const nextDistance = distanceTraveled + steps;
-    if (nextDistance > 50) {
-        const overshoot = nextDistance - 50;
-        const nextPos = 51 + overshoot;
-        if (nextPos > 57) return currentPos;
+    if (nextDistance > profile.turnInDist) {
+        const overshoot = nextDistance - profile.turnInDist;
+        const nextPos = (profile.homeLaneStart - 1) + overshoot;
+        if (nextPos > profile.finishIndex) return currentPos;
         return nextPos;
     }
-    return (currentPos + steps) % 52;
+    return (currentPos + steps) % profile.pathLen;
 }
 
 /** Return token indices whose positions change for the supplied roll. */
@@ -240,32 +395,42 @@ export function getLegalTokenIndices(
     positions: Record<PlayerColor, number[]>,
     color: PlayerColor,
     roll: number,
-    cc: ColorCorner
+    cc: ColorCorner,
+    variant?: BoardVariant,
 ): number[] {
+    const { finishIndex } = getBoardProfile(variant);
     const legal: number[] = [];
-    positions[color].forEach((pos, idx) => {
-        if (pos === BOARD_FINISH_INDEX) return;
-        const next = calculateNextPosition(pos, roll, color, cc);
+    (positions[color] || []).forEach((pos, idx) => {
+        if (pos === finishIndex) return;
+        const next = calculateNextPosition(pos, roll, color, cc, variant);
         if (next !== pos) legal.push(idx);
     });
     return legal;
 }
 
 /**
- * Create starting token positions for each color based on gameMode.
- * Quick (Turbo) mode launches with 1 token deployed on the corner's start
- * square, 1 token in yard, and 2 tokens already finished (57).
+ * Create starting token positions for each color based on gameMode and boardVariant.
+ * Quicky mode uses a true 2-token roster: 1 token deployed on the corner's start
+ * square and 1 token in yard (`[startIdx, -1]`). On `mini9_1v1`, unseated corners
+ * (`TL`/`BR`) are kept at `[-1, -1]` so they never place phantom tokens on BL/TR.
  */
 export function createInitialPositions(
     cc: ColorCorner,
     gameMode: EngineGameMode = 'classic',
+    variant: BoardVariant = 'standard',
 ): Record<PlayerColor, number[]> {
+    const profile = getBoardProfile(variant);
     const colors: PlayerColor[] = ['green', 'red', 'yellow', 'blue'];
     const positions = {} as Record<PlayerColor, number[]>;
     for (const c of colors) {
         if (gameMode === 'quicky') {
-            const startIdx = CORNER_SLOTS[cc[c]].startIdx;
-            positions[c] = [startIdx, BASE_INDEX, BOARD_FINISH_INDEX, BOARD_FINISH_INDEX];
+            const corner = cc[c];
+            if (variant === 'mini9_1v1' && !profile.activeCorners.includes(corner)) {
+                positions[c] = [BASE_INDEX, BASE_INDEX];
+            } else {
+                const startIdx = profile.cornerSlots[corner].startIdx;
+                positions[c] = [startIdx, BASE_INDEX];
+            }
         } else {
             positions[c] = [BASE_INDEX, BASE_INDEX, BASE_INDEX, BASE_INDEX];
         }
@@ -386,10 +551,11 @@ export function checkMultiCapture(
     cc: ColorCorner,
     playerCount: string = '4P'
 ): { capturedColor: PlayerColor; capturedIdx: number }[] {
-    if (nextPos < 0 || nextPos >= 52) return [];
-    const targetPoint = getBoardCoordinate(nextPos, color, cc);
+    const profile = getBoardProfile(state.boardVariant);
+    if (nextPos < 0 || nextPos >= profile.homeLaneStart) return [];
+    const targetPoint = getBoardCoordinate(nextPos, color, cc, profile.variant);
     if (!targetPoint) return [];
-    if (SAFE_POSITIONS.some(p => p.r === targetPoint.r && p.c === targetPoint.c)) return [];
+    if (profile.safePositions.some(p => p.r === targetPoint.r && p.c === targetPoint.c)) return [];
     const actingTeam = getTeam(color, playerCount);
     const actingForce = getTeamForceAtPoint(actingTeam, nextPos, state, playerCount) + 1;
     const captured: { capturedColor: PlayerColor; capturedIdx: number }[] = [];
@@ -421,24 +587,20 @@ export interface MoveResult {
 
 /**
  * ENG-03: the single victory rule, extracted from `processMove`.
- *
- * `applyPower`'s teleport branch used to move a token without consulting this at
- * all, so a 2v2 team could go all-home by teleport and be left with
- * `winner=null`, `status='playing'`, and both colours dropped from the turn
- * cycle — a permanent deadlock, because no one could ever move again.
- *
- * Pure and total: takes the resulting positions and returns the winner/status,
- * carrying the previous values forward when nothing has been won yet.
  */
 export function evaluateVictory(
     newPositions: Record<PlayerColor, number[]>,
     playerCount: string,
     prevWinner: string | null = null,
-    prevStatus: 'waiting' | 'playing' | 'finished' = 'playing'
+    prevStatus: 'waiting' | 'playing' | 'finished' = 'playing',
+    variant?: BoardVariant,
 ): { winner: string | null; status: 'waiting' | 'playing' | 'finished' } {
+    const { finishIndex } = getBoardProfile(variant);
     const allColors: PlayerColor[] = ['green', 'red', 'yellow', 'blue'];
-    const allFinished = (c: PlayerColor) =>
-        (newPositions[c] || []).every(p => p === BOARD_FINISH_INDEX);
+    const allFinished = (c: PlayerColor) => {
+        const arr = newPositions[c] || [];
+        return arr.length > 0 && arr.every(p => p === finishIndex);
+    };
 
     if (playerCount === '2v2') {
         const teamWon = (t: number) => {
@@ -456,11 +618,16 @@ export function evaluateVictory(
     return { winner: prevWinner, status: prevStatus };
 }
 
-/** Every colour has all four tokens home. */
-export function isBoardCleared(positions: Record<PlayerColor, number[]>): boolean {
-    return (['green', 'red', 'yellow', 'blue'] as PlayerColor[]).every(c =>
-        (positions[c] || []).every(p => p === BOARD_FINISH_INDEX)
-    );
+/** Every colour has all tokens home. */
+export function isBoardCleared(
+    positions: Record<PlayerColor, number[]>,
+    variant?: BoardVariant,
+): boolean {
+    const { finishIndex } = getBoardProfile(variant);
+    return (['green', 'red', 'yellow', 'blue'] as PlayerColor[]).every(c => {
+        const arr = positions[c] || [];
+        return arr.length > 0 && arr.every(p => p === finishIndex);
+    });
 }
 
 /**
@@ -544,17 +711,15 @@ export function processMove(
         return { newState: state, captured: false, finishedToken: false, bonusRoll: false, applied: false };
     }
 
+    const profile = getBoardProfile(state.boardVariant);
     const initialPos = state.positions[tokenColor][tokenIndex];
-    const nextPos = calculateNextPosition(initialPos, steps, tokenColor, cc);
+    const nextPos = calculateNextPosition(initialPos, steps, tokenColor, cc, profile.variant);
 
-    // No destination change means the move is illegal (overshoot, or a non-six
-    // leaving base). The old guard was `steps !== 0`, which described the input
-    // rather than the outcome.
     if (steps < 1 || nextPos === initialPos) {
         return { newState: state, captured: false, finishedToken: false, bonusRoll: false, applied: false };
     }
 
-    const targetPoint = getBoardCoordinate(nextPos, tokenColor, cc);
+    const targetPoint = getBoardCoordinate(nextPos, tokenColor, cc, profile.variant);
     if (!targetPoint) return { newState: state, captured: false, finishedToken: false, bonusRoll: false, applied: false };
 
     // ENG-12: 2v2 teammate truce — a teammate's trap never fires on you,
@@ -581,11 +746,6 @@ export function processMove(
         ...state.positions,
         [tokenColor]: [...state.positions[tokenColor]].map((p, i) => (i === tokenIndex ? nextPos : p)),
     };
-    // ENG-01: pass the PRE-move state. `checkMultiCapture` adds +1 for the
-    // acting token itself (team force is evaluated before the move lands), so
-    // handing it post-move positions double-counts the mover. The effect is a
-    // team capturing on a numerically losing force — e.g. one green against two
-    // reds in 2v2 resolved as 2 >= 2 instead of 1 >= 2.
     const captures = checkMultiCapture(tokenColor, nextPos, state, cc, playerCount);
     const newPositions = { ...movedPositions };
     captures.forEach(c => {
@@ -597,22 +757,20 @@ export function processMove(
         ? applyEngineCaptureEvents(state.matchStats, actingColor, captures)
         : (state.matchStats ?? emptyEngineMatchStats());
 
-    const allFinished = (c: PlayerColor) => newPositions[c].every(p => p === BOARD_FINISH_INDEX);
-    const victory = evaluateVictory(newPositions, playerCount, state.winner, state.status);
-    // ENG-06: record EVERY newly-finished color, not just the mover. In 2v2
-    // the teammate may already be all-home when the team wins; leaving them
-    // out of `winners` desyncs the sheet, the payout mapping, and recordWin.
+    const allFinished = (c: PlayerColor) =>
+        newPositions[c].length > 0 && newPositions[c].every(p => p === profile.finishIndex);
+    const victory = evaluateVictory(newPositions, playerCount, state.winner, state.status, profile.variant);
     const newlyFinished = (['green', 'red', 'yellow', 'blue'] as PlayerColor[])
         .filter(c => allFinished(c) && !state.winners.includes(c));
 
-    const finishedToken = nextPos === BOARD_FINISH_INDEX;
+    const finishedToken = nextPos === profile.finishIndex;
     const bonusRoll = captured || finishedToken || steps === DICE_ROLL_SIX;
     const nextPlayer = bonusRoll && victory.status !== 'finished'
         ? actingColor
         : getNextPlayer(actingColor, playerCount, activeColors, cc);
 
     const shieldsAfterMove =
-        nextPos >= HOME_LANE_START_INDEX
+        nextPos >= profile.homeLaneStart
             ? (state.activeShields || []).filter((s) => !(s.color === tokenColor && s.tokenIdx === tokenIndex))
             : (state.activeShields || []);
 
@@ -684,9 +842,10 @@ export function checkThreeSixesForMove(
  * match. Seating is the first filter here, not a patch in `getNextPlayer`.
  */
 export function activeColorsForTurns(state: EngineGameState): PlayerColor[] {
+    const { finishIndex } = getBoardProfile(state.boardVariant);
     const all: PlayerColor[] = [...ALL_COLORS];
     const hasTokens = (c: PlayerColor) =>
-        (state.positions[c] || []).some(p => p !== BOARD_FINISH_INDEX);
+        (state.positions[c] || []).some(p => p !== finishIndex);
     const mode = state.playerCount || '4P';
     const seats = seatedColorsFor(mode);
     const colors = all.filter(c => {
@@ -696,29 +855,16 @@ export function activeColorsForTurns(state: EngineGameState): PlayerColor[] {
         const mate = getTeammateColor(c, mode);
         return mate ? hasTokens(mate) : false;
     });
-    // Every seated colour finished (or state is malformed): keep the seated
-    // cycle rather than returning an empty list, so getNextPlayer's fallback
-    // still applies. Returning `all` here would resurrect the unseated colours
-    // of a 1v1 match precisely when the match is already over.
     if (colors.length === 0) return [...seats];
     return colors;
 }
 
 /**
  * SEC-32: the fields allowed to be persisted into `match_states.state`.
- *
- * The old approach blacklisted exactly one thing — `powerTiles[].type`, because
- * that is the tile a guest must not learn. Everything else was stored verbatim,
- * and `seed` takes `initialState` from the request, so any other field could be
- * written into an authority row. A blocklist cannot enumerate what a client
- * invents; a whitelist can.
- *
- * `powerTiles` keeps `r`/`c` (the board is public) and drops everything else,
- * including the `type`.
  */
 export const PERSISTED_STATE_FIELDS = [
     'positions', 'currentPlayer', 'diceValue', 'isRolling', 'gamePhase', 'status',
-    'winner', 'winners', 'consecutiveSixes', 'playerCount', 'isStarted',
+    'winner', 'winners', 'consecutiveSixes', 'playerCount', 'gameMode', 'boardVariant', 'isStarted',
     'lastUpdate', 'timeLeft', 'strikes', 'afkStats', 'matchStats',
     'activeShields', 'activeTraps', 'activeBoost', 'boostPendingDice',
     'boostSubMoveBonus', 'powerSpentThisTurn',
@@ -893,23 +1039,25 @@ export const POWER_EXPIRY_MS: Record<PowerType, number> = {
 };
 
 /** Return shared-track indices that render as safe stars for a color. */
-export function getStarIndices(color: PlayerColor, cc: ColorCorner): number[] {
+export function getStarIndices(color: PlayerColor, cc: ColorCorner, variant?: BoardVariant): number[] {
+    const profile = getBoardProfile(variant);
     const out: number[] = [];
-    for (let pos = 0; pos < 52; pos++) {
-        const pt = getBoardCoordinate(pos, color, cc);
-        if (pt && SAFE_POSITIONS.some(s => s.r === pt.r && s.c === pt.c)) out.push(pos);
+    for (let pos = 0; pos < profile.pathLen; pos++) {
+        const pt = getBoardCoordinate(pos, color, cc, profile.variant);
+        if (pt && profile.safePositions.some(s => s.r === pt.r && s.c === pt.c)) out.push(pos);
     }
     return out;
 }
 
 /** Find the next safe star clockwise from `pos`, or `-1` if none exists. */
-export function nearestStarAhead(pos: number, color: PlayerColor, cc: ColorCorner): number {
-    const stars = getStarIndices(color, cc);
+export function nearestStarAhead(pos: number, color: PlayerColor, cc: ColorCorner, variant?: BoardVariant): number {
+    const profile = getBoardProfile(variant);
+    const stars = getStarIndices(color, cc, profile.variant);
     if (stars.length === 0) return -1;
     let best = -1;
     let bestDist = Infinity;
     for (const s of stars) {
-        const dist = (s - pos + 52) % 52;
+        const dist = (s - pos + profile.pathLen) % profile.pathLen;
         if (dist > 0 && dist < bestDist) {
             bestDist = dist;
             best = s;
@@ -918,12 +1066,6 @@ export function nearestStarAhead(pos: number, color: PlayerColor, cc: ColorCorne
     return best;
 }
 
-/**
- * Find opponents in the nuke's logical range and the screen cells to flash.
- * Circular 52-tile distance handles the 51 <-> 0 seam. Opponents are SAFE on
- * safe stars, when shielded, in base/home stretch, or when stacked >= 2
- * (own multi-token stack OR 2v2 teammate stack).
- */
 export function countNukeVictims(
     state: EngineGameState,
     color: PlayerColor,
@@ -931,11 +1073,12 @@ export function countNukeVictims(
     cc: ColorCorner,
     playerCount: string
 ): { victims: { color: PlayerColor; idx: number }[]; cells: Point[] } {
+    const profile = getBoardProfile(state.boardVariant);
     const victims: { color: PlayerColor; idx: number }[] = [];
     const cellKeys = new Set<string>();
     const cells: Point[] = [];
     const myPos = state.positions[color][tokenIdx];
-    if (myPos < 0 || myPos >= HOME_LANE_START_INDEX) return { victims, cells };
+    if (myPos < 0 || myPos >= profile.homeLaneStart) return { victims, cells };
     const pushCell = (r: number, c: number) => {
         const k = `${r},${c}`;
         if (!cellKeys.has(k)) {
@@ -943,22 +1086,21 @@ export function countNukeVictims(
             cells.push({ r, c });
         }
     };
-    const myPt = getBoardCoordinate(myPos, color, cc);
+    const myPt = getBoardCoordinate(myPos, color, cc, profile.variant);
     if (myPt) pushCell(myPt.r, myPt.c);
     (['green', 'red', 'blue', 'yellow'] as PlayerColor[]).forEach(oppColor => {
         if (oppColor === color) return;
         const oppTeam = getTeam(oppColor, playerCount);
         if (playerCount === '2v2' && oppColor === getTeammateColor(color, playerCount)) return;
         state.positions[oppColor].forEach((oppPos, oppIdx) => {
-            if (oppPos < 0 || oppPos >= HOME_LANE_START_INDEX) return;
+            if (oppPos < 0 || oppPos >= profile.homeLaneStart) return;
             const rawDiff = Math.abs(oppPos - myPos);
-            const circularDist = Math.min(rawDiff, HOME_LANE_START_INDEX - rawDiff);
+            const circularDist = Math.min(rawDiff, profile.pathLen - rawDiff);
             if (circularDist > NUKE_RADIUS) return;
-            const oppPt = getBoardCoordinate(oppPos, oppColor, cc);
+            const oppPt = getBoardCoordinate(oppPos, oppColor, cc, profile.variant);
             if (!oppPt) return;
             if ((state.activeShields || []).some(s => s.color === oppColor && s.tokenIdx === oppIdx)) return;
-            if (SAFE_POSITIONS.some(p => p.r === oppPt.r && p.c === oppPt.c)) return;
-            // Stacked opponent tokens (2/3/4 own or 2v2 teammate stack) are blast-proof.
+            if (profile.safePositions.some(p => p.r === oppPt.r && p.c === oppPt.c)) return;
             if (getTeamForceAtPoint(oppTeam, oppPos, state, playerCount) >= 2) return;
             victims.push({ color: oppColor, idx: oppIdx });
             pushCell(oppPt.r, oppPt.c);
@@ -1035,6 +1177,7 @@ export function applyPower(
     if (state.gamePhase !== 'rolling') return { ok: false, error: 'Wrong phase' };
     if (state.powerSpentThisTurn) return { ok: false, error: 'Power already spent this turn' };
 
+    const profile = getBoardProfile(state.boardVariant);
     const live = liveInventory(state, color, now);
     if (!live.some(p => p.type === type)) return { ok: false, error: 'Power not held' };
 
@@ -1044,7 +1187,7 @@ export function applyPower(
 
     if (type === 'shield') {
         const tokensOnBoard = state.positions[color]
-            .map((pos, idx) => (pos >= 0 && pos < HOME_LANE_START_INDEX ? idx : -1))
+            .map((pos, idx) => (pos >= 0 && pos < profile.homeLaneStart ? idx : -1))
             .filter(idx => idx !== -1);
         const newShields = [...(state.activeShields || [])];
         tokensOnBoard.forEach(idx => {
@@ -1074,7 +1217,7 @@ export function applyPower(
         if (idx === undefined) {
             return { ok: false, error: 'Nuke needs a target token', armed: 'nuke' };
         }
-        if (idx < 0 || idx > 3) return { ok: false, error: 'Bad token index' };
+        if (idx < 0 || idx >= state.positions[color].length) return { ok: false, error: 'Bad token index' };
         const { victims, cells } = countNukeVictims(state, color, idx, cc, playerCount);
         if (victims.length === 0) {
             return { ok: false, error: 'No targets in blast range — nuke kept.', kept: true };
@@ -1098,17 +1241,21 @@ export function applyPower(
     if (idx === undefined) {
         return { ok: false, error: 'Teleport needs a target token', armed: 'teleport' };
     }
-    if (idx < 0 || idx > 3) return { ok: false, error: 'Bad token index' };
+    if (idx < 0 || idx >= state.positions[color].length) return { ok: false, error: 'Bad token index' };
     const from = state.positions[color][idx];
     let dest = -1;
-    if (from >= HOME_LANE_START_INDEX && from <= 56) {
-        dest = BOARD_FINISH_INDEX;
-    } else if (from >= 0 && from < HOME_LANE_START_INDEX) {
+    if (from >= profile.homeLaneStart && from < profile.finishIndex) {
+        dest = profile.finishIndex;
+    } else if (from >= 0 && from < profile.homeLaneStart) {
         const corner = cc[color];
-        const startIdx = corner ? CORNER_SLOTS[corner].startIdx : 0;
-        const dist = (from - startIdx + 52) % 52;
-        // Last safe star is at relative distance 47; distances 48..50 have no star before home gate.
-        dest = dist >= 48 ? BOARD_FINISH_INDEX : nearestStarAhead(from, color, cc);
+        const startIdx = corner ? profile.cornerSlots[corner].startIdx : 0;
+        const dist = (from - startIdx + profile.pathLen) % profile.pathLen;
+        const stars = getStarIndices(color, cc, profile.variant);
+        const hasStarBeforeGate = stars.some(s => {
+            const starDist = (s - startIdx + profile.pathLen) % profile.pathLen;
+            return starDist > dist && starDist <= profile.turnInDist;
+        });
+        dest = hasStarBeforeGate ? nearestStarAhead(from, color, cc, profile.variant) : profile.finishIndex;
     }
     if (dest < 0) return { ok: false, error: 'Nowhere to blink — teleport kept.', kept: true };
 
@@ -1116,37 +1263,26 @@ export function applyPower(
     newPos[color] = [...newPos[color]];
     newPos[color][idx] = dest;
     next.positions = newPos;
-    if (dest >= HOME_LANE_START_INDEX && next.activeShields?.length) {
+    if (dest >= profile.homeLaneStart && next.activeShields?.length) {
         next.activeShields = next.activeShields.filter(
             s => !(s.color === color && s.tokenIdx === idx)
         );
     }
-    message = dest === BOARD_FINISH_INDEX ? 'TELEPORT! Straight home!' : 'TELEPORT! Blinked to safety.';
+    message = dest === profile.finishIndex ? 'TELEPORT! Straight home!' : 'TELEPORT! Blinked to safety.';
     next.playerPowers = { ...next.playerPowers, [color]: consumeOne(inv, 'teleport') };
     next.powerSpentThisTurn = true;
     next.lastUpdate = now;
-    // ENG-03: re-evaluate victory. Teleport is the one power that can put a
-    // token straight home, so it is the one power that can end a match. Skipping
-    // this left a 2v2 team all-home with winner=null and both colours out of the
-    // turn cycle — an unbreakable deadlock.
-    const victory = evaluateVictory(newPos, playerCount, state.winner, state.status);
+    const victory = evaluateVictory(newPos, playerCount, state.winner, state.status, profile.variant);
     if (victory.status === 'finished') {
         next.winner = victory.winner;
         next.status = 'finished';
         const wonColors = (['green', 'red', 'yellow', 'blue'] as PlayerColor[])
-            .filter(c => newPos[c].every(p => p === BOARD_FINISH_INDEX) && !state.winners.includes(c));
+            .filter(c => newPos[c].length > 0 && newPos[c].every(p => p === profile.finishIndex) && !state.winners.includes(c));
         next.winners = [...state.winners, ...wonColors];
     }
     return { ok: true, state: next, message };
 }
 
-/** After a successful move: grant pickup if landed exactly on a typed power tile. */
-/**
- * ENG-11: deterministic 32-bit LCG. Respawn position and rarity draw from
- * one per-pickup stream seeded by the match-committed `powerTileSeed` — never
- * from `Date.now()`, so every authority holding the same state spawns the
- * same tile.
- */
 export function lcg32(seed: number): () => number {
     let s = (seed >>> 0) || 1;
     return () => {
@@ -1173,21 +1309,16 @@ export function rollPowerTypeLcg(rand: () => number): PowerType {
     return 'boost';
 }
 
-/**
- * Spawn one replacement tile on a non-colliding shared-path cell.
- * Position and rarity come from independent draws of `rand`. The `rc`
- * palette indirection is gone: shared-path cells are color-independent
- * (`getBoardCoordinate` ignores color below index 52), so `52 % 4 === 0`
- * made it fully determined by `rp` — dead entropy dressed as a draw.
- */
 export function spawnReplacementTile(
     taken: Set<string>,
     rand: () => number,
     cc: ColorCorner,
+    variant?: BoardVariant,
 ): { r: number; c: number; type: PowerType } | null {
+    const profile = getBoardProfile(variant);
     for (let tries = 0; tries < 32; tries++) {
-        const rp = Math.floor(rand() * 52);
-        const pt = getBoardCoordinate(rp, 'green', cc);
+        const rp = Math.floor(rand() * profile.pathLen);
+        const pt = getBoardCoordinate(rp, 'green', cc, profile.variant);
         if (pt && !taken.has(`${pt.r},${pt.c}`)) {
             return { r: pt.r, c: pt.c, type: rollPowerTypeLcg(rand) };
         }
@@ -1205,10 +1336,11 @@ export function applyPowerPickup(
     cc: ColorCorner,
     now: number = Date.now()
 ): EngineGameState {
-    if (landedPos < 0 || landedPos >= HOME_LANE_START_INDEX) return state;
+    const profile = getBoardProfile(state.boardVariant);
+    if (landedPos < 0 || landedPos >= profile.homeLaneStart) return state;
     const tiles = state.powerTiles || [];
     if (!tiles.length) return state;
-    const landPt = getBoardCoordinate(landedPos, color, cc);
+    const landPt = getBoardCoordinate(landedPos, color, cc, profile.variant);
     if (!landPt) return state;
     const tileIdx = tiles.findIndex(t => t.r === landPt.r && t.c === landPt.c);
     if (tileIdx < 0) return state;
@@ -1222,17 +1354,13 @@ export function applyPowerPickup(
     );
     granted.push({ type: tile.type, expiresAt: now + full });
 
-    // Respawn replacement tile (typed) elsewhere.
-    // ENG-11: seeded by the match-committed powerTileSeed, mixed with the
-    // consumed tile and the board fill so each pickup gets its own stream.
-    // Wall-clock `now` only stamps inventory expiry below — never the spawn.
     const taken = new Set(tiles.map(t => `${t.r},${t.c}`));
     taken.delete(`${tile.r},${tile.c}`);
     const remaining = tiles.filter((_, i) => i !== tileIdx);
     const rand = lcg32(
         ((state.powerTileSeed ?? 0) >>> 0) + tile.r * 31 + tile.c * 17 + remaining.length * 101,
     );
-    const spawned = spawnReplacementTile(taken, rand, cc);
+    const spawned = spawnReplacementTile(taken, rand, cc, profile.variant);
     if (spawned) remaining.push(spawned);
 
     return {
@@ -1295,9 +1423,10 @@ export function resolveRollWithBoost(params: {
         };
     }
 
-    const targetColor = resolveControllableColor(state.positions, color, playerCount);
+    const variant = state.boardVariant;
+    const targetColor = resolveControllableColor(state.positions, color, playerCount, variant);
     const boosted = state.activeBoost === color || state.activeBoost === targetColor;
-    const legalForSix = boosted ? getLegalTokenIndices(state.positions, targetColor, DICE_ROLL_SIX, cc) : [];
+    const legalForSix = boosted ? getLegalTokenIndices(state.positions, targetColor, DICE_ROLL_SIX, cc, variant) : [];
 
     if (boosted && legalForSix.length > 0) {
         return {
@@ -1321,7 +1450,7 @@ export function resolveRollWithBoost(params: {
         };
     }
 
-    const legalMoves = getLegalTokenIndices(state.positions, targetColor, rollValue, cc);
+    const legalMoves = getLegalTokenIndices(state.positions, targetColor, rollValue, cc, variant);
     if (legalMoves.length === 0) {
         const nextPlayer = getNextPlayer(color, playerCount, activeColors, cc);
         return {
@@ -1394,6 +1523,7 @@ export function resolveNetworkedMove(params: {
     toPos?: number;
 } {
     const { state, color, tokenIndex, dice, cc, playerCount, activeColors, now = Date.now() } = params;
+    const profile = getBoardProfile(state.boardVariant);
     const pendingDice = state.boostPendingDice ?? null;
 
     // ── Branch A: Boost Step 1 (`6` from Boost while `boostPendingDice` holds the rolled die) ─
@@ -1401,8 +1531,8 @@ export function resolveNetworkedMove(params: {
         if (!isValidDice(pendingDice)) return { ok: false, error: 'Invalid pending dice face' };
         if (dice !== DICE_ROLL_SIX) return { ok: false, error: 'Boost Step 1 must use bonus 6' };
 
-        const targetColor = resolveControllableColor(state.positions, color, playerCount);
-        const legal = getLegalTokenIndices(state.positions, targetColor, DICE_ROLL_SIX, cc);
+        const targetColor = resolveControllableColor(state.positions, color, playerCount, profile.variant);
+        const legal = getLegalTokenIndices(state.positions, targetColor, DICE_ROLL_SIX, cc, profile.variant);
         if (!legal.includes(tokenIndex)) {
             return { ok: false, error: 'Illegal token for Boost 6' };
         }
@@ -1411,7 +1541,7 @@ export function resolveNetworkedMove(params: {
         if (!result.applied) return { ok: false, error: 'Move rejected by engine' };
 
         const toPos = result.newState.positions[targetColor][tokenIndex];
-        const step1Finished = toPos === BOARD_FINISH_INDEX;
+        const step1Finished = toPos === profile.finishIndex;
         const step1StreakBreak = result.captured || step1Finished;
 
         let next: EngineGameState = {
@@ -1446,8 +1576,8 @@ export function resolveNetworkedMove(params: {
             };
         }
 
-        const step2Target = resolveControllableColor(next.positions, color, playerCount);
-        const step2Legal = getLegalTokenIndices(next.positions, step2Target, pendingDice, cc);
+        const step2Target = resolveControllableColor(next.positions, color, playerCount, profile.variant);
+        const step2Legal = getLegalTokenIndices(next.positions, step2Target, pendingDice, cc, profile.variant);
         const preservedSixes = step1StreakBreak ? 0 : (state.consecutiveSixes || 0);
 
         if (step2Legal.length > 0) {
@@ -1475,7 +1605,6 @@ export function resolveNetworkedMove(params: {
             };
         }
 
-        // Step 2 has no legal moves on post-Step-1 board: grant bonus roll if Step 1 broke streak, else pass turn.
         const keepTurn = step1StreakBreak;
         const step2NextPlayer = keepTurn ? color : getNextPlayer(color, playerCount, activeColors, cc);
         next = {
@@ -1508,9 +1637,9 @@ export function resolveNetworkedMove(params: {
     const sixes = checkThreeSixesForMove(state, dice);
     if (sixes.forbidden) return { ok: false, error: sixes.reason, code: 'THREE_SIXES' };
 
-    const targetColor = resolveControllableColor(state.positions, color, playerCount);
+    const targetColor = resolveControllableColor(state.positions, color, playerCount, profile.variant);
     const boostedFallback = state.activeBoost === color || state.activeBoost === targetColor;
-    const legal = getLegalTokenIndices(state.positions, targetColor, dice, cc);
+    const legal = getLegalTokenIndices(state.positions, targetColor, dice, cc, profile.variant);
     if (!legal.includes(tokenIndex)) {
         return { ok: false, error: 'Illegal token for this roll' };
     }
@@ -1519,7 +1648,7 @@ export function resolveNetworkedMove(params: {
     if (!result.applied) return { ok: false, error: 'Move rejected by engine' };
 
     const toPos = result.newState.positions[targetColor][tokenIndex];
-    const finishedToken = toPos === BOARD_FINISH_INDEX;
+    const finishedToken = toPos === profile.finishIndex;
     const streakBreaker = result.captured || finishedToken || Boolean(state.boostSubMoveBonus);
     const bonusRoll = streakBreaker || dice === DICE_ROLL_SIX || Boolean(result.newState.winner);
 

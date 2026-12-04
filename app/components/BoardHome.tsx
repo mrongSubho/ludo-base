@@ -5,7 +5,9 @@ import confetti from 'canvas-confetti';
 import { prefersReducedMotion } from '@/lib/motion';
 import { usePreferences } from '@/hooks/usePreferences';
 import { Token } from './BoardTokens';
-import { Corner, ColorCorner, CORNER_SLOTS } from '@/lib/boardLayout';
+import { Corner, ColorCorner } from '@/lib/boardLayout';
+import { getBoardProfile } from '@/lib/engine/core';
+import type { BoardVariant } from '@/lib/types';
 
 export const StarMarker = ({ color }: { color?: string }) => (
     <>
@@ -100,35 +102,37 @@ const FACTION_HEX_RETRO: Record<string, string> = {
  * to the color whose [startIdx, startIdx+13) range (mod 52) contains it.
  * This is board-geometry based, so it's viewer-independent and rotation-proof.
  */
-function getOwnerColorForGlobal(g: number, cc: ColorCorner): string | null {
+function getOwnerColorForGlobal(g: number, cc: ColorCorner, boardVariant?: BoardVariant): string | null {
+    const profile = getBoardProfile(boardVariant);
     const colors = Object.keys(cc) as string[];
     for (const color of colors) {
         const corner = cc[color as keyof ColorCorner] as Corner | undefined;
-        if (!corner) continue;
-        const sc = CORNER_SLOTS[corner].startIdx;
-        const d = (g - sc + 52) % 52;
-        if (d < 13) return color;
+        if (!corner || !profile.activeCorners.includes(corner)) continue;
+        const sc = profile.cornerSlots[corner].startIdx;
+        const d = (g - sc + profile.pathLen) % profile.pathLen;
+        if (d < profile.quadrantLen) return color;
     }
     return null;
 }
 
 /**
- * Convert a raw game-state position (global SHARED_PATH index 0–51 or
- * home-lane 52–57) into the token's LOCAL step count (0–57) by subtracting
+ * Convert a raw game-state position (global shared-path index or
+ * home-lane/finish) into the token's LOCAL step count by subtracting
  * that color's startIdx.  This is what we display to the user.
  */
-function globalToLocal(pos: number, tokenColor: string, colorCorner: ColorCorner | undefined): number {
-    if (pos >= 52) return pos;                         // home lane / finish — already local
+function globalToLocal(pos: number, tokenColor: string, colorCorner: ColorCorner | undefined, boardVariant?: BoardVariant): number {
+    const profile = getBoardProfile(boardVariant);
+    if (pos >= profile.homeLaneStart) return pos;      // home lane / finish — already local
     if (!colorCorner) return pos;
     const corner = colorCorner[tokenColor as keyof ColorCorner] as Corner | undefined;
     if (!corner) return pos;
-    const startIdx = CORNER_SLOTS[corner].startIdx;
-    return (pos - startIdx + 52) % 52;                // 0–51 → 0–51 local
+    const startIdx = profile.cornerSlots[corner].startIdx;
+    return (pos - startIdx + profile.pathLen) % profile.pathLen;
 }
 
 /**
- * Zone color for a token whose raw position is `pos` (global SHARED_PATH
- * index 0–51, or 52–57 for home lane).  Because `pos` is already a global
+ * Zone color for a token whose raw position is `pos` (global shared-path
+ * index, or home-lane/finish).  Because `pos` is already a global
  * index we pass it straight to getOwnerColorForGlobal — no startIdx offset.
  */
 function getZoneHex(
@@ -137,24 +141,27 @@ function getZoneHex(
     colorCorner: ColorCorner | undefined,
     is3077 = false,
     isRetro = false,
+    boardVariant?: BoardVariant,
 ): string {
+    const profile = getBoardProfile(boardVariant);
     const ringMap = is3077 ? FACTION_HEX_3077 : isRetro ? FACTION_HEX_RETRO : RING_HEX;
     const zoneMap = is3077 ? FACTION_HEX_3077 : isRetro ? FACTION_HEX_RETRO : ZONE_HEX;
     if (!colorCorner) return ringMap[tokenColor] || '#ffffff';
-    if (pos >= 52) return ringMap[tokenColor] || '#ffffff';   // home lane → own color
-    const owner = getOwnerColorForGlobal(pos, colorCorner);
+    if (pos >= profile.homeLaneStart) return ringMap[tokenColor] || '#ffffff';   // home lane → own color
+    const owner = getOwnerColorForGlobal(pos, colorCorner, boardVariant);
     return (owner && zoneMap[owner]) || ringMap[tokenColor] || '#ffffff';
 }
 
-const HomeProgressRing = ({ pos, color, counterRotationDeg = 0, colorCorner, tokenColor, viewerColor, is3077 = false, isRetro = false }: { pos: number; color: string; counterRotationDeg?: number; colorCorner?: ColorCorner; tokenColor?: string; viewerColor?: string; is3077?: boolean; isRetro?: boolean }) => {
+const HomeProgressRing = ({ pos, color, counterRotationDeg = 0, colorCorner, tokenColor, viewerColor, is3077 = false, isRetro = false, boardVariant }: { pos: number; color: string; counterRotationDeg?: number; colorCorner?: ColorCorner; tokenColor?: string; viewerColor?: string; is3077?: boolean; isRetro?: boolean; boardVariant?: BoardVariant }) => {
+    const profile = getBoardProfile(boardVariant);
     const hex = (is3077 ? FACTION_HEX_3077 : isRetro ? FACTION_HEX_RETRO : RING_HEX)[color] || '#ffffff';
-    const zoneHex = tokenColor && colorCorner ? getZoneHex(pos, tokenColor, colorCorner, is3077, isRetro) : hex;
+    const zoneHex = tokenColor && colorCorner ? getZoneHex(pos, tokenColor, colorCorner, is3077, isRetro, boardVariant) : hex;
     const r = 21;
     const C = 2 * Math.PI * r;
-    const localPos = tokenColor && colorCorner ? globalToLocal(pos, tokenColor, colorCorner) : pos;
-    const pct = Math.min(Math.max(localPos, 0), 57) / 57;
+    const localPos = tokenColor && colorCorner ? globalToLocal(pos, tokenColor, colorCorner, boardVariant) : pos;
+    const pct = Math.min(Math.max(localPos, 0), profile.finishIndex) / profile.finishIndex;
     const filled = pct * C;
-    const isDone = pos === 57;
+    const isDone = pos === profile.finishIndex;
 
     const displayIndex = localPos;
 
@@ -234,6 +241,7 @@ interface HomeBlockProps {
     diceValue?: number | null;
     gamePhase?: string;
     currentPlayer?: string;
+    boardVariant?: BoardVariant;
 }
 
 export function HomeBlock({
@@ -252,11 +260,15 @@ export function HomeBlock({
     counterRotationDeg = 0,
     diceValue = null,
     gamePhase = 'rolling',
-    currentPlayer = ''
+    currentPlayer = '',
+    boardVariant,
 }: HomeBlockProps) {
     const { preferences } = usePreferences();
     const is3077 = preferences.theme === '3077';
     const isRetro = preferences.theme === 'retro';
+    const profile = getBoardProfile(boardVariant);
+    const tokenCount = positions.length > 0 ? positions.length : 4;
+    const slotIndices = Array.from({ length: tokenCount }, (_, i) => i);
     const prevFinishedRef = useRef<number>(finishedTokens.length);
     const padRef = useRef<HTMLDivElement>(null);
     const isDeployReady = currentPlayer === color && gamePhase === 'moving' && diceValue === 6 && tokensInHome.length > 0;
@@ -312,10 +324,21 @@ export function HomeBlock({
         <div
             className={`board-home ${color} ${isDeployReady ? 'home-deploy-ready' : ''}`}
             data-corner={corner}
+            data-token-count={tokenCount}
+            data-board-variant={profile.variant}
             style={{ gridRow, gridColumn: gridCol }}
         >
-            <div className="home-pad" ref={padRef}>
-                {[0, 1, 2, 3].map((idx) => {
+            {tokenCount === 2 && (
+                <div
+                    className="board-home-counter"
+                    style={{ transform: `rotate(${counterRotationDeg}deg)` }}
+                    aria-label={`${finishedTokens.length} of ${tokenCount} tokens home`}
+                >
+                    {finishedTokens.length}/{tokenCount}
+                </div>
+            )}
+            <div className="home-pad" data-token-count={tokenCount} ref={padRef}>
+                {slotIndices.map((idx) => {
                     const isFinished = finishedTokens.includes(idx);
                     const isInHome = tokensInHome.includes(idx);
                     const isPlayerTurn = currentPlayer === color && gamePhase === 'moving';
@@ -339,16 +362,16 @@ export function HomeBlock({
                             )}
                             {isFinished && (
                                 <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                                    <HomeProgressRing pos={57} color={color} counterRotationDeg={counterRotationDeg} colorCorner={colorCorner} tokenColor={color} is3077={is3077} isRetro={isRetro} />
+                                    <HomeProgressRing pos={profile.finishIndex} color={color} counterRotationDeg={counterRotationDeg} colorCorner={colorCorner} tokenColor={color} is3077={is3077} isRetro={isRetro} boardVariant={profile.variant} />
                                 </div>
                             )}
                             {!isInHome && !isFinished && (
                                 (() => {
                                     const pos = positions[idx];
-                                    const onTrack = typeof pos === 'number' && pos >= 0 && pos <= 56;
-                                    const isDone = typeof pos === 'number' && pos === 57;
+                                    const onTrack = typeof pos === 'number' && pos >= 0 && pos < profile.finishIndex;
+                                    const isDone = typeof pos === 'number' && pos === profile.finishIndex;
                                     if (onTrack || isDone) {
-                                        return <HomeProgressRing pos={pos} color={color} counterRotationDeg={counterRotationDeg} colorCorner={colorCorner} tokenColor={color} viewerColor={viewerColor} is3077={is3077} isRetro={isRetro} />;
+                                        return <HomeProgressRing pos={pos} color={color} counterRotationDeg={counterRotationDeg} colorCorner={colorCorner} tokenColor={color} viewerColor={viewerColor} is3077={is3077} isRetro={isRetro} boardVariant={profile.variant} />;
                                     }
                                     return <span className="token-dot-placeholder" />;
                                 })()

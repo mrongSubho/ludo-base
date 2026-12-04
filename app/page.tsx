@@ -489,7 +489,7 @@ function ArenaPageContent() {
     if (isLocalMatch) {
       // ── ARM 1: OFFLINE / BOT / LOCAL MATCH ──
       const effectiveMatchType = shapeOverride ?? playerCount;
-      const cc = assignCornersForShape(effectiveMatchType);
+      const cc = assignCornersForShape(effectiveMatchType, selectedMode);
       let players = shufflePlayers(effectiveMatchType, effectiveIsBotMatch, cc) as Player[];
 
       const myAddr = address?.toLowerCase();

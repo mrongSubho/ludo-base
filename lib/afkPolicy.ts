@@ -1,5 +1,6 @@
 import type {
     AfkPlayerStats,
+    BoardVariant,
     ColorCorner,
     GameState,
     KickReason,
@@ -13,12 +14,11 @@ import {
     AFK_DISCONNECT_GRACE_MS,
     AFK_MAX_TRIGGERS,
     AFK_RECLAIM_WINDOWS_MS,
-    BOARD_FINISH_INDEX,
-    HOME_LANE_START_INDEX,
     TEAM_PAIRINGS,
 } from './constants';
 import {
     countNukeVictims,
+    getBoardProfile,
     getLegalTokenIndices,
     resolveControllableColor,
     type EngineGameState,
@@ -129,15 +129,18 @@ export function pickTier1RandomMove(
     colorCorner: ColorCorner,
     playerCount: string = '4P',
     rand: () => number = Math.random,
+    variant?: BoardVariant,
 ): { color: PlayerColor; tokenIndex: number } | null {
+    const { finishIndex } = getBoardProfile(variant);
     const teammate = playerCount === '2v2' ? TEAM_PAIRINGS[playerId] : null;
-    const selfFinished = (positions[playerId] || []).every((p) => p === BOARD_FINISH_INDEX);
+    const arr = positions[playerId] || [];
+    const selfFinished = arr.length > 0 && arr.every((p) => p === finishIndex);
     const actingColor: PlayerColor =
         playerCount === '2v2' && selfFinished && teammate && ALL_COLORS.includes(teammate)
             ? teammate
-            : resolveControllableColor(positions, playerId, playerCount);
+            : resolveControllableColor(positions, playerId, playerCount, variant);
 
-    const options = getLegalTokenIndices(positions, actingColor, roll, colorCorner);
+    const options = getLegalTokenIndices(positions, actingColor, roll, colorCorner, variant);
     if (options.length === 0) return null;
 
     const raw = Number(rand());
@@ -158,6 +161,7 @@ export function pickTier1RandomPower(
     rand: () => number = Math.random,
     now: number = Date.now(),
 ): { type: PowerType; tokenIdx?: number } | null {
+    const profile = getBoardProfile(state.boardVariant);
     if (state.gameMode && state.gameMode !== 'power') return null;
     if (!state.gameMode && (!state.powerTiles || state.powerTiles.length === 0)) return null;
     if (state.powerSpentThisTurn) return null;
@@ -179,13 +183,13 @@ export function pickTier1RandomPower(
                 candidates.push({ type: 'boost' });
             }
         } else if (item.type === 'shield') {
-            const hasOnTrack = tokens.some((pos) => pos >= 0 && pos < HOME_LANE_START_INDEX);
+            const hasOnTrack = tokens.some((pos) => pos >= 0 && pos < profile.homeLaneStart);
             if (hasOnTrack) {
                 candidates.push({ type: 'shield' });
             }
         } else if (item.type === 'teleport') {
             const validIndices = tokens
-                .map((pos, idx) => (pos >= 0 && pos < BOARD_FINISH_INDEX ? idx : -1))
+                .map((pos, idx) => (pos >= 0 && pos < profile.finishIndex ? idx : -1))
                 .filter((idx) => idx !== -1);
             if (validIndices.length > 0) {
                 const idx = validIndices[Math.floor(Math.min(0.999999999, Math.max(0, rand())) * validIndices.length)];
@@ -194,7 +198,7 @@ export function pickTier1RandomPower(
         } else if (item.type === 'nuke') {
             const validNukes = tokens
                 .map((pos, idx) => {
-                    if (pos < 0 || pos >= HOME_LANE_START_INDEX) return -1;
+                    if (pos < 0 || pos >= profile.homeLaneStart) return -1;
                     const { victims } = countNukeVictims(
                         state as unknown as EngineGameState,
                         color,

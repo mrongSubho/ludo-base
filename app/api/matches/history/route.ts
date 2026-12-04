@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireSessionWallet, serviceDb } from '@/lib/serverAuth';
 import { backfillPlayerFreeMatches } from '@/lib/freeMatchSync';
+import { getBoardProfile, resolveBoardVariant, type BoardVariant, type EngineGameMode } from '@/lib/engine/core';
 
 export interface MatchParticipantProfile {
     wallet: string;
@@ -203,9 +204,13 @@ export async function GET(request: Request) {
             const stateObj = stateRow?.state as {
                 matchStats?: Record<string, { kicks?: number; gotKicked?: number }>;
                 positions?: Record<string, number[]>;
+                boardVariant?: BoardVariant;
             } | undefined;
             const matchStats = stateObj?.matchStats;
             const positions = stateObj?.positions;
+            const modeKey: EngineGameMode =
+                m.game_mode === 'power' ? 'power' : (m.game_mode === 'quicky' || m.game_mode === 'quick') ? 'quicky' : 'classic';
+            const historyProfile = getBoardProfile(stateObj?.boardVariant ?? resolveBoardVariant(modeKey, shape));
 
             const colorByWallet = new Map<string, string>();
             if (Array.isArray(stateRow?.player_seats)) {
@@ -251,9 +256,9 @@ export async function GET(request: Request) {
                 }
 
                 if (col && Array.isArray(positions?.[col])) {
-                    pHome = positions[col].filter((pos: number) => pos === 57).length;
+                    pHome = positions[col].filter((pos: number) => pos === historyProfile.finishIndex).length;
                 } else if (winnerLc !== null && addr === winnerLc) {
-                    pHome = 4;
+                    pHome = modeKey === 'quicky' ? 2 : 4;
                 }
 
                 return {

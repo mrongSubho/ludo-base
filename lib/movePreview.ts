@@ -1,6 +1,7 @@
 import type { ColorCorner, GameState, PlayerColor } from './types';
-import { SAFE_POSITIONS, getBoardCoordinate } from './boardLayout';
-import { BASE_INDEX, BOARD_FINISH_INDEX } from './constants';
+import { getBoardCoordinate } from './boardLayout';
+import { getBoardProfile } from './engine/core';
+import { BASE_INDEX } from './constants';
 import { calculateNextPosition, checkMultiCapture, getTeammateColor } from './gameLogic';
 
 export type MovePreviewKind = 'move' | 'safe' | 'power' | 'capture' | 'finish';
@@ -27,19 +28,22 @@ export function computeMovePreview(params: {
     const rawDice = state.diceValue;
     if (rawDice === null || rawDice === undefined || state.gamePhase !== 'moving') return null;
 
+    const boardVariant = state.boardVariant;
+    const profile = getBoardProfile(boardVariant);
     const pos = Number(state.positions?.[color]?.[tokenIndex]);
-    if (!Number.isFinite(pos) || pos === BOARD_FINISH_INDEX) return null;
+    if (!Number.isFinite(pos) || pos === profile.finishIndex) return null;
 
     const effectiveSteps = Number(rawDice);
 
-    const nextPos = calculateNextPosition(pos, effectiveSteps, color, colorCorner);
+    const nextPos = calculateNextPosition(pos, effectiveSteps, color, colorCorner, boardVariant);
     if (nextPos === pos || nextPos === BASE_INDEX) return null;
 
-    if (nextPos === BOARD_FINISH_INDEX) {
-        return { r: 8, c: 8, kind: 'finish', color, steps: effectiveSteps };
+    if (nextPos === profile.finishIndex) {
+        const centerCoord = Math.ceil(profile.gridSize / 2);
+        return { r: centerCoord, c: centerCoord, kind: 'finish', color, steps: effectiveSteps };
     }
 
-    const destPt = getBoardCoordinate(nextPos, color, colorCorner);
+    const destPt = getBoardCoordinate(nextPos, color, colorCorner, boardVariant);
     if (!destPt) return null;
 
     const captures = checkMultiCapture(color, nextPos, state, colorCorner, playerCount);
@@ -53,7 +57,7 @@ export function computeMovePreview(params: {
         return { r: destPt.r, c: destPt.c, kind: 'power', color, steps: effectiveSteps };
     }
 
-    const isSafeCell = nextPos >= 52 || SAFE_POSITIONS.some((p) => p.r === destPt.r && p.c === destPt.c);
+    const isSafeCell = nextPos >= profile.homeLaneStart || profile.safePositions.some((p) => p.r === destPt.r && p.c === destPt.c);
     if (isSafeCell) {
         return { r: destPt.r, c: destPt.c, kind: 'safe', color, steps: effectiveSteps };
     }
@@ -74,12 +78,14 @@ export function computeSingleLegalMovePreview(params: {
     const { state, myColor, colorCorner, playerCount } = params;
     if (!myColor || state.gamePhase !== 'moving' || state.currentPlayer !== myColor) return null;
 
-    const ownFinished = (state.positions?.[myColor] || []).every((p) => Number(p) === BOARD_FINISH_INDEX);
+    const profile = getBoardProfile(state.boardVariant);
+    const ownFinished = (state.positions?.[myColor] || []).every((p) => Number(p) === profile.finishIndex);
     const teammate = ownFinished && playerCount === '2v2' ? getTeammateColor(myColor, playerCount) : null;
     const controllableColor = teammate ?? myColor;
+    const tokenCount = state.positions?.[controllableColor]?.length ?? 4;
 
     const uniqueByCoord = new Map<string, MovePreviewTarget>();
-    for (let idx = 0; idx < 4; idx += 1) {
+    for (let idx = 0; idx < tokenCount; idx += 1) {
         const preview = computeMovePreview({
             state,
             color: controllableColor,

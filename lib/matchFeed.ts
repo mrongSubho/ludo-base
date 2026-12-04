@@ -1,6 +1,6 @@
-import { BASE_INDEX, BOARD_FINISH_INDEX, HOME_LANE_START_INDEX } from '@/lib/constants';
+import { BASE_INDEX } from '@/lib/constants';
 import { getTeammateColor } from '@/lib/gameLogic';
-import { seatedColorsFor } from '@/lib/engine/core';
+import { getBoardProfile, seatedColorsFor } from '@/lib/engine/core';
 import type { GameState, PlayerColor, PowerType } from '@/lib/types';
 import type { ColorCorner } from '@/lib/boardLayout';
 
@@ -153,6 +153,7 @@ export function deriveMatchFeedEvent(
 ): Omit<CombatFeedLine, 'id'> | null {
     if (!prev) return null;
 
+    const profile = getBoardProfile(next.boardVariant ?? prev.boardVariant);
     const seats = seatedColorsFor(ctx.playerCount);
     const actor = prev.currentPlayer;
     const actorUpper = actor.toUpperCase();
@@ -162,6 +163,7 @@ export function deriveMatchFeedEvent(
     let forwardMover: PlayerColor | null = null;
     let newlyFinishedColor: PlayerColor | null = null;
     let newlyFinishedTotal = 0;
+    let newlyFinishedCap = 4;
 
     for (const c of seats) {
         const pArr = prev.positions?.[c] ?? [];
@@ -171,23 +173,24 @@ export function deriveMatchFeedEvent(
             const p = Number(pArr[i]);
             const n = Number(nArr[i]);
             if (p === n) continue;
-            if (p >= 0 && p < BOARD_FINISH_INDEX && n === BASE_INDEX) {
+            if (p >= 0 && p < profile.finishIndex && n === BASE_INDEX) {
                 kicksForColor += 1;
             } else {
                 const wrappedForward =
                     p >= 0 &&
-                    p < HOME_LANE_START_INDEX &&
+                    p < profile.homeLaneStart &&
                     n >= 0 &&
-                    n < HOME_LANE_START_INDEX &&
+                    n < profile.homeLaneStart &&
                     n !== p &&
-                    ((n - p + HOME_LANE_START_INDEX) % HOME_LANE_START_INDEX) <= 12;
+                    ((n - p + profile.pathLen) % profile.pathLen) <= 12;
                 if (n > p || (p === BASE_INDEX && n >= 0) || wrappedForward) {
                     forwardMover = c;
                 }
             }
-            if (p < BOARD_FINISH_INDEX && n === BOARD_FINISH_INDEX) {
+            if (p < profile.finishIndex && n === profile.finishIndex) {
                 newlyFinishedColor = c;
-                newlyFinishedTotal = nArr.filter((v) => Number(v) === BOARD_FINISH_INDEX).length;
+                newlyFinishedTotal = nArr.filter((v) => Number(v) === profile.finishIndex).length;
+                newlyFinishedCap = nArr.length || 4;
             }
         }
         if (kicksForColor > 0) {
@@ -232,8 +235,9 @@ export function deriveMatchFeedEvent(
         const kicker = forwardMover ?? actor;
         const kickerUpper = kicker.toUpperCase();
         const mate = getTeammateColor(kicker, ctx.playerCount);
+        const kickerArr = next.positions?.[kicker] ?? [];
         const kickerTag =
-            ctx.playerCount === '2v2' && mate && (next.positions?.[kicker] ?? []).every((p) => Number(p) === BOARD_FINISH_INDEX)
+            ctx.playerCount === '2v2' && mate && kickerArr.length > 0 && kickerArr.every((p) => Number(p) === profile.finishIndex)
                 ? `${kickerUpper} + ${mate.toUpperCase()} SQUAD`
                 : kickerUpper;
 
@@ -296,22 +300,22 @@ export function deriveMatchFeedEvent(
         };
     }
 
-    // 8. Token finished Home (57)
+    // 8. Token finished Home
     if (newlyFinishedColor) {
         const finUpper = newlyFinishedColor.toUpperCase();
-        if (newlyFinishedTotal === 4 && ctx.playerCount === '2v2') {
+        if (newlyFinishedTotal >= newlyFinishedCap && ctx.playerCount === '2v2') {
             const mate = getTeammateColor(newlyFinishedColor, '2v2');
-            if (mate && (next.positions?.[mate] ?? []).some((p) => Number(p) < BOARD_FINISH_INDEX)) {
+            if (mate && (next.positions?.[mate] ?? []).some((p) => Number(p) < profile.finishIndex)) {
                 return {
                     text: `${finUpper} ALL HOME · ASSISTING ${mate.toUpperCase()}`,
                     tone: 'finish',
                 };
             }
         }
-        if (newlyFinishedTotal === 4) {
-            return { text: `${finUpper} LOCKED ALL 4 TOKENS HOME`, tone: 'finish' };
+        if (newlyFinishedTotal >= newlyFinishedCap) {
+            return { text: `${finUpper} LOCKED ALL ${newlyFinishedCap} TOKENS HOME`, tone: 'finish' };
         }
-        return { text: `${finUpper} LOCKED TOKEN ${newlyFinishedTotal}/4 HOME`, tone: 'finish' };
+        return { text: `${finUpper} LOCKED TOKEN ${newlyFinishedTotal}/${newlyFinishedCap} HOME`, tone: 'finish' };
     }
 
     // 9. Boosted surge trail completed

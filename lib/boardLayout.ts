@@ -1,6 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- lint burn-down quarantine 2026-09-23 */
-import { PlayerColor, Corner, ColorCorner } from './types';
+import { PlayerColor, Corner, ColorCorner, BoardVariant } from './types';
 import { calculateLevel } from './progression';
+import {
+    getBoardCoordinate as getCoreBoardCoordinate,
+    getBoardProfile,
+    MINI9_SHARED_PATH,
+    MINI9_SAFE_POSITIONS,
+    type EngineGameMode,
+} from './engine/core';
 
 export type Point = { r: number; c: number };
 
@@ -134,35 +141,32 @@ export function assignCorners2v2(): ColorCorner {
 /**
  * 1v1 / 4P free-for-all: Full Fisher-Yates shuffle of corners — no pairing constraints.
  */
-export function assignCornersFFA(playerCount: '1v1' | '4P' = '4P'): ColorCorner {
+export function assignCornersFFA(
+    playerCount: '1v1' | '4P' = '4P',
+    gameMode?: EngineGameMode,
+): ColorCorner {
     const cc: Partial<ColorCorner> = {};
     const allColors: PlayerColor[] = ['green', 'red', 'yellow', 'blue'];
     const corners: Corner[] = ['BL', 'BR', 'TR', 'TL'];
 
     if (playerCount === '1v1') {
-        // For 1v1, we MUST ensure the two active players (first two in LOBBY_COLORS)
-        // are diagonally opposite. We'll pick one axis randomly.
-        // The remaining colors still receive the unused diagonal so coordinate
-        // lookups remain total even though they are not seated in this match.
-        const axis = Math.random() < 0.5 ? ['BL', 'TR'] : ['BR', 'TL'];
+        const axis = gameMode === 'quicky'
+            ? ['BL', 'TR']
+            : (Math.random() < 0.5 ? ['BL', 'TR'] : ['BR', 'TL']);
         const otherAxis = axis[0] === 'BL' ? ['BR', 'TL'] : ['BL', 'TR'];
         
-        // Randomly assign the first two colors to the chosen axis
         const [c0, c1] = Math.random() < 0.5 ? axis : [axis[1], axis[0]];
-        cc[allColors[0]] = c0 as Corner; // Host (Green)
-        cc[allColors[2]] = c1 as Corner; // Guest (Yellow)
+        cc[allColors[0]] = c0 as Corner;
+        cc[allColors[2]] = c1 as Corner;
         
-        // Assign remaining colors to the other axis
         const [c2, c3] = Math.random() < 0.5 ? otherAxis : [otherAxis[1], otherAxis[0]];
-        cc[allColors[1]] = c2 as Corner; // Red
-        cc[allColors[3]] = c3 as Corner; // Blue
+        cc[allColors[1]] = c2 as Corner;
+        cc[allColors[3]] = c3 as Corner;
     } else {
-        // Fisher-Yates shuffle corners for 4P
         for (let i = corners.length - 1; i > 0; i--) {
             const j = Math.floor(Math.random() * (i + 1));
             [corners[i], corners[j]] = [corners[j], corners[i]];
         }
-        // Assign all 4 colors to corners
         allColors.forEach((color, i) => { cc[color] = corners[i]; });
     }
 
@@ -174,34 +178,22 @@ export function shuffleColorCorner(): ColorCorner {
     return assignCornersFFA();
 }
 
-/**
- * The one seating rule for every match shape.
- *
- * Rules (owner's spec, updated 2026-10-24):
- *   1v1 — opponents sit DIAGONALLY OPPOSITE (BL↔TR or BR↔TL).
- *   2v2 — teammates sit DIAGONALLY OPPOSITE (Green+Blue on one diagonal axis,
- *         Red+Yellow on the other diagonal axis).
- *   4P  — full shuffle, totally random.
- */
-export function assignCornersForShape(matchShape: '1v1' | '2v2' | '4P'): ColorCorner {
+export function assignCornersForShape(
+    matchShape: '1v1' | '2v2' | '4P',
+    gameMode?: EngineGameMode,
+): ColorCorner {
     if (matchShape === '2v2') return assignCorners2v2();
-    if (matchShape === '1v1') return assignCornersFFA('1v1');
-    return assignCornersFFA('4P');
+    if (matchShape === '1v1') return assignCornersFFA('1v1', gameMode);
+    return assignCornersFFA('4P', gameMode);
 }
 
-export function getBoardCoordinate(pos: number, color: PlayerColor, cc: ColorCorner): Point | null {
-    if (pos < 0) return null; // Base or invalid
-    if (pos < 52) {
-        return SHARED_PATH[pos];
-    }
-    const corner = cc[color];
-    if (!corner) return null;
-    const slot = CORNER_SLOTS[corner];
-    if (pos === 57) return slot.finishCell;
-    if (pos >= 52 && pos <= 56) {
-        return slot.homeCells[pos - 52];
-    }
-    return null;
+export function getBoardCoordinate(
+    pos: number,
+    color: PlayerColor,
+    cc: ColorCorner,
+    variant?: BoardVariant,
+): Point | null {
+    return getCoreBoardCoordinate(pos, color, cc, variant);
 }
 
 export function cornerToColor(cc: ColorCorner): Record<Corner, PlayerColor> {
@@ -221,8 +213,26 @@ export const SAFE_POSITIONS: Point[] = [
  * Returns detailed information about a grid cell at (r, c).
  * This is the central source of truth for board geometry.
  */
-export function getGridCellInfo(r: number, c: number, cc: ColorCorner) {
+export function getGridCellInfo(r: number, c: number, cc: ColorCorner, variant?: BoardVariant) {
     const inv = cornerToColor(cc);
+
+    if (variant === 'mini9_1v1') {
+        const isBlYard = r >= 7 && r <= 9 && c >= 1 && c <= 3;
+        const isTrYard = r >= 1 && r <= 3 && c >= 7 && c <= 9;
+        if (isBlYard || isTrYard) return { type: 'home-base' as CellType, color: null };
+
+        const isCenter = r >= 4 && r <= 6 && c >= 4 && c <= 6;
+        if (isCenter) return { type: 'finish' as CellType, color: null };
+
+        if (c === 5 && (r === 7 || r === 8)) return { type: 'home-lane' as CellType, color: inv['BL'] };
+        if (c === 5 && (r === 2 || r === 3)) return { type: 'home-lane' as CellType, color: inv['TR'] };
+
+        if (MINI9_SHARED_PATH.some(p => p.r === r && p.c === c)) {
+            const isSafe = MINI9_SAFE_POSITIONS.some(p => p.r === r && p.c === c);
+            return { type: (isSafe ? 'safe' : 'path') as CellType, color: null };
+        }
+        return { type: 'empty' as CellType, color: null };
+    }
 
     const inVert = c >= 7 && c <= 9;
     const inHoriz = r >= 7 && r <= 9;
@@ -254,12 +264,13 @@ export function getGridCellInfo(r: number, c: number, cc: ColorCorner) {
     return { type, color };
 }
 
-export function buildPathCellsDynamic(cc: ColorCorner): PathCell[] {
+export function buildPathCellsDynamic(cc: ColorCorner, variant?: BoardVariant): PathCell[] {
+    const { gridSize } = getBoardProfile(variant);
     const cells: PathCell[] = [];
 
-    for (let r = 1; r <= 15; r++) {
-        for (let c = 1; c <= 15; c++) {
-            const info = getGridCellInfo(r, c, cc);
+    for (let r = 1; r <= gridSize; r++) {
+        for (let c = 1; c <= gridSize; c++) {
+            const info = getGridCellInfo(r, c, cc, variant);
 
             if (info.type === 'home-base' || info.type === 'finish' || info.type === 'empty') {
                 continue;

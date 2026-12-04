@@ -13,7 +13,8 @@ import {
 } from 'react-icons/lu';
 import { FiHome } from 'react-icons/fi';
 import { payoutShareLabel, type MatchShape } from '@/lib/payoutPlan';
-import { BOARD_FINISH_INDEX, TEAM_ID } from '@/lib/constants';
+import { TEAM_ID } from '@/lib/constants';
+import { getBoardProfile } from '@/lib/engine/core';
 import { GameState, PlayerColor } from '@/lib/types';
 import { Player } from '@/hooks/useGameEngine';
 import { getDisplayNameHelper } from './PlayerInfoRow';
@@ -54,8 +55,8 @@ function formatChips(n: number): string {
     return n.toLocaleString();
 }
 
-function tokensHome(positions: GameState['positions'], color: PlayerColor): number {
-    return (positions?.[color] || []).filter((p) => p === BOARD_FINISH_INDEX).length;
+function tokensHome(positions: GameState['positions'], color: PlayerColor, finishIndex: number): number {
+    return (positions?.[color] || []).filter((p) => p === finishIndex).length;
 }
 
 function playerDidWin(
@@ -174,13 +175,16 @@ export function MatchStatsOverlay({
     const [selectedProfileAddress, setSelectedProfileAddress] = useState<string | null>(null);
     const seats = playerCount === '1v1' ? 2 : 4;
 
+    const finishIndex = getBoardProfile(gameState.boardVariant).finishIndex;
     const rows = useMemo(() => {
         return players
             .map((p) => {
-                const home = tokensHome(gameState.positions, p.color);
+                const arr = gameState.positions?.[p.color];
+                const totalTokens = arr && arr.length > 0 ? arr.length : (gameMode === 'quicky' ? 2 : 4);
+                const home = tokensHome(gameState.positions, p.color, finishIndex);
                 const won = playerDidWin(p, gameState, playerCount);
                 const combat = combatFor(p.color, gameState);
-                return { player: p, home, won, ...combat };
+                return { player: p, home, totalTokens, won, ...combat };
             })
             .sort((a, b) => {
                 if (a.won !== b.won) return a.won ? -1 : 1;
@@ -447,7 +451,7 @@ export function MatchStatsOverlay({
                                                 title="Tokens Home"
                                             >
                                                 <FiHome className="w-2.5 h-2.5 text-positive shrink-0" />
-                                                <span className="tabular-nums font-bold">{row.home}/4</span>
+                                                <span className="tabular-nums font-bold">{row.home}/{row.totalTokens}</span>
                                                 <span className="text-ludo-xs text-ink-faint uppercase tracking-tight">
                                                     Home
                                                 </span>

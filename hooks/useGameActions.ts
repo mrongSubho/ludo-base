@@ -2,15 +2,13 @@ import { useCallback, useRef, useEffect } from 'react';
 import { PlayerColor, PowerType, PowerItem, GameState, GameStateSetter, BetType, GameActionType, GameIntentType, GameIntentPayloads, GameActionPayload } from '@/lib/types';
 import { processMove, getTeammateColor, handleThreeSixes, getNextPlayer as getNextPlayerCore, getLegalTokenIndices, getIntermediatePathCoords } from '@/lib/gameLogic';
 import { activeColorsForTurns } from '@/lib/engine';
-import { applyPower, applyPowerPickup, clearShieldsOnTurnChange, CORNER_SLOTS, liveInventory, resolveControllableColor, sweepExpiredPowers, type EngineGameState } from '@/lib/engine/core';
+import { applyPower, applyPowerPickup, clearShieldsOnTurnChange, getBoardProfile, liveInventory, resolveControllableColor, sweepExpiredPowers, type EngineGameState } from '@/lib/engine/core';
 import { countNukeVictims } from '@/lib/aiEngine';
 import { Player } from './useGameEngine';
 import { ColorCorner } from '@/lib/boardLayout';
 import {
-    BOARD_FINISH_INDEX,
     BASE_INDEX,
     DICE_ROLL_SIX,
-    HOME_LANE_START_INDEX,
 } from '@/lib/constants';
 import { computeMoveSettleBufferMs } from '@/lib/tokenMovement';
 import { prefersReducedMotion } from '@/lib/motion';
@@ -349,8 +347,8 @@ export function useGameActions({
                 rollingRef.current = false;
                 if (pendingBoostDice !== null) {
                     const latestSnap = stateRef.current;
-                    const step2Target = resolveControllableColor(latestSnap.positions, actingSeat, playerCount);
-                    const step2Legal = getLegalTokenIndices(latestSnap.positions, step2Target, pendingBoostDice, colorCorner);
+                    const step2Target = resolveControllableColor(latestSnap.positions, actingSeat, playerCount, latestSnap.boardVariant);
+                    const step2Legal = getLegalTokenIndices(latestSnap.positions, step2Target, pendingBoostDice, colorCorner, latestSnap.boardVariant);
                     if (step2Legal.length > 0) {
                         setLocalGameState((latest) => {
                             const nextStepState: GameState = {
@@ -519,12 +517,13 @@ export function useGameActions({
             return 'failed';
         }
 
+        const profile = getBoardProfile(currentState.boardVariant);
         const teammate = (playerCount === '2v2') ? getTeammateColor(color, playerCount) : null;
-        const isSelfFinished = currentState.positions[color].every((p: number) => p === BOARD_FINISH_INDEX);
+        const isSelfFinished = currentState.positions[color].length > 0 && currentState.positions[color].every((p: number) => p === profile.finishIndex);
         const targetColor = (playerCount === '2v2' && isSelfFinished && teammate) ? teammate : color;
         const { isThreeSixes, nextSixes } = handleThreeSixes(currentState.consecutiveSixes, rollValue);
         const boosted = !isThreeSixes && (currentState.activeBoost === color || currentState.activeBoost === targetColor);
-        const legalForSix = boosted ? getLegalTokenIndices(currentState.positions, targetColor, DICE_ROLL_SIX, colorCorner) : [];
+        const legalForSix = boosted ? getLegalTokenIndices(currentState.positions, targetColor, DICE_ROLL_SIX, colorCorner, profile.variant) : [];
         const boostSplitActive = boosted && legalForSix.length > 0;
         const activeDice = boostSplitActive ? DICE_ROLL_SIX : rollValue;
         const pendingDiceForBoost = boostSplitActive ? rollValue : null;
@@ -561,7 +560,7 @@ export function useGameActions({
             // Engine-accurate legality (gate crossing, base exit, overshoot)
             const legalIdxs = boostSplitActive
                 ? legalForSix
-                : getLegalTokenIndices(currentState.positions, targetColor, activeDice, colorCorner);
+                : getLegalTokenIndices(currentState.positions, targetColor, activeDice, colorCorner, profile.variant);
             const validMovesCount = legalIdxs.length;
             const lastValidTokenIndex = legalIdxs[legalIdxs.length - 1] ?? -1;
 
@@ -733,13 +732,13 @@ export function useGameActions({
         const pick: PowerType | undefined = type ?? (['nuke', 'shield', 'boost', 'teleport'] as PowerType[]).find(t => liveInv.some(p => p.type === t));
         if (!pick || !liveInv.some(p => p.type === pick)) return false;
 
+        const profile = getBoardProfile(prev.boardVariant);
         let idx = tokenIdx;
         if (idx === undefined && pick === 'nuke') {
-            // Auto-pick densest cluster (AI path).
             let best = -1;
             let bestCount = 0;
             prev.positions[myColor].forEach((myPos: number, i: number) => {
-                if (myPos < 0 || myPos >= HOME_LANE_START_INDEX) return;
+                if (myPos < 0 || myPos >= profile.homeLaneStart) return;
                 const { victims } = countNukeVictims(prev, myColor, i, colorCorner, playerCount);
                 if (victims.length > bestCount) {
                     bestCount = victims.length;
@@ -748,12 +747,11 @@ export function useGameActions({
             });
             if (best >= 0) idx = best;
         } else if (idx === undefined && pick === 'teleport') {
-            // Foremost on-board token by travel distance.
-            const startIdx = CORNER_SLOTS[colorCorner[myColor]].startIdx;
+            const startIdx = profile.cornerSlots[colorCorner[myColor]].startIdx;
             let bestDist = -1;
             prev.positions[myColor].forEach((p: number, i: number) => {
-                if (p < 0 || p >= BOARD_FINISH_INDEX) return;
-                const dist = p >= HOME_LANE_START_INDEX ? p : (p - startIdx + 52) % 52;
+                if (p < 0 || p >= profile.finishIndex) return;
+                const dist = p >= profile.homeLaneStart ? p : (p - startIdx + profile.pathLen) % profile.pathLen;
                 if (dist > bestDist) {
                     bestDist = dist;
                     idx = i;
@@ -822,8 +820,9 @@ export function useGameActions({
             isSeatInTier1Afk(afkStat) ||
             isSeatPermanentlyLocked(afkStat);
 
+        const clickProfile = getBoardProfile(current.boardVariant);
         const teammateColor = getTeammateColor(myColor as PlayerColor, playerCount);
-        const allMyTokensFinished = myColor ? current.positions[myColor].every((pos: number) => pos === BOARD_FINISH_INDEX) : false;
+        const allMyTokensFinished = myColor ? (current.positions[myColor].length > 0 && current.positions[myColor].every((pos: number) => pos === clickProfile.finishIndex)) : false;
         const isTeammateAssist = playerCount === '2v2' && color === teammateColor && allMyTokensFinished && isMyTurn;
 
         if (!isMyTurn) return;
@@ -875,9 +874,10 @@ export function useGameActions({
             isSeatInTier1Afk(localGameState.afkStats?.[actingColor]);
         if (isBot) return;
 
-        const targetColor = resolveControllableColor(localGameState.positions, myColor, playerCount);
+        const autoProfile = getBoardProfile(localGameState.boardVariant);
+        const targetColor = resolveControllableColor(localGameState.positions, myColor, playerCount, autoProfile.variant);
         const diceVal = localGameState.diceValue;
-        const legal = getLegalTokenIndices(localGameState.positions, targetColor, diceVal, colorCorner);
+        const legal = getLegalTokenIndices(localGameState.positions, targetColor, diceVal, colorCorner, autoProfile.variant);
         if (legal.length === 0) return;
 
         const allInBaseOnSix =
@@ -904,8 +904,8 @@ export function useGameActions({
                         if (oldP === BASE_INDEX && newP >= 0) {
                             isDeployTransition = true;
                             movedSteps = Math.max(movedSteps, 1);
-                        } else if (oldP >= 0 && newP >= 0 && newP <= BOARD_FINISH_INDEX) {
-                            const hops = getIntermediatePathCoords(oldP, newP, c, colorCorner).length;
+                        } else if (oldP >= 0 && newP >= 0 && newP <= autoProfile.finishIndex) {
+                            const hops = getIntermediatePathCoords(oldP, newP, c, colorCorner, autoProfile.variant).length;
                             movedSteps = Math.max(movedSteps, hops || 1);
                         }
                     }

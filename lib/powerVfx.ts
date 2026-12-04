@@ -1,14 +1,21 @@
-import { BASE_INDEX, BOARD_FINISH_INDEX, HOME_LANE_START_INDEX } from '@/lib/constants';
+import { BASE_INDEX } from '@/lib/constants';
 import { getBoardCoordinate, type ColorCorner, type Corner, type Point } from '@/lib/boardLayout';
-import { seatedColorsFor } from '@/lib/engine/core';
+import { getBoardProfile, seatedColorsFor } from '@/lib/engine/core';
 import { getIntermediatePathCoords, getTeammateColor } from '@/lib/gameLogic';
-import type { GameState, PlayerColor } from '@/lib/types';
+import type { BoardVariant, GameState, PlayerColor } from '@/lib/types';
 
 export const CORNER_GRID_ANCHOR: Record<Corner, Point> = {
     TL: { r: 2, c: 2 },
     TR: { r: 2, c: 14 },
     BL: { r: 14, c: 2 },
     BR: { r: 14, c: 14 },
+};
+
+export const MINI9_CORNER_GRID_ANCHOR: Record<Corner, Point> = {
+    TL: { r: 2, c: 2 },
+    TR: { r: 2, c: 8 },
+    BL: { r: 8, c: 2 },
+    BR: { r: 8, c: 8 },
 };
 
 export type PowerVfxEvent =
@@ -57,13 +64,15 @@ export function computeNukeBlastCorridor(
     centerPos: number,
     attacker: PlayerColor,
     cc: ColorCorner,
+    variant?: BoardVariant,
 ): Point[] {
-    if (centerPos < 0 || centerPos >= HOME_LANE_START_INDEX) return [];
+    const profile = getBoardProfile(variant);
+    if (centerPos < 0 || centerPos >= profile.homeLaneStart) return [];
     const seen = new Set<string>();
     const out: Point[] = [];
     for (let delta = -3; delta <= 3; delta++) {
-        const idx = (centerPos + delta + HOME_LANE_START_INDEX) % HOME_LANE_START_INDEX;
-        const pt = getBoardCoordinate(idx, attacker, cc);
+        const idx = (centerPos + delta + profile.pathLen) % profile.pathLen;
+        const pt = getBoardCoordinate(idx, attacker, cc, profile.variant);
         if (!pt) continue;
         const key = `${pt.r},${pt.c}`;
         if (!seen.has(key)) {
@@ -113,10 +122,12 @@ export function derivePowerVfxEvents(
         | Omit<Extract<PowerVfxEvent, { kind: 'teleport' }>, 'id'>
     > = [];
 
+    const profile = getBoardProfile(next.boardVariant ?? prev.boardVariant);
+    const cornerAnchors = profile.variant === 'mini9_1v1' ? MINI9_CORNER_GRID_ANCHOR : CORNER_GRID_ANCHOR;
     const seats = seatedColorsFor(playerCount);
     const actor = prev.currentPlayer;
 
-    // 1. Nuke warhead fall + 6-block crimson blood-bath corridor + vaporized bursts
+    // 1. Nuke warhead fall + blast corridor + vaporized bursts
     const prevFlashLen = prev.nukeFlash?.length ?? 0;
     const nextFlash = next.nukeFlash ?? [];
     if (nextFlash.length > 0 && (prevFlashLen === 0 || next.captureMessage !== prev.captureMessage)) {
@@ -124,8 +135,8 @@ export function derivePowerVfxEvents(
         const actorPosArr = (next.positions?.[actor] ?? []).map((p) => Number(p));
         let centerPos = -1;
         for (const p of actorPosArr) {
-            if (p >= 0 && p < HOME_LANE_START_INDEX) {
-                const pt = getBoardCoordinate(p, actor, cc);
+            if (p >= 0 && p < profile.homeLaneStart) {
+                const pt = getBoardCoordinate(p, actor, cc, profile.variant);
                 if (pt && pt.r === impactCell.r && pt.c === impactCell.c) {
                     centerPos = p;
                     break;
@@ -135,7 +146,7 @@ export function derivePowerVfxEvents(
 
         const corridorCells =
             centerPos >= 0
-                ? computeNukeBlastCorridor(centerPos, actor, cc)
+                ? computeNukeBlastCorridor(centerPos, actor, cc, profile.variant)
                 : dedupPoints(nextFlash);
 
         const victimCells: { pt: Point; color: PlayerColor }[] = [];
@@ -145,8 +156,8 @@ export function derivePowerVfxEvents(
             for (let i = 0; i < Math.min(pArr.length, nArr.length); i++) {
                 const p = Number(pArr[i]);
                 const n = Number(nArr[i]);
-                if (p >= 0 && p < BOARD_FINISH_INDEX && n === BASE_INDEX) {
-                    const pt = getBoardCoordinate(p, c, cc);
+                if (p >= 0 && p < profile.finishIndex && n === BASE_INDEX) {
+                    const pt = getBoardCoordinate(p, c, cc, profile.variant);
                     if (pt) victimCells.push({ pt, color: c });
                 }
             }
@@ -159,8 +170,8 @@ export function derivePowerVfxEvents(
             if (s.color === actor) continue;
             if (playerCount === '2v2' && s.color === getTeammateColor(actor, playerCount)) continue;
             const sPos = Number(next.positions?.[s.color]?.[s.tokenIdx] ?? BASE_INDEX);
-            if (sPos < 0 || sPos >= HOME_LANE_START_INDEX) continue;
-            const sPt = getBoardCoordinate(sPos, s.color, cc);
+            if (sPos < 0 || sPos >= profile.homeLaneStart) continue;
+            const sPt = getBoardCoordinate(sPos, s.color, cc, profile.variant);
             if (sPt && corridorKeySet.has(`${sPt.r},${sPt.c}`)) {
                 deflectedRaw.push(sPt);
             }
@@ -171,7 +182,7 @@ export function derivePowerVfxEvents(
         events.push({
             kind: 'nuke',
             attacker: actor,
-            originCell: CORNER_GRID_ANCHOR[attackerCorner],
+            originCell: cornerAnchors[attackerCorner],
             impactCell,
             corridorCells: resolvedCorridor,
             victimCells,
@@ -189,8 +200,8 @@ export function derivePowerVfxEvents(
         const cells: Point[] = [];
         for (const s of newlyAdded) {
             const pos = Number(next.positions?.[s.color]?.[s.tokenIdx] ?? BASE_INDEX);
-            if (pos >= 0 && pos < HOME_LANE_START_INDEX) {
-                const pt = getBoardCoordinate(pos, s.color, cc);
+            if (pos >= 0 && pos < profile.homeLaneStart) {
+                const pt = getBoardCoordinate(pos, s.color, cc, profile.variant);
                 if (pt) cells.push(pt);
             }
         }
@@ -205,8 +216,8 @@ export function derivePowerVfxEvents(
         const cells: Point[] = [];
         for (const pos of next.positions?.[boostColor] ?? []) {
             const nPos = Number(pos);
-            if (nPos >= 0 && nPos < BOARD_FINISH_INDEX) {
-                const pt = getBoardCoordinate(nPos, boostColor, cc);
+            if (nPos >= 0 && nPos < profile.finishIndex) {
+                const pt = getBoardCoordinate(nPos, boostColor, cc, profile.variant);
                 if (pt) cells.push(pt);
             }
         }
@@ -225,19 +236,19 @@ export function derivePowerVfxEvents(
             const oldPos = Number(pArr[i]);
             const newPos = Number(nArr[i]);
             const wrapDist =
-                oldPos >= 0 && oldPos < HOME_LANE_START_INDEX && newPos >= 0 && newPos < HOME_LANE_START_INDEX
-                    ? (newPos - oldPos + HOME_LANE_START_INDEX) % HOME_LANE_START_INDEX
+                oldPos >= 0 && oldPos < profile.homeLaneStart && newPos >= 0 && newPos < profile.homeLaneStart
+                    ? (newPos - oldPos + profile.pathLen) % profile.pathLen
                     : 0;
             const movedForward =
                 oldPos !== newPos &&
                 oldPos >= 0 &&
                 newPos >= 0 &&
-                newPos <= BOARD_FINISH_INDEX &&
+                newPos <= profile.finishIndex &&
                 (newPos > oldPos || (wrapDist > 0 && wrapDist <= 12));
             if (movedForward) {
-                const startPt = getBoardCoordinate(oldPos, bColor, cc);
+                const startPt = getBoardCoordinate(oldPos, bColor, cc, profile.variant);
                 if (startPt) trailCells.push(startPt);
-                const path = getIntermediatePathCoords(oldPos, newPos, bColor, cc);
+                const path = getIntermediatePathCoords(oldPos, newPos, bColor, cc, profile.variant);
                 trailCells.push(...path);
                 break;
             }
@@ -263,9 +274,9 @@ export function derivePowerVfxEvents(
             const oldPos = Number(pArr[i]);
             const newPos = Number(nArr[i]);
             if (oldPos !== newPos && oldPos >= 0) {
-                const fromCell = getBoardCoordinate(oldPos, actor, cc);
-                const toFinish = newPos === BOARD_FINISH_INDEX;
-                const toCell = toFinish ? { r: 8, c: 8 } : getBoardCoordinate(newPos, actor, cc);
+                const fromCell = getBoardCoordinate(oldPos, actor, cc, profile.variant);
+                const toFinish = newPos === profile.finishIndex;
+                const toCell = toFinish ? profile.centerRange.center : getBoardCoordinate(newPos, actor, cc, profile.variant);
                 if (fromCell && toCell) {
                     events.push({
                         kind: 'teleport',

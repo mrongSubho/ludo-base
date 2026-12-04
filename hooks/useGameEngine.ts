@@ -21,7 +21,7 @@ import {
     POWER_TILES_COUNT 
 } from '@/lib/constants';
 import { activeColorsForTurns } from '@/lib/engine';
-import { clearShieldsOnTurnChange, createInitialPositions } from '@/lib/engine/core';
+import { clearShieldsOnTurnChange, createInitialPositions, resolveBoardVariant } from '@/lib/engine/core';
 import {
     createInitialAfkStatsMap,
     isSeatInTier1Afk,
@@ -141,13 +141,15 @@ export function useGameEngine({
                 matchId: initialGameState.matchId || offlineMatchIdRef.current,
             };
         }
+        const boardVariant = resolveBoardVariant(gameMode, playerCount);
         return {
             ...INITIAL_GAME_STATE,
             matchId: offlineMatchIdRef.current,
             isStarted: true,
             afkStats: createInitialAfkStatsMap(),
-            positions: createInitialPositions(colorCorner, gameMode),
+            positions: createInitialPositions(colorCorner, gameMode, boardVariant),
             gameMode,
+            boardVariant,
             botDifficulty,
             currentPlayer: (initialPlayers[0]?.color as PlayerColor) || 'green',
             // ENG-11: mint the respawn seed once per match; it commits via the
@@ -614,9 +616,8 @@ export function useGameEngine({
         latchedAuthorityRef.current = null;
         // One seating rule for every shape, same as the room's self-seed — a
         // rematch must not seat differently from the match it replaces.
-        const newCC = assignCornersForShape(playerCount);
-        // Preserve seating mode: a single-human (offline/bot-seated) board stays bot-seeded;
-        // real multiplayer boards keep template shuffling.
+        const boardVariant = resolveBoardVariant(gameMode, playerCount);
+        const newCC = assignCornersForShape(playerCount, gameMode);
         const offlineSeeded = initialPlayers.filter(p => !p.isAi).length === 1;
         const newPlayers = shufflePlayers(playerCount, isBotMatch || offlineSeeded, newCC) as Player[];
 
@@ -632,13 +633,13 @@ export function useGameEngine({
             players: newPlayers,
             colorCorner: newCC
         });
-        // NET-27: counters reset per match (rematch included).
         resetNetCounters();
         setLocalGameState({
             ...INITIAL_GAME_STATE,
             afkStats: createInitialAfkStatsMap(),
-            positions: createInitialPositions(newCC, gameMode),
+            positions: createInitialPositions(newCC, gameMode, boardVariant),
             gameMode,
+            boardVariant,
             botDifficulty,
             currentPlayer: newPlayers[0].color,
             // ENG-11: fresh seed per match (see above).

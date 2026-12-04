@@ -6,11 +6,12 @@ import Leaderboard from './Leaderboard';
 import PlayerProfileSheet from './PlayerProfileSheet';
 import { PlayerColor, PowerType, PowerItem, type GameState } from '@/lib/types';
 import { getTeammateColor } from '@/lib/gameLogic';
+import { getBoardProfile, resolveBoardVariant } from '@/lib/engine/core';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import {
     assignCornersForShape,
     buildPathCellsDynamic,
-    shufflePlayers, ColorCorner, CORNER_SLOTS
+    shufflePlayers, ColorCorner
 } from '@/lib/boardLayout';
 import { useGameEngine, Player } from '@/hooks/useGameEngine';
 import { useTeamUp } from '@/hooks/useTeamUp';
@@ -152,7 +153,7 @@ export default function Board({
                 colorCorner: initialColorCorner
             };
         }
-        const cc = assignCornersForShape(playerCount as '1v1' | '2v2' | '4P');
+        const cc = assignCornersForShape(playerCount as '1v1' | '2v2' | '4P', gameMode);
         // MM-15: `shufflePlayers` is the OFFLINE seeding path — it invents a
         // random table. Reaching it in a networked match means the roster never
         // arrived, and the old code silently rendered that invented table: one
@@ -196,7 +197,8 @@ export default function Board({
     const feedTimerRef = useRef<number | null>(null);
     const pendingTimeoutsRef = useRef<number[]>([]);
 
-    const pathCells = React.useMemo(() => buildPathCellsDynamic(colorCorner), [colorCorner]);
+    const initialBoardVariant = initialGameState?.boardVariant ?? resolveBoardVariant(gameMode, playerCount);
+    const pathCells = React.useMemo(() => buildPathCellsDynamic(colorCorner, initialBoardVariant), [colorCorner, initialBoardVariant]);
 
     const engine = useGameEngine({
         initialPlayers: players,
@@ -218,6 +220,9 @@ export default function Board({
         themeId,
         resyncVersion: roomResyncCount,
     });
+    const liveBoardVariant = localGameState.boardVariant ?? resolveBoardVariant(gameMode, playerCount);
+    const liveProfile = getBoardProfile(liveBoardVariant);
+    const renderedPathCells = React.useMemo(() => buildPathCellsDynamic(colorCorner, liveBoardVariant), [colorCorner, liveBoardVariant]);
     const {
         handleRoll,
         handleTokenClick,
@@ -661,7 +666,7 @@ export default function Board({
                 >
                     <BoardGrid
                         squarePx={boardSquarePx}
-                        pathCells={pathCells}
+                        pathCells={renderedPathCells}
                         colorCorner={colorCorner}
                         localGameState={localGameState}
                         activeColor={activeColor}
@@ -670,8 +675,11 @@ export default function Board({
                         counterRotationDeg={counterRotationDeg}
                         powerVfxEvents={powerVfxEvents}
                         movePreview={activeMovePreview}
+                        boardVariant={liveBoardVariant}
                     >
                         {(['green', 'red', 'yellow', 'blue'] as const).map((color) => {
+                            const corner = colorCorner[color];
+                            if (!liveProfile.activeCorners.includes(corner)) return null;
                             const isActivePlayer = players.some(p => p.color === color);
                             const finishingSet = new Set(transitStatus.finishingKeys);
                             const returningSet = new Set(transitStatus.returningYardKeys);
@@ -686,19 +694,19 @@ export default function Board({
                             const finishedTokens = isActivePlayer && rawPositions
                                 ? rawPositions
                                       .map((pos: number, idx: number) =>
-                                          Number(pos) === 57 && !finishingSet.has(`${color}-${idx}`) ? idx : -1,
+                                          Number(pos) === liveProfile.finishIndex && !finishingSet.has(`${color}-${idx}`) ? idx : -1,
                                       )
                                       .filter((idx: number) => idx !== -1)
                                 : [];
                             const positions = rawPositions
                                 ? rawPositions.map((pos: number, idx: number) =>
-                                      Number(pos) === 57 && finishingSet.has(`${color}-${idx}`) ? 56 : pos,
+                                      Number(pos) === liveProfile.finishIndex && finishingSet.has(`${color}-${idx}`) ? liveProfile.finishIndex - 1 : pos,
                                   )
                                 : undefined;
                             const actingColor = localGameState.currentPlayer as PlayerColor;
                             const isAssistTarget =
                                 playerCount === '2v2' &&
-                                localGameState.positions[actingColor]?.every((p: number) => Number(p) === 57) &&
+                                localGameState.positions[actingColor]?.every((p: number) => Number(p) === liveProfile.finishIndex) &&
                                 getTeammateColor(actingColor, '2v2') === color;
                             const isControllableHome = localGameState.currentPlayer === color || isAssistTarget;
                             const effectiveHomeDice =
@@ -710,13 +718,14 @@ export default function Board({
                                 isPresentationSynced &&
                                 Boolean(myPlayer?.color) &&
                                 (actingColor === myPlayer?.color || isPassAndPlay);
+                            const cornerSlot = liveProfile.cornerSlots[corner];
                             return (
                                 <HomeBlock
                                     key={color}
                                     color={color}
-                                    corner={colorCorner[color]}
-                                    gridRow={CORNER_SLOTS[colorCorner[color]].gridRow}
-                                    gridCol={CORNER_SLOTS[colorCorner[color]].gridCol}
+                                    corner={corner}
+                                    gridRow={cornerSlot.gridRow}
+                                    gridCol={cornerSlot.gridCol}
                                     tokensInHome={tokensInHome}
                                     finishedTokens={finishedTokens}
                                     positions={positions}
@@ -729,6 +738,7 @@ export default function Board({
                                     diceValue={effectiveHomeDice}
                                     gamePhase={localGameState.gamePhase}
                                     currentPlayer={isControllableHome ? color : localGameState.currentPlayer}
+                                    boardVariant={liveBoardVariant}
                                 />
                             );
                         })}
@@ -959,7 +969,7 @@ export default function Board({
             {selectedPlayer && (
                 <PlayerProfileSheet
                     player={selectedPlayer}
-                    wins={localGameState.positions[selectedPlayer.color].filter((p: number) => p === 57).length}
+                    wins={localGameState.positions[selectedPlayer.color].filter((p: number) => p === liveProfile.finishIndex).length}
                     onClose={() => setSelectedPlayer(null)}
                 />
             )}

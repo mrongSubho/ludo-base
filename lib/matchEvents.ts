@@ -1,7 +1,7 @@
 import type { ColorCorner, GameState, KickReason, PlayerColor, PowerItem, PowerType } from './types';
-import { BASE_INDEX, BOARD_FINISH_INDEX, HOME_LANE_START_INDEX } from './constants';
-import { getBoardCoordinate, SAFE_POSITIONS } from './boardLayout';
-import { seatedColorsFor, stripPowerTypesForWire } from './engine/core';
+import { BASE_INDEX } from './constants';
+import { getBoardCoordinate } from './boardLayout';
+import { getBoardProfile, seatedColorsFor, stripPowerTypesForWire } from './engine/core';
 
 export type MatchEvent =
     | {
@@ -126,6 +126,7 @@ export function buildMoveEvents(params: {
         },
     ];
 
+    const profile = getBoardProfile(params.nextState.boardVariant ?? params.prevState.boardVariant);
     const seats = seatedColorsFor(params.nextState.playerCount);
     const victims: { color: PlayerColor; tokenIndex: number; fromPos: number }[] = [];
     for (const c of seats) {
@@ -134,7 +135,7 @@ export function buildMoveEvents(params: {
         for (let i = 0; i < Math.min(pArr.length, nArr.length); i++) {
             const p = Number(pArr[i]);
             const n = Number(nArr[i]);
-            if (p >= 0 && p < BOARD_FINISH_INDEX && n === BASE_INDEX) {
+            if (p >= 0 && p < profile.finishIndex && n === BASE_INDEX) {
                 victims.push({ color: c, tokenIndex: i, fromPos: p });
             }
         }
@@ -148,9 +149,9 @@ export function buildMoveEvents(params: {
         });
     }
 
-    if (params.finishedToken || params.toPos === BOARD_FINISH_INDEX) {
+    if (params.finishedToken || params.toPos === profile.finishIndex) {
         const finishedTotal = (params.nextState.positions?.[params.targetColor] ?? []).filter(
-            (v) => Number(v) === BOARD_FINISH_INDEX,
+            (v) => Number(v) === profile.finishIndex,
         ).length;
         events.push({
             type: 'FINISH',
@@ -159,9 +160,9 @@ export function buildMoveEvents(params: {
             finishedTotal,
             via: 'move',
         });
-    } else if (params.fromPos >= 0 && params.toPos >= 0 && params.toPos < HOME_LANE_START_INDEX) {
-        const pt = getBoardCoordinate(params.toPos, params.targetColor, params.cc);
-        if (pt && SAFE_POSITIONS.some((s) => s.r === pt.r && s.c === pt.c)) {
+    } else if (params.fromPos >= 0 && params.toPos >= 0 && params.toPos < profile.homeLaneStart) {
+        const pt = getBoardCoordinate(params.toPos, params.targetColor, params.cc, profile.variant);
+        if (pt && profile.safePositions.some((s) => s.r === pt.r && s.c === pt.c)) {
             events.push({
                 type: 'SAFE_STAR',
                 color: params.targetColor,
@@ -206,6 +207,7 @@ export function buildPowerTriggerEvents(params: {
         },
     ];
 
+    const profile = getBoardProfile(params.nextState.boardVariant ?? params.prevState.boardVariant);
     const seats = seatedColorsFor(params.nextState.playerCount);
     if (params.powerType === 'nuke') {
         const victims: { color: PlayerColor; tokenIndex: number; fromPos: number }[] = [];
@@ -215,7 +217,7 @@ export function buildPowerTriggerEvents(params: {
             for (let i = 0; i < Math.min(pArr.length, nArr.length); i++) {
                 const p = Number(pArr[i]);
                 const n = Number(nArr[i]);
-                if (p >= 0 && p < BOARD_FINISH_INDEX && n === BASE_INDEX) {
+                if (p >= 0 && p < profile.finishIndex && n === BASE_INDEX) {
                     victims.push({ color: c, tokenIndex: i, fromPos: p });
                 }
             }
@@ -232,9 +234,9 @@ export function buildPowerTriggerEvents(params: {
 
     if (params.powerType === 'teleport' && params.tokenIndex !== undefined) {
         const toPos = Number(params.nextState.positions?.[params.color]?.[params.tokenIndex] ?? BASE_INDEX);
-        if (toPos === BOARD_FINISH_INDEX) {
+        if (toPos === profile.finishIndex) {
             const finishedTotal = (params.nextState.positions?.[params.color] ?? []).filter(
-                (v) => Number(v) === BOARD_FINISH_INDEX,
+                (v) => Number(v) === profile.finishIndex,
             ).length;
             events.push({
                 type: 'FINISH',

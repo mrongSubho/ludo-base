@@ -2,8 +2,9 @@
  
 import React from 'react';
 import { motion } from 'framer-motion';
-import { getGridCellInfo, getBoardCoordinate, PathCell, ColorCorner, Corner, CORNER_SLOTS, CellType, SHARED_PATH, SAFE_POSITIONS } from '@/lib/boardLayout';
-import { PlayerColor } from '@/lib/types';
+import { getGridCellInfo, getBoardCoordinate, PathCell, ColorCorner, Corner } from '@/lib/boardLayout';
+import { getBoardProfile } from '@/lib/engine/core';
+import { PlayerColor, BoardVariant } from '@/lib/types';
 import { Player } from '@/hooks/useGameEngine';
 import { usePreferences } from '@/hooks/usePreferences';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
@@ -28,6 +29,7 @@ interface BoardGridProps {
     squarePx?: number;
     powerVfxEvents?: PowerVfxEvent[];
     movePreview?: MovePreviewTarget | null;
+    boardVariant?: BoardVariant;
 }
 
 const ZONE_HEX: Record<string, string> = {
@@ -63,17 +65,18 @@ const StarMarker = ({ color = "#eab308", counterRotationDeg = 0 }: { color?: str
     </>
 );
 
-function getZoneColorForSafeCell(r: number, c: number, cc: ColorCorner, is3077 = false): string {
-    const globalIdx = SHARED_PATH.findIndex(p => p.r === r && p.c === c);
+function getZoneColorForSafeCell(r: number, c: number, cc: ColorCorner, is3077 = false, boardVariant?: BoardVariant): string {
+    const profile = getBoardProfile(boardVariant);
+    const globalIdx = profile.sharedPath.findIndex(p => p.r === r && p.c === c);
     if (globalIdx === -1) return is3077 ? '#FFD000' : '#eab308';
     const colors = Object.keys(cc) as string[];
     const palette = is3077 ? ZONE_HEX_3077 : ZONE_HEX;
     for (const color of colors) {
         const corner = cc[color as keyof ColorCorner] as Corner | undefined;
-        if (!corner) continue;
-        const sc = CORNER_SLOTS[corner].startIdx;
-        const d = (globalIdx - sc + 52) % 52;
-        if (d < 13) return palette[color] || (is3077 ? '#FFD000' : '#eab308');
+        if (!corner || !profile.activeCorners.includes(corner)) continue;
+        const sc = profile.cornerSlots[corner].startIdx;
+        const d = (globalIdx - sc + profile.pathLen) % profile.pathLen;
+        if (d < profile.quadrantLen) return palette[color] || (is3077 ? '#FFD000' : '#eab308');
     }
     return is3077 ? '#FFD000' : '#eab308';
 }
@@ -105,12 +108,15 @@ export function BoardGrid({
     squarePx,
     powerVfxEvents = [],
     movePreview = null,
+    boardVariant,
 }: BoardGridProps) {
     const { preferences } = usePreferences();
     const is3077 = preferences.theme === '3077';
     const reduced = useReducedMotion();
     const activeColor = localGameState?.currentPlayer || propActiveColor;
     const hasActiveNukeVfx = powerVfxEvents.some((ev) => ev.kind === 'nuke');
+    const resolvedVariant: BoardVariant = boardVariant ?? localGameState?.boardVariant ?? 'standard';
+    const profile = getBoardProfile(resolvedVariant);
     
     // Fallback Hex Colors (aligned to theme faction matrix)
     const COLOR_MAP: Record<string, string> = is3077
@@ -135,8 +141,8 @@ export function BoardGrid({
             const positions = localGameState.positions[color] || [];
             positions.forEach((pos: number) => {
                 const numericPos = Number(pos);
-                if (numericPos >= 0 && numericPos < 57) {
-                    const pt = getBoardCoordinate(numericPos, color, colorCorner);
+                if (numericPos >= 0 && numericPos < profile.finishIndex) {
+                    const pt = getBoardCoordinate(numericPos, color, colorCorner, profile.variant);
                     if (pt) occupiedCells.add(`${pt.r}-${pt.c}`);
                 }
             });
@@ -144,10 +150,13 @@ export function BoardGrid({
     }
 
     return (
-        <div className="board-grid"             style={{
+        <div
+            className="board-grid"
+            data-board-variant={profile.variant}
+            style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(15, 1fr)',
-            gridTemplateRows: 'repeat(15, 1fr)',
+            gridTemplateColumns: `repeat(${profile.gridSize}, 1fr)`,
+            gridTemplateRows: `repeat(${profile.gridSize}, 1fr)`,
             // Measured size wins (exact container fit); viewport-relative
             // sizing is the first-paint fallback.
             width: squarePx ? `${squarePx}px` : 'clamp(280px, min(100%, calc(100dvh - 330px), calc(100vw - 16px)), 640px)',
@@ -159,9 +168,18 @@ export function BoardGrid({
             position: 'relative'
         }}>
             <HudCornerTicks className="board-chassis-ticks" />
+            {/* ── Recessed Interior Chassis Bays (mini9_1v1 20 empty cells) ── */}
+            {profile.variant === 'mini9_1v1' && (
+                <>
+                    <div className="board-recessed-bay" data-bay="TL" style={{ gridRow: '2 / 6', gridColumn: '2 / 4' }} aria-hidden="true" />
+                    <div className="board-recessed-shoulder" data-bay="TL-shoulder" style={{ gridRow: '2 / 4', gridColumn: '4 / 5' }} aria-hidden="true" />
+                    <div className="board-recessed-bay" data-bay="BR" style={{ gridRow: '5 / 9', gridColumn: '7 / 9' }} aria-hidden="true" />
+                    <div className="board-recessed-shoulder" data-bay="BR-shoulder" style={{ gridRow: '7 / 9', gridColumn: '6 / 7' }} aria-hidden="true" />
+                </>
+            )}
             {/* ── Path Squares ── */}
             {(pathCells || []).map(({ row, col, cls }: PathCell) => {
-                const cellInfo = getGridCellInfo(row, col, colorCorner);
+                const cellInfo = getGridCellInfo(row, col, colorCorner, profile.variant);
                 const trap = localGameState?.activeTraps?.find((t: any) => t.r === row && t.c === col);
                 const mysteryPower = !trap && (localGameState?.powerTiles || []).some((pt: any) => pt.r === row && pt.c === col);
                 const nukeHit = (localGameState?.nukeFlash || []).some((f: any) => f.r === row && f.c === col);
@@ -173,7 +191,7 @@ export function BoardGrid({
                 }
 
                 const isSafe = cellInfo.type === 'safe';
-                const safeZoneColor = isSafe ? getZoneColorForSafeCell(row, col, colorCorner, is3077) : null;
+                const safeZoneColor = isSafe ? getZoneColorForSafeCell(row, col, colorCorner, is3077, profile.variant) : null;
                 if (isSafe && safeZoneColor) {
                     bg = `${safeZoneColor}33`;
                 }
@@ -224,7 +242,8 @@ export function BoardGrid({
                             </span>
                         )}
                         {(Object.entries(colorCorner) as [PlayerColor, Corner][]).map(([color, corner]) => {
-                            const slot = CORNER_SLOTS[corner];
+                            if (!profile.activeCorners.includes(corner)) return null;
+                            const slot = profile.cornerSlots[corner];
                             if (slot.arrowCell.r === row && slot.arrowCell.c === col) {
                                 return <ArrowMarker key={corner} dir={slot.arrowDir} />;
                             }
@@ -238,14 +257,14 @@ export function BoardGrid({
             {children}
 
             {/* ── Power VFX Overlay (Nuke warhead + 6-block blood-bath, Shield, Boost, Teleport) ── */}
-            <PowerVfxOverlay events={powerVfxEvents} />
+            <PowerVfxOverlay events={powerVfxEvents} gridSize={profile.gridSize} />
 
             {/* ── Multi-Layered Finish Junction ── */}
             <div 
                 className="finish-center"
                 style={{
-                    gridRow: '7 / 10',
-                    gridColumn: '7 / 10',
+                    gridRow: profile.centerRange.row,
+                    gridColumn: profile.centerRange.col,
                     zIndex: 10,
                     position: 'relative',
                     background: 'transparent',

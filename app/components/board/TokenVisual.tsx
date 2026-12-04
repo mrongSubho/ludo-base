@@ -2,8 +2,9 @@
 import React, { useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { gsap } from 'gsap';
-import { PlayerColor } from '@/lib/types';
+import { PlayerColor, BoardVariant } from '@/lib/types';
 import { Point, ColorCorner } from '@/lib/boardLayout';
+import { getBoardProfile } from '@/lib/engine/core';
 import { prefersReducedMotion } from '@/lib/motion';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { getSoundEngine } from '@/lib/audio/SoundEngine';
@@ -328,13 +329,16 @@ const FinishFX = ({
     pt: _pt,
     color,
     counterRotationDeg = 0,
+    boardVariant,
 }: {
     pt?: Point;
     color: PlayerColor;
     counterRotationDeg?: number;
+    boardVariant?: BoardVariant;
 }) => {
     const reduced = useReducedMotion();
     if (reduced) return null;
+    const profile = getBoardProfile(boardVariant);
     const base = colorMapSafe(color);
     const light = shade(base, 52);
     const confettiColors = [light, '#fbbf24', '#38bdf8', '#ffffff'];
@@ -355,8 +359,8 @@ const FinishFX = ({
         <div
             className="absolute inset-0 pointer-events-none z-[75] flex items-center justify-center"
             style={{
-                gridRow: '7 / 10',
-                gridColumn: '7 / 10',
+                gridRow: profile.centerRange.row,
+                gridColumn: profile.centerRange.col,
                 transform: `rotate(${counterRotationDeg}deg)`,
             }}
         >
@@ -428,6 +432,8 @@ const RunHomeGhost = ({
     cc,
     counterRotationDeg,
     animationBarrier,
+    boardVariant,
+    tokenCount,
     onDone,
 }: {
     color: PlayerColor;
@@ -436,6 +442,8 @@ const RunHomeGhost = ({
     cc: ColorCorner;
     counterRotationDeg: number;
     animationBarrier?: AnimationBarrier;
+    boardVariant?: BoardVariant;
+    tokenCount?: number;
     onDone: () => void;
 }) => {
     const travelRef = React.useRef<HTMLDivElement | null>(null);
@@ -446,12 +454,12 @@ const RunHomeGhost = ({
     barrierRef.current = animationBarrier;
 
     const anchorPt = React.useMemo(() => {
-        const coords = computeReverseTrackCoords(fromPos, color, tokenIndex, cc);
+        const coords = computeReverseTrackCoords(fromPos, color, tokenIndex, cc, boardVariant, tokenCount);
         return coords[0] ?? null;
-    }, [fromPos, color, tokenIndex, cc]);
+    }, [fromPos, color, tokenIndex, cc, boardVariant, tokenCount]);
 
     React.useEffect(() => {
-        const cells = computeReverseTrackCoords(fromPos, color, tokenIndex, cc);
+        const cells = computeReverseTrackCoords(fromPos, color, tokenIndex, cc, boardVariant, tokenCount);
         const startPt = cells[0];
         if (!startPt || cells.length < 2 || !travelRef.current || !hopRef.current) {
             doneRef.current();
@@ -499,7 +507,7 @@ const RunHomeGhost = ({
             tl.kill();
             releaseLock();
         };
-    }, [color, fromPos, tokenIndex, cc]);
+    }, [color, fromPos, tokenIndex, cc, boardVariant, tokenCount]);
 
     if (!anchorPt) return null;
 

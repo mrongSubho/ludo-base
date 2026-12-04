@@ -47,7 +47,7 @@ Match formation executes strictly via server-owned Postgres transactions and Clo
 ### 3.1 Classic, Power & Quicky Modes
 - **Power (Default):** Includes 5 hidden main-track power tiles (`Boost`, `Shield`, `Teleport`, `Nuke`) plus match traps, power inventory clocks, and tactical HUD VFX.
 - **Classic:** Pure Ludo rules (home exit, Force captures, safe stars, exact 57 finish, bonus turns, three-sixes forfeit).
-- **Quicky (`quicky`, code `2`):** Uses identical 15×15 geometry (`MatchPool.sol` `gameMode <= 2`) with each color starting at `[startIdx, BASE_INDEX, BOARD_FINISH_INDEX, BOARD_FINISH_INDEX]` (1 deployed + 2 already home) for fast 3–5 minute matches.
+- **Quicky (`quicky`, code `2`):** True **2-token roster** across all formats (`[startIdx, BASE_INDEX]`, length `2`; 1 deployed on the start star + 1 in the yard; home pads render 2 horizontal slots with a `0/2 → 2/2` finish counter). `2v2` and `4P` play on the `15×15` (`standard`) board, while **`1v1`** plays on the custom **`9×9` outer-rim loop (`mini9_1v1`)** (`MatchPool.sol` `gameMode <= 2`).
 
 ### 3.2 Seating, Pairings & Seat-Aware Turn Cycle (`TU-6`)
 - **Corners:** `Bottom-Left (BL)`, `Bottom-Right (BR)`, `Top-Right (TR)`, `Top-Left (TL)`, rotating anti-clockwise.
@@ -90,8 +90,10 @@ Match formation executes strictly via server-owned Postgres transactions and Clo
 ---
 
 ## 4. Board Intelligence [Spatial Systems]
-- **15×15 Parity Coordinate Grid (`lib/boardLayout.ts`):** Tokens traverse a global 52-cell track (`0..51`) and enter color-specific home stretches (`52..57`) mapped mathematically via `getBoardCoordinate(pos, color, colorCorner)`.
-- **Standard Safe Stars:** `SAFE_POSITIONS` rotated across the 4 quadrants.
+- **Board Profiles (`getBoardProfile(variant)` in `lib/engine/core.ts`):**
+  - **`standard` (15×15 — Classic, Power, Quicky `2v2`/`4P`):** 52-cell perimeter track (`0..51`), `turnInDist = 50`, 5-cell home stretch (`52..56`), `finishIndex = 57`, 8 safe stars (`SAFE_POSITIONS`).
+  - **`mini9_1v1` (9×9 — Quicky `1v1`):** 30-cell clockwise outer-rim loop (`MINI9_SHARED_PATH`, `0..29`), `turnInDist = 28`, 2-cell home stretch (`30..31`), `finishIndex = 32`, `BL ↔ TR` active 3×3 yards (`7/10 × 1/4` and `1/4 × 7/10`), 3×3 finish center (`4/7 × 4/7`), 20 recessed interior chassis bay/shoulder cells, and **only 2 safe stars** at `{ r: 8, c: 4 }` (idx `0`) and `{ r: 2, c: 6 }` (idx `15`). Exact 180° rotational symmetry preserves viewer-bottom seating.
+- **Coordinate Mapping:** `getBoardCoordinate(pos, color, colorCorner, boardVariant)` resolves any position cleanly on both profiles.
 
 ---
 

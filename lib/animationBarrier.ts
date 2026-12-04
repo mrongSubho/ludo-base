@@ -1,6 +1,7 @@
 import type { ColorCorner, GameState, PlayerColor } from './types';
-import { BASE_INDEX, BOARD_FINISH_INDEX } from './constants';
+import { BASE_INDEX } from './constants';
 import { getBoardCoordinate, type Point } from './boardLayout';
+import { getBoardProfile } from './engine/core';
 import { getIntermediatePathCoords } from './gameLogic';
 import { computeHopCadence, DEPLOY_ANIMATION_MS } from './tokenMovement';
 import type { DiceThemeId } from './diceVisuals';
@@ -109,6 +110,7 @@ export function estimateTransitionDurationMs(
         ((prev.nukeFlash?.length ?? 0) === 0 || msg !== prev.captureMessage);
     const isBoosted = Boolean(next.boostTrail || next.activeBoost || next.boostPendingDice != null);
 
+    const profile = getBoardProfile(next.boardVariant ?? prev.boardVariant);
     const moverLandings: { pt: Point | null; walkMs: number }[] = [];
     let maxDurationMs = 0;
 
@@ -120,17 +122,17 @@ export function estimateTransitionDurationMs(
             const newPos = Number(nArr[i]);
             if (oldPos === newPos) continue;
 
-            if (oldPos === BASE_INDEX && newPos >= 0 && newPos < BOARD_FINISH_INDEX) {
-                const pt = getBoardCoordinate(newPos, color, colorCorner);
+            if (oldPos === BASE_INDEX && newPos >= 0 && newPos < profile.finishIndex) {
+                const pt = getBoardCoordinate(newPos, color, colorCorner, profile.variant);
                 moverLandings.push({ pt, walkMs: DEPLOY_ANIMATION_MS });
                 maxDurationMs = Math.max(maxDurationMs, DEPLOY_ANIMATION_MS);
-            } else if (oldPos >= 0 && oldPos < BOARD_FINISH_INDEX && newPos > BASE_INDEX && newPos <= BOARD_FINISH_INDEX) {
-                const pt = getBoardCoordinate(newPos, color, colorCorner);
-                const waypoints = isTeleport ? [] : getIntermediatePathCoords(oldPos, newPos, color, colorCorner);
+            } else if (oldPos >= 0 && oldPos < profile.finishIndex && newPos > BASE_INDEX && newPos <= profile.finishIndex) {
+                const pt = getBoardCoordinate(newPos, color, colorCorner, profile.variant);
+                const waypoints = isTeleport ? [] : getIntermediatePathCoords(oldPos, newPos, color, colorCorner, profile.variant);
                 const cadence = computeHopCadence(Math.max(1, waypoints.length), isBoosted, themeId);
                 const walkMs = isTeleport ? 560 : cadence.totalWalkMs;
                 moverLandings.push({ pt, walkMs });
-                const extraFinishMs = newPos === BOARD_FINISH_INDEX ? 260 : 0;
+                const extraFinishMs = newPos === profile.finishIndex ? 260 : 0;
                 maxDurationMs = Math.max(maxDurationMs, walkMs + extraFinishMs);
             }
         }
@@ -142,8 +144,8 @@ export function estimateTransitionDurationMs(
         for (let i = 0; i < Math.min(pArr.length, nArr.length); i++) {
             const oldPos = Number(pArr[i]);
             const newPos = Number(nArr[i]);
-            if (oldPos >= 0 && oldPos < BOARD_FINISH_INDEX && newPos === BASE_INDEX) {
-                const pt = getBoardCoordinate(oldPos, color, colorCorner);
+            if (oldPos >= 0 && oldPos < profile.finishIndex && newPos === BASE_INDEX) {
+                const pt = getBoardCoordinate(oldPos, color, colorCorner, profile.variant);
                 const matchingMover = pt
                     ? moverLandings.find((m) => m.pt && m.pt.r === pt.r && m.pt.c === pt.c)
                     : undefined;

@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- lint burn-down quarantine 2026-09-23 */
-import { GameState, PlayerColor, LobbySlot, LobbyState, MatchCaptureStats } from './types';
+import { GameState, PlayerColor, LobbySlot, LobbyState, MatchCaptureStats, BoardVariant } from './types';
 import { Point, PathCell, ColorCorner, SAFE_POSITIONS as GLOBAL_SAFE_POINTS, CORNER_SLOTS, getBoardCoordinate } from './boardLayout';
 import {
     BOARD_FINISH_INDEX,
@@ -14,7 +14,12 @@ import {
     TEAM_PAIRINGS,
     TEAM_ID
 } from './constants';
-import { clearShieldsOnTurnChange } from './engine/core';
+import {
+    clearShieldsOnTurnChange,
+    getBoardProfile,
+    calculateNextPosition as coreCalculateNextPosition,
+    getLegalTokenIndices as coreGetLegalTokenIndices,
+} from './engine/core';
 import { createInitialAfkStatsMap } from './afkPolicy';
 import type { PowerType } from './types';
 
@@ -210,55 +215,10 @@ export function calculateNextPosition(
     currentPos: number,
     steps: number,
     color: PlayerColor,
-    cc: ColorCorner
+    cc: ColorCorner,
+    variant?: BoardVariant,
 ): number {
-    if (currentPos === BASE_INDEX) {
-        if (steps === DICE_ROLL_SIX) {
-            // Enter the board at the player's global start index
-            const corner = cc[color];
-            if (!corner) return BASE_INDEX;
-            return CORNER_SLOTS[corner].startIdx;
-        }
-        return BASE_INDEX;
-    }
-
-    if (currentPos >= 52) {
-        // Already in private home stretch
-        const nextPos = currentPos + steps;
-        if (nextPos > 57) return currentPos; // Overshot invalid
-        return nextPos;
-    }
-
-    // Currently on the global shared path (0-51); distance is relative to the
-    // player's start so every color crosses its own gate consistently.
-    // `nextDistance > 50` intentionally maps 50 -> 52, ..., 55 -> 57.
-    const corner = cc[color];
-    if (!corner) return currentPos;
-    const startIdx = CORNER_SLOTS[corner].startIdx;
-    const _endGlobalIdx = (startIdx + 50) % 52;
-    
-    // Special logic for crossing the gate. The gate is the endGlobalIdx.
-    // If we are "behind" or at the gate from the perspective of completion.
-    // Since it's a circular track, we determine if we cross `endGlobalIdx` in this exact roll.
-    // A token crosses the gate if its current distance from start + steps > 50.
-    
-    // Calculate distance traveled on the shared path so far
-    let distanceTraveled = currentPos - startIdx;
-    if (distanceTraveled < 0) distanceTraveled += 52;
-    
-    const nextDistance = distanceTraveled + steps;
-
-    if (nextDistance > 50) {
-        // Crossing the gate into the home stretch
-        const overshoot = nextDistance - 50; // Steps taken inside the home stretch (1-based)
-        // overshoot=1 -> index 52, overshoot=2 -> index 53, ..., overshoot=6 -> index 57.
-        const nextPos = 51 + overshoot;
-        if (nextPos > 57) return currentPos; // Overshot finish
-        return nextPos;
-    }
-
-    // Normal movement on the shared path
-    return (currentPos + steps) % 52;
+    return coreCalculateNextPosition(currentPos, steps, color, cc, variant);
 }
 
 /**
@@ -269,19 +229,19 @@ export function getIntermediatePathCoords(
     fromPos: number,
     toPos: number,
     color: PlayerColor,
-    cc: ColorCorner
+    cc: ColorCorner,
+    variant?: BoardVariant,
 ): Point[] {
     if (fromPos === BASE_INDEX || toPos === BASE_INDEX || fromPos === toPos) return [];
 
     const coords: Point[] = [];
     let current = fromPos;
 
-    // Support up to 16 steps (normal 1..6 + Boost +6 overdrive up to 12) and handle 51 -> 0 wrap cleanly.
     for (let i = 0; i < 16; i++) {
-        const next = calculateNextPosition(current, 1, color, cc);
+        const next = calculateNextPosition(current, 1, color, cc, variant);
         if (next === current) break;
         current = next;
-        const pt = getBoardCoordinate(current, color, cc);
+        const pt = getBoardCoordinate(current, color, cc, variant);
         if (pt) coords.push(pt);
         if (current === toPos) break;
     }
@@ -312,17 +272,18 @@ export function getTeamForceAtPoint(
 
 export function checkMultiCapture(
     color: PlayerColor,
-    nextPos: number, // Global index (0-51) or Local (52-57)
+    nextPos: number,
     state: GameState,
     cc: ColorCorner,
     playerCount: string = '4P'
 ): { capturedColor: PlayerColor; capturedIdx: number }[] {
-    if (nextPos < 0 || nextPos >= 52) return []; // Cannot capture in home lane or finish
+    const profile = getBoardProfile(state.boardVariant);
+    if (nextPos < 0 || nextPos >= profile.homeLaneStart) return [];
 
-    const targetPoint = getBoardCoordinate(nextPos, color, cc);
+    const targetPoint = getBoardCoordinate(nextPos, color, cc, profile.variant);
     if (!targetPoint) return [];
     
-    const isSafeSquare = GLOBAL_SAFE_POINTS.some(p => p.r === targetPoint.r && p.c === targetPoint.c);
+    const isSafeSquare = profile.safePositions.some(p => p.r === targetPoint.r && p.c === targetPoint.c);
     if (isSafeSquare) return [];
 
     const actingTeam = getTeam(color, playerCount);
@@ -440,15 +401,10 @@ export function getLegalTokenIndices(
     positions: Record<PlayerColor, number[]>,
     color: PlayerColor,
     roll: number,
-    cc: ColorCorner
+    cc: ColorCorner,
+    variant?: BoardVariant,
 ): number[] {
-    const legal: number[] = [];
-    positions[color].forEach((pos, idx) => {
-        if (pos === BOARD_FINISH_INDEX) return;
-        const next = calculateNextPosition(pos, roll, color, cc);
-        if (next !== pos) legal.push(idx);
-    });
-    return legal;
+    return coreGetLegalTokenIndices(positions, color, roll, cc, variant);
 }
 
 export function processMove(
@@ -461,17 +417,18 @@ export function processMove(
     actingPlayer?: PlayerColor, 
     activeColors?: PlayerColor[]
 ): MoveResult {
+    const profile = getBoardProfile(state.boardVariant);
     const actingColor = actingPlayer || tokenColor;
     if (state.winner) return { newState: state, captured: false, finishedToken: false, bonusRoll: false };
 
     const initialPos = state.positions[tokenColor][tokenIndex];
-    const nextPos = calculateNextPosition(initialPos, steps, tokenColor, cc);
+    const nextPos = calculateNextPosition(initialPos, steps, tokenColor, cc, profile.variant);
 
     if (nextPos === initialPos && steps !== 0) {
         return { newState: state, captured: false, finishedToken: false, bonusRoll: false };
     }
 
-    const targetPoint = getBoardCoordinate(nextPos, tokenColor, cc);
+    const targetPoint = getBoardCoordinate(nextPos, tokenColor, cc, profile.variant);
     if (!targetPoint) return { newState: state, captured: false, finishedToken: false, bonusRoll: false };
     
     // 1. Resolve Traps
@@ -497,7 +454,8 @@ export function processMove(
         : (state.matchStats ?? emptyMatchStats());
 
     // 3. Check Win Status — team membership from TEAM_PAIRINGS/TEAM_ID only
-    const allFinished = (c: PlayerColor) => newPositions[c].every(p => p === BOARD_FINISH_INDEX);
+    const allFinished = (c: PlayerColor) =>
+        newPositions[c].length > 0 && newPositions[c].every(p => p === profile.finishIndex);
     const teamWon = (t: number) => {
         const members = (['green', 'red', 'yellow', 'blue'] as PlayerColor[])
             .filter(c => TEAM_ID[c] === t);
@@ -520,17 +478,15 @@ export function processMove(
         }
     }
 
-    const finishedToken = nextPos === BOARD_FINISH_INDEX;
+    const finishedToken = nextPos === profile.finishIndex;
     const bonusRoll = captured || finishedToken || steps === DICE_ROLL_SIX;
     const nextPlayer = (bonusRoll && status !== 'finished') ? actingColor : getNextPlayer(actingColor, playerCount, activeColors, cc);
 
-    // ENG-06: record EVERY newly-finished color (parity with core.ts).
-    // In 2v2 the teammate may already be all-home when the team wins.
     const newlyFinished = (['green', 'red', 'yellow', 'blue'] as PlayerColor[])
         .filter(c => allFinished(c) && !state.winners.includes(c));
 
     const shieldsAfterMove =
-        nextPos >= HOME_LANE_START_INDEX
+        nextPos >= profile.homeLaneStart
             ? (state.activeShields || []).filter((s) => !(s.color === tokenColor && s.tokenIdx === tokenIndex))
             : (state.activeShields || []);
 

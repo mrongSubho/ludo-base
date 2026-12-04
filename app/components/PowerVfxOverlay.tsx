@@ -45,7 +45,7 @@ const NUKE_SHARDS = [
  * 6-block crimson blood-bath corridor, Shield aegis bursts, Boost plasma trails,
  * and Teleport quantum warp beams.
  */
-export function PowerVfxOverlay({ events }: { events: PowerVfxEvent[] }) {
+export function PowerVfxOverlay({ events, gridSize = 15 }: { events: PowerVfxEvent[]; gridSize?: number }) {
     // Reactive hook tracking prefersReducedMotion
     const reduced = useReducedMotion();
     if (!events || events.length === 0) return null;
@@ -54,7 +54,7 @@ export function PowerVfxOverlay({ events }: { events: PowerVfxEvent[] }) {
         <div className="power-vfx-layer" aria-hidden="true">
             {events.map((ev) => {
                 if (ev.kind === 'nuke') {
-                    return <NukeVfxSequence key={ev.id} event={ev} reduced={reduced} />;
+                    return <NukeVfxSequence key={ev.id} event={ev} reduced={reduced} gridSize={gridSize} />;
                 }
                 if (ev.kind === 'shield') {
                     return <ShieldVfxSequence key={ev.id} event={ev} reduced={reduced} />;
@@ -65,7 +65,7 @@ export function PowerVfxOverlay({ events }: { events: PowerVfxEvent[] }) {
                 if (ev.kind === 'boost_trail') {
                     return <BoostTrailVfxSequence key={ev.id} event={ev} reduced={reduced} />;
                 }
-                return <TeleportVfxSequence key={ev.id} event={ev} reduced={reduced} />;
+                return <TeleportVfxSequence key={ev.id} event={ev} reduced={reduced} gridSize={gridSize} />;
             })}
         </div>
     );
@@ -74,10 +74,13 @@ export function PowerVfxOverlay({ events }: { events: PowerVfxEvent[] }) {
 function NukeVfxSequence({
     event,
     reduced,
+    gridSize = 15,
 }: {
     event: Extract<PowerVfxEvent, { kind: 'nuke' }>;
     reduced: boolean;
+    gridSize?: number;
 }) {
+    const viewSpan = gridSize * 10;
     const start = cellCenterSvg(event.originCell);
     const end = cellCenterSvg(event.impactCell);
     const angleDeg = Math.atan2(end.y - start.y, end.x - start.x) * (180 / Math.PI);
@@ -227,7 +230,7 @@ function NukeVfxSequence({
 
             {/* Falling warhead descending along corner -> target vector during siren */}
             {!reduced && (
-                <svg viewBox="0 0 150 150" className="power-vfx-svg" fill="none">
+                <svg viewBox={`0 0 ${viewSpan} ${viewSpan}`} className="power-vfx-svg" fill="none">
                     <motion.line
                         x1={start.x}
                         y1={start.y}
@@ -390,10 +393,13 @@ function BoostTrailVfxSequence({
 function TeleportVfxSequence({
     event,
     reduced,
+    gridSize = 15,
 }: {
     event: Extract<PowerVfxEvent, { kind: 'teleport' }>;
     reduced: boolean;
+    gridSize?: number;
 }) {
+    const viewSpan = gridSize * 10;
     const p1 = cellCenterSvg(event.fromCell);
     const p2 = cellCenterSvg(event.toCell);
     const dx = p2.x - p1.x;
@@ -403,8 +409,8 @@ function TeleportVfxSequence({
     const nx = -dy / dist;
     const ny = dx / dist;
     const sign = ny <= 0 ? 1 : -1;
-    const midX = Math.max(10, Math.min(140, (p1.x + p2.x) / 2 + nx * arcLift * sign));
-    const midY = Math.max(10, Math.min(140, (p1.y + p2.y) / 2 + ny * arcLift * sign));
+    const midX = Math.max(10, Math.min(viewSpan - 10, (p1.x + p2.x) / 2 + nx * arcLift * sign));
+    const midY = Math.max(10, Math.min(viewSpan - 10, (p1.y + p2.y) / 2 + ny * arcLift * sign));
 
     const pulseXs: number[] = [];
     const pulseYs: number[] = [];
@@ -521,7 +527,7 @@ function TeleportVfxSequence({
             </div>
 
             {/* Beat 2: Dual-Layer Warp Beam + Traveling Quantum Pulse Orb */}
-            <svg viewBox="0 0 150 150" className="power-vfx-svg" fill="none">
+            <svg viewBox={`0 0 ${viewSpan} ${viewSpan}`} className="power-vfx-svg" fill="none">
                 <motion.path
                     d={beamPath}
                     stroke={beamOuter}

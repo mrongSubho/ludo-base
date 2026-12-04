@@ -18,8 +18,16 @@ export const RANK_ORDER: Record<ChessRank, number> = {
     King: 5,
 };
 
-export function getTokenRank(position: number): ChessRank {
+export function getTokenRank(position: number, boardVariant?: 'standard' | 'mini9_1v1'): ChessRank {
     if (position === -1) return 'Pawn';
+    if (boardVariant === 'mini9_1v1') {
+        if (position >= 0 && position <= 9) return 'Knight';
+        if (position >= 10 && position <= 19) return 'Bishop';
+        if (position >= 20 && position <= 29) return 'Rook';
+        if (position >= 30 && position <= 31) return 'Queen';
+        if (position === 32) return 'King';
+        return 'Pawn';
+    }
     if (position >= 0 && position <= 17) return 'Knight';
     if (position >= 18 && position <= 34) return 'Bishop';
     if (position >= 35 && position <= 51) return 'Rook';

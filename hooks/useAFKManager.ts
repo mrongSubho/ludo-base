@@ -213,7 +213,7 @@ export function useAFKManager({
                     return;
                 }
 
-                const pick = pickTier1RandomMove(latest.positions, color, latest.diceValue, colorCorner, playerCount);
+                const pick = pickTier1RandomMove(latest.positions, color, latest.diceValue, colorCorner, playerCount, Math.random, latest.boardVariant);
                 if (pick) {
                     const rolled = latest.diceValue;
                     void (async () => {

@@ -648,7 +648,7 @@ test('P0-16: the host-migration panel is suppressed while the room is authoritat
 
 test('P0-17: the room seats players through the shared rule, never a local map', () => {
   const core = readFileSync(join(root, 'src', 'room', 'MatchRoomCore.ts'), 'utf8');
-  assert.match(core, /assignCornersForShape\(matchShape\)/,
+  assert.match(core, /assignCornersForShape\(matchShape,\s*gameMode\)/,
     'the room self-seed must use the shared seating rule');
   // The hand-rolled map must not come back.
   assert.doesNotMatch(core, /const defaultCorners: ColorCorner = \{/,
@@ -669,7 +669,7 @@ test('P0-17: the room seats players through the shared rule, never a local map',
   const body = fn.slice(0, fn.indexOf('\n}'));
   assert.match(body, /'2v2'/, '2v2 must be handled explicitly');
   assert.match(body, /'1v1'/, '1v1 must be handled explicitly');
-  assert.match(body, /assignCornersFFA\('4P'\)/, '4P must delegate to the FFA shuffle');
+  assert.match(body, /assignCornersFFA\('4P'/, '4P must delegate to the FFA shuffle');
   const isDiagonal = (c1: string, c2: string) =>
     (c1 === 'BL' && c2 === 'TR') || (c1 === 'TR' && c2 === 'BL') ||
     (c1 === 'BR' && c2 === 'TL') || (c1 === 'TL' && c2 === 'BR');

@@ -203,10 +203,16 @@ test('AI engine integration: MatchRoomCore, useAIBrain, live-arena, and ENGINE_L
     assert.match(engineDoc, /`quicky`/);
 });
 
-test('Quicky mode: createInitialPositions starts 1 deployed, 1 in yard, 2 finished', () => {
+test('Quicky mode: createInitialPositions starts true 2-token roster (1 deployed, 1 in yard)', () => {
     const pos = createInitialPositions(CC, 'quicky');
-    assert.deepEqual(pos.green, [34, -1, 57, 57]);
-    assert.deepEqual(pos.yellow, [21, -1, 57, 57]);
-    assert.deepEqual(pos.blue, [8, -1, 57, 57]);
-    assert.deepEqual(pos.red, [47, -1, 57, 57]);
+    assert.deepEqual(pos.green, [34, -1]);
+    assert.deepEqual(pos.yellow, [21, -1]);
+    assert.deepEqual(pos.blue, [8, -1]);
+    assert.deepEqual(pos.red, [47, -1]);
+
+    const miniPos = createInitialPositions(CC, 'quicky', 'mini9_1v1');
+    assert.deepEqual(miniPos.green, [0, -1]);
+    assert.deepEqual(miniPos.blue, [15, -1]);
+    assert.deepEqual(miniPos.yellow, [-1, -1]);
+    assert.deepEqual(miniPos.red, [-1, -1]);
 });

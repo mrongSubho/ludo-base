@@ -3,7 +3,7 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { gsap } from 'gsap';
 import { measureHop, recordHopSample } from '@/lib/perf/budget';
-import { PlayerColor } from '@/lib/types';
+import { PlayerColor, BoardVariant } from '@/lib/types';
 import { Point, getBoardCoordinate, ColorCorner } from '@/lib/boardLayout';
 import { prefersReducedMotion } from '@/lib/motion';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
@@ -45,6 +45,8 @@ interface TokenPieceProps {
     isFinishing?: boolean;
     occupiedKeys?: ReadonlySet<string>;
     animationBarrier?: AnimationBarrier;
+    boardVariant?: BoardVariant;
+    tokenCount?: number;
     onClick: () => void;
     onHoverChange?: (hovering: boolean) => void;
 }
@@ -152,6 +154,8 @@ export function TokenPiece({
     isFinishing = false,
     occupiedKeys,
     animationBarrier,
+    boardVariant,
+    tokenCount,
     onClick,
     onHoverChange,
 }: TokenPieceProps) {
@@ -209,6 +213,8 @@ export function TokenPiece({
         occupiedKeys,
         counterRotationDeg,
         animationBarrier,
+        boardVariant,
+        tokenCount,
     });
     ctxRef.current = {
         color,
@@ -222,6 +228,8 @@ export function TokenPiece({
         occupiedKeys,
         counterRotationDeg,
         animationBarrier,
+        boardVariant,
+        tokenCount,
     };
 
     const releasePieceLock = React.useCallback(() => {
@@ -432,6 +440,8 @@ export function TokenPiece({
             isFinishing: finishing,
             occupiedKeys: occKeys,
             counterRotationDeg: counterDeg,
+            boardVariant: variant,
+            tokenCount: rosterCount,
         } = ctxRef.current;
 
         if (!mountedRef.current) {
@@ -440,7 +450,7 @@ export function TokenPiece({
             if (!tp) return;
             setVisualPt(tp);
             if (deployedOnMount && cc[c]) {
-                playDeploy(tp, computeYardSlotCoord(cc[c], index));
+                playDeploy(tp, computeYardSlotCoord(cc[c], index, variant, rosterCount));
             }
             return;
         }
@@ -463,6 +473,8 @@ export function TokenPiece({
             colorCorner: cc,
             tokenIndex: index,
             isTeleport: teleported,
+            boardVariant: variant,
+            tokenCount: rosterCount,
         });
 
         if (transition.kind === 'none') return;
@@ -480,7 +492,7 @@ export function TokenPiece({
         }
 
         if (transition.kind === 'hop') {
-            const startPt = getBoardCoordinate(oldPos, c, cc);
+            const startPt = getBoardCoordinate(oldPos, c, cc, variant);
             const all = startPt ? [startPt, ...transition.waypoints] : [...transition.waypoints];
             if (all[all.length - 1].r !== tp.r || all[all.length - 1].c !== tp.c) {
                 all.push(tp);

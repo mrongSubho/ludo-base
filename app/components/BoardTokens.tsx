@@ -5,8 +5,8 @@ import { PlayerColor, GameState } from '@/lib/types';
 import { Player } from '@/hooks/useGameEngine';
 import { Point, ColorCorner, getBoardCoordinate } from '@/lib/boardLayout';
 import { getTeammateColor, calculateNextPosition, getIntermediatePathCoords } from '@/lib/gameLogic';
-import { resolveControllableColor } from '@/lib/engine/core';
-import { BASE_INDEX, BOARD_FINISH_INDEX } from '@/lib/constants';
+import { getBoardProfile, resolveControllableColor } from '@/lib/engine/core';
+import { BASE_INDEX } from '@/lib/constants';
 import { usePreferences } from '@/hooks/usePreferences';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { resolveDiceThemeId } from '@/lib/diceVisuals';
@@ -102,10 +102,10 @@ const ALL_COLORS: PlayerColor[] = ['green', 'red', 'yellow', 'blue'];
 
 function clonePositions(positions: GameState['positions']): Record<PlayerColor, number[]> {
     return {
-        green: [...(positions?.green ?? [-1, -1, -1, -1])].map(Number),
-        red: [...(positions?.red ?? [-1, -1, -1, -1])].map(Number),
-        yellow: [...(positions?.yellow ?? [-1, -1, -1, -1])].map(Number),
-        blue: [...(positions?.blue ?? [-1, -1, -1, -1])].map(Number),
+        green: [...(positions?.green?.length ? positions.green : [-1, -1, -1, -1])].map(Number),
+        red: [...(positions?.red?.length ? positions.red : [-1, -1, -1, -1])].map(Number),
+        yellow: [...(positions?.yellow?.length ? positions.yellow : [-1, -1, -1, -1])].map(Number),
+        blue: [...(positions?.blue?.length ? positions.blue : [-1, -1, -1, -1])].map(Number),
     };
 }
 
@@ -132,6 +132,8 @@ export function BoardTokens({
     const { preferences } = usePreferences();
     const themeId = resolveDiceThemeId(preferences?.theme);
     const reduced = useReducedMotion();
+    const boardVariant = localGameState.boardVariant;
+    const profile = getBoardProfile(boardVariant);
 
     const myPlayer =
         players.find((p) => address && p.walletAddress?.toLowerCase() === address.toLowerCase()) ||
@@ -146,7 +148,7 @@ export function BoardTokens({
         let initSeq = 0;
         ALL_COLORS.forEach((c) => {
             (initPositions[c] || []).forEach((p, idx) => {
-                if (p >= 0 && p < BOARD_FINISH_INDEX) {
+                if (p >= 0 && p < profile.finishIndex) {
                     initArrival[`${c}-${idx}`] = ++initSeq;
                 }
             });
@@ -214,15 +216,15 @@ export function BoardTokens({
                     delete nextReturningYard[key];
                 }
 
-                if (newPos >= 0 && newPos < BOARD_FINISH_INDEX) {
+                if (newPos >= 0 && newPos < profile.finishIndex) {
                     nextArrivalOrder[key] = ++nextArrivalSeq;
                 } else {
                     delete nextArrivalOrder[key];
                 }
 
-                if (oldPos === BASE_INDEX && newPos >= 0 && newPos < BOARD_FINISH_INDEX) {
+                if (oldPos === BASE_INDEX && newPos >= 0 && newPos < profile.finishIndex) {
                     nextDeployed[key] = true;
-                    const landPt = getBoardCoordinate(newPos, color, colorCorner);
+                    const landPt = getBoardCoordinate(newPos, color, colorCorner, boardVariant);
                     const walkMs = reduced ? 0 : DEPLOY_ANIMATION_MS;
                     moverLandings.push({ key, pt: landPt, walkMs });
                     if (!reduced && walkMs > 80) {
@@ -232,12 +234,12 @@ export function BoardTokens({
                     return;
                 }
 
-                if (oldPos >= 0 && oldPos < BOARD_FINISH_INDEX && newPos > BASE_INDEX && newPos <= BOARD_FINISH_INDEX) {
+                if (oldPos >= 0 && oldPos < profile.finishIndex && newPos > BASE_INDEX && newPos <= profile.finishIndex) {
                     if (isTeleportMsg) {
                         nextTeleport[key] = true;
                     }
-                    const destPt = getBoardCoordinate(newPos, color, colorCorner);
-                    const waypoints = isTeleportMsg ? [] : getIntermediatePathCoords(oldPos, newPos, color, colorCorner);
+                    const destPt = getBoardCoordinate(newPos, color, colorCorner, boardVariant);
+                    const waypoints = isTeleportMsg ? [] : getIntermediatePathCoords(oldPos, newPos, color, colorCorner, boardVariant);
                     const steps = waypoints.length;
                     const cadence = computeHopCadence(Math.max(1, steps), isBoostedMove, themeId);
                     const walkMs = reduced ? 0 : isTeleportMsg ? 560 : cadence.totalWalkMs;
@@ -246,7 +248,7 @@ export function BoardTokens({
                         moverLandings.push({ key, pt: destPt, walkMs });
                     }
 
-                    if (!reduced && !isTeleportMsg && walkMs > 80 && newPos < BOARD_FINISH_INDEX) {
+                    if (!reduced && !isTeleportMsg && walkMs > 80 && newPos < profile.finishIndex) {
                         nextInFlightArrival[key] = nextSeq;
                         newArrivalReleases.push({ key, holdMs: walkMs - 80 });
                     } else {
@@ -256,7 +258,7 @@ export function BoardTokens({
                     if (!reduced && !isTeleportMsg && waypoints.length > 0) {
                         const hex = colorMapSafe(color);
                         waypoints.forEach((wp, stepIdx) => {
-                            if (newPos === BOARD_FINISH_INDEX && stepIdx === waypoints.length - 1) return;
+                            if (newPos === profile.finishIndex && stepIdx === waypoints.length - 1) return;
                             const landMs = Math.round((cadence.anticipationSec + (stepIdx + 1) * cadence.cellDur - 0.02) * 1000);
                             newRipples.push({
                                 id: nextSeq * 100 + rippleOffset++,
@@ -269,7 +271,7 @@ export function BoardTokens({
                         });
                     }
 
-                    if (newPos === BOARD_FINISH_INDEX && destPt) {
+                    if (newPos === profile.finishIndex && destPt) {
                         nextFinishing[key] = true;
                         nextFinishingHomeHold[key] = true;
                         newPendingFinishes.push({
@@ -291,8 +293,8 @@ export function BoardTokens({
             const nextArr = nextPositions[color] || [];
             prevArr.forEach((oldPos, idx) => {
                 const newPos = nextArr[idx];
-                if (oldPos >= 0 && oldPos < BOARD_FINISH_INDEX && newPos === BASE_INDEX) {
-                    const pt = getBoardCoordinate(oldPos, color, colorCorner);
+                if (oldPos >= 0 && oldPos < profile.finishIndex && newPos === BASE_INDEX) {
+                    const pt = getBoardCoordinate(oldPos, color, colorCorner, boardVariant);
                     if (!pt) return;
                     const key = `${color}-${idx}`;
                     delete nextInFlightArrival[key];
@@ -501,8 +503,8 @@ export function BoardTokens({
             const keyStr = `${color}-${index}`;
             const hold = tracked.victimHolds[keyStr];
             const numericPos = hold ? hold.pos : Number(pos);
-            if (numericPos >= 0 && numericPos < BOARD_FINISH_INDEX) {
-                const pt = getBoardCoordinate(numericPos, color, colorCorner);
+            if (numericPos >= 0 && numericPos < profile.finishIndex) {
+                const pt = getBoardCoordinate(numericPos, color, colorCorner, boardVariant);
                 if (pt) {
                     const cellKey = `${pt.r}-${pt.c}`;
                     occupiedKeys.add(cellKey);
@@ -529,7 +531,7 @@ export function BoardTokens({
                 const finishing = Boolean(tracked.finishingKeys[key]);
                 const numericPos = hold ? hold.pos : Number(rawPos);
                 if (numericPos === BASE_INDEX) return null;
-                if (numericPos === BOARD_FINISH_INDEX && !finishing) return null;
+                if (numericPos === profile.finishIndex && !finishing) return null;
                 return {
                     color,
                     index,
@@ -554,7 +556,7 @@ export function BoardTokens({
     });
 
     const controllableColor = myColor
-        ? resolveControllableColor(localGameState.positions, myColor, playerCount)
+        ? resolveControllableColor(localGameState.positions, myColor, playerCount, boardVariant)
         : undefined;
 
     const arrivalOrderMap = React.useMemo(
@@ -585,7 +587,7 @@ export function BoardTokens({
                     />
                 ))}
             {sortedTokens.map(({ color, index, pos, finishing, justDeployed, isTeleport }) => {
-                const targetPt = getBoardCoordinate(pos, color, colorCorner);
+                const targetPt = getBoardCoordinate(pos, color, colorCorner, boardVariant);
                 const keyStr = `${color}-${index}`;
                 const isMovingArrival = Boolean(tracked.inFlightArrivalKeys[keyStr]);
 
@@ -615,7 +617,7 @@ export function BoardTokens({
                 const teammate = getTeammateColor(myColor as PlayerColor, playerCount);
                 const isTeammateColor = teammate === color;
                 const posMap = localGameState.positions as Record<PlayerColor, number[]>;
-                const isSelfFinished = myColor ? posMap[myColor].every((p: number) => p === BOARD_FINISH_INDEX) : false;
+                const isSelfFinished = myColor ? posMap[myColor].every((p: number) => p === profile.finishIndex) : false;
                 const canHelpTeammate = isTeammateColor && isSelfFinished && playerCount === '2v2';
 
                 const isDraggable =
@@ -630,15 +632,16 @@ export function BoardTokens({
                 const isValidMove =
                     isDraggable &&
                     effectiveSteps !== null &&
-                    calculateNextPosition(pos, effectiveSteps, color, colorCorner) !== pos;
+                    calculateNextPosition(pos, effectiveSteps, color, colorCorner, boardVariant) !== pos;
                 const shielded = (localGameState.activeShields || []).some(
                     (s) => s.color === color && s.tokenIdx === index,
                 );
-                const targetable = !!targetingColor && color === targetingColor && pos >= 0 && pos < 52;
+                const targetable = !!targetingColor && color === targetingColor && pos >= 0 && pos < profile.homeLaneStart;
                 const boosted = localGameState.boostTrail === color;
                 const boostArmed =
                     localGameState.activeBoost === color ||
                     (localGameState.currentPlayer === color && localGameState.boostPendingDice != null);
+                const colorTokenCount = (localGameState.positions[color] || []).length || 4;
 
                 return (
                     <TokenPiece
@@ -665,6 +668,8 @@ export function BoardTokens({
                         isFinishing={finishing}
                         occupiedKeys={occupiedKeys}
                         animationBarrier={animationBarrier}
+                        boardVariant={boardVariant}
+                        tokenCount={colorTokenCount}
                         onHoverChange={(hovering) => onTokenHover?.(hovering ? { color, index } : null)}
                         onClick={() => (targetable && onTargetToken ? onTargetToken(color, index) : handleTokenClick(color, index))}
                     />
@@ -676,7 +681,7 @@ export function BoardTokens({
                 ))}
             {!reduced &&
                 finishBursts.map((b) => (
-                    <FinishFX key={`finish-${b.id}`} pt={b.pt} color={b.color} counterRotationDeg={counterRotationDeg} />
+                    <FinishFX key={`finish-${b.id}`} pt={b.pt} color={b.color} counterRotationDeg={counterRotationDeg} boardVariant={boardVariant} />
                 ))}
             {runHomeGhosts.map((g) => (
                 <RunHomeGhost
@@ -687,6 +692,8 @@ export function BoardTokens({
                     cc={colorCorner}
                     counterRotationDeg={counterRotationDeg}
                     animationBarrier={animationBarrier}
+                    boardVariant={boardVariant}
+                    tokenCount={(localGameState.positions[g.color] || []).length || 4}
                     onDone={() => {
                         setRunHomeGhosts((cur) => cur.filter((x) => x.id !== g.id));
                         const key = `${g.color}-${g.index}`;

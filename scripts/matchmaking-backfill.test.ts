@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MatchRoomCore } from '../src/room/MatchRoomCore';
-import { CORNER_SLOTS } from '../lib/boardLayout';
 import type { GameState } from '../lib/types';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
@@ -128,6 +127,7 @@ test('MatchRoomCore S3 self-seed hydrates seat_kind=bot with isAi=true and Quick
         assert.equal(state.isBotMatch, false);
         assert.equal(state.botDifficulty, 'master');
         assert.equal(state.gameMode, 'quicky');
+        assert.equal(state.boardVariant, 'mini9_1v1');
 
         const players = state.initialBoardConfig?.players || [];
         const greenPlayer = players.find((p) => p.color === 'green');
@@ -136,8 +136,10 @@ test('MatchRoomCore S3 self-seed hydrates seat_kind=bot with isAi=true and Quick
         assert.equal(yellowBot?.isAi, true);
 
         const cc = state.initialBoardConfig!.colorCorner;
-        assert.deepEqual(state.positions.green, [CORNER_SLOTS[cc.green].startIdx, -1, 57, 57]);
-        assert.deepEqual(state.positions.yellow, [CORNER_SLOTS[cc.yellow].startIdx, -1, 57, 57]);
+        assert.equal(cc.green, 'BL');
+        assert.equal(cc.yellow, 'TR');
+        assert.deepEqual(state.positions.green, [0, -1]);
+        assert.deepEqual(state.positions.yellow, [15, -1]);
     } finally {
         globalThis.fetch = originalFetch;
     }

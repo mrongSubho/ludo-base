@@ -1,13 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- lint burn-down quarantine 2026-09-23 */
-import type { PlayerColor, PowerType, GameState } from './types';
+import type { PlayerColor, PowerType, GameState, BoardVariant } from './types';
 import { checkMultiCapture, getTeamForceAtPoint, getTeam, getTeammateColor, calculateNextPosition, getLegalTokenIndices } from './gameLogic';
-import { countNukeVictims as countNukeVictimsCore, nearestStarAhead, resolveControllableColor, type EngineGameState } from './engine/core';
-import { Point, ColorCorner, getBoardCoordinate, CORNER_SLOTS, SAFE_POSITIONS as GLOBAL_SAFE_POINTS } from './boardLayout';
+import { countNukeVictims as countNukeVictimsCore, getBoardProfile, nearestStarAhead, resolveControllableColor, type EngineGameState } from './engine/core';
+import { Point, ColorCorner, getBoardCoordinate } from './boardLayout';
 import {
-    BOARD_FINISH_INDEX,
-    HOME_LANE_START_INDEX,
     BASE_INDEX,
-    TOTAL_PATH_CELLS,
     AI_SCORES,
     DICE_MAX,
     BotDifficulty,
@@ -23,16 +20,16 @@ import {
 
 /**
  * ENG-09: distance travelled toward home, in cells. Shared-track positions
- * are color-relative (0 at the color's own start, 50 at its gate); home
- * stretch continues 51..56. Scoring the raw track index rewarded a fresh
- * token of a late-start color over a token six cells from home.
+ * are color-relative (0 at the color's own start, turnInDist at its gate);
+ * home stretch continues monotonically to finish.
  */
-function travelDistance(pos: number, color: PlayerColor, cc: ColorCorner): number {
+function travelDistance(pos: number, color: PlayerColor, cc: ColorCorner, boardVariant?: BoardVariant): number {
+    const profile = getBoardProfile(boardVariant);
     if (pos === BASE_INDEX) return -1;
-    if (pos >= HOME_LANE_START_INDEX) return pos - 1;
+    if (pos >= profile.homeLaneStart) return profile.turnInDist + 1 + (pos - profile.homeLaneStart);
     const corner = cc[color];
-    const startIdx = corner ? CORNER_SLOTS[corner].startIdx : 0;
-    return (((pos - startIdx) % TOTAL_PATH_CELLS) + TOTAL_PATH_CELLS) % TOTAL_PATH_CELLS;
+    const startIdx = corner ? profile.cornerSlots[corner].startIdx : 0;
+    return (((pos - startIdx) % profile.pathLen) + profile.pathLen) % profile.pathLen;
 }
 /**
  * ENG-10: returns the acting color WITH the token index. In 2v2 the mover
@@ -49,13 +46,15 @@ export function getBestMove(
     state?: GameState,
     difficulty: BotDifficulty = 'pro'
 ): { color: PlayerColor; tokenIndex: number } | null {
+    const boardVariant = state?.boardVariant;
+    const profile = getBoardProfile(boardVariant);
     const teammate = getTeammateColor(playerId, playerCount as any);
-    const selfFinished = positions[playerId].every(p => p === BOARD_FINISH_INDEX);
+    const selfFinished = positions[playerId].every(p => p === profile.finishIndex);
     const actingColor = (playerCount === '2v2' && selfFinished && teammate) ? teammate : playerId;
     const actingColorTyped = actingColor as PlayerColor;
 
     // Engine-accurate legality (gate crossing, base exit, overshoot)
-    const options = getLegalTokenIndices(positions, actingColorTyped, roll, colorCorner);
+    const options = getLegalTokenIndices(positions, actingColorTyped, roll, colorCorner, boardVariant);
 
     if (options.length === 0) return null; // No valid moves
 
@@ -97,14 +96,16 @@ export function isThreatenedAtPosition(
     state?: GameState,
     tokenIdx?: number
 ): boolean {
-    if (pos < 0 || pos >= HOME_LANE_START_INDEX) return false;
+    const boardVariant = state?.boardVariant;
+    const profile = getBoardProfile(boardVariant);
+    if (pos < 0 || pos >= profile.homeLaneStart) return false;
     if (state && tokenIdx !== undefined && (state.activeShields || []).some(s => s.color === color && s.tokenIdx === tokenIdx)) {
         return false;
     }
-    const myPoint = getBoardCoordinate(pos, color, colorCorner);
+    const myPoint = getBoardCoordinate(pos, color, colorCorner, boardVariant);
     if (!myPoint) return false;
     // Safe squares are immune to capture
-    if (GLOBAL_SAFE_POINTS.some((p: Point) => p.r === myPoint.r && p.c === myPoint.c)) return false;
+    if (profile.safePositions.some((p: Point) => p.r === myPoint.r && p.c === myPoint.c)) return false;
 
     const evalState = state
         ? ({ ...state, positions } as GameState)
@@ -121,11 +122,11 @@ export function isThreatenedAtPosition(
         const oppTokens = positions[oppColor] || [];
         for (let oppIdx = 0; oppIdx < oppTokens.length; oppIdx++) {
             const oppPos = oppTokens[oppIdx];
-            if (oppPos < 0 || oppPos >= HOME_LANE_START_INDEX) continue;
+            if (oppPos < 0 || oppPos >= profile.homeLaneStart) continue;
             for (let roll = 1; roll <= DICE_MAX; roll++) {
-                const nextOppPos = calculateNextPosition(oppPos, roll, oppColor, colorCorner);
-                if (nextOppPos === oppPos || nextOppPos >= HOME_LANE_START_INDEX) continue;
-                const oppPt = getBoardCoordinate(nextOppPos, oppColor, colorCorner);
+                const nextOppPos = calculateNextPosition(oppPos, roll, oppColor, colorCorner, boardVariant);
+                if (nextOppPos === oppPos || nextOppPos >= profile.homeLaneStart) continue;
+                const oppPt = getBoardCoordinate(nextOppPos, oppColor, colorCorner, boardVariant);
                 if (oppPt && oppPt.r === myPoint.r && oppPt.c === myPoint.c) {
                     const oppLandingForce = 1 + getTeamForceAtPoint(oppTeam, nextOppPos, evalState, playerCount);
                     if (oppLandingForce >= myForce) {
@@ -150,7 +151,9 @@ export function isPursuitPosition(
     playerCount: string,
     state?: GameState
 ): boolean {
-    if (targetPos < 0 || targetPos >= HOME_LANE_START_INDEX) return false;
+    const boardVariant = state?.boardVariant;
+    const profile = getBoardProfile(boardVariant);
+    if (targetPos < 0 || targetPos >= profile.homeLaneStart) return false;
     const evalState = state
         ? ({ ...state, positions } as GameState)
         : ({ positions, activeShields: [], activeTraps: [] } as unknown as GameState);
@@ -160,11 +163,11 @@ export function isPursuitPosition(
     );
 
     for (let futureRoll = 1; futureRoll <= DICE_MAX; futureRoll++) {
-        const futurePos = calculateNextPosition(targetPos, futureRoll, color, colorCorner);
-        if (futurePos === targetPos || futurePos >= HOME_LANE_START_INDEX) continue;
-        const futurePt = getBoardCoordinate(futurePos, color, colorCorner);
+        const futurePos = calculateNextPosition(targetPos, futureRoll, color, colorCorner, boardVariant);
+        if (futurePos === targetPos || futurePos >= profile.homeLaneStart) continue;
+        const futurePt = getBoardCoordinate(futurePos, color, colorCorner, boardVariant);
         if (!futurePt) continue;
-        if (GLOBAL_SAFE_POINTS.some((p: Point) => p.r === futurePt.r && p.c === futurePt.c)) continue;
+        if (profile.safePositions.some((p: Point) => p.r === futurePt.r && p.c === futurePt.c)) continue;
 
         const myLandingForce = 1 + getTeamForceAtPoint(myTeam, futurePos, evalState, playerCount);
 
@@ -174,8 +177,8 @@ export function isPursuitPosition(
             const oppTokens = positions[oppColor] || [];
             for (let oppIdx = 0; oppIdx < oppTokens.length; oppIdx++) {
                 const oppPos = oppTokens[oppIdx];
-                if (oppPos < 0 || oppPos >= HOME_LANE_START_INDEX) continue;
-                const oppPt = getBoardCoordinate(oppPos, oppColor, colorCorner);
+                if (oppPos < 0 || oppPos >= profile.homeLaneStart) continue;
+                const oppPt = getBoardCoordinate(oppPos, oppColor, colorCorner, boardVariant);
                 if (oppPt && oppPt.r === futurePt.r && oppPt.c === futurePt.c) {
                     if (state) {
                         const oppShielded = (state.activeShields || []).some(
@@ -203,17 +206,19 @@ export function calculateMoveScore(
     state?: GameState,
     difficulty: BotDifficulty = 'pro'
 ): number {
+    const boardVariant = state?.boardVariant;
+    const profile = getBoardProfile(boardVariant);
     const currentPos = positions[actingColor][tokenIdx];
-    const nextPos = calculateNextPosition(currentPos, roll, actingColor, colorCorner);
+    const nextPos = calculateNextPosition(currentPos, roll, actingColor, colorCorner, boardVariant);
     let score = 0;
 
     // Reach Finish Zone (+1500) - The ultimate objective
-    if (nextPos === BOARD_FINISH_INDEX) {
+    if (nextPos === profile.finishIndex) {
         score += AI_SCORES.REACH_FINISH;
     }
 
     // Enter Home Lane (Promotion to Queen: +150, Enter safe lane: +25)
-    if (nextPos >= HOME_LANE_START_INDEX && currentPos < HOME_LANE_START_INDEX) {
+    if (nextPos >= profile.homeLaneStart && currentPos < profile.homeLaneStart) {
         score += AI_SCORES.ENTER_HOME_LANE + AI_SCORES.PROMOTION;
     }
 
@@ -223,8 +228,8 @@ export function calculateMoveScore(
     }
 
     // Power Tile Hunting (+120 × difficulty weight; rookie ignores)
-    const targetPoint = getBoardCoordinate(nextPos, actingColor, colorCorner);
-    if (nextPos >= 0 && nextPos < HOME_LANE_START_INDEX && targetPoint) {
+    const targetPoint = getBoardCoordinate(nextPos, actingColor, colorCorner, boardVariant);
+    if (nextPos >= 0 && nextPos < profile.homeLaneStart && targetPoint) {
         const isOnPowerTile = powerTiles.some(pt => pt.r === targetPoint.r && pt.c === targetPoint.c);
         if (isOnPowerTile) {
             score += AI_SCORES.POWER_TILE_HUNT * DIFFICULTY_PARAMS[difficulty].powerHunt;
@@ -232,7 +237,7 @@ export function calculateMoveScore(
     }
 
     // Capturing / Safe Zones Logic (Ludo World 5-Stage Cascade)
-    const isSafeSquare = targetPoint ? GLOBAL_SAFE_POINTS.some(p => p.r === targetPoint.r && p.c === targetPoint.c) : false;
+    const isSafeSquare = targetPoint ? profile.safePositions.some(p => p.r === targetPoint.r && p.c === targetPoint.c) : false;
     const moved = {
         ...positions,
         [actingColor]: positions[actingColor].map((p, i) => i === tokenIdx ? nextPos : p),
@@ -246,7 +251,7 @@ export function calculateMoveScore(
 
     let captureCount = 0;
 
-    if (nextPos < HOME_LANE_START_INDEX && targetPoint) {
+    if (nextPos < profile.homeLaneStart && targetPoint) {
         const teamId = getTeam(actingColor, playerCount);
 
         // Enemy trap hazard avoidance
@@ -291,10 +296,10 @@ export function calculateMoveScore(
     }
 
     // Penalize splitting a 2-token protective stack on an unsafe tile (unless capturing or reaching safety/finish)
-    if (state && currentPos >= 0 && currentPos < HOME_LANE_START_INDEX) {
-        const curPoint = getBoardCoordinate(currentPos, actingColor, colorCorner);
-        const curSafe = curPoint ? GLOBAL_SAFE_POINTS.some(p => p.r === curPoint.r && p.c === curPoint.c) : false;
-        if (!curSafe && captureCount === 0 && nextPos !== BOARD_FINISH_INDEX && !(nextPos >= HOME_LANE_START_INDEX)) {
+    if (state && currentPos >= 0 && currentPos < profile.homeLaneStart) {
+        const curPoint = getBoardCoordinate(currentPos, actingColor, colorCorner, boardVariant);
+        const curSafe = curPoint ? profile.safePositions.some(p => p.r === curPoint.r && p.c === curPoint.c) : false;
+        if (!curSafe && captureCount === 0 && nextPos !== profile.finishIndex && !(nextPos >= profile.homeLaneStart)) {
             const teamId = getTeam(actingColor, playerCount);
             const preForce = getTeamForceAtPoint(teamId, currentPos, state, playerCount);
             if (preForce === 2) {
@@ -305,10 +310,10 @@ export function calculateMoveScore(
 
     // Stage 2: collideChessBack (Threat Avoidance: +600)
     // If currently threatened on the track and next move evades to safety or out of reach
-    if (currentPos >= 0 && currentPos < HOME_LANE_START_INDEX) {
+    if (currentPos >= 0 && currentPos < profile.homeLaneStart) {
         const currentlyThreatened = isThreatenedAtPosition(currentPos, actingColor, positions, colorCorner, playerCount, state, tokenIdx);
         if (currentlyThreatened) {
-            const nextThreatened = nextPos < HOME_LANE_START_INDEX && !isSafeSquare
+            const nextThreatened = nextPos < profile.homeLaneStart && !isSafeSquare
                 ? isThreatenedAtPosition(nextPos, actingColor, moved, colorCorner, playerCount, movedState, tokenIdx)
                 : false;
             if (!nextThreatened) {
@@ -318,18 +323,18 @@ export function calculateMoveScore(
     }
 
     // Stage 3: missGrid (Safe-Star Seeking: +400)
-    if (isSafeSquare || (nextPos >= HOME_LANE_START_INDEX && currentPos < HOME_LANE_START_INDEX)) {
+    if (isSafeSquare || (nextPos >= profile.homeLaneStart && currentPos < profile.homeLaneStart)) {
         score += AI_SCORES.ENTER_SAFE_ZONE;
     }
 
     // Stage 4: collideChessBefore (Pursuit Positioning: +250)
-    if (nextPos < HOME_LANE_START_INDEX && isPursuitPosition(nextPos, actingColor, moved, colorCorner, playerCount, movedState)) {
+    if (nextPos < profile.homeLaneStart && isPursuitPosition(nextPos, actingColor, moved, colorCorner, playerCount, movedState)) {
         score += AI_SCORES.PURSUIT_POSITION;
     }
 
     // Stage 5: getBestMoveIndex (Endgame Push)
     // Advance token furthest along path (highest travel distance)
-    score += travelDistance(nextPos, actingColor, colorCorner) * AI_SCORES.PROGRESSION_MULTIPLIER;
+    score += travelDistance(nextPos, actingColor, colorCorner, boardVariant) * AI_SCORES.PROGRESSION_MULTIPLIER;
 
     // Rookie noise: misjudges positions by up to ±40%.
     const noise = DIFFICULTY_PARAMS[difficulty].noise;
@@ -352,23 +357,26 @@ function shouldSpendBoost(
     cc: ColorCorner,
     playerCount: string,
 ): boolean {
+    const boardVariant = state.boardVariant;
+    const profile = getBoardProfile(boardVariant);
+    const maxTravel = profile.turnInDist + 1 + profile.homeLaneLen;
     const mine = state.positions[color] || [];
     // Stuck in yard with all remaining tokens at BASE_INDEX: Boost grants a split 6 deploy.
-    if (mine.some(p => p === BASE_INDEX) && mine.every(p => p === BASE_INDEX || p === BOARD_FINISH_INDEX)) {
+    if (mine.some(p => p === BASE_INDEX) && mine.every(p => p === BASE_INDEX || p === profile.finishIndex)) {
         return true;
     }
     for (const pos of mine) {
-        if (pos < 0 || pos >= HOME_LANE_START_INDEX) continue;
-        if (56 - travelDistance(pos, color, cc) <= 12) return true;
-        const pt = getBoardCoordinate(pos, color, cc);
+        if (pos < 0 || pos >= profile.homeLaneStart) continue;
+        if (maxTravel - travelDistance(pos, color, cc, boardVariant) <= 12) return true;
+        const pt = getBoardCoordinate(pos, color, cc, boardVariant);
         if (!pt) continue;
-        if (GLOBAL_SAFE_POINTS.some(p => p.r === pt.r && p.c === pt.c)) continue;
+        if (profile.safePositions.some(p => p.r === pt.r && p.c === pt.c)) continue;
         for (const opp of ['green', 'red', 'yellow', 'blue'] as PlayerColor[]) {
             if (opp === color) continue;
             if (playerCount === '2v2' && opp === getTeammateColor(color, playerCount)) continue;
             for (const oppPos of state.positions[opp] || []) {
-                if (oppPos < 0 || oppPos >= HOME_LANE_START_INDEX) continue;
-                const behind = (((pos - oppPos) % TOTAL_PATH_CELLS) + TOTAL_PATH_CELLS) % TOTAL_PATH_CELLS;
+                if (oppPos < 0 || oppPos >= profile.homeLaneStart) continue;
+                const behind = (((pos - oppPos) % profile.pathLen) + profile.pathLen) % profile.pathLen;
                 if (behind >= 1 && behind <= DICE_MAX) return true;
             }
         }
@@ -382,29 +390,31 @@ function bestTeleportTarget(
     colorCorner: ColorCorner,
     playerCount: string,
 ): { tokenIdx: number } | null {
+    const boardVariant = state.boardVariant;
+    const profile = getBoardProfile(boardVariant);
     const tokens = state.positions[color] || [];
     let bestIdx: number | null = null;
     let bestScore = -Infinity;
 
     for (let idx = 0; idx < tokens.length; idx++) {
         const from = tokens[idx];
-        if (from === BASE_INDEX || from >= BOARD_FINISH_INDEX || from < 0) continue;
+        if (from === BASE_INDEX || from >= profile.finishIndex || from < 0) continue;
 
         let dest = -1;
-        if (from >= HOME_LANE_START_INDEX && from <= 56) {
-            dest = BOARD_FINISH_INDEX;
+        if (from >= profile.homeLaneStart && from < profile.finishIndex) {
+            dest = profile.finishIndex;
         } else {
-            const dist = travelDistance(from, color, colorCorner);
-            dest = dist >= 48 ? BOARD_FINISH_INDEX : nearestStarAhead(from, color, colorCorner);
+            const dist = travelDistance(from, color, colorCorner, boardVariant);
+            dest = dist >= profile.turnInDist - 2 ? profile.finishIndex : nearestStarAhead(from, color, colorCorner, boardVariant);
         }
         if (dest < 0) continue;
 
         let score = 0;
-        if (dest === BOARD_FINISH_INDEX) {
-            score += 2000 + travelDistance(from, color, colorCorner);
+        if (dest === profile.finishIndex) {
+            score += 2000 + travelDistance(from, color, colorCorner, boardVariant);
         } else {
-            const jumpDist = (dest - from + TOTAL_PATH_CELLS) % TOTAL_PATH_CELLS;
-            score += jumpDist * 10 + travelDistance(from, color, colorCorner);
+            const jumpDist = (dest - from + profile.pathLen) % profile.pathLen;
+            score += jumpDist * 10 + travelDistance(from, color, colorCorner, boardVariant);
             if (isThreatenedAtPosition(from, color, state.positions, colorCorner, playerCount, state, idx)) {
                 score += 500;
             }
@@ -428,7 +438,7 @@ export function getBestPowerUsage(
     if (state.powerSpentThisTurn) return null;
     // Rookie sits on powers, never spending them.
     if (!DIFFICULTY_PARAMS[difficulty].usesPowers) return null;
-    const targetColor = resolveControllableColor(state.positions, color, playerCount);
+    const targetColor = resolveControllableColor(state.positions, color, playerCount, state.boardVariant);
     const held = (t: PowerType) => (state.playerPowers[color] || []).some(p => p.type === t);
     if (!held('nuke') && !held('shield') && !held('boost') && !held('teleport')) return null;
 
@@ -463,10 +473,11 @@ export function countNukeVictims(
 function bestNukeTarget(
     state: GameState, color: PlayerColor, colorCorner: ColorCorner, playerCount: string
 ): { tokenIdx: number } | null {
+    const profile = getBoardProfile(state.boardVariant);
     let best: { tokenIdx: number } | null = null;
     let bestCount = 0;
     state.positions[color].forEach((myPos: number, idx: number) => {
-        if (myPos < 0 || myPos >= HOME_LANE_START_INDEX) return;
+        if (myPos < 0 || myPos >= profile.homeLaneStart) return;
         const { victims } = countNukeVictims(state, color, idx, colorCorner, playerCount);
         if (victims.length > bestCount) {
             bestCount = victims.length;
@@ -477,6 +488,8 @@ function bestNukeTarget(
 }
 
 function checkShieldNeed(state: GameState, color: PlayerColor, colorCorner: ColorCorner, playerCount: string): boolean {
+    const boardVariant = state.boardVariant;
+    const profile = getBoardProfile(boardVariant);
     const shieldedSet = new Set(
         (state.activeShields || []).filter(s => s.color === color).map(s => s.tokenIdx)
     );
@@ -484,11 +497,11 @@ function checkShieldNeed(state: GameState, color: PlayerColor, colorCorner: Colo
     const myTokens = state.positions[color] || [];
     for (let idx = 0; idx < myTokens.length; idx++) {
         const myPos = myTokens[idx];
-        if (myPos < 0 || myPos >= HOME_LANE_START_INDEX) continue;
+        if (myPos < 0 || myPos >= profile.homeLaneStart) continue;
         if (shieldedSet.has(idx)) continue;
-        const myPoint = getBoardCoordinate(myPos, color, colorCorner);
+        const myPoint = getBoardCoordinate(myPos, color, colorCorner, boardVariant);
         if (!myPoint) continue;
-        if (GLOBAL_SAFE_POINTS.some((p: Point) => p.r === myPoint.r && p.c === myPoint.c)) continue;
+        if (profile.safePositions.some((p: Point) => p.r === myPoint.r && p.c === myPoint.c)) continue;
 
         const myForce = Math.max(1, getTeamForceAtPoint(myTeam, myPos, state, playerCount));
 
@@ -497,11 +510,11 @@ function checkShieldNeed(state: GameState, color: PlayerColor, colorCorner: Colo
             if (playerCount === '2v2' && oppColor === getTeammateColor(color, playerCount)) continue;
             const oppTeam = getTeam(oppColor, playerCount);
             for (const oppPos of state.positions[oppColor] || []) {
-                if (oppPos < 0 || oppPos >= HOME_LANE_START_INDEX) continue;
+                if (oppPos < 0 || oppPos >= profile.homeLaneStart) continue;
                 for (let s = 1; s <= DICE_MAX; s++) {
-                    const checkPos = calculateNextPosition(oppPos, s, oppColor, colorCorner);
-                    if (checkPos === oppPos || checkPos >= HOME_LANE_START_INDEX) continue;
-                    const checkPt = getBoardCoordinate(checkPos, oppColor, colorCorner);
+                    const checkPos = calculateNextPosition(oppPos, s, oppColor, colorCorner, boardVariant);
+                    if (checkPos === oppPos || checkPos >= profile.homeLaneStart) continue;
+                    const checkPt = getBoardCoordinate(checkPos, oppColor, colorCorner, boardVariant);
                     if (checkPt && checkPt.r === myPoint.r && checkPt.c === myPoint.c) {
                         const oppLandingForce = 1 + getTeamForceAtPoint(oppTeam, checkPos, state, playerCount);
                         if (oppLandingForce >= myForce) return true;

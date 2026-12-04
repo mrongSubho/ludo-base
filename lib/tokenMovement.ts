@@ -1,6 +1,7 @@
-import type { ColorCorner, Corner, PlayerColor } from './types';
-import { BASE_INDEX, BOARD_FINISH_INDEX, HOME_LANE_START_INDEX } from './constants';
-import { CORNER_SLOTS, getBoardCoordinate, type Point } from './boardLayout';
+import type { BoardVariant, ColorCorner, Corner, PlayerColor } from './types';
+import { BASE_INDEX } from './constants';
+import { getBoardCoordinate, type Point } from './boardLayout';
+import { getBoardProfile } from './engine/core';
 import { getIntermediatePathCoords } from './gameLogic';
 import type { DiceThemeId } from './diceVisuals';
 
@@ -33,20 +34,47 @@ const YARD_BLOCK_CENTER: Record<Corner, Point> = {
     BR: { r: 12.5, c: 12.5 },
 };
 
-const YARD_SLOT_OFFSETS: readonly Point[] = [
+const MINI9_YARD_BLOCK_CENTER: Record<Corner, Point> = {
+    TL: { r: 2, c: 2 },
+    TR: { r: 2, c: 8 },
+    BL: { r: 8, c: 2 },
+    BR: { r: 8, c: 8 },
+};
+
+const YARD_SLOT_OFFSETS_4: readonly Point[] = [
     { r: -0.8, c: -0.8 },
     { r: -0.8, c: 0.8 },
     { r: 0.8, c: -0.8 },
     { r: 0.8, c: 0.8 },
 ];
 
+const YARD_SLOT_OFFSETS_2_STD: readonly Point[] = [
+    { r: 0, c: -0.8 },
+    { r: 0, c: 0.8 },
+];
+
+const YARD_SLOT_OFFSETS_2_MINI9: readonly Point[] = [
+    { r: 0, c: -0.55 },
+    { r: 0, c: 0.55 },
+];
+
 /**
- * Exact fractional 15x15 grid coordinate of a token's 2x2 slot inside its corner Home Pad.
+ * Exact fractional grid coordinate of a token's slot inside its corner Home Pad.
  */
-export function computeYardSlotCoord(corner: Corner, tokenIndex: number): Point {
-    const center = YARD_BLOCK_CENTER[corner] ?? YARD_BLOCK_CENTER.BL;
-    const clampedIdx = Math.max(0, Math.min(3, Math.trunc(tokenIndex)));
-    const offset = YARD_SLOT_OFFSETS[clampedIdx] ?? YARD_SLOT_OFFSETS[0];
+export function computeYardSlotCoord(
+    corner: Corner,
+    tokenIndex: number,
+    variant: BoardVariant = 'standard',
+    tokenCount: number = 4,
+): Point {
+    const centers = variant === 'mini9_1v1' ? MINI9_YARD_BLOCK_CENTER : YARD_BLOCK_CENTER;
+    const center = centers[corner] ?? centers.BL;
+    const offsets =
+        tokenCount <= 2
+            ? (variant === 'mini9_1v1' ? YARD_SLOT_OFFSETS_2_MINI9 : YARD_SLOT_OFFSETS_2_STD)
+            : YARD_SLOT_OFFSETS_4;
+    const clampedIdx = Math.max(0, Math.min(offsets.length - 1, Math.trunc(tokenIndex)));
+    const offset = offsets[clampedIdx] ?? offsets[0];
     return {
         r: center.r + offset.r,
         c: center.c + offset.c,
@@ -55,44 +83,47 @@ export function computeYardSlotCoord(corner: Corner, tokenIndex: number): Point 
 
 /**
  * Modular reverse path coordinates for captured tokens sprinting home to their yard slot,
- * handling `51 -> 0` wrap-arounds seamlessly when `fromPos < startIdx`.
+ * handling loop wrap-arounds seamlessly when `fromPos < startIdx`.
  */
 export function computeReverseTrackCoords(
     fromPos: number,
     color: PlayerColor,
     tokenIndex: number,
     cc: ColorCorner,
+    variant?: BoardVariant,
+    tokenCount: number = 4,
 ): Point[] {
+    const profile = getBoardProfile(variant);
     const corner = cc[color];
-    if (!corner || fromPos < 0 || fromPos >= BOARD_FINISH_INDEX) return [];
+    if (!corner || fromPos < 0 || fromPos >= profile.finishIndex) return [];
 
-    const startIdx = CORNER_SLOTS[corner].startIdx;
+    const startIdx = profile.cornerSlots[corner].startIdx;
     const indices: number[] = [];
 
-    if (fromPos >= HOME_LANE_START_INDEX) {
-        for (let idx = fromPos; idx >= HOME_LANE_START_INDEX; idx -= 1) {
+    if (fromPos >= profile.homeLaneStart) {
+        for (let idx = fromPos; idx >= profile.homeLaneStart; idx -= 1) {
             indices.push(idx);
         }
-        const gate = (startIdx + 50) % HOME_LANE_START_INDEX;
-        const distFromStart = (gate - startIdx + HOME_LANE_START_INDEX) % HOME_LANE_START_INDEX;
+        const gate = (startIdx + profile.turnInDist) % profile.pathLen;
+        const distFromStart = (gate - startIdx + profile.pathLen) % profile.pathLen;
         for (let step = 0; step <= distFromStart; step += 1) {
-            indices.push((gate - step + HOME_LANE_START_INDEX) % HOME_LANE_START_INDEX);
+            indices.push((gate - step + profile.pathLen) % profile.pathLen);
         }
     } else {
-        const distFromStart = (fromPos - startIdx + HOME_LANE_START_INDEX) % HOME_LANE_START_INDEX;
+        const distFromStart = (fromPos - startIdx + profile.pathLen) % profile.pathLen;
         for (let step = 0; step <= distFromStart; step += 1) {
-            indices.push((fromPos - step + HOME_LANE_START_INDEX) % HOME_LANE_START_INDEX);
+            indices.push((fromPos - step + profile.pathLen) % profile.pathLen);
         }
     }
 
     const cells: Point[] = [];
     for (const idx of indices) {
-        const pt = getBoardCoordinate(idx, color, cc);
+        const pt = getBoardCoordinate(idx, color, cc, profile.variant);
         if (pt) cells.push(pt);
     }
 
     if (cells.length === 0) return [];
-    cells.push(computeYardSlotCoord(corner, tokenIndex));
+    cells.push(computeYardSlotCoord(corner, tokenIndex, profile.variant, tokenCount));
     return cells;
 }
 
@@ -185,16 +216,28 @@ export function classifyTokenTransition(params: {
     colorCorner: ColorCorner;
     tokenIndex?: number;
     isTeleport?: boolean;
+    boardVariant?: BoardVariant;
+    tokenCount?: number;
 }): TokenTransition {
-    const { oldPos, newPos, color, colorCorner, tokenIndex = 0, isTeleport = false } = params;
+    const {
+        oldPos,
+        newPos,
+        color,
+        colorCorner,
+        tokenIndex = 0,
+        isTeleport = false,
+        boardVariant,
+        tokenCount = 4,
+    } = params;
     if (oldPos === newPos) return { kind: 'none' };
+    const profile = getBoardProfile(boardVariant);
 
     if (newPos === BASE_INDEX) {
         return { kind: 'capture' };
     }
 
     if (oldPos === BASE_INDEX && newPos >= 0) {
-        const targetPt = getBoardCoordinate(newPos, color, colorCorner);
+        const targetPt = getBoardCoordinate(newPos, color, colorCorner, profile.variant);
         const corner = colorCorner[color];
         if (!targetPt || !corner) {
             return { kind: 'snap', targetPt };
@@ -203,24 +246,24 @@ export function classifyTokenTransition(params: {
             kind: 'deploy',
             steps: 1,
             targetPt,
-            yardPt: computeYardSlotCoord(corner, tokenIndex),
+            yardPt: computeYardSlotCoord(corner, tokenIndex, profile.variant, tokenCount),
         };
     }
 
-    const targetPt = newPos >= 0 ? getBoardCoordinate(newPos, color, colorCorner) : null;
+    const targetPt = newPos >= 0 ? getBoardCoordinate(newPos, color, colorCorner, profile.variant) : null;
 
     if (isTeleport && newPos >= 0 && targetPt) {
         return { kind: 'teleport', targetPt };
     }
 
     if (oldPos >= 0 && newPos >= 0) {
-        const waypoints = getIntermediatePathCoords(oldPos, newPos, color, colorCorner);
+        const waypoints = getIntermediatePathCoords(oldPos, newPos, color, colorCorner, profile.variant);
         if (waypoints.length >= 1 && waypoints.length <= 12) {
             return {
                 kind: 'hop',
                 steps: waypoints.length,
                 waypoints,
-                isFinishEntry: newPos === BOARD_FINISH_INDEX,
+                isFinishEntry: newPos === profile.finishIndex,
             };
         }
     }

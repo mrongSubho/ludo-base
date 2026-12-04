@@ -59,6 +59,7 @@ import {
   activeColorsForTurns,
   seatedColorsFor,
   createInitialPositions,
+  resolveBoardVariant,
   type PlayerColor,
   type EngineGameState,
   type EngineGameMode,
@@ -768,7 +769,8 @@ export class MatchRoomCore {
               const rawMode = matchRows[0].game_mode;
               const gameMode: EngineGameMode =
                 rawMode === 'power' ? 'power' : (rawMode === 'quicky' || rawMode === 'quick') ? 'quicky' : 'classic';
-              const defaultCorners = assignCornersForShape(matchShape);
+              const boardVariant = resolveBoardVariant(gameMode, matchShape);
+              const defaultCorners = assignCornersForShape(matchShape, gameMode);
 
               const boardPlayers: BoardPlayer[] = seatsRows.map((s, idx) => {
                 const color = s.color as PlayerColor;
@@ -799,7 +801,7 @@ export class MatchRoomCore {
                 const rand = lcg32(powerTileSeed);
                 const taken = new Set<string>();
                 for (let i = 0; i < POWER_TILES_COUNT; i++) {
-                  const tile = spawnReplacementTile(taken, rand, defaultCorners);
+                  const tile = spawnReplacementTile(taken, rand, defaultCorners, boardVariant);
                   if (tile) {
                     taken.add(`${tile.r},${tile.c}`);
                     powerTiles.push(tile);
@@ -818,7 +820,8 @@ export class MatchRoomCore {
                 ...(matchRows[0].room_code ? { roomId: matchRows[0].room_code } : {}),
                 playerCount: matchShape,
                 gameMode,
-                positions: createInitialPositions(defaultCorners, gameMode),
+                boardVariant,
+                positions: createInitialPositions(defaultCorners, gameMode, boardVariant),
                 currentPlayer: (seatsRows[0]?.color as PlayerColor) || 'green',
                 status: 'playing',
                 isStarted: true,
@@ -1544,7 +1547,7 @@ export class MatchRoomCore {
     const tokenIndex = typeof payload.tokenIndex === 'number' ? payload.tokenIndex : 0;
     const diceVal = this.state.diceValue;
     const prevStateForEvents = this.state;
-    const targetColorForMove = resolveControllableColor(this.state.positions, curColor, this.state.playerCount);
+    const targetColorForMove = resolveControllableColor(this.state.positions, curColor, this.state.playerCount, this.state.boardVariant);
 
     const resolved = resolveNetworkedMove({
       state: this.state as unknown as EngineGameState,
@@ -2252,9 +2255,9 @@ export class MatchRoomCore {
     const cc = workingState.initialBoardConfig?.colorCorner || { green: 'BL', yellow: 'BR', blue: 'TR', red: 'TL' };
     const activeColors = activeColorsForTurns(workingState as unknown as EngineGameState);
     const timeoutEvents = buildTimeoutEvents(color, workingState, opts);
-    const targetColor = resolveControllableColor(workingState.positions, color, workingState.playerCount);
+    const targetColor = resolveControllableColor(workingState.positions, color, workingState.playerCount, workingState.boardVariant);
     const stepVal = workingState.diceValue;
-    const legalMoves = getLegalTokenIndices(workingState.positions, targetColor, stepVal, cc);
+    const legalMoves = getLegalTokenIndices(workingState.positions, targetColor, stepVal, cc, workingState.boardVariant);
 
     if (legalMoves.length === 0) {
       const nextPlayer = getNextPlayer(color, workingState.playerCount, activeColors, cc);
@@ -2283,7 +2286,7 @@ export class MatchRoomCore {
 
     const chosenMove =
       tier === 'tier1_random'
-        ? pickTier1RandomMove(workingState.positions, color, stepVal, cc, workingState.playerCount)
+        ? pickTier1RandomMove(workingState.positions, color, stepVal, cc, workingState.playerCount, Math.random, workingState.boardVariant)
         : getBestMove(
             workingState.positions,
             color,

@@ -1,21 +1,17 @@
 import {
     BASE_INDEX,
-    BOARD_FINISH_INDEX,
-    HOME_LANE_START_INDEX,
     TEAM_ID,
 } from '@/lib/constants';
 import {
     ColorCorner,
-    CORNER_SLOTS,
     getBoardCoordinate,
-    SAFE_POSITIONS,
     type Point,
 } from '@/lib/boardLayout';
-import { seatedColorsFor } from '@/lib/engine/core';
+import { getBoardProfile, seatedColorsFor } from '@/lib/engine/core';
 import { getIntermediatePathCoords, getTeammateColor } from '@/lib/gameLogic';
 import { computeHopCadence, DEPLOY_ANIMATION_MS } from '@/lib/tokenMovement';
 import type { DiceThemeId } from '@/lib/diceVisuals';
-import type { GameState, PlayerColor, PowerType } from '@/lib/types';
+import type { BoardVariant, GameState, PlayerColor, PowerType } from '@/lib/types';
 import type { MusicScene, SoundId, SoundPlayOptions } from './types';
 
 export interface QueuedSoundEvent {
@@ -66,6 +62,8 @@ export function computeTransitionLandingDelays(
         };
     }
 
+    const boardVariant = next.boardVariant ?? prev.boardVariant;
+    const profile = getBoardProfile(boardVariant);
     const msg = next.captureMessage || '';
     const isTeleport = msg !== prev.captureMessage && /TELEPORT!/i.test(msg);
     const isNuke =
@@ -89,24 +87,24 @@ export function computeTransitionLandingDelays(
             if (p === n || n === BASE_INDEX || n < 0) continue;
 
             let walkMs = 0;
-            if (p === BASE_INDEX && n >= 0 && n < BOARD_FINISH_INDEX) {
+            if (p === BASE_INDEX && n >= 0 && n < profile.finishIndex) {
                 walkMs = DEPLOY_ANIMATION_MS;
-            } else if (p >= 0 && p < BOARD_FINISH_INDEX && n <= BOARD_FINISH_INDEX) {
-                const waypoints = isTeleport ? [] : getIntermediatePathCoords(p, n, color, colorCorner);
+            } else if (p >= 0 && p < profile.finishIndex && n <= profile.finishIndex) {
+                const waypoints = isTeleport ? [] : getIntermediatePathCoords(p, n, color, colorCorner, boardVariant);
                 const cadence = computeHopCadence(Math.max(1, waypoints.length), isBoosted, themeId);
                 walkMs = isTeleport ? 560 : cadence.totalWalkMs;
             }
 
-            const destPt = getBoardCoordinate(n, color, colorCorner);
+            const destPt = getBoardCoordinate(n, color, colorCorner, boardVariant);
             moverLandings.push({ pt: destPt, walkMs });
             maxMoverWalkMs = Math.max(maxMoverWalkMs, walkMs);
 
-            if (n === BOARD_FINISH_INDEX) {
+            if (n === profile.finishIndex) {
                 finishDelayMs = Math.max(finishDelayMs, walkMs);
-            } else if (p >= 0 && p < HOME_LANE_START_INDEX && n >= HOME_LANE_START_INDEX) {
+            } else if (p >= 0 && p < profile.homeLaneStart && n >= profile.homeLaneStart) {
                 homeLaneDelayMs = Math.max(homeLaneDelayMs, walkMs);
-            } else if (p >= 0 && n >= 0 && n < HOME_LANE_START_INDEX) {
-                if (destPt && SAFE_POSITIONS.some((s) => s.r === destPt.r && s.c === destPt.c)) {
+            } else if (p >= 0 && n >= 0 && n < profile.homeLaneStart) {
+                if (destPt && profile.safePositions.some((s) => s.r === destPt.r && s.c === destPt.c)) {
                     safeStarDelayMs = Math.max(safeStarDelayMs, walkMs);
                 }
                 stackDelayMs = Math.max(stackDelayMs, walkMs);
@@ -121,8 +119,8 @@ export function computeTransitionLandingDelays(
         for (let i = 0; i < Math.min(pArr.length, nArr.length); i++) {
             const p = Number(pArr[i]);
             const n = Number(nArr[i]);
-            if (p >= 0 && p < BOARD_FINISH_INDEX && n === BASE_INDEX) {
-                const victimPt = getBoardCoordinate(p, color, colorCorner);
+            if (p >= 0 && p < profile.finishIndex && n === BASE_INDEX) {
+                const victimPt = getBoardCoordinate(p, color, colorCorner, boardVariant);
                 const matchingMover = victimPt
                     ? moverLandings.find((m) => m.pt && m.pt.r === victimPt.r && m.pt.c === victimPt.c)
                     : undefined;
@@ -153,27 +151,28 @@ export function stepsRemainingToFinish(
     pos: number,
     color: PlayerColor,
     cc: ColorCorner,
+    boardVariant?: BoardVariant,
 ): number {
-    if (pos >= BOARD_FINISH_INDEX) return 0;
-    if (pos < 0) return BOARD_FINISH_INDEX;
-    if (pos >= HOME_LANE_START_INDEX) {
-        return Math.max(0, BOARD_FINISH_INDEX - pos);
+    const profile = getBoardProfile(boardVariant);
+    if (pos >= profile.finishIndex) return 0;
+    if (pos < 0) return profile.finishIndex;
+    if (pos >= profile.homeLaneStart) {
+        return Math.max(0, profile.finishIndex - pos);
     }
     const corner = cc[color];
-    if (!corner) return BOARD_FINISH_INDEX;
-    const startIdx = CORNER_SLOTS[corner].startIdx;
+    if (!corner) return profile.finishIndex;
+    const startIdx = profile.cornerSlots[corner].startIdx;
     let dist = pos - startIdx;
-    if (dist < 0) dist += 52;
-    // Shared index 50 from start -> next step enters 52 -> 57 is 6 steps from 50 (+1 = 51...wait:
-    // at dist=50, 1 step enters 52, 6 steps reaches 57; so remaining = 56 - dist).
-    return Math.max(1, 56 - dist);
+    if (dist < 0) dist += profile.pathLen;
+    const totalStepsFromStart = profile.turnInDist + 1 + profile.homeLaneLen;
+    return Math.max(1, totalStepsFromStart - dist);
 }
 
 /**
  * Computes the adaptive music mood and heartbeat urgency (0..1) from the live board.
  *
- * Enters `match_crunch` when any seated player (3/4 home in 1v1/4P) or team
- * (7/8 home in 2v2) has their final remaining token within 14 cells of Finish (57).
+ * Enters `match_crunch` when any seated player (or team in 2v2) has only one
+ * remaining token and it is within the crunch window of Finish.
  */
 export function computeMatchAudioMood(
     state: GameState,
@@ -184,6 +183,9 @@ export function computeMatchAudioMood(
         return { scene: 'result', urgency: 0 };
     }
 
+    const boardVariant = state.boardVariant;
+    const profile = getBoardProfile(boardVariant);
+    const crunchWindow = profile.variant === 'mini9_1v1' ? 10 : 14;
     const cc = colorCorner ?? state.initialBoardConfig?.colorCorner;
     const seats = seatedColorsFor(playerCount);
 
@@ -203,14 +205,14 @@ export function computeMatchAudioMood(
                 ...posA.map((p) => ({ c: a, p: Number(p) })),
                 ...posB.map((p) => ({ c: b, p: Number(p) })),
             ];
-            const finished = all.filter((x) => x.p === BOARD_FINISH_INDEX);
-            const active = all.filter((x) => x.p >= 0 && x.p < BOARD_FINISH_INDEX);
+            const finished = all.filter((x) => x.p === profile.finishIndex);
+            const active = all.filter((x) => x.p >= 0 && x.p < profile.finishIndex);
             totalOnBoard += active.length;
             totalFinished += finished.length;
 
-            if (finished.length === 7 && active.length === 1 && cc) {
-                const rem = stepsRemainingToFinish(active[0].p, active[0].c, cc);
-                if (rem <= 14) {
+            if (all.length > 0 && finished.length === all.length - 1 && active.length === 1 && cc) {
+                const rem = stepsRemainingToFinish(active[0].p, active[0].c, cc, boardVariant);
+                if (rem <= crunchWindow) {
                     minRemainingForCrunch = Math.min(minRemainingForCrunch, rem);
                 }
             }
@@ -218,14 +220,14 @@ export function computeMatchAudioMood(
     } else {
         for (const c of seats) {
             const arr = (state.positions?.[c] ?? []).map((p) => Number(p));
-            const finished = arr.filter((p) => p === BOARD_FINISH_INDEX);
-            const active = arr.filter((p) => p >= 0 && p < BOARD_FINISH_INDEX);
+            const finished = arr.filter((p) => p === profile.finishIndex);
+            const active = arr.filter((p) => p >= 0 && p < profile.finishIndex);
             totalOnBoard += active.length;
             totalFinished += finished.length;
 
-            if (finished.length === 3 && active.length === 1 && cc) {
-                const rem = stepsRemainingToFinish(active[0], c, cc);
-                if (rem <= 14) {
+            if (arr.length > 0 && finished.length === arr.length - 1 && active.length === 1 && cc) {
+                const rem = stepsRemainingToFinish(active[0], c, cc, boardVariant);
+                if (rem <= crunchWindow) {
                     minRemainingForCrunch = Math.min(minRemainingForCrunch, rem);
                 }
             }
@@ -233,7 +235,7 @@ export function computeMatchAudioMood(
     }
 
     if (Number.isFinite(minRemainingForCrunch)) {
-        const baseUrgency = Math.max(0.15, Math.min(1, (15 - minRemainingForCrunch) / 14));
+        const baseUrgency = Math.max(0.15, Math.min(1, (crunchWindow + 1 - minRemainingForCrunch) / crunchWindow));
         const rollingBoost = state.isRolling ? 0.2 : 0;
         return {
             scene: 'match_crunch',
@@ -284,6 +286,8 @@ export function diffGameStateForAudio(
     ctx: BoardAudioContext,
 ): QueuedSoundEvent[] {
     if (!prev) return [];
+    const boardVariant = next.boardVariant ?? prev.boardVariant;
+    const profile = getBoardProfile(boardVariant);
     const events: QueuedSoundEvent[] = [];
     const seats = seatedColorsFor(ctx.playerCount);
     const myColor = ctx.myColor;
@@ -338,7 +342,7 @@ export function diffGameStateForAudio(
             if (p === n) continue;
 
             // Sent back to base (captured / nuked / trapped)
-            if (p >= 0 && p < BOARD_FINISH_INDEX && n === BASE_INDEX) {
+            if (p >= 0 && p < profile.finishIndex && n === BASE_INDEX) {
                 if (myColor && color === myColor) {
                     iGotKicked = true;
                 } else if (myTeammate && color === myTeammate) {
@@ -349,26 +353,26 @@ export function diffGameStateForAudio(
                 continue;
             }
 
-            // Reached finish (57)
-            if (p < BOARD_FINISH_INDEX && n === BOARD_FINISH_INDEX) {
+            // Reached finish
+            if (p < profile.finishIndex && n === profile.finishIndex) {
                 finishedCountForMover = Math.max(
                     finishedCountForMover,
-                    nArr.filter((v) => Number(v) === BOARD_FINISH_INDEX).length,
+                    nArr.filter((v) => Number(v) === profile.finishIndex).length,
                 );
                 continue;
             }
 
-            // Crossed into private home lane (52..56)
-            if (p >= 0 && p < HOME_LANE_START_INDEX && n >= HOME_LANE_START_INDEX && n < BOARD_FINISH_INDEX) {
+            // Crossed into private home lane
+            if (p >= 0 && p < profile.homeLaneStart && n >= profile.homeLaneStart && n < profile.finishIndex) {
                 enteredHomeLane = true;
             }
 
             // Safe star landing (guard p >= 0 so deploy onto start star does not double-fire)
-            // and ally stack reinforcement on shared track (0..51)
-            if (n >= 0 && n < HOME_LANE_START_INDEX) {
+            // and ally stack reinforcement on shared track
+            if (n >= 0 && n < profile.homeLaneStart) {
                 if (p >= 0) {
-                    const pt = getBoardCoordinate(n, color, ctx.colorCorner);
-                    if (pt && SAFE_POSITIONS.some((s) => s.r === pt.r && s.c === pt.c)) {
+                    const pt = getBoardCoordinate(n, color, ctx.colorCorner, boardVariant);
+                    if (pt && profile.safePositions.some((s) => s.r === pt.r && s.c === pt.c)) {
                         landedSafeStar = true;
                     }
                 }
@@ -403,11 +407,11 @@ export function diffGameStateForAudio(
         events.push({ id: 'token_stack_force', ...withDelay(delays.stackDelayMs) });
     }
 
-    // 2v2 Teammate Assist unlock: myColor just finished its 4th token and partner still has unfinished tokens
+    // 2v2 Teammate Assist unlock: myColor just finished all tokens and partner still has unfinished tokens
     if (ctx.playerCount === '2v2' && myColor && myTeammate) {
-        const wasDone = (prev.positions?.[myColor] ?? []).every((p) => Number(p) === BOARD_FINISH_INDEX);
-        const nowDone = (next.positions?.[myColor] ?? []).every((p) => Number(p) === BOARD_FINISH_INDEX);
-        const mateHasLeft = (next.positions?.[myTeammate] ?? []).some((p) => Number(p) < BOARD_FINISH_INDEX);
+        const wasDone = (prev.positions?.[myColor] ?? []).every((p) => Number(p) === profile.finishIndex);
+        const nowDone = (next.positions?.[myColor] ?? []).every((p) => Number(p) === profile.finishIndex);
+        const mateHasLeft = (next.positions?.[myTeammate] ?? []).some((p) => Number(p) < profile.finishIndex);
         if (!wasDone && nowDone && mateHasLeft) {
             events.push({ id: 'turn_teammate_assist' });
         }
