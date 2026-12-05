@@ -6701,6 +6701,12 @@ body.theme-daybreak .board-home[data-chamfered-yard="true"]::before {
   z-index: 1;
 }
 
+/* Keep ALL chamfered 1v1 home pads (both 4-token Classic/Power and 2-token Quicky) above the yard SVG */
+.board-home[data-chamfered-yard="true"] .home-pad {
+  position: relative;
+  z-index: 2;
+}
+
 /* ── 3D Molded Stadium-Pill 2-Token Cradle (Raised Flange + Concave 1:1 Sockets) ── */
 .board-home[data-chamfered-yard="true"] .home-pad[data-token-count="2"],
 .board-grid[data-board-variant="mini11_1v1"] .home-pad[data-token-count="2"] {
