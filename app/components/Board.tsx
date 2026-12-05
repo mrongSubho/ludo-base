@@ -678,7 +678,6 @@ export default function Board({
                         movePreview={activeMovePreview}
                         boardVariant={liveBoardVariant}
                         playerCount={playerCount}
-                        lastFeedText={feedEvent?.text ?? null}
                     >
                         {(['green', 'red', 'yellow', 'blue'] as const).map((color) => {
                             const corner = colorCorner[color];

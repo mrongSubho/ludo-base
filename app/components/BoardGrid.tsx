@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars -- legacy types; tracked burn-down */
  
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { getGridCellInfo, getBoardCoordinate, PathCell, ColorCorner, Corner } from '@/lib/boardLayout';
 import { getBoardProfile, isHomeGateLocked, seatedColorsFor } from '@/lib/engine/core';
@@ -11,7 +11,6 @@ import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { ProximityMineIcon } from './icons';
 import { HudCornerTicks } from './HudPrimitives';
 import { PowerVfxOverlay } from './PowerVfxOverlay';
-import { DiaryCornerPlate } from './board/DiaryCornerPlate';
 import type { PowerVfxEvent } from '@/lib/powerVfx';
 import type { MovePreviewTarget } from '@/lib/movePreview';
 
@@ -32,7 +31,6 @@ interface BoardGridProps {
     movePreview?: MovePreviewTarget | null;
     boardVariant?: BoardVariant;
     playerCount?: '1v1' | '4P' | '2v2';
-    lastFeedText?: string | null;
 }
 
 const ZONE_HEX: Record<string, string> = {
@@ -99,15 +97,6 @@ const ArrowMarker = ({ dir, color = "#ffffff", locked = false }: { dir: 'up' | '
     );
 };
 
-const CW_CORNERS: readonly Corner[] = ['TL', 'TR', 'BR', 'BL'];
-
-function getVisualCorner(physical: Corner, counterRotationDeg: number): Corner {
-    const boardRot = (((-counterRotationDeg) % 360) + 360) % 360;
-    const idx = CW_CORNERS.indexOf(physical);
-    const shift = Math.round(boardRot / 90) % 4;
-    return CW_CORNERS[(idx + shift) % 4];
-}
-
 function buildChamferPoints(foldedSet: ReadonlySet<Corner>, k: number): [number, number][] {
     const pts: [number, number][] = [];
     if (foldedSet.has('TL')) { pts.push([0, k], [k, 0]); } else { pts.push([0, 0]); }
@@ -132,7 +121,6 @@ export function BoardGrid({
     movePreview = null,
     boardVariant,
     playerCount,
-    lastFeedText = null,
 }: BoardGridProps) {
     const { preferences } = usePreferences();
     const is3077 = preferences.theme === '3077';
@@ -141,7 +129,6 @@ export function BoardGrid({
     const hasActiveNukeVfx = powerVfxEvents.some((ev) => ev.kind === 'nuke');
     const resolvedVariant: BoardVariant = boardVariant ?? localGameState?.boardVariant ?? 'standard';
     const profile = getBoardProfile(resolvedVariant);
-    const [openCorners, setOpenCorners] = useState<Partial<Record<Corner, boolean>>>({});
 
     const effectivePlayerCount = playerCount ?? localGameState?.playerCount;
     const inactiveCorners = useMemo<Corner[]>(() => {
@@ -169,8 +156,6 @@ export function BoardGrid({
         () => chassisPoints.map(([x, y]) => `${x},${y}`).join(' '),
         [chassisPoints],
     );
-    const isCornerFolded = (c: Corner) => inactiveSet.has(c) && !openCorners[c];
-    const toggleCorner = (c: Corner) => setOpenCorners((prev) => ({ ...prev, [c]: !prev[c] }));
     
     // Fallback Hex Colors (aligned to theme faction matrix)
     const COLOR_MAP: Record<string, string> = is3077
@@ -208,10 +193,10 @@ export function BoardGrid({
             className="board-grid"
             data-board-variant={profile.variant}
             data-has-folded-corners={hasFoldedChassis ? 'true' : undefined}
-            data-folded-tl={isCornerFolded('TL') ? 'true' : undefined}
-            data-folded-tr={isCornerFolded('TR') ? 'true' : undefined}
-            data-folded-bl={isCornerFolded('BL') ? 'true' : undefined}
-            data-folded-br={isCornerFolded('BR') ? 'true' : undefined}
+            data-folded-tl={inactiveSet.has('TL') ? 'true' : undefined}
+            data-folded-tr={inactiveSet.has('TR') ? 'true' : undefined}
+            data-folded-bl={inactiveSet.has('BL') ? 'true' : undefined}
+            data-folded-br={inactiveSet.has('BR') ? 'true' : undefined}
             style={{
             display: 'grid',
             gridTemplateColumns: `repeat(${profile.gridSize}, 1fr)`,
@@ -242,26 +227,16 @@ export function BoardGrid({
                 </div>
             )}
             <HudCornerTicks className="board-chassis-ticks" />
-            {/* ── Asymmetric 45° Origami Corners (mini11_1v1 4×4 & Classic/Power 15×15 1v1 6×6) ── */}
+            {/* ── Clean 45° Chamfered Corners (mini11_1v1 4×4 & Classic/Power 15×15 1v1 6×6) ── */}
             {inactiveCorners.map((c) => {
-                const visual = getVisualCorner(c, counterRotationDeg ?? 0);
-                const isLeftVisual = visual === 'TL' || visual === 'BL';
                 const slot = profile.cornerSlots[c];
                 return (
-                    <DiaryCornerPlate
-                        key={`origami-${c}`}
-                        corner={c}
-                        gridRow={slot.gridRow}
-                        gridCol={slot.gridCol}
-                        foldStyle={isLeftVisual ? 'reverse' : 'forward'}
-                        role={isLeftVisual ? 'ledger' : 'codex'}
-                        isOpen={Boolean(openCorners[c])}
-                        onToggle={() => toggleCorner(c)}
-                        counterRotationDeg={counterRotationDeg}
-                        players={players}
-                        localGameState={localGameState}
-                        boardVariant={profile.variant}
-                        lastFeedText={lastFeedText}
+                    <div
+                        key={`chamfer-${c}`}
+                        className="board-chamfer-corner"
+                        data-corner={c}
+                        style={{ gridRow: slot.gridRow, gridColumn: slot.gridCol }}
+                        aria-hidden="true"
                     />
                 );
             })}
