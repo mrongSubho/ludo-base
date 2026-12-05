@@ -27,10 +27,10 @@ const FACTION_PALETTE: Record<
         blue: { stroke: '#38BDF8', fill0: '#10375c', fill1: '#081d33' },
     },
     daybreak: {
-        green: { stroke: '#15803D', fill0: '#22c55e', fill1: '#16a34a' },
-        red: { stroke: '#B91C1C', fill0: '#ef4444', fill1: '#dc2626' },
-        yellow: { stroke: '#B45309', fill0: '#facc15', fill1: '#eab308' },
-        blue: { stroke: '#1D4ED8', fill0: '#3b82f6', fill1: '#2563eb' },
+        green: { stroke: '#0c7c45', fill0: '#0f9b58', fill1: '#0a8248' },
+        red: { stroke: '#b91c1c', fill0: '#dc2626', fill1: '#b91c1c' },
+        yellow: { stroke: '#b58118', fill0: '#e0a82e', fill1: '#cf9520' },
+        blue: { stroke: '#1d4ed8', fill0: '#2563eb', fill1: '#1d4ed8' },
     },
 };
 

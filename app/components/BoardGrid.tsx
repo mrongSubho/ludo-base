@@ -140,7 +140,11 @@ export function BoardGrid({
     const { preferences } = usePreferences();
     const is3077 = preferences.theme === '3077';
     const chassisTheme: ChassisTheme =
-        preferences.theme === 'daybreak' ? 'daybreak' : is3077 ? '3077' : 'retro';
+        preferences.theme === 'light' || preferences.theme === 'daybreak'
+            ? 'daybreak'
+            : is3077
+              ? '3077'
+              : 'retro';
     const reduced = useReducedMotion();
     const activeColor = localGameState?.currentPlayer || propActiveColor;
     const hasActiveNukeVfx = powerVfxEvents.some((ev) => ev.kind === 'nuke');

@@ -112,19 +112,19 @@ export function ChamferedLedgerCorner({
     const palette =
         theme === 'daybreak'
             ? {
-                  pocket0: '#f3ede0',
-                  pocket1: '#e6decb',
-                  pocketBorder: 'rgba(180, 83, 9, 0.52)',
-                  plaque0: '#ffffff',
-                  plaque1: '#f0e9db',
-                  plaqueBorder: 'rgba(120, 82, 38, 0.34)',
-                  labelInk: '#57534e',
+                  pocket0: '#f2ead9',
+                  pocket1: '#e6dcc8',
+                  pocketBorder: 'rgba(166, 146, 114, 0.55)',
+                  plaque0: '#fbf8f2',
+                  plaque1: '#f1eadc',
+                  plaqueBorder: 'rgba(166, 146, 114, 0.45)',
+                  labelInk: '#44403c',
                   scoreInk: '#1c1917',
-                  tab0: '#dc2626',
-                  tab1: '#b91c1c',
-                  tab2: '#7f1d1d',
-                  tabCrest: 'rgba(255, 255, 255, 0.28)',
-                  pin: '#b45309',
+                  tab0: '#d6303e',
+                  tab1: '#b51c2c',
+                  tab2: '#7a111e',
+                  tabCrest: 'rgba(255, 255, 255, 0.34)',
+                  pin: '#a89270',
                   glowColor: 'none',
               }
             : theme === 'retro'
@@ -221,6 +221,15 @@ export function ChamferedLedgerCorner({
                 </defs>
 
                 <g transform={cornerRot !== 0 ? `rotate(${cornerRot} 200 200)` : undefined}>
+                    {/* 0. Recessed Warm Parchment Tray peeking behind diagonal chamfer (Daybreak heirloom folio) */}
+                    {theme === 'daybreak' && (
+                        <path
+                            d="M 18 112 L 112 18 L 368 18 L 18 368 Z"
+                            fill="#ddd2bc"
+                            stroke="rgba(166, 146, 114, 0.42)"
+                            strokeWidth="2"
+                        />
+                    )}
                     {/* 1. Flared 3D Folded Ribbon Pull-Tab anchored flush on diagonal bevel (x+y=386) */}
                     <g transform="translate(184 202) rotate(-45)">
                         <g className={`chassis-pull-tab-inner${tabNudged ? ' is-nudged' : ''}`}>

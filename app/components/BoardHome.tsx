@@ -271,7 +271,11 @@ export function HomeBlock({
     const is3077 = preferences.theme === '3077';
     const isRetro = preferences.theme === 'retro';
     const chassisTheme: ChassisTheme =
-        preferences.theme === 'daybreak' ? 'daybreak' : is3077 ? '3077' : 'retro';
+        preferences.theme === 'light' || preferences.theme === 'daybreak'
+            ? 'daybreak'
+            : is3077
+              ? '3077'
+              : 'retro';
     const profile = getBoardProfile(boardVariant);
     const tokenCount = positions.length > 0 ? positions.length : 4;
     const slotIndices = Array.from({ length: tokenCount }, (_, i) => i);

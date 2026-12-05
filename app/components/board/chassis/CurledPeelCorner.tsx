@@ -88,20 +88,20 @@ export function CurledPeelCorner({
     const palette =
         theme === 'daybreak'
             ? {
-                  pocket0: '#e7dfd0',
-                  pocket1: '#d8ceba',
-                  pocketBorder: 'rgba(180, 83, 9, 0.55)',
-                  backingBase: '#b8a68a',
-                  backingRim: 'rgba(104, 72, 34, 0.35)',
-                  peelBase: '#d4c5ab',
-                  peelHi: 'rgba(255, 250, 240, 0.56)',
-                  peelMid: 'rgba(180, 155, 118, 0.08)',
-                  peelDark: 'rgba(68, 48, 22, 0.48)',
-                  peelRim: 'rgba(255, 250, 240, 0.78)',
-                  patternStroke: 'rgba(104, 72, 34, 0.24)',
-                  coin0: '#d8a95b',
-                  coin1: '#a87528',
-                  coin2: '#6b4714',
+                  pocket0: '#e5b343',
+                  pocket1: '#d19824',
+                  pocketBorder: '#c4b69b',
+                  backingBase: '#bfa882',
+                  backingRim: 'rgba(116, 86, 46, 0.42)',
+                  peelBase: '#d9c8ab',
+                  peelHi: 'rgba(255, 252, 244, 0.62)',
+                  peelMid: 'rgba(186, 160, 120, 0.06)',
+                  peelDark: 'rgba(72, 50, 22, 0.46)',
+                  peelRim: 'rgba(255, 250, 240, 0.86)',
+                  patternStroke: 'rgba(112, 80, 40, 0.28)',
+                  coin0: '#d6ae62',
+                  coin1: '#9c7530',
+                  coin2: '#593f11',
               }
             : theme === 'retro'
               ? {
@@ -149,9 +149,9 @@ export function CurledPeelCorner({
         'C 46 386 74 364 86 328 ' +
         'C 102 280 96 190 94 114 Z';
 
-    // Dark textured backing corner plate peeking cleanly behind the lower-right curl
+    // Textured backing corner plate aligned cleanly with the outer chamfer silhouette
     const backingSheetPath =
-        'M 360 120 L 360 314 Q 360 360 314 360 L 120 360 Z';
+        'M 366 132 L 366 322 Q 366 366 322 366 L 132 366 Z';
 
     const ariaLabel = isQuicky
         ? (unlocked ? 'Quicky Home Gate Open' : 'Quicky Home Gate Locked — Score 1 kick to unlock 2nd token home gate')

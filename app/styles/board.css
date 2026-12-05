@@ -6536,17 +6536,17 @@ body.theme-3077.token-style-orb .board-grid[data-board-variant="mini11_1v1"] .ho
   aspect-ratio: 1 / 1;
 }
 
-/* Tighten 3x3 finish medallion inside 11x11 hub so bezel never crowds track squares */
+/* Tighten 3x3 finish medallion inside 11x11 hub so bezel feels sleek and architectural */
 .board-grid[data-board-variant="mini11_1v1"] .finish-outer-bezel {
-  inset: 3% !important;
+  inset: 7% !important;
 }
 
 .board-grid[data-board-variant="mini11_1v1"] .finish-trench {
-  inset: 11% !important;
+  inset: 15% !important;
 }
 
 .board-grid[data-board-variant="mini11_1v1"] .finish-core {
-  inset: 26% !important;
+  inset: 29% !important;
 }
 
 /* Recessed etched architectural spine channels bridging diary corners to finish hub */
@@ -6848,6 +6848,42 @@ body.theme-daybreak .mini11-muted-lane::after {
 body.theme-daybreak .mini11-muted-lane::before { top: 29%; }
 body.theme-daybreak .mini11-muted-lane::after { top: 61%; }
 
+/* Daybreak Heirloom Home Lanes & Porcelain-Brass Center Hub on Chamfered 1v1 */
+body.theme-daybreak .board-grid[data-has-folded-corners="true"] .lane-green {
+  background: linear-gradient(180deg, #12a85f 0%, #0d8c4e 100%) !important;
+  border-color: #0b7540 !important;
+}
+body.theme-daybreak .board-grid[data-has-folded-corners="true"] .lane-yellow {
+  background: linear-gradient(180deg, #e5b035 0%, #d19922 100%) !important;
+  border-color: #b58118 !important;
+}
+body.theme-daybreak .board-grid[data-has-folded-corners="true"] .lane-red {
+  background: linear-gradient(180deg, #e03c3c 0%, #c42828 100%) !important;
+  border-color: #a31d1d !important;
+}
+body.theme-daybreak .board-grid[data-has-folded-corners="true"] .lane-blue {
+  background: linear-gradient(180deg, #3274f0 0%, #235cd1 100%) !important;
+  border-color: #1c4ab0 !important;
+}
+body.theme-daybreak .board-grid[data-has-folded-corners="true"] .junction-timer-color-ring {
+  opacity: 0.45;
+}
+body.theme-daybreak .board-grid[data-has-folded-corners="true"] .finish-outer-bezel {
+  background: linear-gradient(145deg, #d8b878 0%, #a8833e 55%, #846224 100%) !important;
+  border: 1.5px solid #75551c !important;
+  box-shadow: 0 6px 16px rgba(42, 34, 24, 0.24), inset 0 1px 1px rgba(255, 250, 235, 0.72) !important;
+}
+body.theme-daybreak .board-grid[data-has-folded-corners="true"] .finish-trench {
+  background: #ede5d4 !important;
+  border: 1px solid rgba(138, 108, 56, 0.34) !important;
+  box-shadow: inset 0 2px 5px rgba(42, 34, 24, 0.14) !important;
+}
+body.theme-daybreak .board-grid[data-has-folded-corners="true"] .finish-core {
+  background: radial-gradient(circle at 35% 30%, #ffffff 0%, #f7f3ea 70%, #ebe3d3 100%) !important;
+  border: 2px solid #b48c44 !important;
+  box-shadow: 0 3px 10px rgba(42, 34, 24, 0.16), inset 0 1px 2px #ffffff !important;
+}
+
 /* ── CNC Brushed-Metal Rotary Center Dial (3077 & Retro on Chamfered 1v1 Chassis) ── */
 body.theme-3077 .board-grid[data-has-folded-corners="true"] .junction-timer-color-ring,
 body.theme-retro-futurism .board-grid[data-has-folded-corners="true"] .junction-timer-color-ring {
@@ -6978,6 +7014,14 @@ body.theme-3077 .quicky-score-pill.is-notch.blue,
 body.theme-retro-futurism .quicky-score-pill.is-notch.blue {
   color: #38bdf8;
   border-color: rgba(0, 153, 255, 0.8);
+}
+
+body.theme-daybreak .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset,
+body.theme-daybreak .quicky-score-pill.is-notch {
+  background: #faf7f0;
+  color: #1c1917;
+  border: 1.5px solid #c4b69b;
+  box-shadow: 0 2px 6px rgba(42, 34, 24, 0.16), inset 0 1px 0 #ffffff;
 }
 
 @media (prefers-reduced-motion: reduce) {

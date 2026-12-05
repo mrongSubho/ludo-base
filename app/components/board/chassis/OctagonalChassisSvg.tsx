@@ -108,17 +108,17 @@ export function OctagonalChassisSvg({
     const palette =
         theme === 'daybreak'
             ? {
-                  body0: '#f5f0e5',
-                  body1: '#eae2d2',
-                  body2: '#ddd3bf',
-                  outerRim: '#b8a98f',
-                  specular: 'rgba(255, 255, 255, 0.9)',
-                  groove: 'rgba(120, 82, 38, 0.22)',
-                  centerBay: '#ebe4d6',
-                  centerBorder: 'rgba(120, 82, 38, 0.22)',
-                  chamferAccent: '#b45309',
-                  shadowColor: 'rgba(28, 25, 23, 0.24)',
-                  grainOpacity: 0.035,
+                  body0: '#f2ebdc',
+                  body1: '#e6ddc9',
+                  body2: '#d9ceb5',
+                  outerRim: '#c4b69b',
+                  specular: 'rgba(255, 255, 255, 0.92)',
+                  groove: 'rgba(138, 118, 86, 0.24)',
+                  centerBay: '#ede5d5',
+                  centerBorder: 'rgba(138, 118, 86, 0.24)',
+                  chamferAccent: '#b8a88a',
+                  shadowColor: 'rgba(42, 34, 24, 0.22)',
+                  grainOpacity: 0.03,
               }
             : theme === 'retro'
               ? {
