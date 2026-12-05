@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars -- legacy types; tracked burn-down */
  
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { getGridCellInfo, getBoardCoordinate, PathCell, ColorCorner, Corner } from '@/lib/boardLayout';
 import { getBoardProfile, isHomeGateLocked, seatedColorsFor } from '@/lib/engine/core';
@@ -99,6 +99,24 @@ const ArrowMarker = ({ dir, color = "#ffffff", locked = false }: { dir: 'up' | '
     );
 };
 
+const CW_CORNERS: readonly Corner[] = ['TL', 'TR', 'BR', 'BL'];
+
+function getVisualCorner(physical: Corner, counterRotationDeg: number): Corner {
+    const boardRot = (((-counterRotationDeg) % 360) + 360) % 360;
+    const idx = CW_CORNERS.indexOf(physical);
+    const shift = Math.round(boardRot / 90) % 4;
+    return CW_CORNERS[(idx + shift) % 4];
+}
+
+function buildChamferPoints(foldedSet: ReadonlySet<Corner>, k: number): [number, number][] {
+    const pts: [number, number][] = [];
+    if (foldedSet.has('TL')) { pts.push([0, k], [k, 0]); } else { pts.push([0, 0]); }
+    if (foldedSet.has('TR')) { pts.push([100 - k, 0], [100, k]); } else { pts.push([100, 0]); }
+    if (foldedSet.has('BR')) { pts.push([100, 100 - k], [100 - k, 100]); } else { pts.push([100, 100]); }
+    if (foldedSet.has('BL')) { pts.push([k, 100], [0, 100 - k]); } else { pts.push([0, 100]); }
+    return pts;
+}
+
 export function BoardGrid({
     pathCells,
     colorCorner,
@@ -123,6 +141,36 @@ export function BoardGrid({
     const hasActiveNukeVfx = powerVfxEvents.some((ev) => ev.kind === 'nuke');
     const resolvedVariant: BoardVariant = boardVariant ?? localGameState?.boardVariant ?? 'standard';
     const profile = getBoardProfile(resolvedVariant);
+    const [openCorners, setOpenCorners] = useState<Partial<Record<Corner, boolean>>>({});
+
+    const effectivePlayerCount = playerCount ?? localGameState?.playerCount;
+    const inactiveCorners = useMemo<Corner[]>(() => {
+        if (profile.variant === 'mini11_1v1') return ['TL', 'BR'];
+        if (effectivePlayerCount === '1v1') {
+            const seated = players?.length ? players.map((p) => p.color) : seatedColorsFor('1v1');
+            const activeSet = new Set(seated.map((c) => colorCorner[c]).filter(Boolean));
+            return (['TL', 'TR', 'BL', 'BR'] as const).filter((c) => !activeSet.has(c));
+        }
+        return [];
+    }, [profile.variant, effectivePlayerCount, players, colorCorner]);
+
+    const hasFoldedChassis = inactiveCorners.length > 0;
+    const inactiveSet = useMemo(() => new Set<Corner>(inactiveCorners), [inactiveCorners]);
+    const chamferPct = profile.variant === 'mini11_1v1' ? 36.3636 : 40;
+    const chassisPoints = useMemo(
+        () => (hasFoldedChassis ? buildChamferPoints(inactiveSet, chamferPct) : []),
+        [hasFoldedChassis, inactiveSet, chamferPct],
+    );
+    const chassisClipPath = useMemo(
+        () => (chassisPoints.length ? `polygon(${chassisPoints.map(([x, y]) => `${x}% ${y}%`).join(', ')})` : undefined),
+        [chassisPoints],
+    );
+    const chassisSvgPoints = useMemo(
+        () => chassisPoints.map(([x, y]) => `${x},${y}`).join(' '),
+        [chassisPoints],
+    );
+    const isCornerFolded = (c: Corner) => inactiveSet.has(c) && !openCorners[c];
+    const toggleCorner = (c: Corner) => setOpenCorners((prev) => ({ ...prev, [c]: !prev[c] }));
     
     // Fallback Hex Colors (aligned to theme faction matrix)
     const COLOR_MAP: Record<string, string> = is3077
@@ -159,6 +207,11 @@ export function BoardGrid({
         <div
             className="board-grid"
             data-board-variant={profile.variant}
+            data-has-folded-corners={hasFoldedChassis ? 'true' : undefined}
+            data-folded-tl={isCornerFolded('TL') ? 'true' : undefined}
+            data-folded-tr={isCornerFolded('TR') ? 'true' : undefined}
+            data-folded-bl={isCornerFolded('BL') ? 'true' : undefined}
+            data-folded-br={isCornerFolded('BR') ? 'true' : undefined}
             style={{
             display: 'grid',
             gridTemplateColumns: `repeat(${profile.gridSize}, 1fr)`,
@@ -169,64 +222,59 @@ export function BoardGrid({
             margin: '0 auto',
             aspectRatio: '1 / 1',
             gap: '1px',
-            background: 'var(--ludo-bg, #000000)',
+            background: hasFoldedChassis ? 'transparent' : 'var(--ludo-bg, #000000)',
             padding: '1px',
             position: 'relative'
         }}>
+            {hasFoldedChassis && (
+                <div className="board-chassis-backdrop" aria-hidden="true">
+                    <div
+                        className="board-chassis-fill"
+                        style={{ clipPath: chassisClipPath }}
+                    />
+                    <svg
+                        className="board-chassis-outline"
+                        viewBox="0 0 100 100"
+                        preserveAspectRatio="none"
+                    >
+                        <polygon points={chassisSvgPoints} />
+                    </svg>
+                </div>
+            )}
             <HudCornerTicks className="board-chassis-ticks" />
-            {/* ── Tactile Folding Diary Corners (mini11_1v1 4×4 & Classic/Power 15×15 1v1 6×6) ── */}
-            {profile.variant === 'mini11_1v1' ? (
-                <>
+            {/* ── Asymmetric 45° Origami Corners (mini11_1v1 4×4 & Classic/Power 15×15 1v1 6×6) ── */}
+            {inactiveCorners.map((c) => {
+                const visual = getVisualCorner(c, counterRotationDeg ?? 0);
+                const isLeftVisual = visual === 'TL' || visual === 'BL';
+                const slot = profile.cornerSlots[c];
+                return (
                     <DiaryCornerPlate
-                        corner="TL"
-                        gridRow="1 / 5"
-                        gridCol="1 / 5"
+                        key={`origami-${c}`}
+                        corner={c}
+                        gridRow={slot.gridRow}
+                        gridCol={slot.gridCol}
+                        foldStyle={isLeftVisual ? 'reverse' : 'forward'}
+                        role={isLeftVisual ? 'ledger' : 'codex'}
+                        isOpen={Boolean(openCorners[c])}
+                        onToggle={() => toggleCorner(c)}
                         counterRotationDeg={counterRotationDeg}
                         players={players}
                         localGameState={localGameState}
                         boardVariant={profile.variant}
                         lastFeedText={lastFeedText}
                     />
-                    <DiaryCornerPlate
-                        corner="BR"
-                        gridRow="8 / 12"
-                        gridCol="8 / 12"
-                        counterRotationDeg={counterRotationDeg}
-                        players={players}
-                        localGameState={localGameState}
-                        boardVariant={profile.variant}
-                        lastFeedText={lastFeedText}
+                );
+            })}
+            {profile.variant === 'mini11_1v1' && (
+                [2, 3, 4, 8, 9, 10].map((c) => (
+                    <div
+                        key={`mini11-mid-${c}`}
+                        className="board-cell mini11-muted-lane"
+                        style={{ gridRow: 6, gridColumn: c }}
+                        aria-hidden="true"
                     />
-                    {[2, 3, 4, 8, 9, 10].map((c) => (
-                        <div
-                            key={`mini11-mid-${c}`}
-                            className="board-cell mini11-muted-lane"
-                            style={{ gridRow: 6, gridColumn: c }}
-                            aria-hidden="true"
-                        />
-                    ))}
-                </>
-            ) : (playerCount ?? localGameState?.playerCount) === '1v1' ? (
-                (() => {
-                    const seated = players?.length ? players.map((p) => p.color) : seatedColorsFor('1v1');
-                    const activeSet = new Set(seated.map((c) => colorCorner[c]).filter(Boolean));
-                    return (['TL', 'TR', 'BL', 'BR'] as const)
-                        .filter((c) => !activeSet.has(c))
-                        .map((c) => (
-                            <DiaryCornerPlate
-                                key={`diary-1v1-${c}`}
-                                corner={c}
-                                gridRow={profile.cornerSlots[c].gridRow}
-                                gridCol={profile.cornerSlots[c].gridCol}
-                                counterRotationDeg={counterRotationDeg}
-                                players={players}
-                                localGameState={localGameState}
-                                boardVariant={profile.variant}
-                                lastFeedText={lastFeedText}
-                            />
-                        ));
-                })()
-            ) : null}
+                ))
+            )}
             {/* ── Path Squares ── */}
             {(pathCells || []).map(({ row, col, cls }: PathCell) => {
                 const cellInfo = getGridCellInfo(row, col, colorCorner, profile.variant);

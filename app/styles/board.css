@@ -6598,345 +6598,680 @@ body.theme-daybreak .mini11-muted-lane::before {
   background: linear-gradient(90deg, transparent, rgba(180, 83, 9, 0.28), transparent);
 }
 
-/* ─── Tactile Hinged Field Folio (`DiaryCornerPlate`) ─── */
-.diary-corner-bay {
-  --diary-bay-bg: #080d18;
-  --diary-cover-top: #10192b;
-  --diary-cover-bot: #0a101e;
-  --diary-cover-border: rgba(255, 255, 255, 0.16);
-  --diary-stitch: rgba(255, 255, 255, 0.14);
-  --diary-spine: #060a14;
-  --diary-knuckle: #f59e0b;
-  --diary-fore-edge: repeating-linear-gradient(
-    90deg,
-    rgba(226, 232, 240, 0.16) 0px,
-    rgba(226, 232, 240, 0.16) 1px,
-    rgba(15, 23, 42, 0.65) 1px,
-    rgba(15, 23, 42, 0.65) 2.5px
-  );
-  --diary-ribbon: #dc2626;
-  --diary-page-bg: #0d1526;
-  --diary-page-rule: rgba(148, 163, 184, 0.14);
-  --diary-ink: #f1f5f9;
-  --diary-muted: rgba(203, 213, 225, 0.72);
-  --diary-accent: #f59e0b;
-  --diary-dogear-bg: rgba(255, 255, 255, 0.18);
+/* ─── Asymmetric 45° Architectural Origami Chassis (`BoardGrid` + `DiaryCornerPlate`) ─── */
+.board-grid[data-has-folded-corners="true"] {
+  isolation: isolate;
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
 
-  position: relative;
+.board-grid[data-has-folded-corners="true"]::before {
+  display: none !important;
+}
+
+.board-grid[data-folded-tl="true"] .hud-tick-tl,
+.board-grid[data-folded-tr="true"] .hud-tick-tr,
+.board-grid[data-folded-bl="true"] .hud-tick-bl,
+.board-grid[data-folded-br="true"] .hud-tick-br {
+  opacity: 0;
+}
+
+.board-chassis-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  filter: drop-shadow(0 24px 36px rgba(0, 0, 0, 0.58));
+}
+
+body.theme-daybreak .board-chassis-backdrop {
+  filter: drop-shadow(0 18px 28px rgba(28, 25, 23, 0.22));
+}
+
+body.theme-3077 .board-chassis-backdrop {
+  filter: drop-shadow(0 26px 42px rgba(0, 0, 0, 0.88)) drop-shadow(0 0 14px rgba(0, 229, 255, 0.14));
+}
+
+.board-chassis-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--ludo-bg, #0f111a);
+  border-radius: 20px;
+  mask-image: linear-gradient(black, black), linear-gradient(black, black);
+  -webkit-mask-image: linear-gradient(black, black), linear-gradient(black, black);
+  mask-composite: exclude;
+  -webkit-mask-composite: xor;
+  mask-size: 100% 100%, 20% 20%;
+  -webkit-mask-size: 100% 100%, 20% 20%;
+  mask-position: center;
+  mask-repeat: no-repeat;
+}
+
+.board-grid[data-board-variant="mini11_1v1"] .board-chassis-fill {
+  mask-size: 100% 100%, 27.273% 27.273%;
+  -webkit-mask-size: 100% 100%, 27.273% 27.273%;
+}
+
+body.theme-daybreak .board-chassis-fill {
+  background: #f3efe6;
+}
+
+body.theme-retro-futurism .board-chassis-fill {
+  background: #060b14;
+}
+
+body.theme-3077 .board-chassis-fill {
+  background: #05070a;
+}
+
+.board-chassis-outline {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
-  padding: 5%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--diary-bay-bg);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: inset 0 4px 16px rgba(0, 0, 0, 0.6);
-  z-index: 6;
   overflow: visible;
 }
 
-.diary-corner-bay[data-corner="TL"] { border-top-left-radius: 20px; }
-.diary-corner-bay[data-corner="TR"] { border-top-right-radius: 20px; }
-.diary-corner-bay[data-corner="BL"] { border-bottom-left-radius: 20px; }
-.diary-corner-bay[data-corner="BR"] { border-bottom-right-radius: 20px; }
+.board-chassis-outline polygon {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.14);
+  stroke-width: 0.45;
+  vector-effect: non-scaling-stroke;
+}
 
-.diary-upright-stage {
+body.theme-daybreak .board-chassis-outline polygon {
+  stroke: rgba(120, 82, 38, 0.34);
+  stroke-width: 1.5px;
+}
+
+body.theme-retro-futurism .board-chassis-outline polygon {
+  stroke: rgba(var(--accent-rgb), 0.42);
+  stroke-width: 1.5px;
+}
+
+body.theme-3077 .board-chassis-outline polygon {
+  stroke: rgba(0, 229, 255, 0.48);
+  stroke-width: 1.5px;
+}
+
+/* ─── 45° Origami Corner Bay (`DiaryCornerPlate`) ─── */
+.origami-corner-bay {
+  --origami-inner-top: #10192b;
+  --origami-inner-bot: #0a101e;
+  --origami-front-bg: #0d1526;
+  --origami-page-rule: rgba(148, 163, 184, 0.14);
+  --origami-under-top: #182235;
+  --origami-under-bot: #0c1322;
+  --origami-under-stripe: rgba(255, 255, 255, 0.05);
+  --origami-border: rgba(255, 255, 255, 0.18);
+  --origami-crease: rgba(245, 158, 11, 0.55);
+  --origami-tab-bg: #b91c1c;
+  --origami-tab-border: rgba(255, 255, 255, 0.25);
+  --origami-ink: #f1f5f9;
+  --origami-muted: rgba(203, 213, 225, 0.74);
+  --origami-accent: #f59e0b;
+  --origami-plaque-bg: rgba(8, 13, 24, 0.88);
+  --origami-seal-bg: rgba(8, 13, 24, 0.82);
+
   position: relative;
   width: 100%;
   height: 100%;
-  perspective: 760px;
+  z-index: 6;
+  pointer-events: none;
+  overflow: visible;
 }
 
-.diary-folio-btn {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-  text-align: left;
-  color: var(--diary-ink);
-  transform-style: preserve-3d;
-  display: block;
+.origami-corner-bay.is-open {
+  z-index: 9;
 }
 
-.diary-folio-btn:focus-visible {
-  outline: 2px solid var(--diary-accent);
-  outline-offset: 2px;
-  border-radius: 10px;
-}
-
-/* Inner ruled diary page underneath the folding hardcover */
-.diary-page-bed {
+/* Layer 1: Inner fixed triangle flush with board chassis */
+.origami-inner-tri {
   position: absolute;
   inset: 0;
-  border-radius: 10px;
-  background-color: var(--diary-page-bg);
-  background-image: repeating-linear-gradient(
-    180deg,
-    transparent 0px,
-    transparent 13px,
-    var(--diary-page-rule) 13px,
-    var(--diary-page-rule) 14px
-  );
-  border: 1px solid var(--diary-cover-border);
-  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.35);
-  padding: 7% 7% 7% 11%;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
+  background: linear-gradient(155deg, var(--origami-inner-top) 0%, var(--origami-inner-bot) 100%);
+  border: 1px solid var(--origami-border);
+  box-shadow: inset 0 2px 12px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  z-index: 2;
   overflow: hidden;
 }
 
-.diary-folio-btn[data-hinge="right"] .diary-page-bed {
-  padding: 7% 11% 7% 7%;
+.origami-corner-bay[data-corner="TL"] .origami-inner-tri,
+.origami-corner-bay[data-corner="TL"] .origami-hit-btn:not(.is-open) {
+  clip-path: polygon(100% 0%, 100% 100%, 0% 100%);
 }
 
-/* Realistic spine gutter shadow cast onto ruled pages */
-.diary-gutter-shadow {
+.origami-corner-bay[data-corner="BR"] .origami-inner-tri,
+.origami-corner-bay[data-corner="BR"] .origami-hit-btn:not(.is-open) {
+  clip-path: polygon(0% 0%, 100% 0%, 0% 100%);
+}
+
+.origami-corner-bay[data-corner="TR"] .origami-inner-tri,
+.origami-corner-bay[data-corner="TR"] .origami-hit-btn:not(.is-open) {
+  clip-path: polygon(0% 0%, 0% 100%, 100% 100%);
+}
+
+.origami-corner-bay[data-corner="BL"] .origami-inner-tri,
+.origami-corner-bay[data-corner="BL"] .origami-hit-btn:not(.is-open) {
+  clip-path: polygon(0% 0%, 100% 0%, 100% 100%);
+}
+
+/* Crisp light-catching 45° diagonal bevel highlight along the cut/crease */
+.origami-crease-bevel {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 18%;
+  top: 50%;
+  left: -25%;
+  width: 150%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent 5%, var(--origami-crease) 50%, transparent 95%);
   pointer-events: none;
-  opacity: 0.45;
-  transition: opacity 280ms ease;
-}
-
-.diary-folio-btn[data-hinge="left"] .diary-gutter-shadow {
-  left: 0;
-  background: linear-gradient(90deg, rgba(0, 0, 0, 0.55) 0%, transparent 100%);
-}
-
-.diary-folio-btn[data-hinge="right"] .diary-gutter-shadow {
-  right: 0;
-  background: linear-gradient(270deg, rgba(0, 0, 0, 0.55) 0%, transparent 100%);
-}
-
-.diary-folio-btn.is-open .diary-gutter-shadow {
   opacity: 0.85;
 }
 
-/* Visible stacked fore-edge paper slices along the opening side */
-.diary-fore-edge {
-  position: absolute;
-  top: 5%;
-  bottom: 5%;
-  width: 5px;
-  background: var(--diary-fore-edge);
-  border-radius: 2px;
-  pointer-events: none;
+.origami-corner-bay[data-corner="TL"] .origami-crease-bevel,
+.origami-corner-bay[data-corner="BR"] .origami-crease-bevel {
+  transform: translateY(-50%) rotate(-45deg);
 }
 
-.diary-folio-btn[data-hinge="left"] .diary-fore-edge {
-  right: -2px;
+.origami-corner-bay[data-corner="TR"] .origami-crease-bevel,
+.origami-corner-bay[data-corner="BL"] .origami-crease-bevel {
+  transform: translateY(-50%) rotate(45deg);
 }
 
-.diary-folio-btn[data-hinge="right"] .diary-fore-edge {
-  left: -2px;
-}
-
-/* Hinged 3D hardcover leaf */
-.diary-cover-leaf {
+/* Multi-stop diagonal cast shadow underneath Forward Dog-Ear folded flap */
+.origami-cast-shadow {
   position: absolute;
   inset: 0;
-  border-radius: 10px;
-  transform-style: preserve-3d;
-  transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+  opacity: 0.92;
+  transition: opacity 320ms ease;
+}
+
+.origami-corner-bay[data-corner="BR"] .origami-cast-shadow {
+  background: linear-gradient(135deg, rgba(0, 0, 0, 0.56) 0%, rgba(0, 0, 0, 0.28) 38%, transparent 66%);
+}
+
+.origami-corner-bay[data-corner="TL"] .origami-cast-shadow {
+  background: linear-gradient(315deg, rgba(0, 0, 0, 0.56) 0%, rgba(0, 0, 0, 0.28) 38%, transparent 66%);
+}
+
+.origami-corner-bay[data-corner="TR"] .origami-cast-shadow {
+  background: linear-gradient(225deg, rgba(0, 0, 0, 0.56) 0%, rgba(0, 0, 0, 0.28) 38%, transparent 66%);
+}
+
+.origami-corner-bay[data-corner="BL"] .origami-cast-shadow {
+  background: linear-gradient(45deg, rgba(0, 0, 0, 0.56) 0%, rgba(0, 0, 0, 0.28) 38%, transparent 66%);
+}
+
+.origami-corner-bay.is-open .origami-cast-shadow {
+  opacity: 0;
+}
+
+/* Reverse Dog-Ear tucked-behind sliver & protruding index pull-tab */
+.origami-tucked-accent {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  z-index: 1;
+  pointer-events: none;
+  transition: opacity 240ms ease, transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.origami-corner-bay[data-corner="TL"] .origami-tucked-accent {
+  transform: rotate(-45deg);
+}
+
+.origami-corner-bay[data-corner="BR"] .origami-tucked-accent {
+  transform: rotate(135deg);
+}
+
+.origami-corner-bay[data-corner="TR"] .origami-tucked-accent {
+  transform: rotate(45deg);
+}
+
+.origami-corner-bay[data-corner="BL"] .origami-tucked-accent {
+  transform: rotate(-135deg);
+}
+
+.origami-corner-bay.is-open .origami-tucked-accent {
+  opacity: 0;
+}
+
+.origami-tucked-sliver {
+  position: absolute;
+  left: -34px;
+  top: -7px;
+  width: 68px;
+  height: 7px;
+  border-radius: 3px 3px 0 0;
+  background: linear-gradient(180deg, var(--origami-under-top), var(--origami-under-bot));
+  border: 1px solid var(--origami-border);
+  border-bottom: 0;
+  opacity: 0.92;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.origami-pull-tab {
+  position: absolute;
+  left: -13px;
+  top: -17px;
+  width: 26px;
+  height: 17px;
+  padding: 0;
+  border: 1px solid var(--origami-tab-border);
+  border-bottom: 0;
+  border-radius: 5px 5px 0 0;
+  background: var(--origami-tab-bg);
+  box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  cursor: pointer;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.origami-pull-tab-grip {
+  width: 12px;
+  height: 2px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.6);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .origami-corner-bay[data-fold-style="reverse"]:not(.is-open):hover .origami-pull-tab {
+    transform: translateY(-3px);
+  }
+  .origami-corner-bay[data-fold-style="reverse"]:not(.is-open):hover .origami-tucked-sliver {
+    transform: translateY(-2px);
+  }
+}
+
+.origami-pull-tab.is-nudged {
+  transform: translateY(-5px) scale(1.06);
+}
+
+/* Diagonal-aligned Match Ledger plaque on Reverse Dog-Ear inner triangle */
+.origami-plaque-anchor {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  transition: opacity 220ms ease, transform 260ms ease;
+}
+
+.origami-corner-bay[data-corner="TL"] .origami-plaque-anchor { left: 66%; top: 66%; }
+.origami-corner-bay[data-corner="BR"] .origami-plaque-anchor { left: 34%; top: 34%; }
+.origami-corner-bay[data-corner="TR"] .origami-plaque-anchor { left: 34%; top: 66%; }
+.origami-corner-bay[data-corner="BL"] .origami-plaque-anchor { left: 66%; top: 34%; }
+
+.origami-corner-bay.is-open .origami-plaque-anchor {
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.9);
+}
+
+.origami-ledger-plaque {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: var(--origami-plaque-bg);
+  border: 1px solid var(--origami-border);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
+  white-space: nowrap;
+}
+
+.origami-plaque-tag {
+  font-family: var(--font-mono, monospace);
+  font-size: 7px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--origami-muted);
+  line-height: 1.05;
+}
+
+.origami-plaque-tally {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: var(--origami-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.origami-sep {
+  opacity: 0.5;
+}
+
+/* Layer 2: 3D Animated Outer Triangle Leaf */
+.origami-3d-stage {
+  position: absolute;
+  inset: 0;
+  perspective: 820px;
   pointer-events: none;
   z-index: 4;
 }
 
-.diary-folio-btn[data-hinge="left"] .diary-cover-leaf {
-  transform-origin: left center;
-  transform: rotateY(0deg);
+.origami-corner-bay[data-fold-style="reverse"]:not(.is-open) .origami-3d-stage {
+  z-index: -1;
 }
 
-.diary-folio-btn[data-hinge="left"].is-open .diary-cover-leaf {
-  transform: rotateY(-108deg);
-}
-
-.diary-folio-btn[data-hinge="right"] .diary-cover-leaf {
-  transform-origin: right center;
-  transform: rotateY(0deg);
-}
-
-.diary-folio-btn[data-hinge="right"].is-open .diary-cover-leaf {
-  transform: rotateY(108deg);
-}
-
-.diary-cover-front,
-.diary-cover-back {
+.origami-leaf-pivot {
   position: absolute;
   inset: 0;
-  border-radius: 10px;
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
+  transform-style: preserve-3d;
+  transform-origin: 50% 50%;
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.diary-cover-front {
-  background: linear-gradient(155deg, var(--diary-cover-top) 0%, var(--diary-cover-bot) 100%);
-  border: 1.5px solid var(--diary-cover-border);
-  box-shadow:
-    0 6px 16px rgba(0, 0, 0, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10% 10% 11% 14%;
+/* Exact 45° diagonal fold states */
+.origami-corner-bay[data-corner="TL"][data-fold-style="reverse"] .origami-leaf-pivot {
+  transform: rotate3d(1, -1, 0, 176deg);
+}
+.origami-corner-bay[data-corner="BR"][data-fold-style="reverse"] .origami-leaf-pivot {
+  transform: rotate3d(1, -1, 0, -176deg);
+}
+.origami-corner-bay[data-corner="TR"][data-fold-style="reverse"] .origami-leaf-pivot {
+  transform: rotate3d(1, 1, 0, 176deg);
+}
+.origami-corner-bay[data-corner="BL"][data-fold-style="reverse"] .origami-leaf-pivot {
+  transform: rotate3d(1, 1, 0, -176deg);
+}
+
+.origami-corner-bay[data-corner="BR"][data-fold-style="forward"] .origami-leaf-pivot {
+  transform: rotate3d(1, -1, 0, 174deg);
+}
+.origami-corner-bay[data-corner="TL"][data-fold-style="forward"] .origami-leaf-pivot {
+  transform: rotate3d(1, -1, 0, -174deg);
+}
+.origami-corner-bay[data-corner="BL"][data-fold-style="forward"] .origami-leaf-pivot {
+  transform: rotate3d(1, 1, 0, 174deg);
+}
+.origami-corner-bay[data-corner="TR"][data-fold-style="forward"] .origami-leaf-pivot {
+  transform: rotate3d(1, 1, 0, -174deg);
+}
+
+/* Subtle hover lift on Forward Dog-Ear folded corner */
+@media (hover: hover) and (pointer: fine) {
+  .origami-corner-bay[data-corner="BR"][data-fold-style="forward"]:not(.is-open):hover .origami-leaf-pivot,
+  .origami-corner-bay[data-corner="BR"][data-fold-style="forward"]:not(.is-open) .origami-leaf-pivot.is-gate-pulse {
+    transform: rotate3d(1, -1, 0, 158deg);
+  }
+  .origami-corner-bay[data-corner="TL"][data-fold-style="forward"]:not(.is-open):hover .origami-leaf-pivot,
+  .origami-corner-bay[data-corner="TL"][data-fold-style="forward"]:not(.is-open) .origami-leaf-pivot.is-gate-pulse {
+    transform: rotate3d(1, -1, 0, -158deg);
+  }
+  .origami-corner-bay[data-corner="BL"][data-fold-style="forward"]:not(.is-open):hover .origami-leaf-pivot,
+  .origami-corner-bay[data-corner="BL"][data-fold-style="forward"]:not(.is-open) .origami-leaf-pivot.is-gate-pulse {
+    transform: rotate3d(1, 1, 0, 158deg);
+  }
+  .origami-corner-bay[data-corner="TR"][data-fold-style="forward"]:not(.is-open):hover .origami-leaf-pivot,
+  .origami-corner-bay[data-corner="TR"][data-fold-style="forward"]:not(.is-open) .origami-leaf-pivot.is-gate-pulse {
+    transform: rotate3d(1, 1, 0, -158deg);
+  }
+}
+
+/* Unfolded flat state restores the complete square corner */
+.origami-corner-bay[data-corner="TL"].is-open .origami-leaf-pivot,
+.origami-corner-bay[data-corner="BR"].is-open .origami-leaf-pivot {
+  transform: rotate3d(1, -1, 0, 0deg);
+}
+
+.origami-corner-bay[data-corner="TR"].is-open .origami-leaf-pivot,
+.origami-corner-bay[data-corner="BL"].is-open .origami-leaf-pivot {
+  transform: rotate3d(1, 1, 0, 0deg);
+}
+
+.origami-leaf-front,
+.origami-leaf-back {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
   overflow: hidden;
 }
 
-.diary-folio-btn[data-hinge="right"] .diary-cover-front {
-  padding: 10% 14% 11% 10%;
+.origami-corner-bay[data-corner="TL"] .origami-leaf-front,
+.origami-corner-bay[data-corner="TL"] .origami-leaf-back {
+  clip-path: polygon(0% 0%, 100% 0%, 0% 100%);
+  border-top-left-radius: 20px;
 }
 
-.diary-cover-back {
-  background: linear-gradient(155deg, var(--diary-cover-bot) 0%, var(--diary-spine) 100%);
-  border: 1px solid var(--diary-cover-border);
-  transform: rotateY(180deg);
+.origami-corner-bay[data-corner="BR"] .origami-leaf-front,
+.origami-corner-bay[data-corner="BR"] .origami-leaf-back {
+  clip-path: polygon(100% 0%, 100% 100%, 0% 100%);
+  border-bottom-right-radius: 20px;
 }
 
-/* Blind-debossed inner frame stitch */
-.diary-stitch-frame {
+.origami-corner-bay[data-corner="TR"] .origami-leaf-front,
+.origami-corner-bay[data-corner="TR"] .origami-leaf-back {
+  clip-path: polygon(0% 0%, 100% 0%, 100% 100%);
+  border-top-right-radius: 20px;
+}
+
+.origami-corner-bay[data-corner="BL"] .origami-leaf-front,
+.origami-corner-bay[data-corner="BL"] .origami-leaf-back {
+  clip-path: polygon(0% 0%, 100% 100%, 0% 100%);
+  border-bottom-left-radius: 20px;
+}
+
+.origami-leaf-front {
+  background-color: var(--origami-front-bg);
+  background-image: repeating-linear-gradient(
+    180deg,
+    transparent 0px,
+    transparent 13px,
+    var(--origami-page-rule) 13px,
+    var(--origami-page-rule) 14px
+  );
+  border: 1.5px solid var(--origami-border);
+}
+
+.origami-leaf-back {
+  background: linear-gradient(155deg, var(--origami-under-top) 0%, var(--origami-under-bot) 100%);
+  border: 1.5px solid var(--origami-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.origami-corner-bay[data-corner="TL"] .origami-leaf-back,
+.origami-corner-bay[data-corner="BR"] .origami-leaf-back {
+  transform: rotate3d(1, -1, 0, 180deg);
+}
+
+.origami-corner-bay[data-corner="TR"] .origami-leaf-back,
+.origami-corner-bay[data-corner="BL"] .origami-leaf-back {
+  transform: rotate3d(1, 1, 0, 180deg);
+}
+
+/* Embossed material texture on the Forward Dog-Ear underside flap */
+.origami-underside-pattern {
   position: absolute;
-  inset: 6%;
-  border-radius: 6px;
-  border: 1px dashed var(--diary-stitch);
+  inset: 0;
+  background-image:
+    repeating-linear-gradient(
+      45deg,
+      var(--origami-under-stripe) 0px,
+      var(--origami-under-stripe) 2px,
+      transparent 2px,
+      transparent 6px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      var(--origami-under-stripe) 0px,
+      var(--origami-under-stripe) 2px,
+      transparent 2px,
+      transparent 6px
+    );
   pointer-events: none;
 }
 
-/* Physical binding spine ridge + twin hinge knuckles */
-.diary-spine-ridge {
+.origami-underside-ridge {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 11%;
-  min-width: 8px;
-  background: var(--diary-spine);
+  top: 50%;
+  left: -25%;
+  width: 150%;
+  height: 2.5px;
+  background: linear-gradient(90deg, transparent 5%, var(--origami-crease) 50%, transparent 95%);
+  pointer-events: none;
+}
+
+.origami-corner-bay[data-corner="TL"] .origami-underside-ridge,
+.origami-corner-bay[data-corner="BR"] .origami-underside-ridge {
+  transform: translateY(-50%) rotate(-45deg);
+}
+
+.origami-corner-bay[data-corner="TR"] .origami-underside-ridge,
+.origami-corner-bay[data-corner="BL"] .origami-underside-ridge {
+  transform: translateY(-50%) rotate(45deg);
+}
+
+/* Embedded Live Gate Seal on the folded-over Forward Dog-Ear underside */
+.origami-seal-anchor {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.origami-corner-bay[data-corner="BR"] .origami-seal-anchor { left: 68%; top: 68%; }
+.origami-corner-bay[data-corner="TL"] .origami-seal-anchor { left: 32%; top: 32%; }
+.origami-corner-bay[data-corner="TR"] .origami-seal-anchor { left: 68%; top: 32%; }
+.origami-corner-bay[data-corner="BL"] .origami-seal-anchor { left: 32%; top: 68%; }
+
+.origami-gate-seal {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: space-evenly;
-  pointer-events: none;
+  justify-content: center;
+  gap: 2px;
+  padding: 5px 7px;
+  border-radius: 8px;
+  background: var(--origami-seal-bg);
+  border: 1px solid var(--origami-border);
+  color: var(--origami-accent);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
+  white-space: nowrap;
 }
 
-.diary-folio-btn[data-hinge="left"] .diary-spine-ridge {
-  left: 0;
-  border-right: 1px solid var(--diary-cover-border);
+.origami-gate-seal.is-unlocked {
+  color: #10b981;
+  border-color: rgba(16, 185, 129, 0.65);
 }
 
-.diary-folio-btn[data-hinge="right"] .diary-spine-ridge {
-  right: 0;
-  border-left: 1px solid var(--diary-cover-border);
-}
-
-.diary-hinge-knuckle {
-  width: 58%;
-  height: 12%;
-  min-height: 6px;
-  border-radius: 2px;
-  background: var(--diary-knuckle);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
-}
-
-/* Subtle curled inner page-ear hinting interactivity */
-.diary-dog-ear {
-  position: absolute;
-  bottom: 0;
-  width: 16%;
-  height: 16%;
-  min-width: 14px;
-  min-height: 14px;
-  background: linear-gradient(135deg, var(--diary-dogear-bg) 50%, transparent 50%);
-  pointer-events: none;
-  opacity: 0.9;
-}
-
-.diary-folio-btn[data-hinge="left"] .diary-dog-ear {
-  right: 0;
-  border-top-left-radius: 4px;
-}
-
-.diary-folio-btn[data-hinge="right"] .diary-dog-ear {
-  left: 0;
-  transform: scaleX(-1);
-  border-top-left-radius: 4px;
-}
-
-/* Woven / metallic ribbon bookmark with compositor-only reactive nudge */
-.diary-ribbon {
-  position: absolute;
-  bottom: -4px;
-  width: 9px;
+.origami-seal-icon {
+  width: 15px;
   height: 15px;
-  background: var(--diary-ribbon);
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%);
-  pointer-events: none;
-  z-index: 5;
-  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
-}
-
-.diary-folio-btn[data-hinge="left"] .diary-ribbon { right: 20%; }
-.diary-folio-btn[data-hinge="right"] .diary-ribbon { left: 20%; }
-
-.diary-ribbon.is-nudged {
-  transform: translateY(4px) scaleY(1.12);
-}
-
-.diary-folio-btn.is-open .diary-ribbon {
-  opacity: 0.45;
-  transform: translateY(-2px);
-}
-
-/* Cover typography & debossed emblem */
-.diary-cover-eyebrow {
-  font-family: var(--font-mono, monospace);
-  font-size: 8px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--diary-muted);
-  text-align: center;
-  line-height: 1.1;
-}
-
-.diary-cover-crest {
-  width: 34%;
-  max-width: 34px;
-  aspect-ratio: 1 / 1;
-  color: var(--diary-accent);
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.diary-cover-crest svg {
+.origami-seal-icon svg {
   width: 100%;
   height: 100%;
 }
 
-.diary-cover-tally {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  padding: 2px 7px;
-  border-radius: 9999px;
-  background: rgba(0, 0, 0, 0.24);
-  border: 1px solid var(--diary-cover-border);
+.origami-seal-label {
   font-family: var(--font-mono, monospace);
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  color: var(--diary-ink);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  font-size: 7px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  line-height: 1.05;
 }
 
+/* Layer 3: Full-square unfolded page overlay with subtle 45° crease memory */
+.origami-page-sheet {
+  position: absolute;
+  inset: 0;
+  background-color: var(--origami-front-bg);
+  background-image: repeating-linear-gradient(
+    180deg,
+    transparent 0px,
+    transparent 13px,
+    var(--origami-page-rule) 13px,
+    var(--origami-page-rule) 14px
+  );
+  border: 1.5px solid var(--origami-border);
+  box-shadow: inset 0 2px 12px rgba(0, 0, 0, 0.25), 0 8px 20px rgba(0, 0, 0, 0.32);
+  padding: 8%;
+  opacity: 0;
+  transform: scale(0.95);
+  pointer-events: none;
+  z-index: 6;
+  overflow: hidden;
+  transition: opacity 240ms ease 120ms, transform 280ms cubic-bezier(0.22, 1, 0.36, 1) 80ms;
+}
+
+.origami-corner-bay[data-corner="TL"] .origami-page-sheet { border-top-left-radius: 20px; }
+.origami-corner-bay[data-corner="TR"] .origami-page-sheet { border-top-right-radius: 20px; }
+.origami-corner-bay[data-corner="BL"] .origami-page-sheet { border-bottom-left-radius: 20px; }
+.origami-corner-bay[data-corner="BR"] .origami-page-sheet { border-bottom-right-radius: 20px; }
+
+.origami-corner-bay.is-open .origami-page-sheet {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.origami-crease-memory {
+  position: absolute;
+  top: 50%;
+  left: -25%;
+  width: 150%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent 5%, var(--origami-crease) 50%, transparent 95%);
+  opacity: 0.32;
+  pointer-events: none;
+}
+
+.origami-corner-bay[data-corner="TL"] .origami-crease-memory,
+.origami-corner-bay[data-corner="BR"] .origami-crease-memory {
+  transform: translateY(-50%) rotate(-45deg);
+}
+
+.origami-corner-bay[data-corner="TR"] .origami-crease-memory,
+.origami-corner-bay[data-corner="BL"] .origami-crease-memory {
+  transform: translateY(-50%) rotate(45deg);
+}
+
+.origami-page-upright {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  color: var(--origami-ink);
+  z-index: 2;
+}
+
+/* Layer 4: Accessible hit button (clipped to inner triangle while folded, full square when open) */
+.origami-hit-btn {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  z-index: 8;
+}
+
+.origami-hit-btn:focus-visible {
+  outline: 2px solid var(--origami-accent);
+  outline-offset: -2px;
+}
+
+/* Shared page content typography */
 .diary-dot {
   display: inline-block;
   width: 6px;
@@ -6950,13 +7285,12 @@ body.theme-daybreak .mini11-muted-lane::before {
 .diary-dot.yellow { background: var(--ludo-yellow, #eab308); }
 .diary-dot.blue { background: var(--ludo-blue, #3b82f6); }
 
-/* Open page contents (Ledger & Codex) */
 .diary-page-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  border-bottom: 1px solid var(--diary-page-rule);
+  border-bottom: 1px solid var(--origami-page-rule);
   padding-bottom: 3px;
 }
 
@@ -6966,14 +7300,14 @@ body.theme-daybreak .mini11-muted-lane::before {
   font-weight: 900;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--diary-accent);
+  color: var(--origami-accent);
 }
 
 .diary-page-close-hint {
   font-family: var(--font-mono, monospace);
   font-size: 8px;
   font-weight: 700;
-  color: var(--diary-muted);
+  color: var(--origami-muted);
 }
 
 .diary-ledger-rows {
@@ -6993,7 +7327,7 @@ body.theme-daybreak .mini11-muted-lane::before {
   font-family: var(--font-mono, monospace);
   font-size: 9px;
   font-weight: 700;
-  color: var(--diary-ink);
+  color: var(--origami-ink);
 }
 
 .diary-ledger-row.is-active {
@@ -7022,13 +7356,13 @@ body.theme-daybreak .mini11-muted-lane::before {
   width: 5px;
   height: 5px;
   border-radius: 9999px;
-  border: 1px solid var(--diary-muted);
+  border: 1px solid var(--origami-muted);
   opacity: 0.45;
 }
 
 .diary-pip.is-filled {
-  background: var(--diary-accent);
-  border-color: var(--diary-accent);
+  background: var(--origami-accent);
+  border-color: var(--origami-accent);
   opacity: 1;
 }
 
@@ -7036,11 +7370,11 @@ body.theme-daybreak .mini11-muted-lane::before {
   font-family: var(--font-mono, monospace);
   font-size: 8px;
   font-weight: 700;
-  color: var(--diary-muted);
+  color: var(--origami-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  border-top: 1px solid var(--diary-page-rule);
+  border-top: 1px solid var(--origami-page-rule);
   padding-top: 3px;
 }
 
@@ -7057,7 +7391,7 @@ body.theme-daybreak .mini11-muted-lane::before {
   font-weight: 700;
   line-height: 1.25;
   letter-spacing: 0.04em;
-  color: var(--diary-ink);
+  color: var(--origami-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -7068,7 +7402,7 @@ body.theme-daybreak .mini11-muted-lane::before {
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  border-top: 1px solid var(--diary-page-rule);
+  border-top: 1px solid var(--origami-page-rule);
   padding-top: 3px;
 }
 
@@ -7079,103 +7413,101 @@ body.theme-daybreak .mini11-muted-lane::before {
   font-family: var(--font-mono, monospace);
   font-size: 8px;
   font-weight: 800;
-  color: var(--diary-muted);
+  color: var(--origami-muted);
 }
 
 .diary-gate-chip.is-open {
   color: #10b981;
 }
 
-/* ─── Theme-Native Folio Craft (Zero Purple) ─── */
-/* Daybreak: Warm linen/parchment hardcover, aged brass clasp, cream stacked pages, crimson ribbon */
-body.theme-daybreak .diary-corner-bay {
-  --diary-bay-bg: #ebe5d8;
-  --diary-cover-top: #e7dfd1;
-  --diary-cover-bot: #dcd2bf;
-  --diary-cover-border: rgba(120, 82, 38, 0.34);
-  --diary-stitch: rgba(120, 82, 38, 0.32);
-  --diary-spine: #cfc2aa;
-  --diary-knuckle: #b45309;
-  --diary-fore-edge: repeating-linear-gradient(
-    90deg,
-    #faf7f0 0px,
-    #faf7f0 1.2px,
-    #d6cbb7 1.2px,
-    #d6cbb7 2.5px
-  );
-  --diary-ribbon: #b91c1c;
-  --diary-page-bg: #faf7f0;
-  --diary-page-rule: rgba(120, 82, 38, 0.16);
-  --diary-ink: #1c1917;
-  --diary-muted: #57534e;
-  --diary-accent: #b45309;
-  --diary-dogear-bg: rgba(180, 83, 9, 0.22);
-  border-color: rgba(28, 25, 23, 0.12);
-  box-shadow: inset 0 3px 10px rgba(28, 25, 23, 0.1);
-}
-
-body.theme-daybreak .diary-cover-tally {
-  background: rgba(255, 255, 255, 0.75);
+/* ─── Theme-Native Origami Craft (Zero Purple) ─── */
+/* Daybreak: Heirloom Folio Board — parchment front, toasted-linen herringbone underside, brass seal, crimson tab */
+body.theme-daybreak .origami-corner-bay {
+  --origami-inner-top: #f2ece0;
+  --origami-inner-bot: #e8e0cf;
+  --origami-front-bg: #faf7f0;
+  --origami-page-rule: rgba(120, 82, 38, 0.16);
+  --origami-under-top: #d9ceba;
+  --origami-under-bot: #cbbda3;
+  --origami-under-stripe: rgba(120, 82, 38, 0.11);
+  --origami-border: rgba(120, 82, 38, 0.34);
+  --origami-crease: rgba(180, 83, 9, 0.62);
+  --origami-tab-bg: #b91c1c;
+  --origami-tab-border: rgba(255, 255, 255, 0.38);
+  --origami-ink: #1c1917;
+  --origami-muted: #57534e;
+  --origami-accent: #b45309;
+  --origami-plaque-bg: rgba(255, 255, 255, 0.92);
+  --origami-seal-bg: rgba(250, 247, 240, 0.92);
 }
 
 body.theme-daybreak .diary-ledger-row.is-active {
   background: rgba(180, 83, 9, 0.12);
 }
 
-/* Retro-Futurism: Matte obsidian slate field manual, anodized amber/cyan rivets, foil micro-grid */
-body.theme-retro-futurism .diary-corner-bay {
-  --diary-bay-bg: #050a14;
-  --diary-cover-top: #0d1629;
-  --diary-cover-bot: #0a1120;
-  --diary-cover-border: rgba(var(--accent-rgb), 0.34);
-  --diary-stitch: rgba(var(--accent-rgb), 0.24);
-  --diary-spine: #060b16;
-  --diary-knuckle: #f59e0b;
-  --diary-ribbon: #059669;
-  --diary-page-bg: #09101f;
-  --diary-page-rule: rgba(var(--accent-rgb), 0.14);
-  --diary-ink: #f8fafc;
-  --diary-muted: rgba(203, 213, 225, 0.72);
-  --diary-accent: var(--accent, #22d3ee);
-  --diary-dogear-bg: rgba(var(--accent-rgb), 0.28);
-  border-color: rgba(var(--accent-rgb), 0.18);
+/* Retro-Futurism: Synth-Slate Chassis — obsidian deck, gunmetal underside, amber/cyan foil trace */
+body.theme-retro-futurism .origami-corner-bay {
+  --origami-inner-top: #0c1426;
+  --origami-inner-bot: #070d1b;
+  --origami-front-bg: #09101f;
+  --origami-page-rule: rgba(var(--accent-rgb), 0.14);
+  --origami-under-top: #121c30;
+  --origami-under-bot: #0c1424;
+  --origami-under-stripe: rgba(var(--accent-rgb), 0.08);
+  --origami-border: rgba(var(--accent-rgb), 0.36);
+  --origami-crease: rgba(245, 158, 11, 0.65);
+  --origami-tab-bg: #d97706;
+  --origami-tab-border: rgba(253, 230, 138, 0.48);
+  --origami-ink: #f8fafc;
+  --origami-muted: rgba(203, 213, 225, 0.74);
+  --origami-accent: var(--accent, #22d3ee);
+  --origami-plaque-bg: rgba(6, 11, 20, 0.92);
+  --origami-seal-bg: rgba(6, 11, 20, 0.88);
 }
 
-/* 3077: Carbon-titanium armored datapad leaf, CNC hinge pins, razor #00e5ff laser seam */
-body.theme-3077 .diary-corner-bay {
-  --diary-bay-bg: #04060a;
-  --diary-cover-top: #0a101a;
-  --diary-cover-bot: #070b12;
-  --diary-cover-border: rgba(0, 229, 255, 0.34);
-  --diary-stitch: rgba(0, 229, 255, 0.22);
-  --diary-spine: #04070d;
-  --diary-knuckle: #00e5ff;
-  --diary-ribbon: #00e5ff;
-  --diary-page-bg: #060a12;
-  --diary-page-rule: rgba(0, 229, 255, 0.13);
-  --diary-ink: #f1f5f9;
-  --diary-muted: rgba(148, 163, 184, 0.8);
-  --diary-accent: #00e5ff;
-  --diary-dogear-bg: rgba(0, 229, 255, 0.32);
-  border-color: rgba(0, 229, 255, 0.18);
-  box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.88);
+/* 3077: Carbon-Titanium Armor Leaf — matte carbon-weave underside, razor #00e5ff laser-scored 45° seam */
+body.theme-3077 .origami-corner-bay {
+  --origami-inner-top: #090e18;
+  --origami-inner-bot: #05080f;
+  --origami-front-bg: #060a12;
+  --origami-page-rule: rgba(0, 229, 255, 0.13);
+  --origami-under-top: #0d1522;
+  --origami-under-bot: #080d16;
+  --origami-under-stripe: rgba(0, 229, 255, 0.07);
+  --origami-border: rgba(0, 229, 255, 0.38);
+  --origami-crease: rgba(0, 229, 255, 0.82);
+  --origami-tab-bg: #0891b2;
+  --origami-tab-border: rgba(165, 243, 252, 0.55);
+  --origami-ink: #f1f5f9;
+  --origami-muted: rgba(148, 163, 184, 0.82);
+  --origami-accent: #00e5ff;
+  --origami-plaque-bg: rgba(5, 8, 14, 0.94);
+  --origami-seal-bg: rgba(5, 8, 14, 0.9);
 }
 
-body.theme-3077 .diary-cover-front,
-body.theme-3077 .diary-page-bed {
-  border-radius: 6px;
+body.theme-3077 .origami-ledger-plaque,
+body.theme-3077 .origami-gate-seal {
+  border-radius: 4px;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  body:not(.motion-force-full) .diary-cover-leaf,
-  body:not(.motion-force-full) .diary-gutter-shadow,
-  body:not(.motion-force-full) .diary-ribbon {
+  body:not(.motion-force-full) .origami-leaf-pivot,
+  body:not(.motion-force-full) .origami-page-sheet,
+  body:not(.motion-force-full) .origami-cast-shadow,
+  body:not(.motion-force-full) .origami-tucked-accent,
+  body:not(.motion-force-full) .origami-tucked-sliver,
+  body:not(.motion-force-full) .origami-pull-tab,
+  body:not(.motion-force-full) .origami-plaque-anchor {
     transition: none !important;
   }
 }
 
-body.motion-force-reduced .diary-cover-leaf,
-body.motion-force-reduced .diary-gutter-shadow,
-body.motion-force-reduced .diary-ribbon {
+body.motion-force-reduced .origami-leaf-pivot,
+body.motion-force-reduced .origami-page-sheet,
+body.motion-force-reduced .origami-cast-shadow,
+body.motion-force-reduced .origami-tucked-accent,
+body.motion-force-reduced .origami-tucked-sliver,
+body.motion-force-reduced .origami-pull-tab,
+body.motion-force-reduced .origami-plaque-anchor {
   transition: none !important;
 }
