@@ -177,13 +177,14 @@ export function CurledPeelCorner({
                         <stop offset="100%" stopColor={palette.pocket1} />
                     </linearGradient>
 
-                    {/* Cylindrical shading normal to the 45° diagonal roll */}
-                    <linearGradient id={`peel-shade-${uid}`} x1="14%" y1="14%" x2="86%" y2="86%">
-                        <stop offset="0%" stopColor={palette.peelHi} stopOpacity="0.42" />
+                    {/* Cylindrical shading normal to the 45° diagonal roll with crisp white-silver spine */}
+                    <linearGradient id={`peel-shade-${uid}`} x1="12%" y1="12%" x2="88%" y2="88%">
+                        <stop offset="0%" stopColor={palette.peelHi} stopOpacity="0.48" />
                         <stop offset="28%" stopColor={palette.peelMid} />
-                        <stop offset="52%" stopColor={palette.peelHi} />
-                        <stop offset="74%" stopColor={palette.peelDark} stopOpacity="0.68" />
-                        <stop offset="100%" stopColor={palette.peelDark} stopOpacity="0.96" />
+                        <stop offset="47%" stopColor={palette.peelHi} stopOpacity="0.92" />
+                        <stop offset="56%" stopColor={palette.peelHi} stopOpacity="0.45" />
+                        <stop offset="74%" stopColor={palette.peelDark} stopOpacity="0.76" />
+                        <stop offset="100%" stopColor={palette.peelDark} stopOpacity="0.98" />
                     </linearGradient>
 
                     {/* High-craft theme micro-texture patterns */}
@@ -197,7 +198,7 @@ export function CurledPeelCorner({
                             <rect width="8" height="8" fill={palette.peelBase} />
                             <rect x="0" y="0" width="4" height="4" fill={palette.patternStroke} />
                             <rect x="4" y="4" width="4" height="4" fill={palette.patternStroke} />
-                            <line x1="0" y1="8" x2="8" y2="0" stroke="rgba(0,0,0,0.38)" strokeWidth="1.2" />
+                            <line x1="0" y1="8" x2="8" y2="0" stroke="rgba(0,0,0,0.42)" strokeWidth="1.2" />
                         </pattern>
                     )}
 
@@ -210,15 +211,15 @@ export function CurledPeelCorner({
                     )}
 
                     <filter id={`peel-shadow-${uid}`} x="-25%" y="-25%" width="150%" height="150%">
-                        <feGaussianBlur stdDeviation="11" />
+                        <feGaussianBlur stdDeviation="10" />
                     </filter>
 
                     <filter id={`back-shadow-${uid}`} x="-20%" y="-20%" width="140%" height="140%">
-                        <feDropShadow dx="4" dy="8" stdDeviation="8" floodColor="rgba(0,0,0,0.62)" />
+                        <feDropShadow dx="4" dy="8" stdDeviation="8" floodColor="rgba(0,0,0,0.68)" />
                     </filter>
 
-                    <filter id={`seal-glow-${uid}`} x="-25%" y="-25%" width="150%" height="150%">
-                        <feGaussianBlur stdDeviation="2.8" result="b" />
+                    <filter id={`seal-glow-${uid}`} x="-18%" y="-18%" width="136%" height="136%">
+                        <feGaussianBlur stdDeviation="1.8" result="b" />
                         <feMerge>
                             <feMergeNode in="b" />
                             <feMergeNode in="SourceGraphic" />
@@ -234,7 +235,7 @@ export function CurledPeelCorner({
                     {/* Layer 1: Dark Textured Backing Corner Sheet peeking behind lower-right curl */}
                     <g filter={`url(#back-shadow-${uid})`}>
                         <path d={backingSheetPath} fill={palette.backingBase} />
-                        <path d={backingSheetPath} fill={`url(#weave-${uid})`} opacity="0.45" />
+                        <path d={backingSheetPath} fill={`url(#weave-${uid})`} opacity="0.52" />
                         <path d={backingSheetPath} fill="none" stroke={palette.backingRim} strokeWidth="1.6" />
                     </g>
 
@@ -243,17 +244,17 @@ export function CurledPeelCorner({
                         d="M 16 32 Q 16 16 32 16 L 364 16 Q 384 16 372 34 L 34 372 Q 16 384 16 364 Z"
                         fill={`url(#upocket-${uid})`}
                         stroke={palette.pocketBorder}
-                        strokeWidth={theme === 'daybreak' ? '2.5' : '3.2'}
+                        strokeWidth={theme === 'daybreak' ? '2.5' : '2.8'}
                         filter={theme === 'daybreak' ? undefined : `url(#seal-glow-${uid})`}
                     />
 
-                    {/* Layer 3: Feathered Multi-Stage Bézier Cast Shadow on Pocket Floor */}
+                    {/* Layer 3: Tight Contact Shadow + Feathered Cast Shadow on Pocket Floor */}
                     <path
                         d={peelPath}
                         transform="translate(-14 -12)"
-                        fill="rgba(0, 0, 0, 0.58)"
+                        fill="rgba(0, 0, 0, 0.72)"
                         filter={`url(#peel-shadow-${uid})`}
-                        opacity={theme === 'daybreak' ? '0.42' : '0.8'}
+                        opacity={theme === 'daybreak' ? '0.45' : '0.88'}
                     />
 
                     {/* Layer 4: Tensioned Cubic-Bézier Curled Sheet + Micro-Texture + Cylindrical Shading */}
@@ -265,7 +266,7 @@ export function CurledPeelCorner({
                             d={peelPath}
                             fill="none"
                             stroke={palette.peelRim}
-                            strokeWidth="1.8"
+                            strokeWidth="2"
                         />
 
                         {/* Layer 5: Engraved Live Gate Seal — outer <g> owns clipPath, inner <g> owns transform! */}

@@ -6601,6 +6601,7 @@ body.theme-daybreak .mini11-muted-lane::before {
 /* ─── Precision-Machined Octagonal Vector Chassis (1v1 Boards) ─── */
 .board-grid[data-has-folded-corners="true"] {
   isolation: isolate;
+  gap: 2px;
   background: transparent !important;
   border-color: transparent !important;
   box-shadow: none !important;
@@ -6617,9 +6618,9 @@ body.theme-daybreak .mini11-muted-lane::before {
 
 .octagonal-chassis-svg {
   position: absolute;
-  inset: -2.2%;
-  width: 104.4%;
-  height: 104.4%;
+  inset: -3.2%;
+  width: 106.4%;
+  height: 106.4%;
   pointer-events: none;
   z-index: 0;
   overflow: visible;
@@ -6659,16 +6660,35 @@ body.theme-daybreak .mini11-muted-lane::before {
   transform: translate(-4px, -4px) scale(1.02);
 }
 
-/* ── Active Chamfered Yards (YardCircuitFrameSvg owns exact fill & parallel bevel) ── */
-.board-home[data-chamfered-yard="true"] {
+/* ── Active Chamfered Yards (Full theme specificity so legacy square fills never bleed through) ── */
+.board-home[data-chamfered-yard="true"],
+body.theme-3077 .board-home[data-chamfered-yard="true"],
+body.theme-3077 .board-home[data-chamfered-yard="true"].green,
+body.theme-3077 .board-home[data-chamfered-yard="true"].yellow,
+body.theme-3077 .board-home[data-chamfered-yard="true"].red,
+body.theme-3077 .board-home[data-chamfered-yard="true"].blue,
+body.theme-retro-futurism .board-home[data-chamfered-yard="true"],
+body.theme-retro-futurism .board-home[data-chamfered-yard="true"].green,
+body.theme-retro-futurism .board-home[data-chamfered-yard="true"].yellow,
+body.theme-retro-futurism .board-home[data-chamfered-yard="true"].red,
+body.theme-retro-futurism .board-home[data-chamfered-yard="true"].blue,
+body.theme-daybreak .board-home[data-chamfered-yard="true"],
+body.theme-daybreak .board-home[data-chamfered-yard="true"].green,
+body.theme-daybreak .board-home[data-chamfered-yard="true"].yellow,
+body.theme-daybreak .board-home[data-chamfered-yard="true"].red,
+body.theme-daybreak .board-home[data-chamfered-yard="true"].blue {
   background: transparent !important;
   border-color: transparent !important;
+  border-width: 0 !important;
   box-shadow: none !important;
   overflow: visible;
   z-index: 3;
 }
 
-.board-home[data-chamfered-yard="true"]::before {
+.board-home[data-chamfered-yard="true"]::before,
+body.theme-3077 .board-home[data-chamfered-yard="true"]::before,
+body.theme-retro-futurism .board-home[data-chamfered-yard="true"]::before,
+body.theme-daybreak .board-home[data-chamfered-yard="true"]::before {
   display: none !important;
 }
 
@@ -6686,7 +6706,7 @@ body.theme-daybreak .mini11-muted-lane::before {
 .board-grid[data-board-variant="mini11_1v1"] .home-pad[data-token-count="2"] {
   position: relative;
   z-index: 2;
-  width: 72%;
+  width: 70%;
   border-radius: 9999px !important;
   padding: 0 7%;
   gap: 8%;
@@ -6698,7 +6718,7 @@ body.theme-daybreak .mini11-muted-lane::before {
   background: radial-gradient(circle at 50% 62%, #090c11 0%, #10151d 72%, #1a2029 100%);
   box-shadow:
     inset 0 3px 8px rgba(0, 0, 0, 0.85),
-    inset 0 -1px 1px rgba(255, 255, 255, 0.12),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.14),
     0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
@@ -6706,13 +6726,13 @@ body.theme-3077 .board-home[data-chamfered-yard="true"] .home-pad[data-token-cou
 body.theme-retro-futurism .board-home[data-chamfered-yard="true"] .home-pad[data-token-count="2"],
 body.theme-3077 .board-grid[data-board-variant="mini11_1v1"] .home-pad[data-token-count="2"],
 body.theme-retro-futurism .board-grid[data-board-variant="mini11_1v1"] .home-pad[data-token-count="2"] {
-  background: linear-gradient(180deg, #2b323d 0%, #171c24 52%, #0e1218 100%) !important;
-  border: 2px solid #3c4553 !important;
+  background: linear-gradient(180deg, #323a46 0%, #1b212a 52%, #10141b 100%) !important;
+  border: 2px solid #485364 !important;
   box-shadow:
     inset 0 5px 12px rgba(0, 0, 0, 0.92),
-    inset 0 -1.5px 1px rgba(255, 255, 255, 0.16),
-    0 8px 18px rgba(0, 0, 0, 0.78),
-    0 2px 4px rgba(0, 0, 0, 0.6) !important;
+    inset 0 -1.5px 1px rgba(255, 255, 255, 0.2),
+    0 8px 18px rgba(0, 0, 0, 0.82),
+    0 2px 4px rgba(0, 0, 0, 0.65) !important;
 }
 
 body.theme-daybreak .board-home[data-chamfered-yard="true"] .home-pad[data-token-count="2"],
@@ -6737,107 +6757,125 @@ body.theme-daybreak .board-grid[data-board-variant="mini11_1v1"] .home-pad[data-
 
 body.theme-3077 .board-grid[data-has-folded-corners="true"] .board-cell:not(.mini11-muted-lane):not([class*="lane-"]),
 body.theme-retro-futurism .board-grid[data-has-folded-corners="true"] .board-cell:not(.mini11-muted-lane):not([class*="lane-"]) {
-  background: linear-gradient(160deg, #323944 0%, #242a33 58%, #1b2028 100%) !important;
-  border: 1px solid rgba(148, 163, 184, 0.24) !important;
+  background: linear-gradient(160deg, #3c4451 0%, #2c333e 56%, #222730 100%) !important;
+  border: 1px solid rgba(148, 163, 184, 0.3) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.15),
-    inset 0 -1.5px 2px rgba(0, 0, 0, 0.72),
-    0 1px 2px rgba(0, 0, 0, 0.55) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    inset 0 -1.5px 2px rgba(0, 0, 0, 0.78),
+    0 1px 2px rgba(0, 0, 0, 0.6) !important;
 }
 
 body.theme-3077 .board-grid[data-has-folded-corners="true"] .star-cell,
 body.theme-retro-futurism .board-grid[data-has-folded-corners="true"] .star-cell {
-  background: linear-gradient(160deg, #363e4a 0%, #252b35 100%) !important;
-  border-color: rgba(203, 213, 225, 0.3) !important;
+  background: linear-gradient(160deg, #404956 0%, #2d3440 100%) !important;
+  border-color: rgba(203, 213, 225, 0.36) !important;
 }
 
 body.theme-3077 .board-grid[data-has-folded-corners="true"] .lane-green,
 body.theme-retro-futurism .board-grid[data-has-folded-corners="true"] .lane-green {
-  background: linear-gradient(160deg, #1b5e3b 0%, #114027 100%) !important;
-  border-color: rgba(52, 211, 153, 0.45) !important;
-  box-shadow: inset 0 1px 0 rgba(167, 243, 208, 0.2), inset 0 -1.5px 2px rgba(0, 0, 0, 0.65) !important;
+  background: linear-gradient(160deg, #1f6b43 0%, #14492d 100%) !important;
+  border-color: rgba(52, 211, 153, 0.5) !important;
+  box-shadow: inset 0 1px 0 rgba(167, 243, 208, 0.24), inset 0 -1.5px 2px rgba(0, 0, 0, 0.65) !important;
 }
 
 body.theme-3077 .board-grid[data-has-folded-corners="true"] .lane-yellow,
 body.theme-retro-futurism .board-grid[data-has-folded-corners="true"] .lane-yellow {
-  background: linear-gradient(160deg, #6e5418 0%, #4a370d 100%) !important;
-  border-color: rgba(251, 191, 36, 0.45) !important;
-  box-shadow: inset 0 1px 0 rgba(254, 240, 138, 0.2), inset 0 -1.5px 2px rgba(0, 0, 0, 0.65) !important;
+  background: linear-gradient(160deg, #7d5f1c 0%, #543f10 100%) !important;
+  border-color: rgba(251, 191, 36, 0.5) !important;
+  box-shadow: inset 0 1px 0 rgba(254, 240, 138, 0.24), inset 0 -1.5px 2px rgba(0, 0, 0, 0.65) !important;
 }
 
 body.theme-3077 .board-grid[data-has-folded-corners="true"] .lane-red,
 body.theme-retro-futurism .board-grid[data-has-folded-corners="true"] .lane-red {
-  background: linear-gradient(160deg, #6b1630 0%, #470d1f 100%) !important;
-  border-color: rgba(251, 113, 133, 0.45) !important;
-  box-shadow: inset 0 1px 0 rgba(254, 205, 211, 0.2), inset 0 -1.5px 2px rgba(0, 0, 0, 0.65) !important;
+  background: linear-gradient(160deg, #781936 0%, #500f23 100%) !important;
+  border-color: rgba(251, 113, 133, 0.5) !important;
+  box-shadow: inset 0 1px 0 rgba(254, 205, 211, 0.24), inset 0 -1.5px 2px rgba(0, 0, 0, 0.65) !important;
 }
 
 body.theme-3077 .board-grid[data-has-folded-corners="true"] .lane-blue,
 body.theme-retro-futurism .board-grid[data-has-folded-corners="true"] .lane-blue {
-  background: linear-gradient(160deg, #164b7a 0%, #0d3254 100%) !important;
-  border-color: rgba(56, 189, 248, 0.45) !important;
-  box-shadow: inset 0 1px 0 rgba(186, 230, 253, 0.2), inset 0 -1.5px 2px rgba(0, 0, 0, 0.65) !important;
+  background: linear-gradient(160deg, #19568c 0%, #0f3a61 100%) !important;
+  border-color: rgba(56, 189, 248, 0.5) !important;
+  box-shadow: inset 0 1px 0 rgba(186, 230, 253, 0.24), inset 0 -1.5px 2px rgba(0, 0, 0, 0.65) !important;
 }
 
-/* Raised ribbed twin-bar metallic blocks in horizontal divider channels (row 6, cols 2-4 & 8-10) */
+/* Raised ribbed twin-bar metallic blocks in horizontal divider channels (full theme specificity) */
 body.theme-3077 .mini11-muted-lane,
 body.theme-retro-futurism .mini11-muted-lane {
-  background: linear-gradient(180deg, #2b313b 0%, #1d222a 100%) !important;
-  border: 1px solid rgba(148, 163, 184, 0.22) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 -1.5px 2px rgba(0, 0, 0, 0.72) !important;
+  background: linear-gradient(180deg, #333a45 0%, #232831 100%) !important;
+  border: 1px solid rgba(148, 163, 184, 0.26) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1.5px 2px rgba(0, 0, 0, 0.74) !important;
 }
 
-.mini11-muted-lane::before {
+body.theme-3077 .mini11-muted-lane::before,
+body.theme-retro-futurism .mini11-muted-lane::before {
   left: 12%;
   right: 12%;
-  top: 30%;
-  height: 3px;
+  top: 29%;
+  height: 3.5px;
+  transform: none;
   border-radius: 2px;
-  background: rgba(0, 0, 0, 0.55);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.12);
+  background: rgba(0, 0, 0, 0.62) !important;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
-.mini11-muted-lane::after {
+body.theme-3077 .mini11-muted-lane::after,
+body.theme-retro-futurism .mini11-muted-lane::after {
   content: '';
   position: absolute;
   left: 12%;
   right: 12%;
-  top: 62%;
-  height: 3px;
+  top: 61%;
+  height: 3.5px;
   border-radius: 2px;
-  background: rgba(0, 0, 0, 0.55);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.12);
+  background: rgba(0, 0, 0, 0.62) !important;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 body.theme-daybreak .mini11-muted-lane::before,
 body.theme-daybreak .mini11-muted-lane::after {
-  background: rgba(120, 82, 38, 0.16);
+  content: '';
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  height: 3px;
+  transform: none;
+  border-radius: 2px;
+  background: rgba(120, 82, 38, 0.16) !important;
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
 }
 
+body.theme-daybreak .mini11-muted-lane::before { top: 29%; }
+body.theme-daybreak .mini11-muted-lane::after { top: 61%; }
+
 /* ── CNC Brushed-Metal Rotary Center Dial (3077 & Retro on Chamfered 1v1 Chassis) ── */
+body.theme-3077 .board-grid[data-has-folded-corners="true"] .junction-timer-color-ring,
+body.theme-retro-futurism .board-grid[data-has-folded-corners="true"] .junction-timer-color-ring {
+  opacity: 0.42;
+}
+
 body.theme-3077 .board-grid[data-has-folded-corners="true"] .finish-outer-bezel,
 body.theme-retro-futurism .board-grid[data-has-folded-corners="true"] .finish-outer-bezel {
   background: conic-gradient(
     from 25deg,
-    #343c48 0deg,
-    #1b2028 65deg,
-    #3e4756 135deg,
-    #161b22 215deg,
-    #363f4c 290deg,
-    #343c48 360deg
+    #3d4654 0deg,
+    #1f252e 65deg,
+    #485263 135deg,
+    #1a1f28 215deg,
+    #3f4958 290deg,
+    #3d4654 360deg
   ) !important;
-  border: 2px solid rgba(148, 163, 184, 0.42) !important;
+  border: 2px solid rgba(148, 163, 184, 0.48) !important;
   box-shadow:
     0 8px 24px rgba(0, 0, 0, 0.88),
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.26),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.28),
     inset 0 -3px 8px rgba(0, 0, 0, 0.86) !important;
 }
 
 body.theme-3077 .board-grid[data-has-folded-corners="true"] .finish-trench,
 body.theme-retro-futurism .board-grid[data-has-folded-corners="true"] .finish-trench {
-  background: #0d1117 !important;
-  border: 2px dashed rgba(148, 163, 184, 0.38) !important;
+  background: #10151c !important;
+  border: 2px dashed rgba(148, 163, 184, 0.42) !important;
   box-shadow: inset 0 3px 10px rgba(0, 0, 0, 0.94) !important;
 }
 
@@ -6845,19 +6883,29 @@ body.theme-3077 .board-grid[data-has-folded-corners="true"] .finish-core,
 body.theme-retro-futurism .board-grid[data-has-folded-corners="true"] .finish-core {
   background: conic-gradient(
     from 130deg,
-    #404957 0deg,
-    #1a1f27 90deg,
-    #455060 180deg,
-    #151920 270deg,
-    #404957 360deg
+    #4a5566 0deg,
+    #1d232c 90deg,
+    #505c6e 180deg,
+    #181d25 270deg,
+    #4a5566 360deg
   ) !important;
-  border: 2px solid rgba(226, 232, 240, 0.34) !important;
+  border: 2px solid rgba(226, 232, 240, 0.38) !important;
   box-shadow:
     0 4px 16px rgba(0, 0, 0, 0.9),
-    inset 0 1.5px 2px rgba(255, 255, 255, 0.28) !important;
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.32) !important;
 }
 
-/* ── Chamfered 1v1 Inset Name Pills & Quicky 0/3 Notch Score Pills ── */
+/* ── Chamfered 1v1 Inset Name Pills & Faction-Matched 0/3 Notch Score Pills ── */
+.board-name-overlay[data-chamfered-1v1="true"] .label-top-inside.label-chamfer-inset {
+  top: 4.8% !important;
+  bottom: auto !important;
+}
+
+.board-name-overlay[data-chamfered-1v1="true"] .label-bottom-inside.label-chamfer-inset {
+  bottom: 4.8% !important;
+  top: auto !important;
+}
+
 .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset {
   border-radius: 9999px !important;
   padding: 3px 10px;
@@ -6865,10 +6913,71 @@ body.theme-retro-futurism .board-grid[data-has-folded-corners="true"] .finish-co
   letter-spacing: 0.1em;
 }
 
+body.theme-3077 .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset,
+body.theme-retro-futurism .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset {
+  background: rgba(10, 14, 21, 0.92);
+  border-width: 1.4px;
+}
+
+body.theme-3077 .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset.green,
+body.theme-retro-futurism .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset.green {
+  color: #4ade80;
+  border-color: rgba(0, 255, 102, 0.78);
+}
+
+body.theme-3077 .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset.yellow,
+body.theme-retro-futurism .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset.yellow {
+  color: #fde047;
+  border-color: rgba(255, 208, 0, 0.78);
+}
+
+body.theme-3077 .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset.red,
+body.theme-retro-futurism .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset.red {
+  color: #fb7185;
+  border-color: rgba(255, 0, 85, 0.78);
+}
+
+body.theme-3077 .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset.blue,
+body.theme-retro-futurism .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset.blue {
+  color: #38bdf8;
+  border-color: rgba(0, 153, 255, 0.78);
+}
+
 .quicky-score-pill.is-notch {
   padding: 2px 9px;
   border-radius: 9999px;
   font-size: 10px;
+}
+
+body.theme-3077 .quicky-score-pill.is-notch,
+body.theme-retro-futurism .quicky-score-pill.is-notch {
+  background: rgba(10, 14, 21, 0.92);
+  border-width: 1.4px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+}
+
+body.theme-3077 .quicky-score-pill.is-notch.green,
+body.theme-retro-futurism .quicky-score-pill.is-notch.green {
+  color: #4ade80;
+  border-color: rgba(0, 255, 102, 0.8);
+}
+
+body.theme-3077 .quicky-score-pill.is-notch.yellow,
+body.theme-retro-futurism .quicky-score-pill.is-notch.yellow {
+  color: #fde047;
+  border-color: rgba(255, 208, 0, 0.8);
+}
+
+body.theme-3077 .quicky-score-pill.is-notch.red,
+body.theme-retro-futurism .quicky-score-pill.is-notch.red {
+  color: #fb7185;
+  border-color: rgba(255, 0, 85, 0.8);
+}
+
+body.theme-3077 .quicky-score-pill.is-notch.blue,
+body.theme-retro-futurism .quicky-score-pill.is-notch.blue {
+  color: #38bdf8;
+  border-color: rgba(0, 153, 255, 0.8);
 }
 
 @media (prefers-reduced-motion: reduce) {

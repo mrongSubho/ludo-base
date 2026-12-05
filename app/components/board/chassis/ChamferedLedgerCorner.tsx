@@ -210,8 +210,8 @@ export function ChamferedLedgerCorner({
                     </filter>
 
                     {palette.glowColor !== 'none' && (
-                        <filter id={`rim-glow-${uid}`} x="-12%" y="-12%" width="124%" height="124%">
-                            <feGaussianBlur stdDeviation="3" result="blur" />
+                        <filter id={`rim-glow-${uid}`} x="-10%" y="-10%" width="120%" height="120%">
+                            <feGaussianBlur stdDeviation="1.8" result="blur" />
                             <feMerge>
                                 <feMergeNode in="blur" />
                                 <feMergeNode in="SourceGraphic" />
@@ -253,7 +253,7 @@ export function ChamferedLedgerCorner({
                         d="M 384 36 Q 384 14 364 26 L 26 364 Q 14 384 36 384 L 368 384 Q 384 384 384 368 Z"
                         fill={`url(#pocket-${uid})`}
                         stroke={palette.pocketBorder}
-                        strokeWidth={theme === 'daybreak' ? '2.5' : '3.2'}
+                        strokeWidth={theme === 'daybreak' ? '2.5' : '2.8'}
                         filter={palette.glowColor !== 'none' ? `url(#rim-glow-${uid})` : undefined}
                     />
                     <line
@@ -261,86 +261,86 @@ export function ChamferedLedgerCorner({
                         y1="364"
                         x2="364"
                         y2="40"
-                        stroke="rgba(255,255,255,0.18)"
-                        strokeWidth="1.5"
+                        stroke="rgba(255,255,255,0.22)"
+                        strokeWidth="1.4"
                     />
 
-                    {/* 3. 45°-Angled Machined MATCH LEDGER Plaque */}
+                    {/* 3. 45°-Angled Machined MATCH LEDGER Plaque (scaled +12% for crisp legibility) */}
                     <g
-                        transform={`translate(244 244) rotate(${plaqueRot})`}
+                        transform={`translate(242 242) rotate(${plaqueRot})`}
                         filter={`url(#plaque-sh-${uid})`}
                     >
                         <rect
-                            x="-98"
-                            y="-35"
-                            width="196"
-                            height="70"
-                            rx="9"
+                            x="-108"
+                            y="-39"
+                            width="216"
+                            height="78"
+                            rx="10"
                             fill={`url(#plaque-${uid})`}
                             stroke={palette.plaqueBorder}
-                            strokeWidth="2"
+                            strokeWidth="2.2"
                         />
                         <line
-                            x1="-86"
-                            y1="-33"
-                            x2="86"
-                            y2="-33"
-                            stroke="rgba(255,255,255,0.28)"
-                            strokeWidth="1.4"
+                            x1="-96"
+                            y1="-37"
+                            x2="96"
+                            y2="-37"
+                            stroke="rgba(255,255,255,0.34)"
+                            strokeWidth="1.5"
                         />
-                        <circle cx="-86" cy="-23" r="2.2" fill={palette.pin} opacity="0.72" />
-                        <circle cx="86" cy="-23" r="2.2" fill={palette.pin} opacity="0.72" />
-                        <circle cx="-86" cy="23" r="2.2" fill={palette.pin} opacity="0.72" />
-                        <circle cx="86" cy="23" r="2.2" fill={palette.pin} opacity="0.72" />
+                        <circle cx="-95" cy="-26" r="2.4" fill={palette.pin} opacity="0.78" />
+                        <circle cx="95" cy="-26" r="2.4" fill={palette.pin} opacity="0.78" />
+                        <circle cx="-95" cy="26" r="2.4" fill={palette.pin} opacity="0.78" />
+                        <circle cx="95" cy="26" r="2.4" fill={palette.pin} opacity="0.78" />
 
                         <text
                             x="0"
-                            y="-10"
+                            y="-11"
                             textAnchor="middle"
                             fill={palette.labelInk}
-                            fontSize="13.5"
+                            fontSize="15"
                             fontWeight="800"
-                            letterSpacing="2.4"
+                            letterSpacing="2.6"
                             fontFamily="var(--font-mono, ui-monospace, monospace)"
                         >
                             MATCH LEDGER
                         </text>
 
                         {p0 && p1 && (
-                            <g transform="translate(0 18)">
+                            <g transform="translate(0 21)">
                                 <circle
-                                    cx="-62"
-                                    cy="-6"
-                                    r={p0.isTurn ? '5.2' : '4'}
+                                    cx="-68"
+                                    cy="-7"
+                                    r={p0.isTurn ? '5.6' : '4.4'}
                                     fill={dotMap[p0.color]}
                                 />
                                 <text
-                                    x="-33"
+                                    x="-36"
                                     y="0"
                                     textAnchor="middle"
                                     fill={palette.scoreInk}
-                                    fontSize="21"
+                                    fontSize="24"
                                     fontWeight="900"
-                                    letterSpacing="1.6"
+                                    letterSpacing="1.8"
                                     fontFamily="var(--font-mono, ui-monospace, monospace)"
                                 >
                                     {`${p0.initial} ${p0.score}`}
                                 </text>
-                                <circle cx="0" cy="-6" r="2.5" fill={palette.labelInk} opacity="0.7" />
+                                <circle cx="0" cy="-7" r="2.8" fill={palette.labelInk} opacity="0.72" />
                                 <circle
-                                    cx="22"
-                                    cy="-6"
-                                    r={p1.isTurn ? '5.2' : '4'}
+                                    cx="24"
+                                    cy="-7"
+                                    r={p1.isTurn ? '5.6' : '4.4'}
                                     fill={dotMap[p1.color]}
                                 />
                                 <text
-                                    x="51"
+                                    x="56"
                                     y="0"
                                     textAnchor="middle"
                                     fill={palette.scoreInk}
-                                    fontSize="21"
+                                    fontSize="24"
                                     fontWeight="900"
-                                    letterSpacing="1.6"
+                                    letterSpacing="1.8"
                                     fontFamily="var(--font-mono, ui-monospace, monospace)"
                                 >
                                     {`${p1.initial} ${p1.score}`}

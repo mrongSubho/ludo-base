@@ -15,16 +15,16 @@ const FACTION_PALETTE: Record<
     Record<PlayerColor, { stroke: string; fill0: string; fill1: string }>
 > = {
     '3077': {
-        green: { stroke: '#00FF66', fill0: '#0f3b24', fill1: '#071f13' },
-        red: { stroke: '#FF0055', fill0: '#3f0e20', fill1: '#200610' },
-        yellow: { stroke: '#FFD000', fill0: '#45340d', fill1: '#251b06' },
-        blue: { stroke: '#0099FF', fill0: '#0c2d4d', fill1: '#06182b' },
+        green: { stroke: '#00FF66', fill0: '#125031', fill1: '#0a2d1b' },
+        red: { stroke: '#FF0055', fill0: '#4e1227', fill1: '#290914' },
+        yellow: { stroke: '#FFD000', fill0: '#594516', fill1: '#33270b' },
+        blue: { stroke: '#0099FF', fill0: '#103b63', fill1: '#082038' },
     },
     retro: {
-        green: { stroke: '#34D399', fill0: '#0e3723', fill1: '#071d12' },
-        red: { stroke: '#FB7185', fill0: '#3c1120', fill1: '#1e0710' },
-        yellow: { stroke: '#FBBF24', fill0: '#42310d', fill1: '#221806' },
-        blue: { stroke: '#38BDF8', fill0: '#0c2c4a', fill1: '#061627' },
+        green: { stroke: '#34D399', fill0: '#11482c', fill1: '#092818' },
+        red: { stroke: '#FB7185', fill0: '#491527', fill1: '#260a14' },
+        yellow: { stroke: '#FBBF24', fill0: '#534015', fill1: '#2e230a' },
+        blue: { stroke: '#38BDF8', fill0: '#10375c', fill1: '#081d33' },
     },
     daybreak: {
         green: { stroke: '#15803D', fill0: '#22c55e', fill1: '#16a34a' },
@@ -52,8 +52,8 @@ export function YardCircuitFrameSvg({
 
     // Exact parallel inset of OctagonalChassisSvg's shallowCut (108 units on 400×400 bay)
     const outerFrame =
-        'M 22 14 L 378 14 Q 386 14 386 22 L 386 378 Q 386 386 378 386 ' +
-        'L 124 386 Q 114 386 107 379 L 21 293 Q 14 286 14 276 L 14 22 Q 14 14 22 14 Z';
+        'M 20 12 L 380 12 Q 388 12 388 20 L 388 380 Q 388 388 380 388 ' +
+        'L 124 388 Q 114 388 107 381 L 19 293 Q 12 286 12 276 L 12 20 Q 12 12 20 12 Z';
 
     const innerFrame =
         'M 34 26 L 366 26 Q 374 26 374 34 L 374 366 Q 374 374 366 374 ' +
@@ -67,14 +67,14 @@ export function YardCircuitFrameSvg({
             aria-hidden="true"
         >
             <defs>
-                <radialGradient id={`yfill-${uid}`} cx="50%" cy="46%" r="64%">
+                <radialGradient id={`yfill-${uid}`} cx="50%" cy="46%" r="66%">
                     <stop offset="0%" stopColor={fill0} />
                     <stop offset="100%" stopColor={fill1} />
                 </radialGradient>
 
                 {theme !== 'daybreak' && (
-                    <filter id={`yglow-${uid}`} x="-12%" y="-12%" width="124%" height="124%">
-                        <feGaussianBlur stdDeviation="3.5" result="b" />
+                    <filter id={`yglow-${uid}`} x="-10%" y="-10%" width="120%" height="120%">
+                        <feGaussianBlur stdDeviation="2.6" result="b" />
                         <feMerge>
                             <feMergeNode in="b" />
                             <feMergeNode in="SourceGraphic" />
@@ -107,57 +107,66 @@ export function YardCircuitFrameSvg({
                     </>
                 ) : (
                     <>
+                        {/* Outer luminous perimeter frame */}
                         <path
                             d={outerFrame}
                             fill="none"
                             stroke={stroke}
-                            strokeWidth={theme === '3077' ? '3.6' : '3'}
+                            strokeWidth={theme === '3077' ? '3.8' : '3.2'}
                             filter={`url(#yglow-${uid})`}
                         />
+                        {/* Stepped inner armor channel */}
                         <path
                             d={innerFrame}
                             fill="none"
                             stroke={stroke}
-                            strokeWidth="1.3"
-                            opacity="0.34"
+                            strokeWidth="1.5"
+                            opacity="0.42"
                         />
 
-                        {/* 45°-routed PCB circuit traces */}
+                        {/* Stepped PCB circuit traces & pad vias framing the stadium pod */}
                         <path
-                            d="M 42 54 L 84 54 L 106 76 L 106 112"
+                            d="M 38 56 L 86 56 L 108 78 L 108 118"
                             fill="none"
                             stroke={stroke}
-                            strokeWidth="1.6"
-                            opacity="0.4"
+                            strokeWidth="1.9"
+                            opacity="0.46"
                         />
-                        <circle cx="42" cy="54" r="3" fill={stroke} opacity="0.58" />
-                        <circle cx="106" cy="112" r="2.6" fill={stroke} opacity="0.52" />
+                        <circle cx="38" cy="56" r="3.4" fill={stroke} opacity="0.65" />
+                        <circle cx="108" cy="118" r="2.8" fill={stroke} opacity="0.58" />
 
                         <path
-                            d="M 358 120 L 358 286 L 332 312 L 292 312"
+                            d="M 358 112 L 358 290 L 330 318 L 282 318"
                             fill="none"
                             stroke={stroke}
-                            strokeWidth="1.6"
-                            opacity="0.38"
+                            strokeWidth="1.9"
+                            opacity="0.44"
                         />
-                        <circle cx="358" cy="120" r="2.8" fill={stroke} opacity="0.52" />
+                        <circle cx="358" cy="112" r="3" fill={stroke} opacity="0.6" />
+                        <circle cx="282" cy="318" r="2.8" fill={stroke} opacity="0.55" />
 
                         <path
-                            d="M 56 286 L 114 344 L 164 344"
+                            d="M 52 280 L 116 344 L 172 344"
                             fill="none"
                             stroke={stroke}
-                            strokeWidth="1.6"
-                            opacity="0.4"
+                            strokeWidth="1.9"
+                            opacity="0.46"
                         />
-                        <circle cx="164" cy="344" r="2.6" fill={stroke} opacity="0.52" />
+                        <circle cx="52" cy="280" r="2.8" fill={stroke} opacity="0.58" />
+                        <circle cx="172" cy="344" r="3" fill={stroke} opacity="0.6" />
 
-                        {/* Diagonal vent hash bars (////) */}
-                        <g stroke={stroke} strokeWidth="3.4" strokeLinecap="round" opacity="0.48">
-                            <line x1="126" y1="36" x2="116" y2="50" />
-                            <line x1="140" y1="36" x2="130" y2="50" />
-                            <line x1="154" y1="36" x2="144" y2="50" />
-                            <line x1="168" y1="36" x2="158" y2="50" />
+                        {/* Bolder diagonal vent louvers (////) + machined accent bar beside 0/3 notch */}
+                        <g stroke={stroke} strokeWidth="4.2" strokeLinecap="round" opacity="0.58">
+                            <line x1="112" y1="36" x2="100" y2="54" />
+                            <line x1="128" y1="36" x2="116" y2="54" />
+                            <line x1="144" y1="36" x2="132" y2="54" />
+                            <line x1="160" y1="36" x2="148" y2="54" />
                         </g>
+                        <path
+                            d="M 176 42 L 228 42 L 236 52 L 170 52 Z"
+                            fill={stroke}
+                            opacity="0.28"
+                        />
                     </>
                 )}
             </g>

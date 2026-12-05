@@ -83,26 +83,26 @@ export function OctagonalChassisSvg({
 }: OctagonalChassisSvgProps) {
     const uid = useId().replace(/:/g, '');
     const W = gridSize * 100;
-    const pad = Math.round(W * 0.022);
+    const pad = Math.round(W * 0.032);
     const total = W + pad * 2;
     const inactiveSet = new Set<Corner>(inactiveCorners);
 
     // Exact parallel sync with YardCircuitFrameSvg (108/400 yard cut = 27% of bay)
-    const deepCut = (gridSize === 11 ? 400 : 600) + pad * 0.5;
-    const shallowCut = (gridSize === 11 ? 88 : 132) + pad * 2;
-    const outerPath = buildChamferedOctagonPath(-pad, -pad, total, inactiveSet, deepCut, shallowCut, 24);
+    const deepCut = (gridSize === 11 ? 400 : 600) + pad * 0.52;
+    const shallowCut = (gridSize === 11 ? 88 : 132) + pad * 2.05;
+    const outerPath = buildChamferedOctagonPath(-pad, -pad, total, inactiveSet, deepCut, shallowCut, 22);
     const innerGroovePath = buildChamferedOctagonPath(
-        -pad * 0.38,
-        -pad * 0.38,
-        W + pad * 0.76,
+        -pad * 0.36,
+        -pad * 0.36,
+        W + pad * 0.72,
         inactiveSet,
         deepCut - pad * 0.48,
         shallowCut - pad * 0.85,
-        18,
+        16,
     );
 
-    const holeStart = gridSize === 11 ? 400 : 600;
-    const holeSize = 300;
+    const centerStart = gridSize === 11 ? 400 : 600;
+    const centerSize = 300;
 
     // 5-Step Studio Gunmetal / Limestone Lighting Ladder
     const palette =
@@ -112,31 +112,37 @@ export function OctagonalChassisSvg({
                   body1: '#eae2d2',
                   body2: '#ddd3bf',
                   outerRim: '#b8a98f',
-                  specular: 'rgba(255, 255, 255, 0.88)',
+                  specular: 'rgba(255, 255, 255, 0.9)',
                   groove: 'rgba(120, 82, 38, 0.22)',
+                  centerBay: '#ebe4d6',
+                  centerBorder: 'rgba(120, 82, 38, 0.22)',
                   chamferAccent: '#b45309',
                   shadowColor: 'rgba(28, 25, 23, 0.24)',
                   grainOpacity: 0.035,
               }
             : theme === 'retro'
               ? {
-                    body0: '#2d3440',
-                    body1: '#1d232d',
-                    body2: '#131720',
-                    outerRim: '#3e4756',
-                    specular: 'rgba(226, 232, 240, 0.28)',
-                    groove: 'rgba(34, 211, 238, 0.16)',
+                    body0: '#353d4a',
+                    body1: '#232934',
+                    body2: '#171c25',
+                    outerRim: '#4d586b',
+                    specular: 'rgba(226, 232, 240, 0.34)',
+                    groove: 'rgba(15, 23, 42, 0.65)',
+                    centerBay: '#1d232d',
+                    centerBorder: 'rgba(148, 163, 184, 0.24)',
                     chamferAccent: '#22d3ee',
-                    shadowColor: 'rgba(0, 0, 0, 0.82)',
+                    shadowColor: 'rgba(0, 0, 0, 0.84)',
                     grainOpacity: 0.045,
                 }
               : {
-                    body0: '#323842',
-                    body1: '#1f242c',
-                    body2: '#13171d',
-                    outerRim: '#434d5b',
-                    specular: 'rgba(241, 245, 249, 0.3)',
-                    groove: 'rgba(0, 229, 255, 0.16)',
+                    body0: '#3a414c',
+                    body1: '#262b33',
+                    body2: '#1a1e25',
+                    outerRim: '#525d6d',
+                    specular: 'rgba(241, 245, 249, 0.36)',
+                    groove: 'rgba(0, 0, 0, 0.62)',
+                    centerBay: '#1e232a',
+                    centerBorder: 'rgba(148, 163, 184, 0.26)',
                     chamferAccent: '#00e5ff',
                     shadowColor: 'rgba(0, 0, 0, 0.88)',
                     grainOpacity: 0.05,
@@ -144,16 +150,16 @@ export function OctagonalChassisSvg({
 
     const chamferEdges: { key: Corner; x1: number; y1: number; x2: number; y2: number }[] = [];
     if (inactiveSet.has('TL')) {
-        chamferEdges.push({ key: 'TL', x1: -pad + 18, y1: -pad + deepCut - 18, x2: -pad + deepCut - 18, y2: -pad + 18 });
+        chamferEdges.push({ key: 'TL', x1: -pad + 16, y1: -pad + deepCut - 16, x2: -pad + deepCut - 16, y2: -pad + 16 });
     }
     if (inactiveSet.has('TR')) {
-        chamferEdges.push({ key: 'TR', x1: W + pad - deepCut + 18, y1: -pad + 18, x2: W + pad - 18, y2: -pad + deepCut - 18 });
+        chamferEdges.push({ key: 'TR', x1: W + pad - deepCut + 16, y1: -pad + 16, x2: W + pad - 16, y2: -pad + deepCut - 16 });
     }
     if (inactiveSet.has('BR')) {
-        chamferEdges.push({ key: 'BR', x1: W + pad - 18, y1: W + pad - deepCut + 18, x2: W + pad - deepCut + 18, y2: W + pad - 18 });
+        chamferEdges.push({ key: 'BR', x1: W + pad - 16, y1: W + pad - deepCut + 16, x2: W + pad - deepCut + 16, y2: W + pad - 16 });
     }
     if (inactiveSet.has('BL')) {
-        chamferEdges.push({ key: 'BL', x1: -pad + deepCut - 18, y1: W + pad - 18, x2: -pad + 18, y2: W + pad - deepCut + 18 });
+        chamferEdges.push({ key: 'BL', x1: -pad + deepCut - 16, y1: W + pad - 16, x2: -pad + 16, y2: W + pad - deepCut + 16 });
     }
 
     return (
@@ -166,7 +172,7 @@ export function OctagonalChassisSvg({
             <defs>
                 <linearGradient id={`body-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
                     <stop offset="0%" stopColor={palette.body0} />
-                    <stop offset="48%" stopColor={palette.body1} />
+                    <stop offset="50%" stopColor={palette.body1} />
                     <stop offset="100%" stopColor={palette.body2} />
                 </linearGradient>
 
@@ -185,31 +191,22 @@ export function OctagonalChassisSvg({
                     <feColorMatrix type="saturate" values="0" />
                 </filter>
 
-                <filter id={`glow-${uid}`} x="-20%" y="-20%" width="140%" height="140%">
-                    <feGaussianBlur stdDeviation="4" result="b" />
+                <filter id={`glow-${uid}`} x="-12%" y="-12%" width="124%" height="124%">
+                    <feGaussianBlur stdDeviation="1.8" result="b" />
                     <feMerge>
                         <feMergeNode in="b" />
                         <feMergeNode in="SourceGraphic" />
                     </feMerge>
                 </filter>
 
-                <mask id={`hole-${uid}`}>
-                    <rect x={-pad} y={-pad} width={total} height={total} fill="white" />
-                    <rect x={holeStart} y={holeStart} width={holeSize} height={holeSize} rx="22" fill="black" />
-                </mask>
-
                 <clipPath id={`chassis-clip-${uid}`}>
                     <path d={outerPath} />
                 </clipPath>
             </defs>
 
-            {/* 1. Grounded Brushed-Gunmetal / Limestone Chassis Body */}
+            {/* 1. Solid Brushed-Gunmetal / Limestone Chassis Body (no pitch-black center void) */}
             <g filter={`url(#shadow-${uid})`}>
-                <path
-                    d={outerPath}
-                    fill={`url(#body-${uid})`}
-                    mask={`url(#hole-${uid})`}
-                />
+                <path d={outerPath} fill={`url(#body-${uid})`} />
             </g>
 
             {/* 2. Subtle Zero-KB Brushed-Metal / Stone Micro-Grain */}
@@ -220,25 +217,36 @@ export function OctagonalChassisSvg({
                 height={total}
                 filter={`url(#grain-${uid})`}
                 clipPath={`url(#chassis-clip-${uid})`}
-                mask={`url(#hole-${uid})`}
                 opacity={palette.grainOpacity}
             />
 
-            {/* 3. Machined Double-Bevel Perimeter Rim + Recessed Cell-Bed Groove */}
+            {/* 3. Recessed Machined Center 3×3 Dial Bay */}
+            <rect
+                x={centerStart + 3}
+                y={centerStart + 3}
+                width={centerSize - 6}
+                height={centerSize - 6}
+                rx="12"
+                fill={palette.centerBay}
+                stroke={palette.centerBorder}
+                strokeWidth="2"
+            />
+
+            {/* 4. Machined Double-Bevel Perimeter Rim + Recessed Cell-Bed Groove */}
             <path
                 d={outerPath}
                 fill="none"
                 stroke={`url(#rim-${uid})`}
-                strokeWidth="3.8"
+                strokeWidth="4.2"
             />
             <path
                 d={innerGroovePath}
                 fill="none"
                 stroke={palette.groove}
-                strokeWidth="1.8"
+                strokeWidth="2.2"
             />
 
-            {/* 4. Luminous Optical Rim Catch-Light along Inactive 45° Chamfers */}
+            {/* 5. Razor Optical Rim Catch-Light along Inactive 45° Chamfers */}
             {chamferEdges.map((edge) => (
                 <line
                     key={edge.key}
@@ -247,9 +255,9 @@ export function OctagonalChassisSvg({
                     x2={edge.x2}
                     y2={edge.y2}
                     stroke={palette.chamferAccent}
-                    strokeWidth={theme === 'daybreak' ? '2.4' : '3.2'}
+                    strokeWidth={theme === 'daybreak' ? '2.4' : '2.6'}
                     strokeLinecap="round"
-                    opacity={theme === 'daybreak' ? 0.65 : 0.9}
+                    opacity={theme === 'daybreak' ? 0.65 : 0.92}
                     filter={theme === 'daybreak' ? undefined : `url(#glow-${uid})`}
                 />
             ))}
