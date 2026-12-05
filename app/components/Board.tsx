@@ -742,6 +742,7 @@ export default function Board({
                                     gamePhase={localGameState.gamePhase}
                                     currentPlayer={isControllableHome ? color : localGameState.currentPlayer}
                                     boardVariant={liveBoardVariant}
+                                    hasChamferedChassis={playerCount === '1v1'}
                                 />
                             );
                         })}

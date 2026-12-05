@@ -6598,7 +6598,7 @@ body.theme-daybreak .mini11-muted-lane::before {
   background: linear-gradient(90deg, transparent, rgba(180, 83, 9, 0.28), transparent);
 }
 
-/* ─── Clean 45° Octagonal Chamfered Chassis (1v1 Boards) ─── */
+/* ─── Precision-Machined Octagonal Vector Chassis (1v1 Boards) ─── */
 .board-grid[data-has-folded-corners="true"] {
   isolation: isolate;
   background: transparent !important;
@@ -6610,115 +6610,211 @@ body.theme-daybreak .mini11-muted-lane::before {
   display: none !important;
 }
 
-.board-grid[data-folded-tl="true"] .hud-tick-tl,
-.board-grid[data-folded-tr="true"] .hud-tick-tr,
-.board-grid[data-folded-bl="true"] .hud-tick-bl,
-.board-grid[data-folded-br="true"] .hud-tick-br {
+/* Hide legacy square 3077 corner brackets on octagonal 1v1 chassis */
+.board-grid[data-has-folded-corners="true"] .board-chassis-ticks {
   opacity: 0;
 }
 
-.board-chassis-backdrop {
+.octagonal-chassis-svg {
   position: absolute;
-  inset: 0;
+  inset: -2.2%;
+  width: 104.4%;
+  height: 104.4%;
   pointer-events: none;
   z-index: 0;
-  filter: drop-shadow(0 20px 32px rgba(0, 0, 0, 0.55));
-}
-
-body.theme-daybreak .board-chassis-backdrop {
-  filter: drop-shadow(0 16px 26px rgba(28, 25, 23, 0.18));
-}
-
-body.theme-3077 .board-chassis-backdrop {
-  filter: drop-shadow(0 24px 38px rgba(0, 0, 0, 0.88)) drop-shadow(0 0 12px rgba(0, 229, 255, 0.14));
-}
-
-.board-chassis-fill {
-  position: absolute;
-  inset: 0;
-  background: var(--ludo-bg, #0f111a);
-  border-radius: 20px;
-  mask-image: linear-gradient(black, black), linear-gradient(black, black);
-  -webkit-mask-image: linear-gradient(black, black), linear-gradient(black, black);
-  mask-composite: exclude;
-  -webkit-mask-composite: xor;
-  mask-size: 100% 100%, 20% 20%;
-  -webkit-mask-size: 100% 100%, 20% 20%;
-  mask-position: center;
-  mask-repeat: no-repeat;
-}
-
-.board-grid[data-board-variant="mini11_1v1"] .board-chassis-fill {
-  mask-size: 100% 100%, 27.273% 27.273%;
-  -webkit-mask-size: 100% 100%, 27.273% 27.273%;
-}
-
-body.theme-daybreak .board-chassis-fill {
-  background: #f3efe6;
-}
-
-body.theme-retro-futurism .board-chassis-fill {
-  background: #060b14;
-}
-
-body.theme-3077 .board-chassis-fill {
-  background: #05070a;
-}
-
-.board-chassis-outline {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
   overflow: visible;
 }
 
-.board-chassis-outline polygon {
-  fill: none;
-  stroke: rgba(255, 255, 255, 0.14);
-  stroke-width: 1.5px;
-  vector-effect: non-scaling-stroke;
-}
-
-body.theme-daybreak .board-chassis-outline polygon {
-  stroke: rgba(28, 25, 23, 0.18);
-}
-
-body.theme-retro-futurism .board-chassis-outline polygon {
-  stroke: rgba(var(--accent-rgb), 0.36);
-}
-
-body.theme-3077 .board-chassis-outline polygon {
-  stroke: rgba(0, 229, 255, 0.44);
-}
-
-/* Minimal inner 45° chamfer plate — zero text, zero diary clutter */
-.board-chamfer-corner {
+.chassis-corner-mount {
   position: relative;
   width: 100%;
   height: 100%;
   pointer-events: none;
+  z-index: 5;
+  overflow: visible;
+}
+
+.chassis-corner-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.chassis-peel-leaf {
+  transform-box: fill-box;
+  transform-origin: center center;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.chassis-peel-svg.is-unlocked-pulse .chassis-peel-leaf {
+  transform: translate(-4px, -4px) scale(1.02);
+}
+
+/* ── Active Chamfered Yards + Circuit-Trace / Brass Inlay Frames ── */
+.board-home[data-chamfered-yard="true"] {
+  border-color: transparent !important;
+  box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.45) !important;
+  overflow: hidden;
+  z-index: 3;
+}
+
+.board-home[data-chamfered-yard="true"][data-corner="BL"] {
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 28% 100%, 0 72%);
+  border-radius: 6px;
+}
+
+.board-home[data-chamfered-yard="true"][data-corner="TR"] {
+  clip-path: polygon(0 0, 72% 0, 100% 28%, 100% 100%, 0 100%);
+  border-radius: 6px;
+}
+
+.board-home[data-chamfered-yard="true"][data-corner="TL"] {
+  clip-path: polygon(28% 0, 100% 0, 100% 100%, 0 100%, 0 28%);
+  border-radius: 6px;
+}
+
+.board-home[data-chamfered-yard="true"][data-corner="BR"] {
+  clip-path: polygon(0 0, 100% 0, 100% 72%, 72% 100%, 0 100%);
+  border-radius: 6px;
+}
+
+.yard-circuit-frame-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
   z-index: 1;
-  background: linear-gradient(145deg, rgba(15, 23, 42, 0.55) 0%, rgba(7, 10, 18, 0.85) 100%);
 }
 
-.board-chamfer-corner[data-corner="TL"] { clip-path: polygon(100% 0%, 100% 100%, 0% 100%); }
-.board-chamfer-corner[data-corner="BR"] { clip-path: polygon(0% 0%, 100% 0%, 0% 100%); }
-.board-chamfer-corner[data-corner="TR"] { clip-path: polygon(0% 0%, 0% 100%, 100% 100%); }
-.board-chamfer-corner[data-corner="BL"] { clip-path: polygon(0% 0%, 100% 0%, 100% 100%); }
-
-body.theme-daybreak .board-chamfer-corner {
-  background: linear-gradient(145deg, #f0ebe0 0%, #e6dfd1 100%);
+/* ── Deeply Recessed Stadium-Pill 2-Token Pod ── */
+.board-home[data-chamfered-yard="true"] .home-pad[data-token-count="2"],
+.board-grid[data-board-variant="mini11_1v1"] .home-pad[data-token-count="2"] {
+  position: relative;
+  z-index: 2;
+  border-radius: 9999px !important;
+  padding: 0 7%;
+  gap: 8%;
 }
 
-body.theme-retro-futurism .board-chamfer-corner {
-  background: linear-gradient(145deg, #0b1324 0%, #060b16 100%);
+.board-home[data-chamfered-yard="true"] .home-pad[data-token-count="2"] .token-dot-wrapper,
+.board-grid[data-board-variant="mini11_1v1"] .home-pad[data-token-count="2"] .token-dot-wrapper {
+  border-radius: 9999px;
+  background: radial-gradient(circle at 50% 60%, rgba(0, 0, 0, 0.42) 0%, rgba(0, 0, 0, 0.16) 72%, transparent 100%);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.52), 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
-body.theme-3077 .board-chamfer-corner {
-  background:
-    linear-gradient(rgba(0, 229, 255, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(0, 229, 255, 0.03) 1px, transparent 1px),
-    #060a10;
-  background-size: 12px 12px, 12px 12px, 100% 100%;
+body.theme-3077 .board-home[data-chamfered-yard="true"] .home-pad[data-token-count="2"],
+body.theme-3077 .board-grid[data-board-variant="mini11_1v1"] .home-pad[data-token-count="2"] {
+  background: linear-gradient(180deg, #1b212a 0%, #0d1117 100%) !important;
+  border: 1.5px solid rgba(148, 163, 184, 0.34) !important;
+  box-shadow:
+    inset 0 4px 12px rgba(0, 0, 0, 0.88),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.12),
+    0 6px 18px rgba(0, 0, 0, 0.72) !important;
+}
+
+body.theme-daybreak .board-home[data-chamfered-yard="true"] .home-pad[data-token-count="2"],
+body.theme-daybreak .board-grid[data-board-variant="mini11_1v1"] .home-pad[data-token-count="2"] {
+  background: linear-gradient(180deg, #ffffff 0%, #f3efe6 100%) !important;
+  border: 1.5px solid rgba(28, 25, 23, 0.16) !important;
+  box-shadow:
+    inset 0 2px 5px rgba(28, 25, 23, 0.1),
+    0 5px 14px rgba(28, 25, 23, 0.18) !important;
+}
+
+body.theme-daybreak .board-home[data-chamfered-yard="true"] .home-pad[data-token-count="2"] .token-dot-wrapper,
+body.theme-daybreak .board-grid[data-board-variant="mini11_1v1"] .home-pad[data-token-count="2"] .token-dot-wrapper {
+  background: radial-gradient(circle at 50% 60%, rgba(28, 25, 23, 0.08) 0%, rgba(28, 25, 23, 0.02) 72%, transparent 100%);
+  box-shadow: inset 0 1.5px 4px rgba(28, 25, 23, 0.12);
+}
+
+/* ── Machined Track Tiles & Twin-Slot Recessed Spine Dividers (mini11_1v1) ── */
+.board-grid[data-board-variant="mini11_1v1"] .board-cell {
+  border-radius: 3px;
+}
+
+body.theme-3077 .board-grid[data-board-variant="mini11_1v1"] .board-cell:not(.mini11-muted-lane):not([class*="lane-"]) {
+  background: linear-gradient(180deg, #252b33 0%, #1a1f26 100%);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -1px 2px rgba(0, 0, 0, 0.65);
+}
+
+/* Parallel twin-groove recessed horizontal spine channels (row 6, cols 2-4 & 8-10) */
+.mini11-muted-lane::after {
+  content: '';
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  top: 64%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.14), transparent);
+}
+
+.mini11-muted-lane::before {
+  top: 36%;
+}
+
+body.theme-3077 .mini11-muted-lane::after {
+  background: linear-gradient(90deg, transparent, rgba(0, 229, 255, 0.28), transparent);
+}
+
+body.theme-daybreak .mini11-muted-lane::after {
+  background: linear-gradient(90deg, transparent, rgba(180, 83, 9, 0.22), transparent);
+}
+
+/* ── Brushed-Metal Conical Center Dial (3077 1v1 Octagonal Chassis) ── */
+body.theme-3077 .board-grid[data-has-folded-corners="true"] .finish-outer-bezel {
+  background: conic-gradient(
+    from 25deg,
+    #2d343e 0deg,
+    #181d24 65deg,
+    #363e4a 135deg,
+    #14181f 215deg,
+    #2f3742 290deg,
+    #2d343e 360deg
+  ) !important;
+  border: 2px solid rgba(148, 163, 184, 0.36) !important;
+  box-shadow:
+    0 6px 22px rgba(0, 0, 0, 0.9),
+    inset 0 1px 1px rgba(255, 255, 255, 0.22),
+    inset 0 -3px 8px rgba(0, 0, 0, 0.85) !important;
+}
+
+body.theme-3077 .board-grid[data-has-folded-corners="true"] .finish-trench {
+  background: #0c0f14 !important;
+  border: 1.5px dashed rgba(148, 163, 184, 0.34) !important;
+  box-shadow: inset 0 3px 10px rgba(0, 0, 0, 0.92) !important;
+}
+
+body.theme-3077 .board-grid[data-has-folded-corners="true"] .finish-core {
+  background: conic-gradient(
+    from 130deg,
+    #353d49 0deg,
+    #171b22 90deg,
+    #3a4350 180deg,
+    #12161c 270deg,
+    #353d49 360deg
+  ) !important;
+  border: 2px solid rgba(226, 232, 240, 0.28) !important;
+  box-shadow:
+    0 4px 16px rgba(0, 0, 0, 0.9),
+    inset 0 1px 2px rgba(255, 255, 255, 0.24) !important;
+}
+
+/* ── Quicky 1v1 Notch Score Pill Polish ── */
+.quicky-score-pill.is-notch {
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body:not(.motion-force-full) .chassis-peel-leaf {
+    transition: none !important;
+  }
+}
+
+body.motion-force-reduced .chassis-peel-leaf {
+  transition: none !important;
 }

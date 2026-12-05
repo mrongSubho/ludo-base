@@ -11,6 +11,9 @@ import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { ProximityMineIcon } from './icons';
 import { HudCornerTicks } from './HudPrimitives';
 import { PowerVfxOverlay } from './PowerVfxOverlay';
+import { OctagonalChassisSvg, type ChassisTheme } from './board/chassis/OctagonalChassisSvg';
+import { ChamferedLedgerCorner } from './board/chassis/ChamferedLedgerCorner';
+import { CurledPeelCorner } from './board/chassis/CurledPeelCorner';
 import type { PowerVfxEvent } from '@/lib/powerVfx';
 import type { MovePreviewTarget } from '@/lib/movePreview';
 
@@ -97,13 +100,13 @@ const ArrowMarker = ({ dir, color = "#ffffff", locked = false }: { dir: 'up' | '
     );
 };
 
-function buildChamferPoints(foldedSet: ReadonlySet<Corner>, k: number): [number, number][] {
-    const pts: [number, number][] = [];
-    if (foldedSet.has('TL')) { pts.push([0, k], [k, 0]); } else { pts.push([0, 0]); }
-    if (foldedSet.has('TR')) { pts.push([100 - k, 0], [100, k]); } else { pts.push([100, 0]); }
-    if (foldedSet.has('BR')) { pts.push([100, 100 - k], [100 - k, 100]); } else { pts.push([100, 100]); }
-    if (foldedSet.has('BL')) { pts.push([k, 100], [0, 100 - k]); } else { pts.push([0, 100]); }
-    return pts;
+const CW_CORNERS: readonly Corner[] = ['TL', 'TR', 'BR', 'BL'];
+
+function getVisualCorner(physical: Corner, counterRotationDeg: number): Corner {
+    const boardRot = (((-counterRotationDeg) % 360) + 360) % 360;
+    const idx = CW_CORNERS.indexOf(physical);
+    const shift = Math.round(boardRot / 90) % 4;
+    return CW_CORNERS[(idx + shift) % 4];
 }
 
 export function BoardGrid({
@@ -124,6 +127,8 @@ export function BoardGrid({
 }: BoardGridProps) {
     const { preferences } = usePreferences();
     const is3077 = preferences.theme === '3077';
+    const chassisTheme: ChassisTheme =
+        preferences.theme === 'daybreak' ? 'daybreak' : is3077 ? '3077' : 'retro';
     const reduced = useReducedMotion();
     const activeColor = localGameState?.currentPlayer || propActiveColor;
     const hasActiveNukeVfx = powerVfxEvents.some((ev) => ev.kind === 'nuke');
@@ -143,19 +148,6 @@ export function BoardGrid({
 
     const hasFoldedChassis = inactiveCorners.length > 0;
     const inactiveSet = useMemo(() => new Set<Corner>(inactiveCorners), [inactiveCorners]);
-    const chamferPct = profile.variant === 'mini11_1v1' ? 36.3636 : 40;
-    const chassisPoints = useMemo(
-        () => (hasFoldedChassis ? buildChamferPoints(inactiveSet, chamferPct) : []),
-        [hasFoldedChassis, inactiveSet, chamferPct],
-    );
-    const chassisClipPath = useMemo(
-        () => (chassisPoints.length ? `polygon(${chassisPoints.map(([x, y]) => `${x}% ${y}%`).join(', ')})` : undefined),
-        [chassisPoints],
-    );
-    const chassisSvgPoints = useMemo(
-        () => chassisPoints.map(([x, y]) => `${x},${y}`).join(' '),
-        [chassisPoints],
-    );
     
     // Fallback Hex Colors (aligned to theme faction matrix)
     const COLOR_MAP: Record<string, string> = is3077
@@ -212,31 +204,41 @@ export function BoardGrid({
             position: 'relative'
         }}>
             {hasFoldedChassis && (
-                <div className="board-chassis-backdrop" aria-hidden="true">
-                    <div
-                        className="board-chassis-fill"
-                        style={{ clipPath: chassisClipPath }}
-                    />
-                    <svg
-                        className="board-chassis-outline"
-                        viewBox="0 0 100 100"
-                        preserveAspectRatio="none"
-                    >
-                        <polygon points={chassisSvgPoints} />
-                    </svg>
-                </div>
+                <OctagonalChassisSvg
+                    gridSize={profile.gridSize}
+                    inactiveCorners={inactiveCorners}
+                    theme={chassisTheme}
+                />
             )}
             <HudCornerTicks className="board-chassis-ticks" />
-            {/* ── Clean 45° Chamfered Corners (mini11_1v1 4×4 & Classic/Power 15×15 1v1 6×6) ── */}
+            {/* ── Precision Vector Inactive Corners: Visual Left = Ledger Pocket, Visual Right = Bézier Curled Peel ── */}
             {inactiveCorners.map((c) => {
+                const visual = getVisualCorner(c, counterRotationDeg ?? 0);
+                const isLeftVisual = visual === 'TL' || visual === 'BL';
                 const slot = profile.cornerSlots[c];
-                return (
-                    <div
-                        key={`chamfer-${c}`}
-                        className="board-chamfer-corner"
-                        data-corner={c}
-                        style={{ gridRow: slot.gridRow, gridColumn: slot.gridCol }}
-                        aria-hidden="true"
+                return isLeftVisual ? (
+                    <ChamferedLedgerCorner
+                        key={`ledger-${c}`}
+                        corner={c}
+                        gridRow={slot.gridRow}
+                        gridCol={slot.gridCol}
+                        counterRotationDeg={counterRotationDeg}
+                        players={players}
+                        localGameState={localGameState}
+                        boardVariant={profile.variant}
+                        theme={chassisTheme}
+                    />
+                ) : (
+                    <CurledPeelCorner
+                        key={`peel-${c}`}
+                        corner={c}
+                        gridRow={slot.gridRow}
+                        gridCol={slot.gridCol}
+                        counterRotationDeg={counterRotationDeg}
+                        players={players}
+                        localGameState={localGameState}
+                        boardVariant={profile.variant}
+                        theme={chassisTheme}
                     />
                 );
             })}

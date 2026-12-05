@@ -8,6 +8,8 @@ import { Token } from './BoardTokens';
 import { Corner, ColorCorner } from '@/lib/boardLayout';
 import { getBoardProfile } from '@/lib/engine/core';
 import type { BoardVariant } from '@/lib/types';
+import { YardCircuitFrameSvg } from './board/chassis/YardCircuitFrameSvg';
+import type { ChassisTheme } from './board/chassis/OctagonalChassisSvg';
 
 export const StarMarker = ({ color }: { color?: string }) => (
     <>
@@ -242,6 +244,7 @@ interface HomeBlockProps {
     gamePhase?: string;
     currentPlayer?: string;
     boardVariant?: BoardVariant;
+    hasChamferedChassis?: boolean;
 }
 
 export function HomeBlock({
@@ -262,10 +265,13 @@ export function HomeBlock({
     gamePhase = 'rolling',
     currentPlayer = '',
     boardVariant,
+    hasChamferedChassis = false,
 }: HomeBlockProps) {
     const { preferences } = usePreferences();
     const is3077 = preferences.theme === '3077';
     const isRetro = preferences.theme === 'retro';
+    const chassisTheme: ChassisTheme =
+        preferences.theme === 'daybreak' ? 'daybreak' : is3077 ? '3077' : 'retro';
     const profile = getBoardProfile(boardVariant);
     const tokenCount = positions.length > 0 ? positions.length : 4;
     const slotIndices = Array.from({ length: tokenCount }, (_, i) => i);
@@ -326,8 +332,12 @@ export function HomeBlock({
             data-corner={corner}
             data-token-count={tokenCount}
             data-board-variant={profile.variant}
+            data-chamfered-yard={hasChamferedChassis ? 'true' : undefined}
             style={{ gridRow, gridColumn: gridCol }}
         >
+            {hasChamferedChassis && (
+                <YardCircuitFrameSvg color={color} corner={corner} theme={chassisTheme} />
+            )}
             <div className="home-pad" data-token-count={tokenCount} ref={padRef}>
                 {slotIndices.map((idx) => {
                     const isFinished = finishedTokens.includes(idx);

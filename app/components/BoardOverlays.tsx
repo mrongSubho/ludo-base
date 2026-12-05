@@ -310,8 +310,8 @@ export function NameOverlay({
         );
     };
 
-    // Rotation-proof Quicky 0/3 score pill: bottom-center of visual TL/TR yards,
-    // top-center of visual BL/BR yards — always facing the horizontal midline.
+    // Rotation-proof Quicky 0/3 score pill: on 1v1 chamfered boards, tucked cleanly into
+    // each yard's inner corner notch (matching the target renders); on 2v2/4P, centered.
     const renderQuickyScore = (corner: 'TL' | 'TR' | 'BL' | 'BR') => {
         if (gameMode !== 'quicky' || !positions) return null;
         const color = uiSlots[corner];
@@ -321,19 +321,32 @@ export function NameOverlay({
         const score = computeQuickyScore(positions, matchStats, color, boardVariant);
         const shown = Math.min(score.target, score.total);
         const isTop = corner === 'TL' || corner === 'TR';
+        const isLeft = corner === 'TL' || corner === 'BL';
         const isComplete = score.total >= score.target;
+        const is1v1Chamfer = playerCount === '1v1';
+
+        const posStyle: React.CSSProperties = is1v1Chamfer
+            ? {
+                  position: 'absolute',
+                  left: isLeft ? `calc(${zonePct}% - 10px)` : `calc(100% - 10px)`,
+                  transform: 'translateX(-100%)',
+                  top: isTop ? `calc(${zonePct}% - 26px)` : undefined,
+                  bottom: isTop ? undefined : `calc(${zonePct}% - 26px)`,
+              }
+            : {
+                  position: 'absolute',
+                  left: cornerX(corner),
+                  transform: 'translateX(-50%)',
+                  top: isTop ? `calc(${zonePct}% - 22px)` : undefined,
+                  bottom: isTop ? undefined : `calc(${zonePct}% - 22px)`,
+              };
+
         return (
             <div
                 key={`qscore-${corner}`}
-                className={`quicky-score-pill ${color}${isComplete ? ' is-complete' : ''}`}
+                className={`quicky-score-pill ${color}${isComplete ? ' is-complete' : ''}${is1v1Chamfer ? ' is-notch' : ''}`}
                 data-visual-corner={corner}
-                style={{
-                    position: 'absolute',
-                    left: cornerX(corner),
-                    transform: 'translateX(-50%)',
-                    top: isTop ? `calc(${zonePct}% - 22px)` : undefined,
-                    bottom: isTop ? undefined : `calc(${zonePct}% - 22px)`,
-                }}
+                style={posStyle}
                 aria-label={`${getDisplayName(p)} score ${shown} of ${score.target}`}
                 title={`Home: ${score.home} · Kicks: ${score.kicks}`}
             >
