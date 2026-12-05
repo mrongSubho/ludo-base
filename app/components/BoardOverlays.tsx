@@ -285,9 +285,13 @@ export function NameOverlay({
     matchStats,
 }: NameOverlayProps & { counterRotationDeg?: number }) {
     const isMini11 = getBoardProfile(boardVariant).variant === 'mini11_1v1';
+    const is1v1Chamfer = playerCount === '1v1';
     const leftCenter = isMini11 ? '18.18%' : '20%';
     const rightCenter = isMini11 ? '81.82%' : '80%';
-    const pillWidth = isMini11 ? '31%' : '34%';
+    const pillWidth = is1v1Chamfer
+        ? (isMini11 ? '21%' : '23%')
+        : (isMini11 ? '31%' : '34%');
+    const labelEdgeInset = is1v1Chamfer ? '4.2%' : 0;
     const zonePct = isMini11 ? 36.36 : 40;
 
     const cornerX = (corner: 'TL' | 'TR' | 'BL' | 'BR') =>
@@ -323,15 +327,13 @@ export function NameOverlay({
         const isTop = corner === 'TL' || corner === 'TR';
         const isLeft = corner === 'TL' || corner === 'BL';
         const isComplete = score.total >= score.target;
-        const is1v1Chamfer = playerCount === '1v1';
-
         const posStyle: React.CSSProperties = is1v1Chamfer
             ? {
                   position: 'absolute',
-                  left: isLeft ? `calc(${zonePct}% - 10px)` : `calc(100% - 10px)`,
+                  left: isLeft ? `calc(${zonePct}% - 14px)` : `calc(100% - 14px)`,
                   transform: 'translateX(-100%)',
-                  top: isTop ? `calc(${zonePct}% - 26px)` : undefined,
-                  bottom: isTop ? undefined : `calc(${zonePct}% - 26px)`,
+                  top: isTop ? `calc(${zonePct}% - 29px)` : undefined,
+                  bottom: isTop ? undefined : `calc(${zonePct}% - 29px)`,
               }
             : {
                   position: 'absolute',
@@ -425,9 +427,12 @@ export function NameOverlay({
             });
     };
 
+    const chamferInsetCls = is1v1Chamfer ? ' label-chamfer-inset' : '';
+
     return (
         <div
             className="board-name-overlay"
+            data-chamfered-1v1={is1v1Chamfer ? 'true' : undefined}
             style={{
                 position: 'absolute',
                 inset: 0,
@@ -437,10 +442,10 @@ export function NameOverlay({
                 transform: counterRotationDeg ? `rotate(${counterRotationDeg}deg)` : undefined,
             }}
         >
-            {renderLabel('TL', 'label-top-inside', { position: 'absolute', top: 0, left: leftCenter, width: pillWidth, transform: 'translateX(-50%)' })}
-            {renderLabel('TR', 'label-top-inside', { position: 'absolute', top: 0, left: rightCenter, width: pillWidth, transform: 'translateX(-50%)' })}
-            {renderLabel('BL', 'label-bottom-inside', { position: 'absolute', bottom: 0, left: leftCenter, width: pillWidth, transform: 'translateX(-50%)' })}
-            {renderLabel('BR', 'label-bottom-inside', { position: 'absolute', bottom: 0, left: rightCenter, width: pillWidth, transform: 'translateX(-50%)' })}
+            {renderLabel('TL', `label-top-inside${chamferInsetCls}`, { position: 'absolute', top: labelEdgeInset, left: leftCenter, width: pillWidth, transform: 'translateX(-50%)' })}
+            {renderLabel('TR', `label-top-inside${chamferInsetCls}`, { position: 'absolute', top: labelEdgeInset, left: rightCenter, width: pillWidth, transform: 'translateX(-50%)' })}
+            {renderLabel('BL', `label-bottom-inside${chamferInsetCls}`, { position: 'absolute', bottom: labelEdgeInset, left: leftCenter, width: pillWidth, transform: 'translateX(-50%)' })}
+            {renderLabel('BR', `label-bottom-inside${chamferInsetCls}`, { position: 'absolute', bottom: labelEdgeInset, left: rightCenter, width: pillWidth, transform: 'translateX(-50%)' })}
             {renderQuickyScore('TL')}
             {renderQuickyScore('TR')}
             {renderQuickyScore('BL')}

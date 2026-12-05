@@ -19,7 +19,6 @@ interface CurledPeelCornerProps {
     theme: ChassisTheme;
 }
 
-// Canonical geometry is authored for BR (0deg); rotate for other physical corners
 const CORNER_ROT_DEG: Record<Corner, number> = {
     BR: 0,
     BL: 90,
@@ -92,59 +91,67 @@ export function CurledPeelCorner({
                   pocket0: '#e7dfd0',
                   pocket1: '#d8ceba',
                   pocketBorder: 'rgba(180, 83, 9, 0.55)',
-                  underLip: '#9e8d71',
-                  peelBase: '#ccbda2',
-                  peelHi: 'rgba(255, 250, 240, 0.52)',
+                  backingBase: '#b8a68a',
+                  backingRim: 'rgba(104, 72, 34, 0.35)',
+                  peelBase: '#d4c5ab',
+                  peelHi: 'rgba(255, 250, 240, 0.56)',
                   peelMid: 'rgba(180, 155, 118, 0.08)',
-                  peelDark: 'rgba(68, 48, 22, 0.44)',
-                  peelRim: 'rgba(255, 250, 240, 0.72)',
-                  patternStroke: 'rgba(104, 72, 34, 0.22)',
-                  coin0: '#d4a353',
+                  peelDark: 'rgba(68, 48, 22, 0.48)',
+                  peelRim: 'rgba(255, 250, 240, 0.78)',
+                  patternStroke: 'rgba(104, 72, 34, 0.24)',
+                  coin0: '#d8a95b',
                   coin1: '#a87528',
                   coin2: '#6b4714',
               }
             : theme === 'retro'
               ? {
-                    pocket0: '#101a2e',
-                    pocket1: '#080e1c',
+                    pocket0: '#212936',
+                    pocket1: '#121722',
                     pocketBorder: '#22d3ee',
-                    underLip: '#050912',
-                    peelBase: '#182236',
-                    peelHi: 'rgba(148, 163, 184, 0.24)',
-                    peelMid: 'rgba(15, 23, 42, 0.1)',
-                    peelDark: 'rgba(2, 6, 16, 0.78)',
-                    peelRim: 'rgba(34, 211, 238, 0.48)',
-                    patternStroke: 'rgba(148, 163, 184, 0.14)',
+                    backingBase: '#121822',
+                    backingRim: 'rgba(148, 163, 184, 0.22)',
+                    peelBase: '#283140',
+                    peelHi: 'rgba(226, 232, 240, 0.28)',
+                    peelMid: 'rgba(20, 28, 42, 0.08)',
+                    peelDark: 'rgba(2, 6, 14, 0.84)',
+                    peelRim: 'rgba(148, 163, 184, 0.46)',
+                    patternStroke: 'rgba(255, 255, 255, 0.12)',
                     coin0: '',
                     coin1: '',
                     coin2: '',
                 }
               : {
-                    pocket0: '#1c222a',
-                    pocket1: '#101419',
+                    pocket0: '#242a32',
+                    pocket1: '#14181e',
                     pocketBorder: '#00e5ff',
-                    underLip: '#090c10',
-                    peelBase: '#1c2128',
-                    peelHi: 'rgba(226, 232, 240, 0.26)',
-                    peelMid: 'rgba(20, 24, 30, 0.08)',
-                    peelDark: 'rgba(0, 0, 0, 0.82)',
-                    peelRim: 'rgba(148, 163, 184, 0.38)',
-                    patternStroke: 'rgba(255, 255, 255, 0.11)',
+                    backingBase: '#14181f',
+                    backingRim: 'rgba(148, 163, 184, 0.22)',
+                    peelBase: '#2a3039',
+                    peelHi: 'rgba(241, 245, 249, 0.3)',
+                    peelMid: 'rgba(24, 29, 36, 0.08)',
+                    peelDark: 'rgba(0, 0, 0, 0.88)',
+                    peelRim: 'rgba(203, 213, 225, 0.42)',
+                    patternStroke: 'rgba(255, 255, 255, 0.13)',
                     coin0: '',
                     coin1: '',
                     coin2: '',
                 };
 
-    // Hand-tuned cubic Bézier curled sheet replicating the exact S-curve lift & 45° diagonal roll
+    // Sculpted rounded-90° lifted corner tip at (94,94) with taut arched top/left edges
+    // and tight cylindrical S-tucks at both ends of the 45° diagonal roll.
     const peelPath =
-        'M 108 118 ' +
-        'C 104 106 112 98 124 100 ' +
-        'C 198 106 276 110 342 82 ' +
-        'C 368 71 384 48 388 20 ' +
-        'C 374 114 330 226 266 290 ' +
-        'C 202 354 112 384 20 388 ' +
-        'C 52 382 78 364 90 334 ' +
-        'C 114 274 112 194 108 118 Z';
+        'M 94 114 ' +
+        'Q 94 94 114 94 ' +
+        'C 188 92 276 96 346 66 ' +
+        'C 372 55 388 36 396 14 ' +
+        'C 370 116 320 218 260 278 ' +
+        'C 200 338 112 374 14 396 ' +
+        'C 46 386 74 364 86 328 ' +
+        'C 102 280 96 190 94 114 Z';
+
+    // Dark textured backing corner plate peeking cleanly behind the lower-right curl
+    const backingSheetPath =
+        'M 360 120 L 360 314 Q 360 360 314 360 L 120 360 Z';
 
     const ariaLabel = isQuicky
         ? (unlocked ? 'Quicky Home Gate Open' : 'Quicky Home Gate Locked — Score 1 kick to unlock 2nd token home gate')
@@ -170,30 +177,27 @@ export function CurledPeelCorner({
                         <stop offset="100%" stopColor={palette.pocket1} />
                     </linearGradient>
 
-                    {/* Specular curved shading normal to the 45° diagonal roll */}
-                    <linearGradient id={`peel-shade-${uid}`} x1="16%" y1="16%" x2="88%" y2="88%">
-                        <stop offset="0%" stopColor={palette.peelDark} stopOpacity="0.28" />
-                        <stop offset="32%" stopColor={palette.peelMid} />
-                        <stop offset="56%" stopColor={palette.peelHi} />
-                        <stop offset="76%" stopColor={palette.peelDark} stopOpacity="0.65" />
-                        <stop offset="100%" stopColor={palette.peelDark} stopOpacity="0.95" />
+                    {/* Cylindrical shading normal to the 45° diagonal roll */}
+                    <linearGradient id={`peel-shade-${uid}`} x1="14%" y1="14%" x2="86%" y2="86%">
+                        <stop offset="0%" stopColor={palette.peelHi} stopOpacity="0.42" />
+                        <stop offset="28%" stopColor={palette.peelMid} />
+                        <stop offset="52%" stopColor={palette.peelHi} />
+                        <stop offset="74%" stopColor={palette.peelDark} stopOpacity="0.68" />
+                        <stop offset="100%" stopColor={palette.peelDark} stopOpacity="0.96" />
                     </linearGradient>
 
-                    {/* Theme-native micro-texture weave */}
+                    {/* High-craft theme micro-texture patterns */}
                     {theme === 'daybreak' ? (
                         <pattern id={`weave-${uid}`} width="10" height="10" patternUnits="userSpaceOnUse">
-                            <path d="M 0 5 L 5 0 L 10 5 M 0 10 L 5 5 L 10 10" fill="none" stroke={palette.patternStroke} strokeWidth="1.4" />
-                        </pattern>
-                    ) : theme === 'retro' ? (
-                        <pattern id={`weave-${uid}`} width="12" height="10.4" patternUnits="userSpaceOnUse">
-                            <path d="M 3 0 L 9 0 L 12 5.2 L 9 10.4 L 3 10.4 L 0 5.2 Z" fill="none" stroke={palette.patternStroke} strokeWidth="1" />
+                            <path d="M 0 5 L 5 0 L 10 5 M 0 10 L 5 5 L 10 10" fill="none" stroke={palette.patternStroke} strokeWidth="1.5" />
                         </pattern>
                     ) : (
+                        /* Carbon-fiber diagonal twill weave for 3077 & Retro */
                         <pattern id={`weave-${uid}`} width="8" height="8" patternUnits="userSpaceOnUse">
                             <rect width="8" height="8" fill={palette.peelBase} />
                             <rect x="0" y="0" width="4" height="4" fill={palette.patternStroke} />
                             <rect x="4" y="4" width="4" height="4" fill={palette.patternStroke} />
-                            <line x1="0" y1="8" x2="8" y2="0" stroke="rgba(0,0,0,0.34)" strokeWidth="1.1" />
+                            <line x1="0" y1="8" x2="8" y2="0" stroke="rgba(0,0,0,0.38)" strokeWidth="1.2" />
                         </pattern>
                     )}
 
@@ -209,8 +213,12 @@ export function CurledPeelCorner({
                         <feGaussianBlur stdDeviation="11" />
                     </filter>
 
+                    <filter id={`back-shadow-${uid}`} x="-20%" y="-20%" width="140%" height="140%">
+                        <feDropShadow dx="4" dy="8" stdDeviation="8" floodColor="rgba(0,0,0,0.62)" />
+                    </filter>
+
                     <filter id={`seal-glow-${uid}`} x="-25%" y="-25%" width="150%" height="150%">
-                        <feGaussianBlur stdDeviation="3" result="b" />
+                        <feGaussianBlur stdDeviation="2.8" result="b" />
                         <feMerge>
                             <feMergeNode in="b" />
                             <feMergeNode in="SourceGraphic" />
@@ -223,7 +231,14 @@ export function CurledPeelCorner({
                 </defs>
 
                 <g transform={cornerRot !== 0 ? `rotate(${cornerRot} 200 200)` : undefined}>
-                    {/* Layer 1: Recessed Glowing Under-Pocket */}
+                    {/* Layer 1: Dark Textured Backing Corner Sheet peeking behind lower-right curl */}
+                    <g filter={`url(#back-shadow-${uid})`}>
+                        <path d={backingSheetPath} fill={palette.backingBase} />
+                        <path d={backingSheetPath} fill={`url(#weave-${uid})`} opacity="0.45" />
+                        <path d={backingSheetPath} fill="none" stroke={palette.backingRim} strokeWidth="1.6" />
+                    </g>
+
+                    {/* Layer 2: Recessed Glowing Under-Pocket */}
                     <path
                         d="M 16 32 Q 16 16 32 16 L 364 16 Q 384 16 372 34 L 34 372 Q 16 384 16 364 Z"
                         fill={`url(#upocket-${uid})`}
@@ -232,23 +247,16 @@ export function CurledPeelCorner({
                         filter={theme === 'daybreak' ? undefined : `url(#seal-glow-${uid})`}
                     />
 
-                    {/* Layer 2: Tucked Dark Under-Curl Lip for Authentic Sheet Thickness */}
-                    <path
-                        d="M 386 24 C 392 84 362 186 296 258 C 228 332 118 378 24 386 L 106 312 L 312 106 Z"
-                        fill={palette.underLip}
-                        opacity="0.82"
-                    />
-
                     {/* Layer 3: Feathered Multi-Stage Bézier Cast Shadow on Pocket Floor */}
                     <path
                         d={peelPath}
                         transform="translate(-14 -12)"
-                        fill="rgba(0, 0, 0, 0.56)"
+                        fill="rgba(0, 0, 0, 0.58)"
                         filter={`url(#peel-shadow-${uid})`}
-                        opacity={theme === 'daybreak' ? '0.42' : '0.78'}
+                        opacity={theme === 'daybreak' ? '0.42' : '0.8'}
                     />
 
-                    {/* Layer 4: Tensioned Cubic-Bézier Curled Sheet + Theme Micro-Texture + Specular Ridge */}
+                    {/* Layer 4: Tensioned Cubic-Bézier Curled Sheet + Micro-Texture + Cylindrical Shading */}
                     <g className="chassis-peel-leaf">
                         <path d={peelPath} fill={palette.peelBase} />
                         <path d={peelPath} fill={`url(#weave-${uid})`} />
@@ -257,125 +265,122 @@ export function CurledPeelCorner({
                             d={peelPath}
                             fill="none"
                             stroke={palette.peelRim}
-                            strokeWidth="2"
+                            strokeWidth="1.8"
                         />
 
-                        {/* Layer 5: Engraved Live Gate Seal Tilted -45° */}
-                        <g
-                            clipPath={`url(#peel-clip-${uid})`}
-                            transform={`translate(204 204) rotate(${sealRot})`}
-                        >
-                            {theme === 'daybreak' ? (
-                                /* Daybreak: Engraved Antique Brass Coin Medallion */
-                                <g>
-                                    <circle cx="0" cy="0" r="54" fill={`url(#coin-${uid})`} stroke="#5c3b0e" strokeWidth="2.4" />
-                                    <circle cx="0" cy="0" r="46" fill="none" stroke="rgba(255,244,214,0.45)" strokeWidth="1.4" strokeDasharray="4 3" />
-                                    <g transform="translate(-14 -28) scale(1.18)" stroke={sealAccent} fill="none" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                                        {isQuicky ? (
-                                            unlocked ? (
-                                                <>
-                                                    <rect x="4" y="11" width="16" height="10" rx="2.5" />
-                                                    <path d="M8 11V7a4.5 4.5 0 0 1 8.4-2" />
-                                                </>
+                        {/* Layer 5: Engraved Live Gate Seal — outer <g> owns clipPath, inner <g> owns transform! */}
+                        <g clipPath={`url(#peel-clip-${uid})`}>
+                            <g transform={`translate(182 182) rotate(${sealRot})`}>
+                                {theme === 'daybreak' ? (
+                                    <g>
+                                        <circle cx="0" cy="0" r="52" fill={`url(#coin-${uid})`} stroke="#5c3b0e" strokeWidth="2.4" />
+                                        <circle cx="0" cy="0" r="44" fill="none" stroke="rgba(255,244,214,0.48)" strokeWidth="1.4" strokeDasharray="4 3" />
+                                        <g transform="translate(-14 -28) scale(1.15)" stroke={sealAccent} fill="none" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                                            {isQuicky ? (
+                                                unlocked ? (
+                                                    <>
+                                                        <rect x="4" y="11" width="16" height="10" rx="2.5" />
+                                                        <path d="M8 11V7a4.5 4.5 0 0 1 8.4-2" />
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <rect x="4" y="11" width="16" height="10" rx="2.5" />
+                                                        <path d="M8 11V7a4.5 4.5 0 0 1 9 0v4" />
+                                                    </>
+                                                )
                                             ) : (
                                                 <>
-                                                    <rect x="4" y="11" width="16" height="10" rx="2.5" />
-                                                    <path d="M8 11V7a4.5 4.5 0 0 1 9 0v4" />
+                                                    <path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z" />
+                                                    <path d="M9 12l2 2 4-4" />
                                                 </>
-                                            )
-                                        ) : (
-                                            <>
-                                                <path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z" />
-                                                <path d="M9 12l2 2 4-4" />
-                                            </>
-                                        )}
+                                            )}
+                                        </g>
+                                        <text
+                                            x="0"
+                                            y="13"
+                                            textAnchor="middle"
+                                            fill="#2b1904"
+                                            fontSize="11.5"
+                                            fontWeight="900"
+                                            letterSpacing="1.1"
+                                            fontFamily="var(--font-mono, ui-monospace, monospace)"
+                                        >
+                                            {isQuicky ? (unlocked ? 'GATE' : '1 KICK') : '1V1'}
+                                        </text>
+                                        <text
+                                            x="0"
+                                            y="28"
+                                            textAnchor="middle"
+                                            fill="#2b1904"
+                                            fontSize="10.5"
+                                            fontWeight="800"
+                                            letterSpacing="1"
+                                            fontFamily="var(--font-mono, ui-monospace, monospace)"
+                                        >
+                                            {isQuicky ? (unlocked ? 'OPEN' : '→ GATE') : 'DUEL'}
+                                        </text>
                                     </g>
-                                    <text
-                                        x="0"
-                                        y="14"
-                                        textAnchor="middle"
-                                        fill="#2b1904"
-                                        fontSize="11.5"
-                                        fontWeight="900"
-                                        letterSpacing="1.2"
-                                        fontFamily="var(--font-mono, ui-monospace, monospace)"
-                                    >
-                                        {isQuicky ? (unlocked ? 'GATE' : '1 KICK') : '1V1'}
-                                    </text>
-                                    <text
-                                        x="0"
-                                        y="29"
-                                        textAnchor="middle"
-                                        fill="#2b1904"
-                                        fontSize="10.5"
-                                        fontWeight="800"
-                                        letterSpacing="1"
-                                        fontFamily="var(--font-mono, ui-monospace, monospace)"
-                                    >
-                                        {isQuicky ? (unlocked ? 'OPEN' : '→ GATE') : 'DUEL'}
-                                    </text>
-                                </g>
-                            ) : (
-                                /* 3077 & Retro: Engraved Glowing Cyan / Emerald Chamfered Seal */
-                                <g filter={`url(#seal-glow-${uid})`}>
-                                    <rect
-                                        x="-54"
-                                        y="-48"
-                                        width="108"
-                                        height="96"
-                                        rx="14"
-                                        fill="rgba(5, 10, 16, 0.56)"
-                                        stroke={sealAccent}
-                                        strokeWidth="2.4"
-                                        strokeDasharray={unlocked ? undefined : '16 6'}
-                                    />
-                                    <g transform="translate(-17 -36) scale(1.42)" stroke={sealAccent} fill="none" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-                                        {isQuicky ? (
-                                            unlocked ? (
-                                                <>
-                                                    <rect x="4" y="11" width="16" height="10" rx="2.5" fill={sealAccent} fillOpacity="0.18" />
-                                                    <path d="M8 11V7a4.5 4.5 0 0 1 8.4-2" />
-                                                </>
+                                ) : (
+                                    <g filter={`url(#seal-glow-${uid})`}>
+                                        <rect
+                                            x="-48"
+                                            y="-44"
+                                            width="96"
+                                            height="88"
+                                            rx="14"
+                                            fill="rgba(6, 12, 20, 0.58)"
+                                            stroke={sealAccent}
+                                            strokeWidth="2.4"
+                                            strokeDasharray={unlocked ? undefined : '18 6'}
+                                        />
+                                        <g transform="translate(-16 -34) scale(1.34)" stroke={sealAccent} fill="none" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                                            {isQuicky ? (
+                                                unlocked ? (
+                                                    <>
+                                                        <rect x="4" y="11" width="16" height="10" rx="2.5" fill={sealAccent} fillOpacity="0.22" />
+                                                        <path d="M8 11V7a4.5 4.5 0 0 1 8.4-2" />
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <rect x="4" y="11" width="16" height="10" rx="2.5" fill={sealAccent} fillOpacity="0.22" />
+                                                        <path d="M8 11V7a4.5 4.5 0 0 1 9 0v4" />
+                                                    </>
+                                                )
                                             ) : (
                                                 <>
-                                                    <rect x="4" y="11" width="16" height="10" rx="2.5" fill={sealAccent} fillOpacity="0.18" />
-                                                    <path d="M8 11V7a4.5 4.5 0 0 1 9 0v4" />
+                                                    <path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z" fill={sealAccent} fillOpacity="0.22" />
+                                                    <path d="M9 12l2 2 4-4" />
                                                 </>
-                                            )
-                                        ) : (
-                                            <>
-                                                <path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z" fill={sealAccent} fillOpacity="0.18" />
-                                                <path d="M9 12l2 2 4-4" />
-                                            </>
-                                        )}
+                                            )}
+                                        </g>
+                                        <text
+                                            x="0"
+                                            y="15"
+                                            textAnchor="middle"
+                                            fill={sealAccent}
+                                            fontSize="12.5"
+                                            fontWeight="900"
+                                            letterSpacing="1.3"
+                                            fontFamily="var(--font-mono, ui-monospace, monospace)"
+                                        >
+                                            {isQuicky ? (unlocked ? 'GATE' : '1 KICK') : 'DUEL'}
+                                        </text>
+                                        <text
+                                            x="0"
+                                            y="31"
+                                            textAnchor="middle"
+                                            fill={sealAccent}
+                                            fontSize="11.5"
+                                            fontWeight="800"
+                                            letterSpacing="1.1"
+                                            fontFamily="var(--font-mono, ui-monospace, monospace)"
+                                            opacity="0.92"
+                                        >
+                                            {isQuicky ? (unlocked ? 'OPEN' : '→ GATE') : `${gateInfo.totalKicks} KICKS`}
+                                        </text>
                                     </g>
-                                    <text
-                                        x="0"
-                                        y="17"
-                                        textAnchor="middle"
-                                        fill={sealAccent}
-                                        fontSize="13"
-                                        fontWeight="900"
-                                        letterSpacing="1.4"
-                                        fontFamily="var(--font-mono, ui-monospace, monospace)"
-                                    >
-                                        {isQuicky ? (unlocked ? 'GATE' : '1 KICK') : 'DUEL'}
-                                    </text>
-                                    <text
-                                        x="0"
-                                        y="34"
-                                        textAnchor="middle"
-                                        fill={sealAccent}
-                                        fontSize="12"
-                                        fontWeight="800"
-                                        letterSpacing="1.2"
-                                        fontFamily="var(--font-mono, ui-monospace, monospace)"
-                                        opacity="0.92"
-                                    >
-                                        {isQuicky ? (unlocked ? 'OPEN' : '→ GATE') : `${gateInfo.totalKicks} KICKS`}
-                                    </text>
-                                </g>
-                            )}
+                                )}
+                            </g>
                         </g>
                     </g>
                 </g>

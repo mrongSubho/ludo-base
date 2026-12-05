@@ -105,7 +105,6 @@ export function ChamferedLedgerCorner({
     }, [totalPulse, reduced]);
 
     const cornerRot = CORNER_ROT_DEG[corner];
-    // Keep the -45° plaque upright on screen regardless of board rotation (0/90/180/270)
     const netRot = (((cornerRot - counterRotationDeg) % 360) + 360) % 360;
     const flipText = netRot >= 135 && netRot < 315;
     const plaqueRot = flipText ? 135 : -45;
@@ -117,47 +116,47 @@ export function ChamferedLedgerCorner({
                   pocket1: '#e6decb',
                   pocketBorder: 'rgba(180, 83, 9, 0.52)',
                   plaque0: '#ffffff',
-                  plaque1: '#f3ede1',
+                  plaque1: '#f0e9db',
                   plaqueBorder: 'rgba(120, 82, 38, 0.34)',
                   labelInk: '#57534e',
                   scoreInk: '#1c1917',
-                  tab0: '#d6303c',
+                  tab0: '#dc2626',
                   tab1: '#b91c1c',
                   tab2: '#7f1d1d',
-                  tabStripe: 'rgba(255, 255, 255, 0.16)',
+                  tabCrest: 'rgba(255, 255, 255, 0.28)',
                   pin: '#b45309',
                   glowColor: 'none',
               }
             : theme === 'retro'
               ? {
-                    pocket0: '#101a2e',
-                    pocket1: '#09101f',
+                    pocket0: '#262d38',
+                    pocket1: '#181d26',
                     pocketBorder: '#22d3ee',
-                    plaque0: '#142038',
-                    plaque1: '#0a1120',
-                    plaqueBorder: 'rgba(34, 211, 238, 0.45)',
-                    labelInk: '#94a3b8',
+                    plaque0: '#2d3542',
+                    plaque1: '#191f28',
+                    plaqueBorder: 'rgba(148, 163, 184, 0.38)',
+                    labelInk: '#cbd5e1',
                     scoreInk: '#f8fafc',
-                    tab0: '#fbbf24',
-                    tab1: '#d97706',
-                    tab2: '#78350f',
-                    tabStripe: 'rgba(255, 255, 255, 0.14)',
-                    pin: '#f59e0b',
+                    tab0: '#67e8f9',
+                    tab1: '#0891b2',
+                    tab2: '#0e3f52',
+                    tabCrest: 'rgba(255, 255, 255, 0.34)',
+                    pin: '#64748b',
                     glowColor: '#22d3ee',
                 }
               : {
-                    pocket0: '#272d35',
-                    pocket1: '#181c22',
+                    pocket0: '#2a3038',
+                    pocket1: '#1a1f26',
                     pocketBorder: '#00e5ff',
-                    plaque0: '#2a313b',
-                    plaque1: '#161b22',
-                    plaqueBorder: 'rgba(148, 163, 184, 0.36)',
-                    labelInk: '#94a3b8',
+                    plaque0: '#323944',
+                    plaque1: '#1b2028',
+                    plaqueBorder: 'rgba(148, 163, 184, 0.4)',
+                    labelInk: '#cbd5e1',
                     scoreInk: '#f8fafc',
-                    tab0: '#38f2ff',
+                    tab0: '#5cf4ff',
                     tab1: '#06b6d4',
-                    tab2: '#0e4f63',
-                    tabStripe: 'rgba(255, 255, 255, 0.18)',
+                    tab2: '#0b4457',
+                    tabCrest: 'rgba(255, 255, 255, 0.38)',
                     pin: '#64748b',
                     glowColor: '#00e5ff',
                 };
@@ -197,17 +196,17 @@ export function ChamferedLedgerCorner({
 
                     <linearGradient id={`tab-${uid}`} x1="0%" y1="0%" x2="0%" y2="100%">
                         <stop offset="0%" stopColor={palette.tab2} />
-                        <stop offset="32%" stopColor={palette.tab0} />
-                        <stop offset="70%" stopColor={palette.tab1} />
+                        <stop offset="28%" stopColor={palette.tab0} />
+                        <stop offset="68%" stopColor={palette.tab1} />
                         <stop offset="100%" stopColor={palette.tab2} />
                     </linearGradient>
 
                     <pattern id={`twill-${uid}`} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-                        <line x1="0" y1="0" x2="0" y2="6" stroke={palette.tabStripe} strokeWidth="2.2" />
+                        <line x1="0" y1="0" x2="0" y2="6" stroke="rgba(255,255,255,0.16)" strokeWidth="2" />
                     </pattern>
 
-                    <filter id={`plaque-sh-${uid}`} x="-20%" y="-20%" width="140%" height="150%">
-                        <feDropShadow dx="0" dy="6" stdDeviation="6" floodColor="rgba(0,0,0,0.45)" />
+                    <filter id={`plaque-sh-${uid}`} x="-20%" y="-20%" width="140%" height="155%">
+                        <feDropShadow dx="0" dy="7" stdDeviation="6" floodColor="rgba(0,0,0,0.52)" />
                     </filter>
 
                     {palette.glowColor !== 'none' && (
@@ -222,35 +221,31 @@ export function ChamferedLedgerCorner({
                 </defs>
 
                 <g transform={cornerRot !== 0 ? `rotate(${cornerRot} 200 200)` : undefined}>
-                    {/* 1. Protruding 3D Textured Ribbon Pull-Tab along -45° Chamfer Normal */}
-                    <g
-                        className={`chassis-pull-tab${tabNudged ? ' is-nudged' : ''}`}
-                        transform="translate(152 152) rotate(-45)"
-                    >
-                        <rect
-                            x="-22"
-                            y="-54"
-                            width="44"
-                            height="60"
-                            rx="7"
-                            fill={`url(#tab-${uid})`}
-                        />
-                        <rect
-                            x="-22"
-                            y="-54"
-                            width="44"
-                            height="60"
-                            rx="7"
-                            fill={`url(#twill-${uid})`}
-                        />
-                        {/* Slot shadow where ribbon tucks under diagonal bevel */}
-                        <rect
-                            x="-24"
-                            y="-4"
-                            width="48"
-                            height="9"
-                            fill="rgba(0,0,0,0.48)"
-                        />
+                    {/* 1. Flared 3D Folded Ribbon Pull-Tab anchored flush on diagonal bevel (x+y=386) */}
+                    <g transform="translate(184 202) rotate(-45)">
+                        <g className={`chassis-pull-tab-inner${tabNudged ? ' is-nudged' : ''}`}>
+                            {/* Flared ribbon loop emerging from behind the 45° chamfer */}
+                            <path
+                                d="M -18 12 L -21 -44 Q -21 -54 -11 -54 L 11 -54 Q 21 -54 21 -44 L 18 12 Z"
+                                fill={`url(#tab-${uid})`}
+                            />
+                            <path
+                                d="M -18 12 L -21 -44 Q -21 -54 -11 -54 L 11 -54 Q 21 -54 21 -44 L 18 12 Z"
+                                fill={`url(#twill-${uid})`}
+                            />
+                            {/* Specular folded loop crest */}
+                            <line
+                                x1="-15"
+                                y1="-44"
+                                x2="15"
+                                y2="-44"
+                                stroke={palette.tabCrest}
+                                strokeWidth="2.4"
+                                strokeLinecap="round"
+                            />
+                            {/* Deep tuck shadow directly beneath the bevel edge */}
+                            <rect x="-22" y="-6" width="44" height="14" fill="rgba(0,0,0,0.55)" />
+                        </g>
                     </g>
 
                     {/* 2. Recessed Rounded-Knee Triangular Pocket */}
@@ -261,19 +256,18 @@ export function ChamferedLedgerCorner({
                         strokeWidth={theme === 'daybreak' ? '2.5' : '3.2'}
                         filter={palette.glowColor !== 'none' ? `url(#rim-glow-${uid})` : undefined}
                     />
-                    {/* Subtle inner bevel highlight along diagonal lip */}
                     <line
                         x1="40"
                         y1="364"
                         x2="364"
                         y2="40"
-                        stroke="rgba(255,255,255,0.16)"
+                        stroke="rgba(255,255,255,0.18)"
                         strokeWidth="1.5"
                     />
 
-                    {/* 3. 45°-Angled Machined MATCH LEDGER Plaque (Live Score) */}
+                    {/* 3. 45°-Angled Machined MATCH LEDGER Plaque */}
                     <g
-                        transform={`translate(236 236) rotate(${plaqueRot})`}
+                        transform={`translate(244 244) rotate(${plaqueRot})`}
                         filter={`url(#plaque-sh-${uid})`}
                     >
                         <rect
@@ -281,32 +275,30 @@ export function ChamferedLedgerCorner({
                             y="-35"
                             width="196"
                             height="70"
-                            rx="10"
+                            rx="9"
                             fill={`url(#plaque-${uid})`}
                             stroke={palette.plaqueBorder}
                             strokeWidth="2"
                         />
-                        {/* Top specular bevel line */}
                         <line
                             x1="-86"
                             y1="-33"
                             x2="86"
                             y2="-33"
-                            stroke="rgba(255,255,255,0.22)"
-                            strokeWidth="1.2"
+                            stroke="rgba(255,255,255,0.28)"
+                            strokeWidth="1.4"
                         />
-                        {/* Corner micro-pins */}
-                        <circle cx="-86" cy="-23" r="2.2" fill={palette.pin} opacity="0.7" />
-                        <circle cx="86" cy="-23" r="2.2" fill={palette.pin} opacity="0.7" />
-                        <circle cx="-86" cy="23" r="2.2" fill={palette.pin} opacity="0.7" />
-                        <circle cx="86" cy="23" r="2.2" fill={palette.pin} opacity="0.7" />
+                        <circle cx="-86" cy="-23" r="2.2" fill={palette.pin} opacity="0.72" />
+                        <circle cx="86" cy="-23" r="2.2" fill={palette.pin} opacity="0.72" />
+                        <circle cx="-86" cy="23" r="2.2" fill={palette.pin} opacity="0.72" />
+                        <circle cx="86" cy="23" r="2.2" fill={palette.pin} opacity="0.72" />
 
                         <text
                             x="0"
-                            y="-9"
+                            y="-10"
                             textAnchor="middle"
                             fill={palette.labelInk}
-                            fontSize="14"
+                            fontSize="13.5"
                             fontWeight="800"
                             letterSpacing="2.4"
                             fontFamily="var(--font-mono, ui-monospace, monospace)"
@@ -317,41 +309,41 @@ export function ChamferedLedgerCorner({
                         {p0 && p1 && (
                             <g transform="translate(0 18)">
                                 <circle
-                                    cx="-56"
+                                    cx="-62"
                                     cy="-6"
-                                    r={p0.isTurn ? '5.5' : '4.2'}
+                                    r={p0.isTurn ? '5.2' : '4'}
                                     fill={dotMap[p0.color]}
                                 />
                                 <text
-                                    x="-32"
+                                    x="-33"
                                     y="0"
                                     textAnchor="middle"
                                     fill={palette.scoreInk}
                                     fontSize="21"
                                     fontWeight="900"
-                                    letterSpacing="1"
+                                    letterSpacing="1.6"
                                     fontFamily="var(--font-mono, ui-monospace, monospace)"
                                 >
-                                    {`${p0.initial}${p0.score}`}
+                                    {`${p0.initial} ${p0.score}`}
                                 </text>
                                 <circle cx="0" cy="-6" r="2.5" fill={palette.labelInk} opacity="0.7" />
                                 <circle
                                     cx="22"
                                     cy="-6"
-                                    r={p1.isTurn ? '5.5' : '4.2'}
+                                    r={p1.isTurn ? '5.2' : '4'}
                                     fill={dotMap[p1.color]}
                                 />
                                 <text
-                                    x="46"
+                                    x="51"
                                     y="0"
                                     textAnchor="middle"
                                     fill={palette.scoreInk}
                                     fontSize="21"
                                     fontWeight="900"
-                                    letterSpacing="1"
+                                    letterSpacing="1.6"
                                     fontFamily="var(--font-mono, ui-monospace, monospace)"
                                 >
-                                    {`${p1.initial}${p1.score}`}
+                                    {`${p1.initial} ${p1.score}`}
                                 </text>
                             </g>
                         )}

@@ -50,23 +50,35 @@ const ZONE_HEX_3077: Record<string, string> = {
     blue: '#0099FF',
 };
 
-const StarMarker = ({ color = "#eab308", counterRotationDeg = 0 }: { color?: string; counterRotationDeg?: number }) => (
-    <>
-        {/* Classic / Daybreak 5-Point Star */}
-        <svg className="star-standard" viewBox="0 0 24 24" style={{ width: '96%', height: '96%', transform: `rotate(${counterRotationDeg}deg)` }}>
-            <path fill={color} d="M12 2l2.9 6.26L22 9.27l-5 4.87L18.18 22 12 18.27 5.82 22 7 14.14 2 9.27l7.1-1.01L12 2z" />
+const StarMarker = ({ color = "#eab308", counterRotationDeg = 0, forceReticle = false }: { color?: string; counterRotationDeg?: number; forceReticle?: boolean }) => (
+    forceReticle ? (
+        <svg className="star-svg star-reticle-chassis" viewBox="0 0 24 24" style={{ width: '82%', height: '82%', transform: `rotate(${counterRotationDeg}deg)` }}>
+            <circle cx="12" cy="12" r="8.5" fill="none" stroke={color} strokeWidth="1.1" opacity="0.85" />
+            <circle cx="12" cy="12" r="3.8" fill="none" stroke={color} strokeWidth="1.1" opacity="0.9" />
+            <circle cx="12" cy="12" r="1.2" fill={color} />
+            <line x1="12" y1="1.5" x2="12" y2="5.5" stroke={color} strokeWidth="1.2" strokeLinecap="round" />
+            <line x1="12" y1="18.5" x2="12" y2="22.5" stroke={color} strokeWidth="1.2" strokeLinecap="round" />
+            <line x1="1.5" y1="12" x2="5.5" y2="12" stroke={color} strokeWidth="1.2" strokeLinecap="round" />
+            <line x1="18.5" y1="12" x2="22.5" y2="12" stroke={color} strokeWidth="1.2" strokeLinecap="round" />
         </svg>
-        {/* 3077 Cyber-Tactical Reticle Shield */}
-        <svg className="star-svg star-3077 hidden" viewBox="0 0 24 24" style={{ width: '95%', height: '95%', transform: `rotate(${counterRotationDeg}deg)` }}>
-            <circle cx="12" cy="12" r="9" fill="none" stroke={color} strokeWidth="1.2" strokeDasharray="3 2" opacity="0.8" />
-            <circle cx="12" cy="12" r="4.5" fill={`${color}33`} stroke={color} strokeWidth="1.5" />
-            <circle cx="12" cy="12" r="1.5" fill={color} />
-            <line x1="12" y1="1" x2="12" y2="5" stroke={color} strokeWidth="1.5" strokeLinecap="round" />
-            <line x1="12" y1="19" x2="12" y2="23" stroke={color} strokeWidth="1.5" strokeLinecap="round" />
-            <line x1="1" y1="12" x2="5" y2="12" stroke={color} strokeWidth="1.5" strokeLinecap="round" />
-            <line x1="19" y1="12" x2="23" y2="12" stroke={color} strokeWidth="1.5" strokeLinecap="round" />
-        </svg>
-    </>
+    ) : (
+        <>
+            {/* Classic / Daybreak 5-Point Star */}
+            <svg className="star-standard" viewBox="0 0 24 24" style={{ width: '96%', height: '96%', transform: `rotate(${counterRotationDeg}deg)` }}>
+                <path fill={color} d="M12 2l2.9 6.26L22 9.27l-5 4.87L18.18 22 12 18.27 5.82 22 7 14.14 2 9.27l7.1-1.01L12 2z" />
+            </svg>
+            {/* 3077 Cyber-Tactical Reticle Shield */}
+            <svg className="star-svg star-3077 hidden" viewBox="0 0 24 24" style={{ width: '95%', height: '95%', transform: `rotate(${counterRotationDeg}deg)` }}>
+                <circle cx="12" cy="12" r="9" fill="none" stroke={color} strokeWidth="1.2" strokeDasharray="3 2" opacity="0.8" />
+                <circle cx="12" cy="12" r="4.5" fill={`${color}33`} stroke={color} strokeWidth="1.5" />
+                <circle cx="12" cy="12" r="1.5" fill={color} />
+                <line x1="12" y1="1" x2="12" y2="5" stroke={color} strokeWidth="1.5" strokeLinecap="round" />
+                <line x1="12" y1="19" x2="12" y2="23" stroke={color} strokeWidth="1.5" strokeLinecap="round" />
+                <line x1="1" y1="12" x2="5" y2="12" stroke={color} strokeWidth="1.5" strokeLinecap="round" />
+                <line x1="19" y1="12" x2="23" y2="12" stroke={color} strokeWidth="1.5" strokeLinecap="round" />
+            </svg>
+        </>
+    )
 );
 
 function getZoneColorForSafeCell(r: number, c: number, cc: ColorCorner, is3077 = false, boardVariant?: BoardVariant): string {
@@ -295,7 +307,7 @@ export function BoardGrid({
                                 aria-hidden="true"
                             />
                         )}
-                        {isSafe && !occupiedCells.has(`${row}-${col}`) && <StarMarker color={safeZoneColor || '#eab308'} counterRotationDeg={counterRotationDeg} />}
+                        {isSafe && !occupiedCells.has(`${row}-${col}`) && <StarMarker color={hasFoldedChassis && chassisTheme !== 'daybreak' ? '#cbd5e1' : (safeZoneColor || '#eab308')} counterRotationDeg={counterRotationDeg} forceReticle={hasFoldedChassis && chassisTheme !== 'daybreak'} />}
                         {mysteryPower && (
                             <span className="mystery-upright" style={{ transform: `rotate(${counterRotationDeg || 0}deg)` }} aria-hidden>
                                 <span className="mystery-power">

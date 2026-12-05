@@ -6641,6 +6641,14 @@ body.theme-daybreak .mini11-muted-lane::before {
   overflow: visible;
 }
 
+.chassis-pull-tab-inner {
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.chassis-pull-tab-inner.is-nudged {
+  transform: translateY(-6px);
+}
+
 .chassis-peel-leaf {
   transform-box: fill-box;
   transform-origin: center center;
@@ -6651,32 +6659,17 @@ body.theme-daybreak .mini11-muted-lane::before {
   transform: translate(-4px, -4px) scale(1.02);
 }
 
-/* ── Active Chamfered Yards + Circuit-Trace / Brass Inlay Frames ── */
+/* ── Active Chamfered Yards (YardCircuitFrameSvg owns exact fill & parallel bevel) ── */
 .board-home[data-chamfered-yard="true"] {
+  background: transparent !important;
   border-color: transparent !important;
-  box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.45) !important;
-  overflow: hidden;
+  box-shadow: none !important;
+  overflow: visible;
   z-index: 3;
 }
 
-.board-home[data-chamfered-yard="true"][data-corner="BL"] {
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 28% 100%, 0 72%);
-  border-radius: 6px;
-}
-
-.board-home[data-chamfered-yard="true"][data-corner="TR"] {
-  clip-path: polygon(0 0, 72% 0, 100% 28%, 100% 100%, 0 100%);
-  border-radius: 6px;
-}
-
-.board-home[data-chamfered-yard="true"][data-corner="TL"] {
-  clip-path: polygon(28% 0, 100% 0, 100% 100%, 0 100%, 0 28%);
-  border-radius: 6px;
-}
-
-.board-home[data-chamfered-yard="true"][data-corner="BR"] {
-  clip-path: polygon(0 0, 100% 0, 100% 72%, 72% 100%, 0 100%);
-  border-radius: 6px;
+.board-home[data-chamfered-yard="true"]::before {
+  display: none !important;
 }
 
 .yard-circuit-frame-svg {
@@ -6688,11 +6681,12 @@ body.theme-daybreak .mini11-muted-lane::before {
   z-index: 1;
 }
 
-/* ── Deeply Recessed Stadium-Pill 2-Token Pod ── */
+/* ── 3D Molded Stadium-Pill 2-Token Cradle (Raised Flange + Concave 1:1 Sockets) ── */
 .board-home[data-chamfered-yard="true"] .home-pad[data-token-count="2"],
 .board-grid[data-board-variant="mini11_1v1"] .home-pad[data-token-count="2"] {
   position: relative;
   z-index: 2;
+  width: 72%;
   border-radius: 9999px !important;
   padding: 0 7%;
   gap: 8%;
@@ -6701,18 +6695,24 @@ body.theme-daybreak .mini11-muted-lane::before {
 .board-home[data-chamfered-yard="true"] .home-pad[data-token-count="2"] .token-dot-wrapper,
 .board-grid[data-board-variant="mini11_1v1"] .home-pad[data-token-count="2"] .token-dot-wrapper {
   border-radius: 9999px;
-  background: radial-gradient(circle at 50% 60%, rgba(0, 0, 0, 0.42) 0%, rgba(0, 0, 0, 0.16) 72%, transparent 100%);
-  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.52), 0 1px 0 rgba(255, 255, 255, 0.08);
+  background: radial-gradient(circle at 50% 62%, #090c11 0%, #10151d 72%, #1a2029 100%);
+  box-shadow:
+    inset 0 3px 8px rgba(0, 0, 0, 0.85),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.12),
+    0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 body.theme-3077 .board-home[data-chamfered-yard="true"] .home-pad[data-token-count="2"],
-body.theme-3077 .board-grid[data-board-variant="mini11_1v1"] .home-pad[data-token-count="2"] {
-  background: linear-gradient(180deg, #1b212a 0%, #0d1117 100%) !important;
-  border: 1.5px solid rgba(148, 163, 184, 0.34) !important;
+body.theme-retro-futurism .board-home[data-chamfered-yard="true"] .home-pad[data-token-count="2"],
+body.theme-3077 .board-grid[data-board-variant="mini11_1v1"] .home-pad[data-token-count="2"],
+body.theme-retro-futurism .board-grid[data-board-variant="mini11_1v1"] .home-pad[data-token-count="2"] {
+  background: linear-gradient(180deg, #2b323d 0%, #171c24 52%, #0e1218 100%) !important;
+  border: 2px solid #3c4553 !important;
   box-shadow:
-    inset 0 4px 12px rgba(0, 0, 0, 0.88),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.12),
-    0 6px 18px rgba(0, 0, 0, 0.72) !important;
+    inset 0 5px 12px rgba(0, 0, 0, 0.92),
+    inset 0 -1.5px 1px rgba(255, 255, 255, 0.16),
+    0 8px 18px rgba(0, 0, 0, 0.78),
+    0 2px 4px rgba(0, 0, 0, 0.6) !important;
 }
 
 body.theme-daybreak .board-home[data-chamfered-yard="true"] .home-pad[data-token-count="2"],
@@ -6730,91 +6730,155 @@ body.theme-daybreak .board-grid[data-board-variant="mini11_1v1"] .home-pad[data-
   box-shadow: inset 0 1.5px 4px rgba(28, 25, 23, 0.12);
 }
 
-/* ── Machined Track Tiles & Twin-Slot Recessed Spine Dividers (mini11_1v1) ── */
-.board-grid[data-board-variant="mini11_1v1"] .board-cell {
-  border-radius: 3px;
+/* ── 5-Step Machined Track Keycaps, Textured Home Lanes & Ribbed Twin-Bar Spine ── */
+.board-grid[data-has-folded-corners="true"] .board-cell {
+  border-radius: 3.5px;
 }
 
-body.theme-3077 .board-grid[data-board-variant="mini11_1v1"] .board-cell:not(.mini11-muted-lane):not([class*="lane-"]) {
-  background: linear-gradient(180deg, #252b33 0%, #1a1f26 100%);
-  border: 1px solid rgba(148, 163, 184, 0.18);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -1px 2px rgba(0, 0, 0, 0.65);
+body.theme-3077 .board-grid[data-has-folded-corners="true"] .board-cell:not(.mini11-muted-lane):not([class*="lane-"]),
+body.theme-retro-futurism .board-grid[data-has-folded-corners="true"] .board-cell:not(.mini11-muted-lane):not([class*="lane-"]) {
+  background: linear-gradient(160deg, #323944 0%, #242a33 58%, #1b2028 100%) !important;
+  border: 1px solid rgba(148, 163, 184, 0.24) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    inset 0 -1.5px 2px rgba(0, 0, 0, 0.72),
+    0 1px 2px rgba(0, 0, 0, 0.55) !important;
 }
 
-/* Parallel twin-groove recessed horizontal spine channels (row 6, cols 2-4 & 8-10) */
-.mini11-muted-lane::after {
-  content: '';
-  position: absolute;
-  left: 10%;
-  right: 10%;
-  top: 64%;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.14), transparent);
+body.theme-3077 .board-grid[data-has-folded-corners="true"] .star-cell,
+body.theme-retro-futurism .board-grid[data-has-folded-corners="true"] .star-cell {
+  background: linear-gradient(160deg, #363e4a 0%, #252b35 100%) !important;
+  border-color: rgba(203, 213, 225, 0.3) !important;
+}
+
+body.theme-3077 .board-grid[data-has-folded-corners="true"] .lane-green,
+body.theme-retro-futurism .board-grid[data-has-folded-corners="true"] .lane-green {
+  background: linear-gradient(160deg, #1b5e3b 0%, #114027 100%) !important;
+  border-color: rgba(52, 211, 153, 0.45) !important;
+  box-shadow: inset 0 1px 0 rgba(167, 243, 208, 0.2), inset 0 -1.5px 2px rgba(0, 0, 0, 0.65) !important;
+}
+
+body.theme-3077 .board-grid[data-has-folded-corners="true"] .lane-yellow,
+body.theme-retro-futurism .board-grid[data-has-folded-corners="true"] .lane-yellow {
+  background: linear-gradient(160deg, #6e5418 0%, #4a370d 100%) !important;
+  border-color: rgba(251, 191, 36, 0.45) !important;
+  box-shadow: inset 0 1px 0 rgba(254, 240, 138, 0.2), inset 0 -1.5px 2px rgba(0, 0, 0, 0.65) !important;
+}
+
+body.theme-3077 .board-grid[data-has-folded-corners="true"] .lane-red,
+body.theme-retro-futurism .board-grid[data-has-folded-corners="true"] .lane-red {
+  background: linear-gradient(160deg, #6b1630 0%, #470d1f 100%) !important;
+  border-color: rgba(251, 113, 133, 0.45) !important;
+  box-shadow: inset 0 1px 0 rgba(254, 205, 211, 0.2), inset 0 -1.5px 2px rgba(0, 0, 0, 0.65) !important;
+}
+
+body.theme-3077 .board-grid[data-has-folded-corners="true"] .lane-blue,
+body.theme-retro-futurism .board-grid[data-has-folded-corners="true"] .lane-blue {
+  background: linear-gradient(160deg, #164b7a 0%, #0d3254 100%) !important;
+  border-color: rgba(56, 189, 248, 0.45) !important;
+  box-shadow: inset 0 1px 0 rgba(186, 230, 253, 0.2), inset 0 -1.5px 2px rgba(0, 0, 0, 0.65) !important;
+}
+
+/* Raised ribbed twin-bar metallic blocks in horizontal divider channels (row 6, cols 2-4 & 8-10) */
+body.theme-3077 .mini11-muted-lane,
+body.theme-retro-futurism .mini11-muted-lane {
+  background: linear-gradient(180deg, #2b313b 0%, #1d222a 100%) !important;
+  border: 1px solid rgba(148, 163, 184, 0.22) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 -1.5px 2px rgba(0, 0, 0, 0.72) !important;
 }
 
 .mini11-muted-lane::before {
-  top: 36%;
+  left: 12%;
+  right: 12%;
+  top: 30%;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.55);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
-body.theme-3077 .mini11-muted-lane::after {
-  background: linear-gradient(90deg, transparent, rgba(0, 229, 255, 0.28), transparent);
+.mini11-muted-lane::after {
+  content: '';
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  top: 62%;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.55);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
+body.theme-daybreak .mini11-muted-lane::before,
 body.theme-daybreak .mini11-muted-lane::after {
-  background: linear-gradient(90deg, transparent, rgba(180, 83, 9, 0.22), transparent);
+  background: rgba(120, 82, 38, 0.16);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
 }
 
-/* ── Brushed-Metal Conical Center Dial (3077 1v1 Octagonal Chassis) ── */
-body.theme-3077 .board-grid[data-has-folded-corners="true"] .finish-outer-bezel {
+/* ── CNC Brushed-Metal Rotary Center Dial (3077 & Retro on Chamfered 1v1 Chassis) ── */
+body.theme-3077 .board-grid[data-has-folded-corners="true"] .finish-outer-bezel,
+body.theme-retro-futurism .board-grid[data-has-folded-corners="true"] .finish-outer-bezel {
   background: conic-gradient(
     from 25deg,
-    #2d343e 0deg,
-    #181d24 65deg,
-    #363e4a 135deg,
-    #14181f 215deg,
-    #2f3742 290deg,
-    #2d343e 360deg
+    #343c48 0deg,
+    #1b2028 65deg,
+    #3e4756 135deg,
+    #161b22 215deg,
+    #363f4c 290deg,
+    #343c48 360deg
   ) !important;
-  border: 2px solid rgba(148, 163, 184, 0.36) !important;
+  border: 2px solid rgba(148, 163, 184, 0.42) !important;
   box-shadow:
-    0 6px 22px rgba(0, 0, 0, 0.9),
-    inset 0 1px 1px rgba(255, 255, 255, 0.22),
-    inset 0 -3px 8px rgba(0, 0, 0, 0.85) !important;
+    0 8px 24px rgba(0, 0, 0, 0.88),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.26),
+    inset 0 -3px 8px rgba(0, 0, 0, 0.86) !important;
 }
 
-body.theme-3077 .board-grid[data-has-folded-corners="true"] .finish-trench {
-  background: #0c0f14 !important;
-  border: 1.5px dashed rgba(148, 163, 184, 0.34) !important;
-  box-shadow: inset 0 3px 10px rgba(0, 0, 0, 0.92) !important;
+body.theme-3077 .board-grid[data-has-folded-corners="true"] .finish-trench,
+body.theme-retro-futurism .board-grid[data-has-folded-corners="true"] .finish-trench {
+  background: #0d1117 !important;
+  border: 2px dashed rgba(148, 163, 184, 0.38) !important;
+  box-shadow: inset 0 3px 10px rgba(0, 0, 0, 0.94) !important;
 }
 
-body.theme-3077 .board-grid[data-has-folded-corners="true"] .finish-core {
+body.theme-3077 .board-grid[data-has-folded-corners="true"] .finish-core,
+body.theme-retro-futurism .board-grid[data-has-folded-corners="true"] .finish-core {
   background: conic-gradient(
     from 130deg,
-    #353d49 0deg,
-    #171b22 90deg,
-    #3a4350 180deg,
-    #12161c 270deg,
-    #353d49 360deg
+    #404957 0deg,
+    #1a1f27 90deg,
+    #455060 180deg,
+    #151920 270deg,
+    #404957 360deg
   ) !important;
-  border: 2px solid rgba(226, 232, 240, 0.28) !important;
+  border: 2px solid rgba(226, 232, 240, 0.34) !important;
   box-shadow:
     0 4px 16px rgba(0, 0, 0, 0.9),
-    inset 0 1px 2px rgba(255, 255, 255, 0.24) !important;
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.28) !important;
 }
 
-/* ── Quicky 1v1 Notch Score Pill Polish ── */
+/* ── Chamfered 1v1 Inset Name Pills & Quicky 0/3 Notch Score Pills ── */
+.board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset {
+  border-radius: 9999px !important;
+  padding: 3px 10px;
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+}
+
 .quicky-score-pill.is-notch {
-  padding: 2px 8px;
-  border-radius: 6px;
+  padding: 2px 9px;
+  border-radius: 9999px;
+  font-size: 10px;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  body:not(.motion-force-full) .chassis-peel-leaf {
+  body:not(.motion-force-full) .chassis-peel-leaf,
+  body:not(.motion-force-full) .chassis-pull-tab-inner {
     transition: none !important;
   }
 }
 
-body.motion-force-reduced .chassis-peel-leaf {
+body.motion-force-reduced .chassis-peel-leaf,
+body.motion-force-reduced .chassis-pull-tab-inner {
   transition: none !important;
 }
