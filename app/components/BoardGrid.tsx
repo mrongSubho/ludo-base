@@ -4,6 +4,7 @@ import React, { useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { getGridCellInfo, getBoardCoordinate, PathCell, ColorCorner, Corner } from '@/lib/boardLayout';
 import { getBoardProfile, isHomeGateLocked, seatedColorsFor } from '@/lib/engine/core';
+import { getTeam } from '@/lib/gameLogic';
 import { PlayerColor, BoardVariant } from '@/lib/types';
 import { Player } from '@/hooks/useGameEngine';
 import { usePreferences } from '@/hooks/usePreferences';
@@ -162,8 +163,21 @@ export function BoardGrid({
         return [];
     }, [profile.variant, effectivePlayerCount, players, colorCorner]);
 
-    const hasFoldedChassis = inactiveCorners.length > 0;
+    // Unified Precision-Machined Octagonal Vector Chassis active across 1v1, 2v2, and 4P
+    const hasFoldedChassis = true;
     const inactiveSet = useMemo(() => new Set<Corner>(inactiveCorners), [inactiveCorners]);
+    const teamCornerAccents = useMemo<Partial<Record<Corner, 'teamA' | 'teamB'>> | undefined>(() => {
+        if (effectivePlayerCount !== '2v2') return undefined;
+        const map: Partial<Record<Corner, 'teamA' | 'teamB'>> = {};
+        for (const color of ['green', 'red', 'yellow', 'blue'] as const) {
+            const corner = colorCorner[color];
+            if (!corner) continue;
+            const team = getTeam(color, '2v2');
+            if (team === 1) map[corner] = 'teamA';
+            else if (team === 2) map[corner] = 'teamB';
+        }
+        return map;
+    }, [effectivePlayerCount, colorCorner]);
     
     // Fallback Hex Colors (aligned to theme faction matrix)
     const COLOR_MAP: Record<string, string> = is3077
@@ -224,6 +238,7 @@ export function BoardGrid({
                     gridSize={profile.gridSize}
                     inactiveCorners={inactiveCorners}
                     theme={chassisTheme}
+                    teamCornerAccents={teamCornerAccents}
                 />
             )}
             <HudCornerTicks className="board-chassis-ticks" />

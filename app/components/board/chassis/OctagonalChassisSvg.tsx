@@ -9,6 +9,7 @@ interface OctagonalChassisSvgProps {
     gridSize: 11 | 15;
     inactiveCorners: readonly Corner[];
     theme: ChassisTheme;
+    teamCornerAccents?: Partial<Record<Corner, 'teamA' | 'teamB'>>;
 }
 
 /**
@@ -80,6 +81,7 @@ export function OctagonalChassisSvg({
     gridSize,
     inactiveCorners,
     theme,
+    teamCornerAccents,
 }: OctagonalChassisSvgProps) {
     const uid = useId().replace(/:/g, '');
     const W = gridSize * 100;
@@ -160,6 +162,33 @@ export function OctagonalChassisSvg({
     }
     if (inactiveSet.has('BL')) {
         chamferEdges.push({ key: 'BL', x1: -pad + deepCut - 16, y1: W + pad - 16, x2: -pad + 16, y2: W + pad - deepCut + 16 });
+    }
+
+    // Subtle diagonal Team A / Team B bevel accents for 2v2 active corners
+    const teamBevelEdges: { key: Corner; x1: number; y1: number; x2: number; y2: number; stroke: string }[] = [];
+    if (teamCornerAccents) {
+        const teamAColor = theme === 'daybreak' ? '#0891b2' : '#00e5ff';
+        const teamBColor = theme === 'daybreak' ? '#b45309' : '#f59e0b';
+        const inset = 18;
+        const coords: Record<Corner, [number, number, number, number]> = {
+            TL: [-pad + inset, -pad + shallowCut - inset, -pad + shallowCut - inset, -pad + inset],
+            TR: [W + pad - shallowCut + inset, -pad + inset, W + pad - inset, -pad + shallowCut - inset],
+            BR: [W + pad - inset, W + pad - shallowCut + inset, W + pad - shallowCut + inset, W + pad - inset],
+            BL: [-pad + shallowCut - inset, W + pad - inset, -pad + inset, W + pad - shallowCut + inset],
+        };
+        for (const c of ['TL', 'TR', 'BR', 'BL'] as const) {
+            const team = teamCornerAccents[c];
+            if (!team || inactiveSet.has(c)) continue;
+            const [x1, y1, x2, y2] = coords[c];
+            teamBevelEdges.push({
+                key: c,
+                x1,
+                y1,
+                x2,
+                y2,
+                stroke: team === 'teamA' ? teamAColor : teamBColor,
+            });
+        }
     }
 
     return (
@@ -258,6 +287,22 @@ export function OctagonalChassisSvg({
                     strokeWidth={theme === 'daybreak' ? '2.4' : '2.6'}
                     strokeLinecap="round"
                     opacity={theme === 'daybreak' ? 0.65 : 0.92}
+                    filter={theme === 'daybreak' ? undefined : `url(#glow-${uid})`}
+                />
+            ))}
+
+            {/* 6. Subtle Diagonal Team A / Team B Bevel Catch-Lights (2v2) */}
+            {teamBevelEdges.map((edge) => (
+                <line
+                    key={`team-${edge.key}`}
+                    x1={edge.x1}
+                    y1={edge.y1}
+                    x2={edge.x2}
+                    y2={edge.y2}
+                    stroke={edge.stroke}
+                    strokeWidth={theme === 'daybreak' ? '3.2' : '3.4'}
+                    strokeLinecap="round"
+                    opacity={theme === 'daybreak' ? 0.78 : 0.88}
                     filter={theme === 'daybreak' ? undefined : `url(#glow-${uid})`}
                 />
             ))}

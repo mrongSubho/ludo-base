@@ -285,13 +285,13 @@ export function NameOverlay({
     matchStats,
 }: NameOverlayProps & { counterRotationDeg?: number }) {
     const isMini11 = getBoardProfile(boardVariant).variant === 'mini11_1v1';
-    const is1v1Chamfer = playerCount === '1v1';
+    const isChamferedBoard = true;
     const leftCenter = isMini11 ? '18.18%' : '20%';
     const rightCenter = isMini11 ? '81.82%' : '80%';
-    const pillWidth = is1v1Chamfer
+    const pillWidth = isChamferedBoard
         ? (isMini11 ? '21%' : '23%')
         : (isMini11 ? '31%' : '34%');
-    const labelEdgeInset = is1v1Chamfer ? '4.2%' : 0;
+    const labelEdgeInset = isChamferedBoard ? '4.8%' : 0;
     const zonePct = isMini11 ? 36.36 : 40;
 
     const cornerX = (corner: 'TL' | 'TR' | 'BL' | 'BR') =>
@@ -327,7 +327,7 @@ export function NameOverlay({
         const isTop = corner === 'TL' || corner === 'TR';
         const isLeft = corner === 'TL' || corner === 'BL';
         const isComplete = score.total >= score.target;
-        const posStyle: React.CSSProperties = is1v1Chamfer
+        const posStyle: React.CSSProperties = isChamferedBoard
             ? {
                   position: 'absolute',
                   left: isLeft ? `calc(${zonePct}% - 14px)` : `calc(100% - 14px)`,
@@ -346,7 +346,7 @@ export function NameOverlay({
         return (
             <div
                 key={`qscore-${corner}`}
-                className={`quicky-score-pill ${color}${isComplete ? ' is-complete' : ''}${is1v1Chamfer ? ' is-notch' : ''}`}
+                className={`quicky-score-pill ${color}${isComplete ? ' is-complete' : ''}${isChamferedBoard ? ' is-notch' : ''}`}
                 data-visual-corner={corner}
                 style={posStyle}
                 aria-label={`${getDisplayName(p)} score ${shown} of ${score.target}`}
@@ -427,12 +427,12 @@ export function NameOverlay({
             });
     };
 
-    const chamferInsetCls = is1v1Chamfer ? ' label-chamfer-inset' : '';
+    const chamferInsetCls = isChamferedBoard ? ' label-chamfer-inset' : '';
 
     return (
         <div
             className="board-name-overlay"
-            data-chamfered-1v1={is1v1Chamfer ? 'true' : undefined}
+            data-chamfered-1v1={isChamferedBoard ? 'true' : undefined}
             style={{
                 position: 'absolute',
                 inset: 0,

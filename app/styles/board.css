@@ -6701,10 +6701,52 @@ body.theme-daybreak .board-home[data-chamfered-yard="true"]::before {
   z-index: 1;
 }
 
-/* Keep ALL chamfered 1v1 home pads (both 4-token Classic/Power and 2-token Quicky) above the yard SVG */
+/* Keep ALL chamfered home pads (4-token Classic/Power & 2-token Quicky) above the yard SVG */
 .board-home[data-chamfered-yard="true"] .home-pad {
   position: relative;
   z-index: 2;
+}
+
+/* ── 3D Molded 4-Token Tray (55%x55% for clean clearance from inset name pills) ── */
+.board-home[data-chamfered-yard="true"] .home-pad[data-token-count="4"] {
+  width: 55%;
+  height: 55%;
+  padding: 8.5%;
+  gap: 10%;
+  border-radius: 16px !important;
+}
+
+.board-home[data-chamfered-yard="true"] .home-pad[data-token-count="4"] .token-dot-wrapper {
+  border-radius: 9999px;
+  background: radial-gradient(circle at 50% 62%, #090c11 0%, #10151d 72%, #1a2029 100%);
+  box-shadow:
+    inset 0 3px 8px rgba(0, 0, 0, 0.85),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.14),
+    0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+body.theme-3077 .board-home[data-chamfered-yard="true"] .home-pad[data-token-count="4"],
+body.theme-retro-futurism .board-home[data-chamfered-yard="true"] .home-pad[data-token-count="4"] {
+  background: linear-gradient(180deg, #323a46 0%, #1b212a 52%, #10141b 100%) !important;
+  border: 2px solid #485364 !important;
+  box-shadow:
+    inset 0 5px 12px rgba(0, 0, 0, 0.92),
+    inset 0 -1.5px 1px rgba(255, 255, 255, 0.2),
+    0 8px 18px rgba(0, 0, 0, 0.82),
+    0 2px 4px rgba(0, 0, 0, 0.65) !important;
+}
+
+body.theme-daybreak .board-home[data-chamfered-yard="true"] .home-pad[data-token-count="4"] {
+  background: linear-gradient(180deg, #ffffff 0%, #f3efe6 100%) !important;
+  border: 1.5px solid rgba(28, 25, 23, 0.16) !important;
+  box-shadow:
+    inset 0 2px 5px rgba(28, 25, 23, 0.1),
+    0 5px 14px rgba(28, 25, 23, 0.18) !important;
+}
+
+body.theme-daybreak .board-home[data-chamfered-yard="true"] .home-pad[data-token-count="4"] .token-dot-wrapper {
+  background: radial-gradient(circle at 50% 60%, rgba(28, 25, 23, 0.09) 0%, rgba(28, 25, 23, 0.02) 72%, transparent 100%);
+  box-shadow: inset 0 1.5px 4px rgba(28, 25, 23, 0.14);
 }
 
 /* ── 3D Molded Stadium-Pill 2-Token Cradle (Raised Flange + Concave 1:1 Sockets) ── */
@@ -6955,32 +6997,32 @@ body.theme-retro-futurism .board-grid[data-has-folded-corners="true"] .finish-co
   letter-spacing: 0.1em;
 }
 
-body.theme-3077 .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset,
-body.theme-retro-futurism .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset {
+body.theme-3077 .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset:not(.team-a-label):not(.team-b-label),
+body.theme-retro-futurism .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset:not(.team-a-label):not(.team-b-label) {
   background: rgba(10, 14, 21, 0.92);
   border-width: 1.4px;
 }
 
-body.theme-3077 .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset.green,
-body.theme-retro-futurism .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset.green {
+body.theme-3077 .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset.green:not(.team-a-label):not(.team-b-label),
+body.theme-retro-futurism .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset.green:not(.team-a-label):not(.team-b-label) {
   color: #4ade80;
   border-color: rgba(0, 255, 102, 0.78);
 }
 
-body.theme-3077 .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset.yellow,
-body.theme-retro-futurism .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset.yellow {
+body.theme-3077 .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset.yellow:not(.team-a-label):not(.team-b-label),
+body.theme-retro-futurism .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset.yellow:not(.team-a-label):not(.team-b-label) {
   color: #fde047;
   border-color: rgba(255, 208, 0, 0.78);
 }
 
-body.theme-3077 .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset.red,
-body.theme-retro-futurism .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset.red {
+body.theme-3077 .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset.red:not(.team-a-label):not(.team-b-label),
+body.theme-retro-futurism .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset.red:not(.team-a-label):not(.team-b-label) {
   color: #fb7185;
   border-color: rgba(255, 0, 85, 0.78);
 }
 
-body.theme-3077 .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset.blue,
-body.theme-retro-futurism .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset.blue {
+body.theme-3077 .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset.blue:not(.team-a-label):not(.team-b-label),
+body.theme-retro-futurism .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset.blue:not(.team-a-label):not(.team-b-label) {
   color: #38bdf8;
   border-color: rgba(0, 153, 255, 0.78);
 }
@@ -7022,7 +7064,7 @@ body.theme-retro-futurism .quicky-score-pill.is-notch.blue {
   border-color: rgba(0, 153, 255, 0.8);
 }
 
-body.theme-daybreak .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset,
+body.theme-daybreak .board-name-overlay[data-chamfered-1v1="true"] .label-chamfer-inset:not(.team-a-label):not(.team-b-label),
 body.theme-daybreak .quicky-score-pill.is-notch {
   background: #faf7f0;
   color: #1c1917;
