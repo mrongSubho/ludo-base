@@ -42,6 +42,8 @@ export function CurledPeelCorner({
 
     const profile = getBoardProfile(boardVariant);
     const isQuicky = (localGameState?.gameMode ?? 'classic') === 'quicky';
+    const isCtf = (localGameState?.gameMode ?? 'classic') === 'ctf';
+    const ctfHasCarrier = isCtf && localGameState?.ctfState?.status === 'carried' && Boolean(localGameState?.ctfState?.carrier);
 
     const gateInfo = useMemo(() => {
         const seated: PlayerColor[] =
@@ -58,8 +60,8 @@ export function CurledPeelCorner({
             if (kicks >= 1) anyUnlocked = true;
             if (localGameState && isHomeGateLocked(localGameState, color)) anyLocked = true;
         }
-        return { totalKicks, anyUnlocked, anyLocked, profileVariant: profile.variant };
-    }, [players, localGameState, profile.variant]);
+        return { totalKicks, anyUnlocked: isCtf ? ctfHasCarrier : anyUnlocked, anyLocked, profileVariant: profile.variant };
+    }, [players, localGameState, profile.variant, isCtf, ctfHasCarrier]);
 
     const prevUnlockedRef = useRef(gateInfo.anyUnlocked);
     useEffect(() => {
@@ -77,13 +79,13 @@ export function CurledPeelCorner({
     const flipSeal = netRot >= 135 && netRot < 315;
     const sealRot = flipSeal ? 135 : -45;
 
-    const unlocked = isQuicky && gateInfo.anyUnlocked;
+    const unlocked = (isQuicky || isCtf) && gateInfo.anyUnlocked;
     const sealAccent =
         theme === 'daybreak'
-            ? (unlocked ? '#15803d' : '#78350f')
+            ? (unlocked ? '#15803d' : isCtf ? '#D97706' : '#78350f')
             : theme === 'retro'
-              ? (unlocked ? '#34d399' : '#22d3ee')
-              : (unlocked ? '#00ff66' : '#00e5ff');
+              ? (unlocked ? '#34d399' : isCtf ? '#FBBF24' : '#22d3ee')
+              : (unlocked ? '#00ff66' : isCtf ? '#F59E0B' : '#00e5ff');
 
     const palette =
         theme === 'daybreak'
@@ -153,9 +155,11 @@ export function CurledPeelCorner({
     const backingSheetPath =
         'M 366 132 L 366 322 Q 366 366 322 366 L 132 366 Z';
 
-    const ariaLabel = isQuicky
-        ? (unlocked ? 'Quicky Home Gate Open' : 'Quicky Home Gate Locked — Score 1 kick to unlock 2nd token home gate')
-        : `1v1 Duel Codex — ${gateInfo.totalKicks} kicks`;
+    const ariaLabel = isCtf
+        ? (unlocked ? 'Extraction Gate Open — Carrier may enter Home Lane' : 'Flag Gate Locked — Capture the Flag to unlock Extraction Lane')
+        : isQuicky
+          ? (unlocked ? 'Quicky Home Gate Open' : 'Quicky Home Gate Locked — Score 1 kick to unlock 2nd token home gate')
+          : `1v1 Duel Codex — ${gateInfo.totalKicks} kicks`;
 
     return (
         <div
@@ -306,7 +310,7 @@ export function CurledPeelCorner({
                                             letterSpacing="1.1"
                                             fontFamily="var(--font-mono, ui-monospace, monospace)"
                                         >
-                                            {isQuicky ? (unlocked ? 'GATE' : '1 KICK') : '1V1'}
+                                            {isCtf ? (unlocked ? 'EXTRACT' : 'FLAG') : isQuicky ? (unlocked ? 'GATE' : '1 KICK') : '1V1'}
                                         </text>
                                         <text
                                             x="0"
@@ -318,7 +322,7 @@ export function CurledPeelCorner({
                                             letterSpacing="1"
                                             fontFamily="var(--font-mono, ui-monospace, monospace)"
                                         >
-                                            {isQuicky ? (unlocked ? 'OPEN' : '→ GATE') : 'DUEL'}
+                                            {isCtf ? (unlocked ? 'OPEN' : 'GATE') : isQuicky ? (unlocked ? 'OPEN' : '→ GATE') : 'DUEL'}
                                         </text>
                                     </g>
                                 ) : (
@@ -364,7 +368,7 @@ export function CurledPeelCorner({
                                             letterSpacing="1.3"
                                             fontFamily="var(--font-mono, ui-monospace, monospace)"
                                         >
-                                            {isQuicky ? (unlocked ? 'GATE' : '1 KICK') : 'DUEL'}
+                                            {isCtf ? (unlocked ? 'EXTRACT' : 'FLAG') : isQuicky ? (unlocked ? 'GATE' : '1 KICK') : 'DUEL'}
                                         </text>
                                         <text
                                             x="0"
@@ -377,7 +381,7 @@ export function CurledPeelCorner({
                                             fontFamily="var(--font-mono, ui-monospace, monospace)"
                                             opacity="0.92"
                                         >
-                                            {isQuicky ? (unlocked ? 'OPEN' : '→ GATE') : `${gateInfo.totalKicks} KICKS`}
+                                            {isCtf ? (unlocked ? 'OPEN' : 'GATE') : isQuicky ? (unlocked ? 'OPEN' : '→ GATE') : `${gateInfo.totalKicks} KICKS`}
                                         </text>
                                     </g>
                                 )}

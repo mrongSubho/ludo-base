@@ -1006,6 +1006,83 @@ export const SFX_CATALOG: Record<SoundId, SfxRecipe> = {
             });
         },
     },
+    ctf_flag_pickup: {
+        category: 'sfx',
+        cooldownMs: 160,
+        haptic: [18, 28, 22],
+        render: (ctx, dest) => {
+            playNoiseBurst(ctx, dest, {
+                duration: 0.045,
+                gain: 0.06,
+                filterType: 'bandpass',
+                filterFreq: 2400,
+                filterQ: 3.0,
+            });
+            playChord(ctx, dest, [587.33, 880.0, 1174.66], {
+                type: 'triangle',
+                stagger: 0.042,
+                duration: 0.24,
+                gain: 0.125,
+                filterFreq: 3800,
+            });
+        },
+    },
+    ctf_flag_steal: {
+        category: 'sfx',
+        cooldownMs: 160,
+        haptic: [35, 35, 50],
+        duckMusic: { factor: 0.62, holdMs: 260, releaseMs: 320 },
+        render: (ctx, dest) => {
+            playTone(ctx, dest, { type: 'sine', freq: 210, freqEnd: 48, duration: 0.16, gain: 0.28 });
+            playNoiseBurst(ctx, dest, {
+                duration: 0.11,
+                gain: 0.13,
+                filterType: 'bandpass',
+                filterFreq: 2600,
+                filterQ: 1.6,
+            });
+            [523.25, 783.99, 1046.5, 1567.98].forEach((freq, idx) => {
+                playWarmVoice(ctx, dest, {
+                    type: 'sawtooth',
+                    type2: 'triangle',
+                    freq,
+                    detuneCents: 10,
+                    startOffset: 0.02 + idx * 0.026,
+                    attack: 0.005,
+                    duration: 0.24,
+                    gain: 0.12,
+                    filterFreq: 4400,
+                    filterFreqEnd: 1800,
+                    pan: (idx - 1.5) * 0.24,
+                });
+            });
+        },
+    },
+    ctf_extract_win: {
+        category: 'sfx',
+        cooldownMs: 500,
+        haptic: [50, 40, 80, 40, 120],
+        duckMusic: { factor: 0.25, holdMs: 1200, releaseMs: 700 },
+        render: (ctx, dest) => {
+            playTone(ctx, dest, { type: 'sine', freq: 146.83, freqEnd: 55, duration: 0.52, gain: 0.24 });
+            [587.33, 739.99, 880.0, 1174.66, 1760.0].forEach((freq, idx) => {
+                playWarmVoice(ctx, dest, {
+                    type: 'sawtooth',
+                    type2: 'triangle',
+                    freq,
+                    detuneCents: 11,
+                    octaveSub: idx === 0,
+                    startOffset: idx * 0.055,
+                    attack: 0.01,
+                    duration: 0.54,
+                    gain: 0.135,
+                    filterFreq: 4800,
+                    filterFreqEnd: 2000,
+                    pan: (idx - 2) * 0.2,
+                });
+            });
+        },
+    },
 
     // ─── Combat (Kick vs Got Kicked) ───────────────────────────────────────
     capture_kick: {

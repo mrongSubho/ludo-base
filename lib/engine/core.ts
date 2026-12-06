@@ -10,14 +10,20 @@ import {
     getSnakesLegalTokenIndices,
     resolveSnakesMove,
 } from './snakes';
-import type { SnakesJumpEvent } from '../types';
+import {
+    createInitialCtfState,
+    resolveCtfBoardVariant,
+    resolveCtfStepOutcome,
+} from './ctf';
+import type { CtfFlagState, SnakesJumpEvent } from '../types';
 export * from './snakes';
+export * from './ctf';
 
 export type PlayerColor = 'green' | 'red' | 'yellow' | 'blue';
 export type Corner = 'BL' | 'BR' | 'TR' | 'TL';
 export type ColorCorner = Record<PlayerColor, Corner>;
 export type Point = { r: number; c: number };
-export type EngineGameMode = 'classic' | 'power' | 'quicky' | 'snakes';
+export type EngineGameMode = 'classic' | 'power' | 'quicky' | 'snakes' | 'ctf';
 export type BoardVariant = 'standard' | 'mini11_1v1' | 'snakes10';
 
 export interface CornerSlotGeometry {
@@ -239,6 +245,7 @@ export function resolveBoardVariant(
     playerCount: string = '4P',
 ): BoardVariant {
     if (gameMode === 'snakes') return 'snakes10';
+    if (gameMode === 'ctf') return resolveCtfBoardVariant(playerCount);
     return gameMode === 'quicky' && playerCount === '1v1' ? 'mini11_1v1' : 'standard';
 }
 
@@ -310,6 +317,8 @@ export interface EngineGameState {
     matchStats?: MatchCaptureStats;
     /** Authoritative Snakes & Ladders transition metadata for 2-phase UI animation. */
     lastSnakesJump?: SnakesJumpEvent | null;
+    /** Authoritative Capture the Flag state (ground beacon, carrier, steals, last event). */
+    ctfState?: CtfFlagState | null;
     /**
      * ENG-11: match-committed power-tile respawn seed (see GameState).
      * Persisted (PERSISTED_STATE_FIELDS) and covered by the seed digest.
@@ -417,9 +426,12 @@ export function computeQuickyTeamScore(
  * Prevents the 2-home + 0-kicks soft-lock while requiring combat to win.
  */
 export function isHomeGateLocked(
-    state: Pick<EngineGameState, 'positions' | 'matchStats' | 'gameMode' | 'playerCount' | 'boardVariant'>,
+    state: Pick<EngineGameState, 'positions' | 'matchStats' | 'gameMode' | 'playerCount' | 'boardVariant' | 'ctfState'>,
     color: PlayerColor,
 ): boolean {
+    if (state.gameMode === 'ctf') {
+        return state.ctfState?.status !== 'carried' || state.ctfState?.carrier !== color;
+    }
     if (state.gameMode !== 'quicky') return false;
     const mate = state.playerCount === '2v2' ? getTeammateColor(color, '2v2') : null;
     const kicks = (state.matchStats?.[color]?.kicks ?? 0) + (mate ? (state.matchStats?.[mate]?.kicks ?? 0) : 0);
@@ -433,8 +445,10 @@ export function isHomeGateLocked(
 
 /**
  * Calculate a legal destination without mutating state.
- * When `homeGateLocked` is true (Quicky 2nd-token kick gate), a token passing
+ * When `homeGateLocked` is true (Quicky kick gate or CTF non-carrier), a token passing
  * `turnInDist` skips the Home Lane and keeps looping clockwise on the outer track.
+ * Guarding `distanceTraveled <= profile.turnInDist` prevents backward wall-warps if a
+ * token unlocks its gate while standing on the wrap tile `turnInDist + 1`.
  */
 export function calculateNextPosition(
     currentPos: number,
@@ -464,7 +478,7 @@ export function calculateNextPosition(
     let distanceTraveled = currentPos - startIdx;
     if (distanceTraveled < 0) distanceTraveled += profile.pathLen;
     const nextDistance = distanceTraveled + steps;
-    if (nextDistance > profile.turnInDist) {
+    if (distanceTraveled <= profile.turnInDist && nextDistance > profile.turnInDist) {
         if (homeGateLocked) {
             return (currentPos + steps) % profile.pathLen;
         }
@@ -515,8 +529,14 @@ export function createInitialPositions(
     const colors: PlayerColor[] = ['green', 'red', 'yellow', 'blue'];
     const positions = {} as Record<PlayerColor, number[]>;
     for (const c of colors) {
-        if (gameMode === 'quicky') {
-            const corner = cc[c];
+        const corner = cc[c];
+        if (gameMode === 'ctf') {
+            if (profile.variant === 'mini11_1v1' && !profile.activeCorners.includes(corner)) {
+                positions[c] = [BASE_INDEX];
+            } else {
+                positions[c] = [profile.cornerSlots[corner].startIdx];
+            }
+        } else if (gameMode === 'quicky') {
             if (profile.variant === 'mini11_1v1' && !profile.activeCorners.includes(corner)) {
                 positions[c] = [BASE_INDEX, BASE_INDEX];
             } else {
@@ -899,6 +919,56 @@ export function processMove(
     const targetPoint = getBoardCoordinate(nextPos, tokenColor, cc, profile.variant);
     if (!targetPoint) return { newState: state, captured: false, finishedToken: false, bonusRoll: false, applied: false };
 
+    if (state.gameMode === 'ctf') {
+        const movedPositions: Record<PlayerColor, number[]> = {
+            ...state.positions,
+            [tokenColor]: [...state.positions[tokenColor]].map((p, i) => (i === tokenIndex ? nextPos : p)),
+        };
+        const baseCtf = state.ctfState ?? createInitialCtfState(cc, seatedColorsFor(playerCount), profile, state.powerTileSeed ?? 1);
+        const ctfRes = resolveCtfStepOutcome({
+            ctfState: baseCtf,
+            tokenColor,
+            fromPos: initialPos,
+            nextPos,
+            steps,
+            positions: movedPositions,
+            playerCount,
+            cc,
+            profile,
+            getTeamFn: getTeam,
+        });
+        const victory = ctfRes.extractedWin
+            ? {
+                  winner: playerCount === '2v2' ? `Team ${TEAM_ID[tokenColor]}` : tokenColor,
+                  status: 'finished' as const,
+              }
+            : { winner: state.winner, status: state.status };
+        const newlyFinished = ctfRes.extractedWin && !state.winners.includes(tokenColor) ? [tokenColor] : [];
+        const bonusRoll = ctfRes.stoleFlag || ctfRes.extractedWin || steps === DICE_ROLL_SIX;
+        const nextPlayer = bonusRoll && victory.status !== 'finished'
+            ? actingColor
+            : getNextPlayer(actingColor, playerCount, activeColors, cc);
+        return {
+            newState: {
+                ...state,
+                positions: movedPositions,
+                ctfState: ctfRes.nextCtfState,
+                currentPlayer: nextPlayer,
+                diceValue: null,
+                gamePhase: 'rolling',
+                winner: victory.winner,
+                status: victory.status,
+                winners: newlyFinished.length ? [...state.winners, ...newlyFinished] : state.winners,
+                captureMessage: ctfRes.captureMessage,
+                lastUpdate: Date.now(),
+            },
+            captured: ctfRes.stoleFlag,
+            finishedToken: ctfRes.extractedWin,
+            bonusRoll,
+            applied: true,
+        };
+    }
+
     // ENG-12: 2v2 teammate truce — a teammate's trap never fires on you,
     // matching capture and nuke.
     const trapIdx = (state.activeTraps || []).findIndex(
@@ -1054,7 +1124,7 @@ export function activeColorsForTurns(state: EngineGameState): PlayerColor[] {
 export const PERSISTED_STATE_FIELDS = [
     'positions', 'currentPlayer', 'diceValue', 'isRolling', 'gamePhase', 'status',
     'winner', 'winners', 'consecutiveSixes', 'playerCount', 'gameMode', 'boardVariant', 'isStarted',
-    'lastUpdate', 'timeLeft', 'strikes', 'afkStats', 'matchStats', 'lastSnakesJump',
+    'lastUpdate', 'timeLeft', 'strikes', 'afkStats', 'matchStats', 'lastSnakesJump', 'ctfState',
     'activeShields', 'activeTraps', 'activeBoost', 'boostPendingDice',
     'boostSubMoveBonus', 'powerSpentThisTurn',
     'boostTrail', 'nukeFlash', 'captureMessage', 'playerPowers',
@@ -1855,15 +1925,17 @@ export function resolveNetworkedMove(params: {
     const result = processMove(state, targetColor, tokenIndex, dice, playerCount, cc, color, activeColors);
     if (!result.applied) return { ok: false, error: 'Move rejected by engine' };
 
+    const isCtf = state.gameMode === 'ctf';
     const toPos = result.newState.positions[targetColor][tokenIndex];
     const finishedToken = isSnakes ? toPos === SNAKES_FINISH_TILE : toPos === profile.finishIndex;
     const ladderClimbed = isSnakes && result.newState.lastSnakesJump?.kind === 'ladder';
-    const streakBreaker = result.captured || finishedToken || ladderClimbed || Boolean(state.boostSubMoveBonus);
-    const bonusRoll = isSnakes
+    const ctfPickup = isCtf && result.newState.ctfState?.lastEvent?.kind === 'pickup' && result.newState.ctfState.lastEvent.seq !== state.ctfState?.lastEvent?.seq;
+    const streakBreaker = result.captured || finishedToken || ladderClimbed || ctfPickup || Boolean(state.boostSubMoveBonus);
+    const bonusRoll = isSnakes || isCtf
         ? (result.bonusRoll || Boolean(result.newState.winner))
         : (streakBreaker || dice === DICE_ROLL_SIX || Boolean(result.newState.winner));
 
-    // Capturing, finishing, or climbing a ladder breaks the consecutive-sixes streak!
+    // Capturing, stealing, picking up flag, finishing, or climbing a ladder breaks the consecutive-sixes streak!
     const nextSixes = streakBreaker ? 0 : (bonusRoll ? sixes.nextSixes : 0);
 
     let next: EngineGameState = {
@@ -1877,7 +1949,7 @@ export function resolveNetworkedMove(params: {
         boostSubMoveBonus: false,
         boostTrail: boostedFallback ? targetColor : null,
     };
-    if (!isSnakes) {
+    if (!isSnakes && !isCtf) {
         next = applyPowerPickup(next, targetColor, toPos, cc, now);
         next = sweepExpiredPowers(next, now);
     }

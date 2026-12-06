@@ -9,7 +9,7 @@ import { PlayerColor, BoardVariant } from '@/lib/types';
 import { Player } from '@/hooks/useGameEngine';
 import { usePreferences } from '@/hooks/usePreferences';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
-import { ProximityMineIcon } from './icons';
+import { CtfFlagBeaconIcon, ProximityMineIcon } from './icons';
 import { HudCornerTicks } from './HudPrimitives';
 import { PowerVfxOverlay } from './PowerVfxOverlay';
 import { OctagonalChassisSvg, type ChassisTheme } from './board/chassis/OctagonalChassisSvg';
@@ -98,10 +98,10 @@ function getZoneColorForSafeCell(r: number, c: number, cc: ColorCorner, is3077 =
     return is3077 ? '#FFD000' : '#eab308';
 }
 
-const ArrowMarker = ({ dir, color = "#ffffff", locked = false }: { dir: 'up' | 'down' | 'left' | 'right'; color?: string; locked?: boolean }) => {
+const ArrowMarker = ({ dir, color = "#ffffff", locked = false, lockReason }: { dir: 'up' | 'down' | 'left' | 'right'; color?: string; locked?: boolean; lockReason?: string }) => {
     const rotation = { right: 0, down: 90, left: 180, up: 270 }[dir];
     return (
-        <motion.div style={{ rotate: rotation }} className={locked ? 'home-arrow-locked' : undefined} title={locked ? 'Score 1 kick to unlock Home Lane for your final token' : undefined}>
+        <motion.div style={{ rotate: rotation }} className={locked ? 'home-arrow-locked' : undefined} title={locked ? (lockReason ?? 'Score 1 kick to unlock Home Lane for your final token') : undefined}>
             <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 arrow-standard" style={{ filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.6))' }}>
                 <path fill={color} d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z" />
             </svg>
@@ -289,6 +289,19 @@ export function BoardGrid({
                 const trap = localGameState?.activeTraps?.find((t: any) => t.r === row && t.c === col);
                 const mysteryPower = !trap && (localGameState?.powerTiles || []).some((pt: any) => pt.r === row && pt.c === col);
                 const nukeHit = (localGameState?.nukeFlash || []).some((f: any) => f.r === row && f.c === col);
+                const isCtf = localGameState?.gameMode === 'ctf';
+                const ctfState = localGameState?.ctfState;
+                const groundFlagPt = isCtf && ctfState?.status === 'ground' && typeof ctfState?.tileIndex === 'number'
+                    ? profile.sharedPath[ctfState.tileIndex]
+                    : null;
+                const hasGroundFlag = Boolean(groundFlagPt && groundFlagPt.r === row && groundFlagPt.c === col);
+                const isCtfExtractLane = Boolean(
+                    isCtf &&
+                    cellInfo.type === 'home-lane' &&
+                    cellInfo.color &&
+                    ctfState?.status === 'carried' &&
+                    ctfState?.carrier === cellInfo.color,
+                );
                 
                 let bg = 'var(--ludo-path-bg)';
                 if (cellInfo.type === 'home-lane' && cellInfo.color) {
@@ -307,7 +320,7 @@ export function BoardGrid({
                 return (
                     <div
                         key={`${row}-${col}`}
-                        className={`${cls}`}
+                        className={`${cls}${isCtfExtractLane ? ' ctf-extract-lane' : ''}`}
                         style={{
                             gridRow: row,
                             gridColumn: col,
@@ -327,6 +340,16 @@ export function BoardGrid({
                             />
                         )}
                         {isSafe && !occupiedCells.has(`${row}-${col}`) && <StarMarker color={hasFoldedChassis && chassisTheme !== 'daybreak' ? '#cbd5e1' : (safeZoneColor || '#eab308')} counterRotationDeg={counterRotationDeg} forceReticle={hasFoldedChassis && chassisTheme !== 'daybreak'} />}
+                        {hasGroundFlag && (
+                            <span
+                                className="ctf-flag-beacon"
+                                style={{ transform: `rotate(${counterRotationDeg || 0}deg)` }}
+                                aria-label="Neutral Flag — pass through or land to capture"
+                            >
+                                <span className="ctf-flag-radar-ring" aria-hidden="true" />
+                                <CtfFlagBeaconIcon className="w-4 h-4 ctf-flag-beacon-svg" active />
+                            </span>
+                        )}
                         {mysteryPower && (
                             <span className="mystery-upright" style={{ transform: `rotate(${counterRotationDeg || 0}deg)` }} aria-hidden>
                                 <span className="mystery-power">
@@ -352,7 +375,14 @@ export function BoardGrid({
                             const slot = profile.cornerSlots[corner];
                             if (slot.arrowCell.r === row && slot.arrowCell.c === col) {
                                 const locked = Boolean(localGameState && isHomeGateLocked(localGameState, color));
-                                return <ArrowMarker key={corner} dir={slot.arrowDir} locked={locked} />;
+                                return (
+                                    <ArrowMarker
+                                        key={corner}
+                                        dir={slot.arrowDir}
+                                        locked={locked}
+                                        lockReason={isCtf ? 'Capture the Flag to unlock your Extraction Lane' : undefined}
+                                    />
+                                );
                             }
                             return null;
                         })}

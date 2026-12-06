@@ -72,7 +72,7 @@ function shortAddr(addr: string): string {
 function formatModeLabel(mode: string, shape: string, isPvp: boolean): string {
     const m = (mode || 'classic').toLowerCase();
     if (!isPvp || m === 'ai' || m === 'offline') return 'VS AI • SOLO';
-    const modeName = m === 'power' ? 'POWER' : m === 'snakes' ? 'SNAKES' : 'CLASSIC';
+    const modeName = m === 'power' ? 'POWER' : m === 'quicky' ? 'QUICKY' : m === 'snakes' ? 'SNAKES' : m === 'ctf' ? 'CTF' : 'CLASSIC';
     const shapeLabel = (shape || '1v1').toUpperCase();
     return `${modeName} • ${shapeLabel}`;
 }

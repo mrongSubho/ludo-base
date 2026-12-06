@@ -83,6 +83,9 @@ export type SoundId =
     | 'token_invalid'
     | 'snakes_ladder_climb'
     | 'snakes_snake_slide'
+    | 'ctf_flag_pickup'
+    | 'ctf_flag_steal'
+    | 'ctf_extract_win'
     // Combat
     | 'capture_kick'
     | 'capture_got_kicked'

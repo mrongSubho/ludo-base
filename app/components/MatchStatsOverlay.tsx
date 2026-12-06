@@ -176,28 +176,31 @@ export function MatchStatsOverlay({
     const seats = playerCount === '1v1' ? 2 : 4;
 
     const isSnakes = gameMode === 'snakes' || gameState.boardVariant === 'snakes10';
+    const isCtf = gameMode === 'ctf';
     const finishIndex = isSnakes ? 100 : getBoardProfile(gameState.boardVariant).finishIndex;
     const rows = useMemo(() => {
         return players
             .map((p) => {
                 const arr = gameState.positions?.[p.color];
-                const totalTokens = isSnakes ? 100 : (arr && arr.length > 0 ? arr.length : (gameMode === 'quicky' ? 2 : 4));
+                const totalTokens = isSnakes ? 100 : (arr && arr.length > 0 ? arr.length : (isCtf ? 1 : gameMode === 'quicky' ? 2 : 4));
                 const home = isSnakes ? Number(arr?.[0] ?? 0) : tokensHome(gameState.positions, p.color, finishIndex);
                 const won = playerDidWin(p, gameState, playerCount);
                 const combat = combatFor(p.color, gameState);
+                const steals = gameState.ctfState?.stealsByColor?.[p.color] ?? 0;
                 const quickyScore = gameMode === 'quicky'
                     ? computeQuickyScore(gameState.positions, gameState.matchStats, p.color, gameState.boardVariant)
                     : null;
-                return { player: p, home, totalTokens, won, quickyScore, ...combat };
+                return { player: p, home, totalTokens, won, quickyScore, steals, ...combat };
             })
             .sort((a, b) => {
                 if (a.won !== b.won) return a.won ? -1 : 1;
+                if (isCtf && b.steals !== a.steals) return b.steals - a.steals;
                 if (a.quickyScore && b.quickyScore && b.quickyScore.total !== a.quickyScore.total) {
                     return b.quickyScore.total - a.quickyScore.total;
                 }
                 return b.home - a.home;
             });
-    }, [players, gameState, playerCount, finishIndex, gameMode, isSnakes]);
+    }, [players, gameState, playerCount, finishIndex, gameMode, isSnakes, isCtf]);
 
     const winnerCount = Math.max(1, rows.filter((r) => r.won).length);
     const iWon = !!myPlayer && rows.find((r) => r.player.color === myPlayer.color)?.won;
@@ -466,36 +469,51 @@ export function MatchStatsOverlay({
                                             )}
                                             <span
                                                 className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-recessed border border-line-soft font-bold text-positive"
-                                                title={isSnakes ? 'Final Tile Reached' : 'Tokens Home'}
+                                                title={isCtf ? 'Flag Extracted' : isSnakes ? 'Final Tile Reached' : 'Tokens Home'}
                                             >
                                                 <FiHome className="w-2.5 h-2.5 text-positive shrink-0" />
                                                 <span className="tabular-nums font-bold">{row.home}/{row.totalTokens}</span>
                                                 <span className="text-ludo-xs text-ink-faint uppercase tracking-tight">
-                                                    {isSnakes ? 'Tile' : 'Home'}
+                                                    {isCtf ? 'Extract' : isSnakes ? 'Tile' : 'Home'}
                                                 </span>
                                             </span>
 
-                                            <span
-                                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-recessed border border-line-soft font-bold text-warn"
-                                                title="Captures / Kicks made"
-                                            >
-                                                <LuSwords className="w-2.5 h-2.5 text-warn shrink-0" />
-                                                <span className="tabular-nums font-bold">{row.kicks}</span>
-                                                <span className="text-ludo-xs text-ink-faint uppercase tracking-tight">
-                                                    Kicked
+                                            {isCtf ? (
+                                                <span
+                                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-recessed border border-line-soft font-bold text-warn"
+                                                    title="Flag Steals made"
+                                                >
+                                                    <LuSwords className="w-2.5 h-2.5 text-warn shrink-0" />
+                                                    <span className="tabular-nums font-bold">{row.steals}</span>
+                                                    <span className="text-ludo-xs text-ink-faint uppercase tracking-tight">
+                                                        Steals
+                                                    </span>
                                                 </span>
-                                            </span>
+                                            ) : (
+                                                <>
+                                                    <span
+                                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-recessed border border-line-soft font-bold text-warn"
+                                                        title="Captures / Kicks made"
+                                                    >
+                                                        <LuSwords className="w-2.5 h-2.5 text-warn shrink-0" />
+                                                        <span className="tabular-nums font-bold">{row.kicks}</span>
+                                                        <span className="text-ludo-xs text-ink-faint uppercase tracking-tight">
+                                                            Kicked
+                                                        </span>
+                                                    </span>
 
-                                            <span
-                                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-recessed border border-line-soft font-bold text-negative"
-                                                title="Times token was captured / kicked"
-                                            >
-                                                <LuShieldAlert className="w-2.5 h-2.5 text-negative shrink-0" />
-                                                <span className="tabular-nums font-bold">{row.gotKicked}</span>
-                                                <span className="text-ludo-xs text-ink-faint uppercase tracking-tight">
-                                                    Captured
-                                                </span>
-                                            </span>
+                                                    <span
+                                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-recessed border border-line-soft font-bold text-negative"
+                                                        title="Times token was captured / kicked"
+                                                    >
+                                                        <LuShieldAlert className="w-2.5 h-2.5 text-negative shrink-0" />
+                                                        <span className="tabular-nums font-bold">{row.gotKicked}</span>
+                                                        <span className="text-ludo-xs text-ink-faint uppercase tracking-tight">
+                                                            Captured
+                                                        </span>
+                                                    </span>
+                                                </>
+                                            )}
                                         </div>
                                     </motion.div>
                                 );

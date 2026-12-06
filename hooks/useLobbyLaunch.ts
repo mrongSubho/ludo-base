@@ -14,8 +14,8 @@ export const HUNT_TIMEOUT_S = 40;
 
 export function useLobbyLaunch(params: {
     address: string | undefined;
-    gameMode: 'classic' | 'power' | 'quicky' | 'snakes';
-    setGameMode: (mode: 'classic' | 'power' | 'quicky' | 'snakes') => void;
+    gameMode: 'classic' | 'power' | 'quicky' | 'snakes' | 'ctf';
+    setGameMode: (mode: 'classic' | 'power' | 'quicky' | 'snakes' | 'ctf') => void;
     matchType: '1v1' | '2v2' | '4P';
     setMatchType: (type: '1v1' | '2v2' | '4P') => void;
     wager: number;
@@ -235,7 +235,7 @@ export function useLobbyLaunch(params: {
     }, []);
 
     const handleStartQuickMatch = useCallback(
-        (_overrideMode?: 'classic' | 'power' | 'quicky' | 'snakes', _overrideMatchType?: '1v1' | '2v2' | '4P', overrideWager?: number) => {
+        (_overrideMode?: 'classic' | 'power' | 'quicky' | 'snakes' | 'ctf', _overrideMatchType?: '1v1' | '2v2' | '4P', overrideWager?: number) => {
             guard('online-play', async () => {
                 const targetWager = typeof overrideWager === 'number' ? overrideWager : wager;
                 const myAddr = address?.toLowerCase();
@@ -276,7 +276,7 @@ export function useLobbyLaunch(params: {
         const handleJoinPool = (e: Event) => {
             const pool = (e as CustomEvent<{
                 entryFee?: number;
-                mode?: 'classic' | 'power' | 'quicky' | 'snakes';
+                mode?: 'classic' | 'power' | 'quicky' | 'snakes' | 'ctf';
                 matchType?: '1v1' | '2v2' | '4P';
             }>)?.detail;
             if (pool && pool.mode && pool.matchType) {

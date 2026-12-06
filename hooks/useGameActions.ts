@@ -211,6 +211,7 @@ export function useGameActions({
         const isStep2 = !isRemote && pendingBoostDice === null && Boolean(currentState.boostSubMoveBonus);
 
         const isSnakes = currentState.gameMode === 'snakes' || currentState.boardVariant === 'snakes10';
+        const isCtf = currentState.gameMode === 'ctf';
         const { newState, captured, finishedToken, bonusRoll: engineBonusRoll } = processMove(
             currentState,
             color,
@@ -224,9 +225,10 @@ export function useGameActions({
 
         const actingSeat = currentState.currentPlayer;
         const ladderClimbed = isSnakes && newState.lastSnakesJump?.kind === 'ladder';
-        const stepStreakBreak = captured || finishedToken || ladderClimbed;
+        const ctfPickup = isCtf && newState.ctfState?.lastEvent?.kind === 'pickup' && newState.ctfState.lastEvent.seq !== currentState.ctfState?.lastEvent?.seq;
+        const stepStreakBreak = captured || finishedToken || ladderClimbed || ctfPickup;
         const streakBreaker = stepStreakBreak || isStep2;
-        const isBonusTurn = isSnakes
+        const isBonusTurn = isSnakes || isCtf
             ? (engineBonusRoll || Boolean(newState.winner))
             : pendingBoostDice === null
                 ? (streakBreaker || steps === DICE_ROLL_SIX || Boolean(newState.winner))
@@ -237,7 +239,7 @@ export function useGameActions({
         const actingPlayerInfo = initialPlayers.find((p) => p.color === actingSeat);
         const isActingBot = Boolean(actingPlayerInfo?.isAi || isSeatPermanentlyLocked(currentState.afkStats?.[actingSeat]));
 
-        const captureNotice = isSnakes
+        const captureNotice = isSnakes || isCtf
             ? (newState.captureMessage ?? null)
             : captured
                 ? `Captured! Bonus roll for ${actingSeat}!`

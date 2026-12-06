@@ -67,7 +67,7 @@ export function formatEntryFee(val: number): string {
 export interface PendingRematchSearch {
     id: number;
     mode: 'solo' | 'hybrid';
-    gameMode: 'classic' | 'power' | 'quicky' | 'snakes';
+    gameMode: 'classic' | 'power' | 'quicky' | 'snakes' | 'ctf';
     matchType: '1v1' | '2v2' | '4P';
     wager: number;
     roomCode?: string;
@@ -75,8 +75,8 @@ export interface PendingRematchSearch {
 }
 
 interface GameLobbyProps {
-    gameMode: 'classic' | 'power' | 'quicky' | 'snakes';
-    setGameMode: (mode: 'classic' | 'power' | 'quicky' | 'snakes') => void;
+    gameMode: 'classic' | 'power' | 'quicky' | 'snakes' | 'ctf';
+    setGameMode: (mode: 'classic' | 'power' | 'quicky' | 'snakes' | 'ctf') => void;
     matchType: '1v1' | '2v2' | '4P';
     setMatchType: (type: '1v1' | '2v2' | '4P') => void;
     wager: number;

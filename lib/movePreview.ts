@@ -46,6 +46,24 @@ export function computeMovePreview(params: {
     const destPt = getBoardCoordinate(nextPos, color, colorCorner, boardVariant);
     if (!destPt) return null;
 
+    if (state.gameMode === 'ctf') {
+        const ctf = state.ctfState;
+        const isSafeCell = nextPos >= profile.homeLaneStart || profile.safePositions.some((p) => p.r === destPt.r && p.c === destPt.c);
+        if (ctf && nextPos < profile.homeLaneStart) {
+            if (ctf.carrier && ctf.carrier !== color) {
+                const isTeammate = playerCount === '2v2' && getTeammateColor(color, playerCount) === ctf.carrier;
+                const carrierPos = Number(state.positions?.[ctf.carrier]?.[0]);
+                if (!isTeammate && carrierPos === nextPos && !isSafeCell) {
+                    return { r: destPt.r, c: destPt.c, kind: 'capture', color, steps: effectiveSteps };
+                }
+            }
+            if (ctf.carrier === null && ctf.tileIndex !== null && nextPos === ctf.tileIndex) {
+                return { r: destPt.r, c: destPt.c, kind: 'power', color, steps: effectiveSteps };
+            }
+        }
+        return { r: destPt.r, c: destPt.c, kind: isSafeCell ? 'safe' : 'move', color, steps: effectiveSteps };
+    }
+
     const captures = checkMultiCapture(color, nextPos, state, colorCorner, playerCount);
     if (captures.length > 0) {
         return { r: destPt.r, c: destPt.c, kind: 'capture', color, steps: effectiveSteps };

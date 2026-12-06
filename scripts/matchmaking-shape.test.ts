@@ -25,7 +25,7 @@ test('MM-4: /api/matchmaking/join enforces runtime whitelist boundary on mode an
     const routeSrc = read('app/api/matchmaking/join/route.ts');
     
     // Asserts route defines ALLOWED_MODES and ALLOWED_TYPES sets
-    assert.match(routeSrc, /const\s+ALLOWED_MODES\s*=\s*new\s+Set\(\['classic',\s*'power',\s*'quicky',\s*'snakes'\]\)/);
+    assert.match(routeSrc, /const\s+ALLOWED_MODES\s*=\s*new\s+Set\(\['classic',\s*'power',\s*'quicky',\s*'snakes',\s*'ctf'\]\)/);
     assert.match(routeSrc, /const\s+ALLOWED_TYPES\s*=\s*new\s+Set\(\['1v1',\s*'2v2',\s*'4P'\]\)/);
     // Asserts that invalid modes/types are rejected with 400
     assert.match(routeSrc, /if\s*\(!ALLOWED_MODES\.has\(gameMode\)\s*\|\|\s*!ALLOWED_TYPES\.has\(matchType\)\)/);

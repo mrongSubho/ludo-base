@@ -67,7 +67,8 @@ export function isTimerOnlyTransition(prev: GameState, next: GameState): boolean
         JSON.stringify(prev.nukeFlash ?? []) !== JSON.stringify(next.nukeFlash ?? []) ||
         JSON.stringify(prev.afkStats ?? {}) !== JSON.stringify(next.afkStats ?? {}) ||
         JSON.stringify(prev.idleWarning ?? null) !== JSON.stringify(next.idleWarning ?? null) ||
-        JSON.stringify(prev.lastSnakesJump ?? null) !== JSON.stringify(next.lastSnakesJump ?? null)
+        JSON.stringify(prev.lastSnakesJump ?? null) !== JSON.stringify(next.lastSnakesJump ?? null) ||
+        JSON.stringify(prev.ctfState ?? null) !== JSON.stringify(next.ctfState ?? null)
     ) {
         return false;
     }

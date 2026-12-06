@@ -264,6 +264,34 @@ export const SnakesLadderIcon = ({ className = 'w-4 h-4', active }: IconProps) =
     </svg>
 );
 
+export const CtfFlagBeaconIcon = ({ className = 'w-4 h-4', active }: IconProps) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+        <line x1="6.5" y1="3.5" x2="6.5" y2="21" />
+        <path
+            d="M6.5 4.5H18.5L15.6 9.2L18.5 14H6.5V4.5Z"
+            fill="currentColor"
+            fillOpacity={active ? 0.36 : 0.16}
+        />
+        <line x1="4" y1="21" x2="9.5" y2="21" />
+    </svg>
+);
+
+export const CtfShieldStarIcon = ({ className = 'w-4 h-4', active }: IconProps) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+        <path
+            d="M12 2.5L19.5 5.6V12.4C19.5 16.9 16.2 20.1 12 21.6C7.8 20.1 4.5 16.9 4.5 12.4V5.6L12 2.5Z"
+            fill="currentColor"
+            fillOpacity={active ? 0.28 : 0.12}
+        />
+        <polygon
+            points="12,7 13.4,10.2 16.8,10.5 14.2,12.7 15,16 12,14.2 9,16 9.8,12.7 7.2,10.5 10.6,10.2"
+            fill="currentColor"
+            fillOpacity={active ? 0.65 : 0.35}
+            strokeWidth="1.2"
+        />
+    </svg>
+);
+
 export const SquadRoomIcon = ({ className = 'w-4 h-4' }: IconProps) => (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
         <rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1" fill="currentColor" fillOpacity="0.22" />

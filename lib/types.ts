@@ -14,6 +14,30 @@ export interface SnakesJumpEvent {
     kind: 'walk' | 'ladder' | 'snake';
     linkId?: string | null;
 }
+
+/** Authoritative Capture the Flag telemetry & steal/extraction state. */
+export interface CtfFlagEvent {
+    kind: 'pickup' | 'steal' | 'handoff' | 'extract' | 'star_shielded';
+    actor: PlayerColor;
+    victim?: PlayerColor | null;
+    tileIndex: number;
+    seq: number;
+}
+
+export interface CtfFlagState {
+    /** Global outer-track index [0..pathLen-1] while on ground (or carrier position when carried). */
+    tileIndex: number;
+    /** Current flag carrier color, or null while neutral on ground. */
+    carrier: PlayerColor | null;
+    /** 'ground' = un-captured beacon; 'carried' = attached to carrier token 0. */
+    status: 'ground' | 'carried';
+    /** Per-color steal counters for live ledger & post-match MVP stats. */
+    stealsByColor: Record<PlayerColor, number>;
+    /** Total steals this match. */
+    totalSteals: number;
+    /** Last tactical event for feed callouts, SFX timing, and steal camera shake. */
+    lastEvent?: CtfFlagEvent | null;
+}
 import type { Dispatch, SetStateAction } from 'react';
 import type { BotDifficulty } from './constants';
 import type { RematchSignalPayload } from './rematch';
@@ -189,12 +213,14 @@ export interface GameState {
     powerTiles: (PowerTile | PowerTilePublic)[];
     playerPowers: Record<PlayerColor, PowerItem[]>;
     powerSpentThisTurn: boolean;
-    /** Ruleset mode ('classic' | 'power' | 'quicky' | 'snakes'). Optional for older snapshots. */
-    gameMode?: 'classic' | 'power' | 'quicky' | 'snakes';
-    /** Board geometry variant ('standard' 15x15 | 'mini11_1v1' 11x11 Quicky 1v1 | 'snakes10' 10x10 Snakes). */
+    /** Ruleset mode ('classic' | 'power' | 'quicky' | 'snakes' | 'ctf'). Optional for older snapshots. */
+    gameMode?: 'classic' | 'power' | 'quicky' | 'snakes' | 'ctf';
+    /** Board geometry variant ('standard' 15x15 | 'mini11_1v1' 11x11 Quicky/CTF 1v1 | 'snakes10' 10x10 Snakes). */
     boardVariant?: BoardVariant;
     /** Last committed Snakes & Ladders transition for 2-phase hop + Bézier climb/slide animation & feed. */
     lastSnakesJump?: SnakesJumpEvent | null;
+    /** Authoritative Capture the Flag state (ground beacon, carrier, steals, last tactical event). */
+    ctfState?: CtfFlagState | null;
     /** Active boost owner — next roll plays a bonus 6 first, then the rolled die. */
     activeBoost: PlayerColor | null;
     /** Queued rolled die (1..6) waiting for Boost Step 1 (6) to finish. */
@@ -267,7 +293,7 @@ export interface LobbyState {
     roomCode: string;
     hostId: string;
     matchType: '1v1' | '2v2' | '4P';
-    gameMode: 'classic' | 'power' | 'quicky' | 'snakes';
+    gameMode: 'classic' | 'power' | 'quicky' | 'snakes' | 'ctf';
     entryFee: number;
     joinPolicy?: 'open' | 'invite' | 'matchmaking' | 'clan_war';
     allowInspect?: boolean;
@@ -286,7 +312,7 @@ export interface InvitePayload {
     hostName: string;
     hostAvatar?: string;
     matchType: '1v1' | '2v2' | '4P';
-    gameMode: 'classic' | 'power' | 'quicky' | 'snakes';
+    gameMode: 'classic' | 'power' | 'quicky' | 'snakes' | 'ctf';
     entryFee: number;
 }
 

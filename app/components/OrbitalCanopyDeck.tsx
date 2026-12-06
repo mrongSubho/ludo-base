@@ -62,10 +62,11 @@ const RETRO_PALETTES: Record<DeployModeId, CanopyPalette> = {
 };
 
 const CANOPY_MODES: readonly { id: LobbyGameMode; label: string; startDeg: number; endDeg: number }[] = [
-    { id: 'power', label: 'POWER', startDeg: -34.5, endDeg: -18 },
-    { id: 'classic', label: 'CLASSIC', startDeg: -17, endDeg: -0.5 },
-    { id: 'quicky', label: 'QUICKY', startDeg: 0.5, endDeg: 17 },
-    { id: 'snakes', label: 'SNAKES', startDeg: 18, endDeg: 34.5 },
+    { id: 'power', label: 'POWER', startDeg: -37.5, endDeg: -23.3 },
+    { id: 'classic', label: 'CLASSIC', startDeg: -22.3, endDeg: -8.1 },
+    { id: 'quicky', label: 'QUICKY', startDeg: -7.1, endDeg: 7.1 },
+    { id: 'snakes', label: 'SNAKES', startDeg: 8.1, endDeg: 22.3 },
+    { id: 'ctf', label: 'CTF', startDeg: 23.3, endDeg: 37.5 },
 ];
 
 const CANOPY_FORMATIONS: readonly { id: LobbyMatchType; label: string; startDeg: number; endDeg: number }[] = [
@@ -215,7 +216,7 @@ export function OrbitalCanopyDeck({
         [gameMode, matchType, sfxEnabled, hapticsEnabled, onChangeMatchType],
     );
 
-    const outerHousingPath = describeAnnularWedge(CX, CY, OUTER_R_IN, OUTER_R_OUT, -34.8, 34.8);
+    const outerHousingPath = describeAnnularWedge(CX, CY, OUTER_R_IN, OUTER_R_OUT, -37.8, 37.8);
     const innerHousingPath = describeAnnularWedge(CX, CY, INNER_R_IN, INNER_R_OUT, -26.8, 26.8);
 
     const handleModeKeyDown = (idx: number, e: React.KeyboardEvent<SVGGElement>) => {
@@ -310,7 +311,7 @@ export function OrbitalCanopyDeck({
                                 key={m.id}
                                 role="radio"
                                 aria-checked={active}
-                                aria-label={m.id === 'classic' ? 'Classic Mode' : m.id === 'quicky' ? 'Quicky Mode' : m.id === 'snakes' ? 'Snakes Mode' : 'Power Mode'}
+                                aria-label={m.id === 'classic' ? 'Classic Mode' : m.id === 'quicky' ? 'Quicky Mode' : m.id === 'snakes' ? 'Snakes Mode' : m.id === 'ctf' ? 'Capture the Flag Mode' : 'Power Mode'}
                                 tabIndex={active ? 0 : -1}
                                 onClick={() => selectMode(m.id)}
                                 onKeyDown={(e) => handleModeKeyDown(idx, e)}

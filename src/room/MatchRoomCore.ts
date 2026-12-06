@@ -60,6 +60,8 @@ import {
   activeColorsForTurns,
   seatedColorsFor,
   createInitialPositions,
+  createInitialCtfState,
+  getBoardProfile,
   resolveBoardVariant,
   type PlayerColor,
   type EngineGameState,
@@ -776,7 +778,9 @@ export class MatchRoomCore {
                     ? 'quicky'
                     : rawMode === 'snakes'
                       ? 'snakes'
-                      : 'classic';
+                      : rawMode === 'ctf'
+                        ? 'ctf'
+                        : 'classic';
               const boardVariant = resolveBoardVariant(gameMode, matchShape);
               const defaultCorners = assignCornersForShape(matchShape, gameMode);
 
@@ -802,20 +806,31 @@ export class MatchRoomCore {
 
               let powerTileSeed: number | undefined;
               const powerTiles: GameState['powerTiles'] = [];
-              if (gameMode === 'power') {
+              if (gameMode === 'power' || gameMode === 'ctf') {
                 const seedArr = new Uint32Array(1);
                 crypto.getRandomValues(seedArr);
                 powerTileSeed = (seedArr[0] >>> 0) || 1;
-                const rand = lcg32(powerTileSeed);
-                const taken = new Set<string>();
-                for (let i = 0; i < POWER_TILES_COUNT; i++) {
-                  const tile = spawnReplacementTile(taken, rand, defaultCorners, boardVariant);
-                  if (tile) {
-                    taken.add(`${tile.r},${tile.c}`);
-                    powerTiles.push(tile);
+                if (gameMode === 'power') {
+                  const rand = lcg32(powerTileSeed);
+                  const taken = new Set<string>();
+                  for (let i = 0; i < POWER_TILES_COUNT; i++) {
+                    const tile = spawnReplacementTile(taken, rand, defaultCorners, boardVariant);
+                    if (tile) {
+                      taken.add(`${tile.r},${tile.c}`);
+                      powerTiles.push(tile);
+                    }
                   }
                 }
               }
+              const ctfState =
+                gameMode === 'ctf'
+                  ? createInitialCtfState(
+                      defaultCorners,
+                      seatedColorsFor(matchShape),
+                      getBoardProfile(boardVariant),
+                      powerTileSeed ?? 1,
+                    )
+                  : null;
 
               const metaDiff = matchRows[0].metadata?.botDifficulty;
               const botDifficulty =
@@ -837,6 +852,7 @@ export class MatchRoomCore {
                 botDifficulty,
                 powerTiles,
                 ...(powerTileSeed !== undefined ? { powerTileSeed } : {}),
+                ...(ctfState ? { ctfState } : {}),
                 matchStartedAt: now,
                 lastUpdate: now,
                 initialBoardConfig: {

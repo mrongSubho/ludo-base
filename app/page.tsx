@@ -164,7 +164,7 @@ function ArenaPageContent() {
   const _finalAvatar = profile?.avatar_url || null;
 
   // Match Configuration State (Synced with GameLobby)
-  const [selectedMode, setSelectedMode] = useState<'classic' | 'power' | 'quicky' | 'snakes'>('power');
+  const [selectedMode, setSelectedMode] = useState<'classic' | 'power' | 'quicky' | 'snakes' | 'ctf'>('power');
   const [playerCount, setPlayerCount] = useState<'1v1' | '2v2' | '4P'>('1v1');
   const [betAmount, setBetAmount] = useState<number>(0);
   const [isBotMatch, setIsBotMatch] = useState(false);
@@ -1127,7 +1127,7 @@ function ArenaPageContent() {
                 onRevealMatchStatus={() => setMatchStatusReveal(value => value + 1)}
               />
               <MatchStatusStrip
-                modeLabel={`${selectedMode === 'power' ? 'Power' : selectedMode === 'quicky' ? 'Quicky' : selectedMode === 'snakes' ? 'Snakes' : 'Classic'} · ${playerCount} · ${betAmount === 0 ? 'Free' : betAmount >= 1000 ? `${parseFloat((betAmount / 1000).toFixed(1))}k` : betAmount}`}
+                modeLabel={`${selectedMode === 'power' ? 'Power' : selectedMode === 'quicky' ? 'Quicky' : selectedMode === 'snakes' ? 'Snakes' : selectedMode === 'ctf' ? 'CTF' : 'Classic'} · ${playerCount} · ${betAmount === 0 ? 'Free' : betAmount >= 1000 ? `${parseFloat((betAmount / 1000).toFixed(1))}k` : betAmount}`}
                 spectators={liveSpectators}
                 matchConnectionStatus={matchConnectionStatus}
                 revealToken={matchStatusReveal}

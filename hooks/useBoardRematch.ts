@@ -14,7 +14,7 @@ import {
 
 export interface RematchResolutionPlan {
     action: 'rematch_all' | 'hybrid_quick_search' | 'solo_quick_search';
-    gameMode: 'classic' | 'power' | 'quicky' | 'snakes';
+    gameMode: 'classic' | 'power' | 'quicky' | 'snakes' | 'ctf';
     playerCount: '1v1' | '2v2' | '4P';
     wager: number;
     acceptedWallets: string[];
@@ -34,7 +34,7 @@ export function useBoardRematch(params: {
     spectatorMode: boolean;
     winner: string | null | undefined;
     matchId: string | undefined;
-    gameMode: 'classic' | 'power' | 'quicky' | 'snakes';
+    gameMode: 'classic' | 'power' | 'quicky' | 'snakes' | 'ctf';
     playerCount: '1v1' | '2v2' | '4P';
     wager: number;
     broadcastSocial: (type: 'REMATCH' | 'PROJECTILE' | 'EMOTE' | 'CHAT', payload?: Record<string, unknown>) => boolean;

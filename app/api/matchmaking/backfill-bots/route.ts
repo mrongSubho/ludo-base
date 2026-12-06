@@ -9,7 +9,7 @@ import type { BotDifficulty } from '@/lib/types';
 import { broadcastArenaDirectoryDelta } from '@/lib/realtime/serverBroadcast';
 import { extractTraceId } from '@/lib/latencyTrace';
 
-const ALLOWED_MODES = new Set(['classic', 'power', 'quicky', 'snakes']);
+const ALLOWED_MODES = new Set(['classic', 'power', 'quicky', 'snakes', 'ctf']);
 const ALLOWED_TYPES = new Set(['1v1', '2v2', '4P']);
 const ALLOWED_DIFFICULTIES = new Set<BotDifficulty>(['rookie', 'pro', 'master']);
 
@@ -70,7 +70,7 @@ export async function POST(request: Request) {
         }
 
         const gameMode =
-            body.gameMode === 'power' || body.gameMode === 'quicky' || body.gameMode === 'snakes'
+            body.gameMode === 'power' || body.gameMode === 'quicky' || body.gameMode === 'snakes' || body.gameMode === 'ctf'
                 ? body.gameMode
                 : body.gameMode === 'quick'
                     ? 'quicky'

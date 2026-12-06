@@ -57,7 +57,7 @@ export async function POST(request: Request) {
                     ? body.matchType
                     : '2v2';
         const gameMode =
-            body.gameMode === 'classic' || body.gameMode === 'power' || body.gameMode === 'quicky' || body.gameMode === 'snakes'
+            body.gameMode === 'classic' || body.gameMode === 'power' || body.gameMode === 'quicky' || body.gameMode === 'snakes' || body.gameMode === 'ctf'
                 ? body.gameMode
                 : body.gameMode === 'quick'
                     ? 'quicky'

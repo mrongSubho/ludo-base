@@ -51,6 +51,11 @@ export function getBestMove(
         const legal = getLegalTokenIndices(positions, playerId, roll, colorCorner, 'snakes10');
         return legal.length > 0 ? { color: playerId, tokenIndex: legal[0] } : null;
     }
+    if (state?.gameMode === 'ctf') {
+        const gateLocked = isHomeGateLocked({ ...state, positions } as unknown as EngineGameState, playerId);
+        const legal = getLegalTokenIndices(positions, playerId, roll, colorCorner, boardVariant, gateLocked);
+        return legal.length > 0 ? { color: playerId, tokenIndex: legal[0] } : null;
+    }
     const profile = getBoardProfile(boardVariant);
     const teammate = getTeammateColor(playerId, playerCount as any);
     const selfFinished = positions[playerId].every(p => p === profile.finishIndex);
@@ -461,7 +466,7 @@ export function getBestPowerUsage(
     difficulty: BotDifficulty = 'pro'
 ): { type: PowerType; tokenIdx?: number } | null {
     if (state.powerSpentThisTurn) return null;
-    if (state.gameMode === 'snakes' || state.boardVariant === 'snakes10') return null;
+    if (state.gameMode === 'snakes' || state.gameMode === 'ctf' || state.boardVariant === 'snakes10') return null;
     // Rookie sits on powers, never spending them.
     if (!DIFFICULTY_PARAMS[difficulty].usesPowers) return null;
     const targetColor = resolveControllableColor(state.positions, color, playerCount, state.boardVariant);

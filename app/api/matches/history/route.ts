@@ -215,7 +215,9 @@ export async function GET(request: Request) {
                         ? 'quicky'
                         : m.game_mode === 'snakes'
                             ? 'snakes'
-                            : 'classic';
+                            : m.game_mode === 'ctf'
+                                ? 'ctf'
+                                : 'classic';
             const historyProfile = getBoardProfile(stateObj?.boardVariant ?? resolveBoardVariant(modeKey, shape));
 
             const colorByWallet = new Map<string, string>();
@@ -266,7 +268,7 @@ export async function GET(request: Request) {
                         ? Number(positions[col][0] ?? 0)
                         : positions[col].filter((pos: number) => pos === historyProfile.finishIndex).length;
                 } else if (winnerLc !== null && addr === winnerLc) {
-                    pHome = modeKey === 'snakes' ? 100 : modeKey === 'quicky' ? 2 : 4;
+                    pHome = modeKey === 'snakes' ? 100 : modeKey === 'ctf' ? 1 : modeKey === 'quicky' ? 2 : 4;
                 }
 
                 return {

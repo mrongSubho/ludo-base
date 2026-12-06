@@ -5,10 +5,10 @@ import { TEAM_PAIRINGS } from '@/lib/constants';
 import { seatedColorsFor } from '@/lib/engine/core';
 import { onReducedMotionChange, prefersReducedMotion } from '@/lib/motion';
 import { useDeployTheme } from '@/lib/deployTheme';
-import { ClassicGridIcon, OverdriveBoltIcon, QuickDeployIcon, SnakesLadderIcon } from './icons';
+import { ClassicGridIcon, CtfFlagBeaconIcon, OverdriveBoltIcon, QuickDeployIcon, SnakesLadderIcon } from './icons';
 import { TerminalTypeText } from './TerminalTypeText';
 
-export type LobbyGameMode = 'classic' | 'power' | 'quicky' | 'snakes';
+export type LobbyGameMode = 'classic' | 'power' | 'quicky' | 'snakes' | 'ctf';
 export type LobbyMatchType = '1v1' | '2v2' | '4P';
 
 interface LobbyCommandDeckProps {
@@ -33,7 +33,7 @@ const RETRO_DECK_PALETTES: Record<
     offline: { hex: '#34D399', rgb: '52, 211, 153', bright: '#A7F3D0' },
 };
 
-const MODE_ORDER: readonly LobbyGameMode[] = ['power', 'classic', 'quicky', 'snakes'] as const;
+const MODE_ORDER: readonly LobbyGameMode[] = ['power', 'classic', 'quicky', 'snakes', 'ctf'] as const;
 const FORMATION_ORDER: readonly LobbyMatchType[] = ['1v1', '2v2', '4P'] as const;
 
 const FORMATION_META: Record<LobbyMatchType, string> = {
@@ -267,8 +267,8 @@ export function LobbyCommandDeck({
         const rect = el.getBoundingClientRect();
         if (rect.height <= 0) return null;
         const raw = (clientY - rect.top) / rect.height;
-        // Center of 4 slots: 1/8, 3/8, 5/8, 7/8
-        const mapped = (raw - 1 / 8) / (6 / 8);
+        // Center of 5 slots: 1/10, 3/10, 5/10, 7/10, 9/10
+        const mapped = (raw - 1 / 10) / (8 / 10);
         return Math.max(0, Math.min(1, mapped));
     }, []);
 
@@ -345,7 +345,7 @@ export function LobbyCommandDeck({
             commitGameMode('power');
         } else if (e.key === 'End') {
             e.preventDefault();
-            commitGameMode('snakes');
+            commitGameMode('ctf');
         } else if (e.key === ' ' || e.key === 'Enter') {
             e.preventDefault();
             commitGameMode(MODE_ORDER[(curIdx + 1) % MODE_ORDER.length]);
@@ -398,7 +398,7 @@ export function LobbyCommandDeck({
                         onPointerMove={handleBreakerPointerMove}
                         onPointerUp={finishBreakerPointer}
                         onPointerCancel={finishBreakerPointer}
-                        className="relative h-[124px] rounded-xl p-1.5 grid grid-rows-4 touch-none select-none cursor-grab active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+                        className="relative h-[152px] rounded-xl p-1.5 grid grid-rows-5 touch-none select-none cursor-grab active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
                         style={{
                             background: 'rgba(4, 7, 14, 0.84)',
                             border: `1px solid ${accentHex}2e`,
@@ -408,9 +408,9 @@ export function LobbyCommandDeck({
                         {/* Vertical Sliding Knurled Cartridge (strictly transform-only) */}
                         <div className="pointer-events-none absolute inset-1.5">
                             <div
-                                className="w-full h-1/4 rounded-lg"
+                                className="w-full h-1/5 rounded-lg"
                                 style={{
-                                    transform: `translateY(${activeRatio * 300}%)`,
+                                    transform: `translateY(${activeRatio * 400}%)`,
                                     transition:
                                         dragRatio !== null || reducedMotion
                                             ? 'none'
@@ -451,6 +451,11 @@ export function LobbyCommandDeck({
                                             <QuickDeployIcon className="w-3.5 h-3.5 shrink-0" />
                                         ) : mode === 'snakes' ? (
                                             <SnakesLadderIcon
+                                                className="w-3.5 h-3.5 shrink-0"
+                                                active={selected}
+                                            />
+                                        ) : mode === 'ctf' ? (
+                                            <CtfFlagBeaconIcon
                                                 className="w-3.5 h-3.5 shrink-0"
                                                 active={selected}
                                             />
@@ -495,7 +500,7 @@ export function LobbyCommandDeck({
                     <div
                         role="radiogroup"
                         aria-label="Match Type"
-                        className="h-[124px] rounded-xl p-1.5 grid grid-cols-3 gap-2"
+                        className="h-[152px] rounded-xl p-1.5 grid grid-cols-3 gap-2"
                         style={{
                             background: 'rgba(4, 7, 14, 0.84)',
                             border: `1px solid ${accentHex}29`,

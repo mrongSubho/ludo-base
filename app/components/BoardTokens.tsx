@@ -5,7 +5,7 @@ import { PlayerColor, GameState } from '@/lib/types';
 import { Player } from '@/hooks/useGameEngine';
 import { Point, ColorCorner, getBoardCoordinate } from '@/lib/boardLayout';
 import { getTeammateColor, calculateNextPosition, getIntermediatePathCoords } from '@/lib/gameLogic';
-import { getBoardProfile, resolveControllableColor } from '@/lib/engine/core';
+import { getBoardProfile, isHomeGateLocked, isGlobalTileSafeStar, resolveControllableColor, type EngineGameState } from '@/lib/engine/core';
 import { BASE_INDEX } from '@/lib/constants';
 import { usePreferences } from '@/hooks/usePreferences';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
@@ -629,10 +629,11 @@ export function BoardTokens({
 
                 const diceVal: number | null = localGameState.diceValue ?? null;
                 const effectiveSteps: number | null = diceVal;
+                const gateLocked = isHomeGateLocked(localGameState as unknown as EngineGameState, color);
                 const isValidMove =
                     isDraggable &&
                     effectiveSteps !== null &&
-                    calculateNextPosition(pos, effectiveSteps, color, colorCorner, boardVariant) !== pos;
+                    calculateNextPosition(pos, effectiveSteps, color, colorCorner, boardVariant, gateLocked) !== pos;
                 const shielded = (localGameState.activeShields || []).some(
                     (s) => s.color === color && s.tokenIdx === index,
                 );
@@ -642,6 +643,13 @@ export function BoardTokens({
                     localGameState.activeBoost === color ||
                     (localGameState.currentPlayer === color && localGameState.boostPendingDice != null);
                 const colorTokenCount = (localGameState.positions[color] || []).length || 4;
+                const isFlagCarrier =
+                    localGameState.gameMode === 'ctf' &&
+                    localGameState.ctfState?.status === 'carried' &&
+                    localGameState.ctfState?.carrier === color &&
+                    index === 0;
+                const isFlagStarShielded =
+                    isFlagCarrier && pos >= 0 && pos < profile.homeLaneStart && isGlobalTileSafeStar(pos, profile);
 
                 return (
                     <TokenPiece
@@ -670,6 +678,8 @@ export function BoardTokens({
                         animationBarrier={animationBarrier}
                         boardVariant={boardVariant}
                         tokenCount={colorTokenCount}
+                        isFlagCarrier={isFlagCarrier}
+                        isFlagStarShielded={isFlagStarShielded}
                         onHoverChange={(hovering) => onTokenHover?.(hovering ? { color, index } : null)}
                         onClick={() => (targetable && onTargetToken ? onTargetToken(color, index) : handleTokenClick(color, index))}
                     />

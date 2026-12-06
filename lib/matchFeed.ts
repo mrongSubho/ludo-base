@@ -194,6 +194,33 @@ export function deriveMatchFeedEvent(
         }
     }
 
+    // 0b. Capture the Flag authoritative transition events
+    if (next.gameMode === 'ctf' && next.ctfState?.lastEvent) {
+        const ev = next.ctfState.lastEvent;
+        const prevSeq = prev.ctfState?.lastEvent?.seq ?? 0;
+        if (ev.seq !== prevSeq) {
+            const mover = ev.actor.toUpperCase();
+            if (ev.kind === 'extract') {
+                return { text: `${mover} EXTRACTED THE FLAG · VICTORY!`, tone: 'finish' };
+            }
+            if (ev.kind === 'steal') {
+                const victim = (ev.victim ?? 'ENEMY').toUpperCase();
+                return { text: `${mover} STOLE THE FLAG FROM ${victim} · BONUS ROLL`, tone: 'capture' };
+            }
+            if (ev.kind === 'pickup') {
+                return { text: `${mover} SECURED THE FLAG · EXTRACT HOME!`, tone: 'boost' };
+            }
+            if (ev.kind === 'handoff') {
+                const from = (ev.victim ?? 'ALLY').toUpperCase();
+                return { text: `TEAM HANDOFF · ${mover} TOOK FLAG FROM ${from}`, tone: 'yours' };
+            }
+            if (ev.kind === 'star_shielded') {
+                const holder = (ev.victim ?? 'CARRIER').toUpperCase();
+                return { text: `STAR SHIELDED · ${holder} HELD THE FLAG`, tone: 'shield' };
+            }
+        }
+    }
+
     // Collect board-to-base knockdowns & finish arrivals on this transition
     const knockedTokens: { color: PlayerColor; count: number }[] = [];
     let forwardMover: PlayerColor | null = null;

@@ -20,6 +20,7 @@ import {
 import type { StackOffsetPct } from '@/lib/stackLayout';
 import type { AnimationBarrier } from '@/lib/animationBarrier';
 import { shade } from '../ChessTokens';
+import { CtfFlagBeaconIcon, CtfShieldStarIcon } from '../icons';
 import { Token, colorMapSafe, alphaHex } from './TokenVisual';
 
 interface TokenPieceProps {
@@ -47,6 +48,8 @@ interface TokenPieceProps {
     animationBarrier?: AnimationBarrier;
     boardVariant?: BoardVariant;
     tokenCount?: number;
+    isFlagCarrier?: boolean;
+    isFlagStarShielded?: boolean;
     onClick: () => void;
     onHoverChange?: (hovering: boolean) => void;
 }
@@ -156,6 +159,8 @@ export function TokenPiece({
     animationBarrier,
     boardVariant,
     tokenCount,
+    isFlagCarrier = false,
+    isFlagStarShielded = false,
     onClick,
     onHoverChange,
 }: TokenPieceProps) {
@@ -746,6 +751,23 @@ export function TokenPiece({
                                 color={color}
                             />
                         </div>
+                    )}
+
+                    {/* Capture the Flag: Carrier Pennant Crest & Safe-Star Shield Ring */}
+                    {isFlagCarrier && !isFinishedHidden && (
+                        <div
+                            className={`ctf-carrier-crest${isFlagStarShielded ? ' is-star-shielded' : ''}`}
+                            aria-label={isFlagStarShielded ? 'Flag carrier shielded on Safe Star' : 'Flag carrier'}
+                        >
+                            {isFlagStarShielded ? (
+                                <CtfShieldStarIcon className="w-3 h-3" active />
+                            ) : (
+                                <CtfFlagBeaconIcon className="w-3 h-3" active />
+                            )}
+                        </div>
+                    )}
+                    {isFlagCarrier && isFlagStarShielded && !isFinishedHidden && (
+                        <span className="ctf-star-shield-ring" aria-hidden="true" />
                     )}
 
                     {/* Idle breathing for the active player (suppressed mid-hop and under reduced-motion) */}

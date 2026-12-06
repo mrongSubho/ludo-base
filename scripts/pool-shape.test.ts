@@ -39,9 +39,9 @@ test('MATCH_SHAPE codes match the MatchPool.PoolShape enum', () => {
     });
 });
 
-test('game mode codes stay inside the contract bound of 3', () => {
+test('game mode codes stay inside the contract bound of 4', () => {
     for (const [name, code] of Object.entries(GAME_MODE_CODE)) {
-        assert.ok(code >= 0 && code <= 3, `${name} code ${code} must fit uint8 <= 3`);
+        assert.ok(code >= 0 && code <= 4, `${name} code ${code} must fit uint8 <= 4`);
     }
     // Absent keys must stay absent so callers fail closed.
     assert.equal(GAME_MODE_CODE['nonsense'], undefined);

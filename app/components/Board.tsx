@@ -102,7 +102,7 @@ export default function Board({
     showLeaderboard?: boolean;
     onToggleLeaderboard?: (show: boolean) => void;
     playerCount?: '1v1' | '4P' | '2v2';
-    gameMode?: 'classic' | 'power' | 'quicky' | 'snakes';
+    gameMode?: 'classic' | 'power' | 'quicky' | 'snakes' | 'ctf';
     isBotMatch?: boolean;
     onOpenProfile?: (address: string) => void;
     initialPlayers?: Player[];

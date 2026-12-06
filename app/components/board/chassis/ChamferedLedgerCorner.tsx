@@ -63,6 +63,8 @@ export function ChamferedLedgerCorner({
 
     const profile = getBoardProfile(boardVariant);
     const isQuicky = (localGameState?.gameMode ?? 'classic') === 'quicky';
+    const isCtf = (localGameState?.gameMode ?? 'classic') === 'ctf';
+    const ctfCarrier: PlayerColor | null = isCtf ? (localGameState?.ctfState?.carrier ?? null) : null;
     const currentPlayer: PlayerColor | undefined = localGameState?.currentPlayer;
 
     const duelRows = useMemo(() => {
@@ -72,12 +74,14 @@ export function ChamferedLedgerCorner({
                 : (['green', 'yellow'] as PlayerColor[]);
         const positions = localGameState?.positions || {};
         const matchStats = localGameState?.matchStats;
+        const stealsByColor = localGameState?.ctfState?.stealsByColor;
 
         return seated.map((color) => {
             const p = players.find((pl) => pl.color === color);
             const arr: number[] = positions[color] || [];
             const home = arr.filter((pos) => Number(pos) === profile.finishIndex).length;
             const kicks = matchStats?.[color]?.kicks ?? 0;
+            const steals = stealsByColor?.[color] ?? 0;
             const q = computeQuickyScore(positions, matchStats, color, profile.variant);
             return {
                 color,
@@ -85,11 +89,13 @@ export function ChamferedLedgerCorner({
                 initial: color[0].toUpperCase(),
                 home,
                 kicks,
-                score: isQuicky ? Math.min(QUICKY_WIN_TARGET, q.total) : home,
+                steals,
+                score: isCtf ? steals : isQuicky ? Math.min(QUICKY_WIN_TARGET, q.total) : home,
                 isTurn: currentPlayer === color,
+                isCarrier: ctfCarrier === color,
             };
         });
-    }, [players, localGameState, profile.finishIndex, profile.variant, isQuicky, currentPlayer]);
+    }, [players, localGameState, profile.finishIndex, profile.variant, isQuicky, isCtf, ctfCarrier, currentPlayer]);
 
     const totalPulse = duelRows.reduce((s, r) => s + r.home + r.kicks, 0);
     const prevPulseRef = useRef(totalPulse);
@@ -312,15 +318,18 @@ export function ChamferedLedgerCorner({
                             letterSpacing="2.6"
                             fontFamily="var(--font-mono, ui-monospace, monospace)"
                         >
-                            MATCH LEDGER
+                            {isCtf ? 'FLAG STEALS' : 'MATCH LEDGER'}
                         </text>
 
                         {p0 && p1 && (
                             <g transform="translate(0 21)">
+                                {p0.isCarrier && (
+                                    <circle cx="-68" cy="-7" r="9" fill="none" stroke="#F59E0B" strokeWidth="2" />
+                                )}
                                 <circle
                                     cx="-68"
                                     cy="-7"
-                                    r={p0.isTurn ? '5.6' : '4.4'}
+                                    r={p0.isTurn || p0.isCarrier ? '5.6' : '4.4'}
                                     fill={dotMap[p0.color]}
                                 />
                                 <text
@@ -336,10 +345,13 @@ export function ChamferedLedgerCorner({
                                     {`${p0.initial} ${p0.score}`}
                                 </text>
                                 <circle cx="0" cy="-7" r="2.8" fill={palette.labelInk} opacity="0.72" />
+                                {p1.isCarrier && (
+                                    <circle cx="24" cy="-7" r="9" fill="none" stroke="#F59E0B" strokeWidth="2" />
+                                )}
                                 <circle
                                     cx="24"
                                     cy="-7"
-                                    r={p1.isTurn ? '5.6' : '4.4'}
+                                    r={p1.isTurn || p1.isCarrier ? '5.6' : '4.4'}
                                     fill={dotMap[p1.color]}
                                 />
                                 <text

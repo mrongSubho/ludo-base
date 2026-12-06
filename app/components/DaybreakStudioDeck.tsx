@@ -6,11 +6,11 @@ import { seatedColorsFor } from '@/lib/engine/core';
 import { getSoundEngine } from '@/lib/audio/SoundEngine';
 import { type DeployModeId, useDeployTheme } from '@/lib/deployTheme';
 import { onReducedMotionChange, prefersReducedMotion } from '@/lib/motion';
-import { ClassicGridIcon, OverdriveBoltIcon, QuickDeployIcon, SnakesLadderIcon } from './icons';
+import { ClassicGridIcon, CtfFlagBeaconIcon, OverdriveBoltIcon, QuickDeployIcon, SnakesLadderIcon } from './icons';
 import type { LobbyGameMode, LobbyMatchType } from './LobbyCommandDeck';
 import { TerminalTypeText } from './TerminalTypeText';
 
-export const DAYBREAK_MODE_ORDER: readonly LobbyGameMode[] = ['power', 'classic', 'quicky', 'snakes'] as const;
+export const DAYBREAK_MODE_ORDER: readonly LobbyGameMode[] = ['power', 'classic', 'quicky', 'snakes', 'ctf'] as const;
 export const DAYBREAK_FORMATION_ORDER: readonly LobbyMatchType[] = ['1v1', '2v2', '4P'] as const;
 
 export const DAYBREAK_PALETTES: Record<
@@ -209,7 +209,9 @@ export function DaybreakStudioDeck({
                                   ? '2-Token Quicky · 3–5 min'
                                   : gameMode === 'snakes'
                                     ? '10×10 Serpentine · 10 Snakes'
-                                    : 'Pure Classic Rules'
+                                    : gameMode === 'ctf'
+                                      ? '1-Token Flag Extract'
+                                      : 'Pure Classic Rules'
                         }
                         charMs={20}
                         className="text-ludo-xs font-bold tracking-wide whitespace-nowrap shrink-0"
@@ -220,7 +222,7 @@ export function DaybreakStudioDeck({
                 <div
                     role="radiogroup"
                     aria-label="Select Game Mode"
-                    className="relative rounded-xl p-1 grid grid-cols-4"
+                    className="relative rounded-xl p-1 grid grid-cols-5"
                     style={{
                         background: '#EAE5DC',
                         boxShadow:
@@ -230,7 +232,7 @@ export function DaybreakStudioDeck({
                     {/* Sliding raised matte-white ceramic keycap */}
                     <div
                         aria-hidden="true"
-                        className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(25%-2px)] rounded-lg border"
+                        className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(20%-1.6px)] rounded-lg border"
                         style={{
                             transform: `translateX(${Math.max(0, DAYBREAK_MODE_ORDER.indexOf(gameMode)) * 100}%)`,
                             transition: reducedMotion
@@ -252,7 +254,7 @@ export function DaybreakStudioDeck({
                                 role="radio"
                                 aria-checked={selected}
                                 onClick={() => selectMode(mode)}
-                                className="relative z-10 min-h-[38px] flex items-center justify-center gap-1 px-1 text-ludo-xs font-extrabold uppercase tracking-[0.08em] transition-colors cursor-pointer"
+                                className="relative z-10 min-h-[38px] flex items-center justify-center gap-0.5 px-0.5 text-ludo-xs font-extrabold uppercase tracking-[0.04em] transition-colors cursor-pointer"
                                 style={{
                                     color: selected ? palette.deep : 'var(--ink-muted)',
                                 }}
@@ -263,10 +265,12 @@ export function DaybreakStudioDeck({
                                     <QuickDeployIcon className="w-3 h-3 shrink-0" />
                                 ) : mode === 'snakes' ? (
                                     <SnakesLadderIcon className="w-3 h-3 shrink-0" active={selected} />
+                                ) : mode === 'ctf' ? (
+                                    <CtfFlagBeaconIcon className="w-3 h-3 shrink-0" active={selected} />
                                 ) : (
                                     <ClassicGridIcon className="w-3 h-3 shrink-0" active={selected} />
                                 )}
-                                <span>{mode}</span>
+                                <span className="truncate">{mode}</span>
                                 <span
                                     aria-hidden="true"
                                     className="w-1.5 h-1.5 rounded-full shrink-0"

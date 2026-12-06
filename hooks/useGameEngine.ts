@@ -21,7 +21,7 @@ import {
     POWER_TILES_COUNT 
 } from '@/lib/constants';
 import { activeColorsForTurns } from '@/lib/engine';
-import { clearShieldsOnTurnChange, createInitialPositions, resolveBoardVariant } from '@/lib/engine/core';
+import { clearShieldsOnTurnChange, createInitialCtfState, createInitialPositions, getBoardProfile, resolveBoardVariant } from '@/lib/engine/core';
 import {
     createInitialAfkStatsMap,
     isSeatInTier1Afk,
@@ -61,7 +61,7 @@ export interface Player {
 interface UseGameEngineProps {
     initialPlayers: Player[];
     playerCount: '1v1' | '4P' | '2v2';
-    gameMode: 'classic' | 'power' | 'quicky' | 'snakes';
+    gameMode: 'classic' | 'power' | 'quicky' | 'snakes' | 'ctf';
     isBotMatch: boolean;
     botDifficulty?: BotDifficulty;
     colorCorner: ColorCorner;
@@ -142,6 +142,8 @@ export function useGameEngine({
             };
         }
         const boardVariant = resolveBoardVariant(gameMode, playerCount);
+        const seed = (Math.random() * 0x100000000) >>> 0;
+        const seatedColors = Object.keys(colorCorner) as PlayerColor[];
         return {
             ...INITIAL_GAME_STATE,
             matchId: offlineMatchIdRef.current,
@@ -154,12 +156,15 @@ export function useGameEngine({
             currentPlayer: (initialPlayers[0]?.color as PlayerColor) || 'green',
             // ENG-11: mint the respawn seed once per match; it commits via the
             // seed digest and is the sole entropy for replacement-tile spawns.
-            powerTileSeed: (Math.random() * 0x100000000) >>> 0,
+            powerTileSeed: seed,
             powerTiles: (gameMode === 'power' ? pathCells
                 .filter(c => c.cls === 'board-cell')
                 .sort(() => Math.random() - 0.5)
                 .slice(0, POWER_TILES_COUNT)
                 .map(c => ({ r: c.row, c: c.col, type: rollPowerType() })) : []),
+            ctfState: gameMode === 'ctf'
+                ? createInitialCtfState(colorCorner, seatedColors, getBoardProfile(boardVariant), seed)
+                : undefined,
             matchStartedAt: now,
             lastUpdate: now,
         };
@@ -492,6 +497,7 @@ export function useGameEngine({
         localGameState.activeBoost,
         localGameState.boostPendingDice,
         localGameState.consecutiveSixes,
+        localGameState.ctfState,
     ]);
 
     useEffect(() => {
@@ -634,6 +640,8 @@ export function useGameEngine({
             colorCorner: newCC
         });
         resetNetCounters();
+        const resetSeed = (Math.random() * 0x100000000) >>> 0;
+        const resetSeated = Object.keys(newCC) as PlayerColor[];
         setLocalGameState({
             ...INITIAL_GAME_STATE,
             afkStats: createInitialAfkStatsMap(),
@@ -643,12 +651,15 @@ export function useGameEngine({
             botDifficulty,
             currentPlayer: newPlayers[0].color,
             // ENG-11: fresh seed per match (see above).
-            powerTileSeed: (Math.random() * 0x100000000) >>> 0,
+            powerTileSeed: resetSeed,
             powerTiles: (gameMode === 'power' ? pathCells
                 .filter(c => c.cls === 'board-cell')
                 .sort(() => Math.random() - 0.5)
                 .slice(0, POWER_TILES_COUNT)
                 .map(c => ({ r: c.row, c: c.col, type: rollPowerType() })) : []) as { r: number, c: number, type: import('@/lib/types').PowerType }[],
+            ctfState: gameMode === 'ctf'
+                ? createInitialCtfState(newCC, resetSeated, getBoardProfile(boardVariant), resetSeed)
+                : undefined,
             isStarted: true,
             matchStartedAt: Date.now(),
             lastUpdate: Date.now()

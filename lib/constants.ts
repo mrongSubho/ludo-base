@@ -135,13 +135,14 @@ export const JOINER_SYNC_DELAY = 1500; // ms wait for Host PeerJS ID
  *
  * `matches.game_mode_code` (migration 202609300009) persists this at match start.
  */
-export type GameMode = 'classic' | 'power' | 'quicky' | 'snakes';
+export type GameMode = 'classic' | 'power' | 'quicky' | 'snakes' | 'ctf';
 
 export const GAME_MODE_CODE: Record<string, number> = {
     classic: 0,
     power: 1,
     quicky: 2,
     snakes: 3,
+    ctf: 4,
 };
 
 /** Declared pool shape -> MatchPool.PoolShape. Must match contracts/src/MatchPool.sol. */

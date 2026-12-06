@@ -26,7 +26,7 @@ test('pools route filters out expired searching tickets and join route forwards 
     assert.match(poolsSrc, /\.gt\('expires_at',\s*new Date\(\)\.toISOString\(\)\)/);
 
     const joinSrc = read('app/api/matchmaking/join/route.ts');
-    assert.match(joinSrc, /ALLOWED_MODES\s*=\s*new Set\(\['classic',\s*'power',\s*'quicky',\s*'snakes'\]\)/);
+    assert.match(joinSrc, /ALLOWED_MODES\s*=\s*new Set\(\['classic',\s*'power',\s*'quicky',\s*'snakes',\s*'ctf'\]\)/);
     assert.match(joinSrc, /p_slots_needed/);
     assert.match(joinSrc, /p_party_wallets/);
 });

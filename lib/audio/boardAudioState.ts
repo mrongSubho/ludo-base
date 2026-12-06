@@ -195,6 +195,22 @@ export function computeMatchAudioMood(
         if (maxTile >= 35) return { scene: 'match_heat', urgency: 0 };
         return { scene: 'match_calm', urgency: 0 };
     }
+    if (state.gameMode === 'ctf') {
+        const ctf = state.ctfState;
+        const cc = colorCorner ?? state.initialBoardConfig?.colorCorner;
+        if (ctf?.status === 'carried' && ctf.carrier && cc) {
+            const carrierPos = Number(state.positions?.[ctf.carrier]?.[0] ?? -1);
+            const rem = stepsRemainingToFinish(carrierPos, ctf.carrier, cc, state.boardVariant);
+            const profile = getBoardProfile(state.boardVariant);
+            const crunchThreshold = profile.homeLaneLen + 8;
+            if (rem <= crunchThreshold) {
+                const baseUrgency = Math.max(0.2, Math.min(1, (crunchThreshold + 1 - rem) / crunchThreshold));
+                return { scene: 'match_crunch', urgency: Math.min(1, baseUrgency + (state.isRolling ? 0.15 : 0)) };
+            }
+            return { scene: 'match_heat', urgency: 0 };
+        }
+        return { scene: 'match_calm', urgency: 0 };
+    }
 
     const boardVariant = state.boardVariant;
     const profile = getBoardProfile(boardVariant);
@@ -360,6 +376,24 @@ export function diffGameStateForAudio(
                 events.push({ id: 'snakes_ladder_climb', ...withDelay(walkMs) });
             } else if (jump.kind === 'snake') {
                 events.push({ id: 'snakes_snake_slide', ...withDelay(walkMs) });
+            }
+        }
+    }
+
+    // 1c. Capture the Flag touchdown cues (pickup, steal, star-shielded, extract)
+    if (next.gameMode === 'ctf' && next.ctfState?.lastEvent) {
+        const ev = next.ctfState.lastEvent;
+        const prevSeq = prev.ctfState?.lastEvent?.seq ?? 0;
+        if (ev.seq !== prevSeq) {
+            const impactDelay = delays.maxMoverWalkMs;
+            if (ev.kind === 'extract') {
+                events.push({ id: 'ctf_extract_win', ...withDelay(impactDelay) });
+            } else if (ev.kind === 'steal') {
+                events.push({ id: 'ctf_flag_steal', ...withDelay(impactDelay) });
+            } else if (ev.kind === 'pickup' || ev.kind === 'handoff') {
+                events.push({ id: 'ctf_flag_pickup', ...withDelay(impactDelay) });
+            } else if (ev.kind === 'star_shielded') {
+                events.push({ id: 'token_safe_star', ...withDelay(impactDelay) });
             }
         }
     }

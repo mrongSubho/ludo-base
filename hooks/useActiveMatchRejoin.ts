@@ -24,7 +24,7 @@ interface UseActiveMatchRejoinParams {
     peekAppSession: () => string | null;
     connectRoom: (matchId: string, seedPayload?: unknown) => void;
     toast: (message: string, tone?: 'info' | 'success' | 'error') => void;
-    setSelectedMode: (mode: 'classic' | 'power' | 'quicky' | 'snakes') => void;
+    setSelectedMode: (mode: 'classic' | 'power' | 'quicky' | 'snakes' | 'ctf') => void;
     setPlayerCount: (shape: '1v1' | '2v2' | '4P') => void;
     setIsBotMatch: (v: boolean) => void;
     setBotDifficulty: (d: BotDifficulty) => void;
