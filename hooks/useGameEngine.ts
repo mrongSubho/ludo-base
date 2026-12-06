@@ -61,7 +61,7 @@ export interface Player {
 interface UseGameEngineProps {
     initialPlayers: Player[];
     playerCount: '1v1' | '4P' | '2v2';
-    gameMode: 'classic' | 'power' | 'quicky';
+    gameMode: 'classic' | 'power' | 'quicky' | 'snakes';
     isBotMatch: boolean;
     botDifficulty?: BotDifficulty;
     colorCorner: ColorCorner;

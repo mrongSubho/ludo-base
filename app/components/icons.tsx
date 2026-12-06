@@ -251,6 +251,19 @@ export const QuickDeployIcon = ({ className = 'w-4 h-4' }: IconProps) => (
     </svg>
 );
 
+export const SnakesLadderIcon = ({ className = 'w-4 h-4', active }: IconProps) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+        <path d="M7 20L12.5 4" />
+        <path d="M12.5 20L18 4" />
+        <path d="M8.4 16H13.8M9.8 12H15.2M11.2 8H16.6" />
+        <path
+            d="M4.5 9.5C6.8 9.5 6.8 14 4.5 14C2.6 14 2.6 17.5 5 18.5"
+            strokeWidth="1.8"
+            opacity={active ? 1 : 0.78}
+        />
+    </svg>
+);
+
 export const SquadRoomIcon = ({ className = 'w-4 h-4' }: IconProps) => (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
         <rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1" fill="currentColor" fillOpacity="0.22" />

@@ -145,7 +145,7 @@ export interface TeamUpContextType {
     /** S3: Server-owned TeamUp lobby creation / join / ready / start / clan war actions. */
     createLobbyRoom: (params: {
         matchType: '1v1' | '2v2' | '4P';
-        gameMode?: 'classic' | 'power' | 'quicky';
+        gameMode?: 'classic' | 'power' | 'quicky' | 'snakes';
         entryFee?: number;
         joinPolicy?: 'open' | 'invite';
         roomCode?: string;

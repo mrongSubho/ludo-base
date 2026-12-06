@@ -942,6 +942,70 @@ export const SFX_CATALOG: Record<SoundId, SfxRecipe> = {
             playTone(ctx, dest, { type: 'triangle', freq: 190, freqEnd: 130, duration: 0.06, gain: 0.065 });
         },
     },
+    snakes_ladder_climb: {
+        category: 'sfx',
+        cooldownMs: 180,
+        haptic: [14, 24, 18, 28],
+        render: (ctx, dest) => {
+            const notes = [440, 554.37, 659.25, 880, 1108.73, 1318.51];
+            notes.forEach((freq, idx) => {
+                playTone(ctx, dest, {
+                    type: 'triangle',
+                    freq,
+                    freqEnd: freq * 1.04,
+                    startOffset: idx * 0.068,
+                    duration: 0.14,
+                    attack: 0.004,
+                    gain: 0.105,
+                    filterType: 'lowpass',
+                    filterFreq: 3800,
+                });
+            });
+            playNoiseBurst(ctx, dest, {
+                duration: 0.24,
+                gain: 0.035,
+                filterType: 'bandpass',
+                filterFreq: 1800,
+                filterFreqEnd: 3600,
+            });
+        },
+    },
+    snakes_snake_slide: {
+        category: 'sfx',
+        cooldownMs: 180,
+        haptic: [45, 35, 65],
+        render: (ctx, dest) => {
+            playTone(ctx, dest, {
+                type: 'sawtooth',
+                freq: 620,
+                freqEnd: 118,
+                duration: 0.56,
+                attack: 0.01,
+                gain: 0.11,
+                filterType: 'lowpass',
+                filterFreq: 1800,
+                filterFreqEnd: 280,
+            });
+            playNoiseBurst(ctx, dest, {
+                pink: true,
+                duration: 0.42,
+                attack: 0.015,
+                gain: 0.065,
+                filterType: 'bandpass',
+                filterFreq: 2600,
+                filterFreqEnd: 620,
+                filterQ: 2.4,
+            });
+            playTone(ctx, dest, {
+                type: 'sine',
+                freq: 140,
+                freqEnd: 52,
+                startOffset: 0.5,
+                duration: 0.14,
+                gain: 0.16,
+            });
+        },
+    },
 
     // ─── Combat (Kick vs Got Kicked) ───────────────────────────────────────
     capture_kick: {

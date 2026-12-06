@@ -23,6 +23,8 @@ import {
     QUICKY_WIN_TARGET,
     calculateNextPosition as coreCalculateNextPosition,
     getLegalTokenIndices as coreGetLegalTokenIndices,
+    processMove as coreProcessMove,
+    type EngineGameState,
 } from './engine/core';
 import { createInitialAfkStatsMap } from './afkPolicy';
 import type { PowerType } from './types';
@@ -425,6 +427,24 @@ export function processMove(
     actingPlayer?: PlayerColor, 
     activeColors?: PlayerColor[]
 ): MoveResult {
+    if (state.gameMode === 'snakes' || state.boardVariant === 'snakes10') {
+        const res = coreProcessMove(
+            state as unknown as EngineGameState,
+            tokenColor,
+            tokenIndex,
+            steps,
+            playerCount,
+            cc,
+            actingPlayer,
+            activeColors,
+        );
+        return {
+            newState: res.newState as unknown as GameState,
+            captured: res.captured,
+            finishedToken: res.finishedToken,
+            bonusRoll: res.bonusRoll,
+        };
+    }
     const profile = getBoardProfile(state.boardVariant);
     const actingColor = actingPlayer || tokenColor;
     if (state.winner) return { newState: state, captured: false, finishedToken: false, bonusRoll: false };

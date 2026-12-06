@@ -126,7 +126,7 @@ export const GUEST_SYNC_DELAY = 800; // ms to wait for host init
 export const JOINER_SYNC_DELAY = 1500; // ms wait for Host PeerJS ID
 
 /**
- * Numeric game mode for MatchPool.LobbyTicket.gameMode (uint8, <= 2).
+ * Numeric game mode for MatchPool.LobbyTicket.gameMode (uint8, <= 3).
  *
  * The DB stores the mode as free text while the contract needs a small integer,
  * so the mapping is declared once here rather than inlined per call site. An
@@ -135,12 +135,13 @@ export const JOINER_SYNC_DELAY = 1500; // ms wait for Host PeerJS ID
  *
  * `matches.game_mode_code` (migration 202609300009) persists this at match start.
  */
-export type GameMode = 'classic' | 'power' | 'quicky';
+export type GameMode = 'classic' | 'power' | 'quicky' | 'snakes';
 
 export const GAME_MODE_CODE: Record<string, number> = {
     classic: 0,
     power: 1,
     quicky: 2,
+    snakes: 3,
 };
 
 /** Declared pool shape -> MatchPool.PoolShape. Must match contracts/src/MatchPool.sol. */

@@ -210,7 +210,8 @@ export function useGameActions({
         const pendingBoostDice = !isRemote ? (currentState.boostPendingDice ?? null) : null;
         const isStep2 = !isRemote && pendingBoostDice === null && Boolean(currentState.boostSubMoveBonus);
 
-        const { newState, captured, finishedToken } = processMove(
+        const isSnakes = currentState.gameMode === 'snakes' || currentState.boardVariant === 'snakes10';
+        const { newState, captured, finishedToken, bonusRoll: engineBonusRoll } = processMove(
             currentState,
             color,
             tokenIndex,
@@ -222,22 +223,27 @@ export function useGameActions({
         );
 
         const actingSeat = currentState.currentPlayer;
-        const stepStreakBreak = captured || finishedToken;
+        const ladderClimbed = isSnakes && newState.lastSnakesJump?.kind === 'ladder';
+        const stepStreakBreak = captured || finishedToken || ladderClimbed;
         const streakBreaker = stepStreakBreak || isStep2;
-        const isBonusTurn = pendingBoostDice === null
-            ? (streakBreaker || steps === DICE_ROLL_SIX || Boolean(newState.winner))
-            : Boolean(newState.winner);
+        const isBonusTurn = isSnakes
+            ? (engineBonusRoll || Boolean(newState.winner))
+            : pendingBoostDice === null
+                ? (streakBreaker || steps === DICE_ROLL_SIX || Boolean(newState.winner))
+                : Boolean(newState.winner);
 
         let pTurnSwitchPending = false;
         let pNextPlayer: PlayerColor | null = null;
         const actingPlayerInfo = initialPlayers.find((p) => p.color === actingSeat);
         const isActingBot = Boolean(actingPlayerInfo?.isAi || isSeatPermanentlyLocked(currentState.afkStats?.[actingSeat]));
 
-        const captureNotice = captured
-            ? `Captured! Bonus roll for ${actingSeat}!`
-            : finishedToken && !newState.winner
-              ? `Token home! Bonus roll for ${actingSeat}!`
-              : null;
+        const captureNotice = isSnakes
+            ? (newState.captureMessage ?? null)
+            : captured
+                ? `Captured! Bonus roll for ${actingSeat}!`
+                : finishedToken && !newState.winner
+                  ? `Token home! Bonus roll for ${actingSeat}!`
+                  : null;
 
         const finalState: GameState = {
             ...currentState,
@@ -336,12 +342,19 @@ export function useGameActions({
                 : movedDelta > 0 && movedDelta <= 6
                   ? movedDelta
                   : steps;
-            const settleBufferMs = computeMoveSettleBufferMs(
-                settleSteps,
-                pendingBoostDice !== null,
-                '3077',
-                isYardDeploy,
-            );
+            const snakesJump = isSnakes ? newState.lastSnakesJump : null;
+            const settleBufferMs = snakesJump
+                ? (prefersReducedMotion()
+                    ? 80
+                    : (snakesJump.fromPos <= 0 ? 320 : Math.max(1, snakesJump.landedTile - snakesJump.fromPos) * 145) +
+                      (snakesJump.kind === 'ladder' ? 680 : snakesJump.kind === 'snake' ? 760 : 0) +
+                      110)
+                : computeMoveSettleBufferMs(
+                    settleSteps,
+                    pendingBoostDice !== null,
+                    '3077',
+                    isYardDeploy,
+                );
             turnSettleTimeoutRef.current = setTimeout(() => {
                 turnSettleTimeoutRef.current = null;
                 rollingRef.current = false;
@@ -518,14 +531,16 @@ export function useGameActions({
             return 'failed';
         }
 
+        const isSnakes = currentState.gameMode === 'snakes' || currentState.boardVariant === 'snakes10';
+        const effectiveVariant = isSnakes ? 'snakes10' : currentState.boardVariant;
         const profile = getBoardProfile(currentState.boardVariant);
-        const teammate = (playerCount === '2v2') ? getTeammateColor(color, playerCount) : null;
-        const isSelfFinished = currentState.positions[color].length > 0 && currentState.positions[color].every((p: number) => p === profile.finishIndex);
+        const teammate = !isSnakes && (playerCount === '2v2') ? getTeammateColor(color, playerCount) : null;
+        const isSelfFinished = !isSnakes && currentState.positions[color].length > 0 && currentState.positions[color].every((p: number) => p === profile.finishIndex);
         const targetColor = (playerCount === '2v2' && isSelfFinished && teammate) ? teammate : color;
         const { isThreeSixes, nextSixes } = handleThreeSixes(currentState.consecutiveSixes, rollValue);
-        const gateLocked = isHomeGateLocked(currentState as unknown as EngineGameState, targetColor);
-        const boosted = !isThreeSixes && (currentState.activeBoost === color || currentState.activeBoost === targetColor);
-        const legalForSix = boosted ? getLegalTokenIndices(currentState.positions, targetColor, DICE_ROLL_SIX, colorCorner, profile.variant, gateLocked) : [];
+        const gateLocked = isSnakes ? false : isHomeGateLocked(currentState as unknown as EngineGameState, targetColor);
+        const boosted = !isSnakes && !isThreeSixes && (currentState.activeBoost === color || currentState.activeBoost === targetColor);
+        const legalForSix = boosted ? getLegalTokenIndices(currentState.positions, targetColor, DICE_ROLL_SIX, colorCorner, effectiveVariant, gateLocked) : [];
         const boostSplitActive = boosted && legalForSix.length > 0;
         const activeDice = boostSplitActive ? DICE_ROLL_SIX : rollValue;
         const pendingDiceForBoost = boostSplitActive ? rollValue : null;
@@ -562,7 +577,7 @@ export function useGameActions({
             // Engine-accurate legality (gate crossing, base exit, overshoot)
             const legalIdxs = boostSplitActive
                 ? legalForSix
-                : getLegalTokenIndices(currentState.positions, targetColor, activeDice, colorCorner, profile.variant, gateLocked);
+                : getLegalTokenIndices(currentState.positions, targetColor, activeDice, colorCorner, effectiveVariant, gateLocked);
             const validMovesCount = legalIdxs.length;
             const lastValidTokenIndex = legalIdxs[legalIdxs.length - 1] ?? -1;
 
@@ -876,11 +891,13 @@ export function useGameActions({
             isSeatInTier1Afk(localGameState.afkStats?.[actingColor]);
         if (isBot) return;
 
+        const isSnakes = localGameState.gameMode === 'snakes' || localGameState.boardVariant === 'snakes10';
+        const effectiveVariant = isSnakes ? 'snakes10' : localGameState.boardVariant;
         const autoProfile = getBoardProfile(localGameState.boardVariant);
-        const targetColor = resolveControllableColor(localGameState.positions, myColor, playerCount, autoProfile.variant);
+        const targetColor = isSnakes ? myColor : resolveControllableColor(localGameState.positions, myColor, playerCount, autoProfile.variant);
         const diceVal = localGameState.diceValue;
-        const autoGateLocked = isHomeGateLocked(localGameState as unknown as EngineGameState, targetColor);
-        const legal = getLegalTokenIndices(localGameState.positions, targetColor, diceVal, colorCorner, autoProfile.variant, autoGateLocked);
+        const autoGateLocked = isSnakes ? false : isHomeGateLocked(localGameState as unknown as EngineGameState, targetColor);
+        const legal = getLegalTokenIndices(localGameState.positions, targetColor, diceVal, colorCorner, effectiveVariant, autoGateLocked);
         if (legal.length === 0) return;
 
         const allInBaseOnSix =

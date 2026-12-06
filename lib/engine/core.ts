@@ -4,12 +4,21 @@
  * Edge: copy this file to supabase/functions/_shared/engine.ts (scripts/sync-edge-engine.mjs).
  */
 
+import {
+    SNAKES_FINISH_TILE,
+    createSnakesInitialPositions,
+    getSnakesLegalTokenIndices,
+    resolveSnakesMove,
+} from './snakes';
+import type { SnakesJumpEvent } from '../types';
+export * from './snakes';
+
 export type PlayerColor = 'green' | 'red' | 'yellow' | 'blue';
 export type Corner = 'BL' | 'BR' | 'TR' | 'TL';
 export type ColorCorner = Record<PlayerColor, Corner>;
 export type Point = { r: number; c: number };
-export type EngineGameMode = 'classic' | 'power' | 'quicky';
-export type BoardVariant = 'standard' | 'mini11_1v1';
+export type EngineGameMode = 'classic' | 'power' | 'quicky' | 'snakes';
+export type BoardVariant = 'standard' | 'mini11_1v1' | 'snakes10';
 
 export interface CornerSlotGeometry {
     startIdx: number;
@@ -229,6 +238,7 @@ export function resolveBoardVariant(
     gameMode: EngineGameMode = 'classic',
     playerCount: string = '4P',
 ): BoardVariant {
+    if (gameMode === 'snakes') return 'snakes10';
     return gameMode === 'quicky' && playerCount === '1v1' ? 'mini11_1v1' : 'standard';
 }
 
@@ -298,6 +308,8 @@ export interface EngineGameState {
     matchId?: string;
     /** Combat counters — safe to broadcast; optional on older states. */
     matchStats?: MatchCaptureStats;
+    /** Authoritative Snakes & Ladders transition metadata for 2-phase UI animation. */
+    lastSnakesJump?: SnakesJumpEvent | null;
     /**
      * ENG-11: match-committed power-tile respawn seed (see GameState).
      * Persisted (PERSISTED_STATE_FIELDS) and covered by the seed digest.
@@ -473,6 +485,9 @@ export function getLegalTokenIndices(
     variant?: BoardVariant,
     homeGateLocked: boolean = false,
 ): number[] {
+    if (variant === 'snakes10') {
+        return getSnakesLegalTokenIndices(positions[color] || [], roll);
+    }
     const { finishIndex } = getBoardProfile(variant);
     const legal: number[] = [];
     (positions[color] || []).forEach((pos, idx) => {
@@ -486,14 +501,16 @@ export function getLegalTokenIndices(
 /**
  * Create starting token positions for each color based on gameMode and boardVariant.
  * Quicky mode uses a true 2-token roster: 1 token deployed on the corner's start
- * square and 1 token in yard (`[startIdx, -1]`). On `mini11_1v1`, unseated corners
- * (`TL`/`BR`) are kept at `[-1, -1]` so they never place phantom tokens on BL/TR.
+ * square and 1 token in yard (`[startIdx, -1]`). Snakes mode uses 1 token per seat at 0.
  */
 export function createInitialPositions(
     cc: ColorCorner,
     gameMode: EngineGameMode = 'classic',
     variant: BoardVariant = 'standard',
 ): Record<PlayerColor, number[]> {
+    if (gameMode === 'snakes' || variant === 'snakes10') {
+        return createSnakesInitialPositions();
+    }
     const profile = getBoardProfile(variant);
     const colors: PlayerColor[] = ['green', 'red', 'yellow', 'blue'];
     const positions = {} as Record<PlayerColor, number[]>;
@@ -674,6 +691,15 @@ export function evaluateVictory(
     gameMode?: EngineGameMode,
     matchStats?: MatchCaptureStats,
 ): { winner: string | null; status: 'waiting' | 'playing' | 'finished' } {
+    if (gameMode === 'snakes' || variant === 'snakes10') {
+        for (const c of seatedColorsFor(playerCount)) {
+            const arr = newPositions[c] || [];
+            if (arr.length > 0 && arr[0] === SNAKES_FINISH_TILE) {
+                return { winner: c, status: 'finished' };
+            }
+        }
+        return { winner: prevWinner, status: prevStatus };
+    }
     const { finishIndex } = getBoardProfile(variant);
     const allColors: PlayerColor[] = ['green', 'red', 'yellow', 'blue'];
 
@@ -807,6 +833,58 @@ export function processMove(
     // number of cells. Note this is NOT isValidDice — a legitimate step count runs 1..6.
     if (!isValidStepCount(steps)) {
         return { newState: state, captured: false, finishedToken: false, bonusRoll: false, applied: false };
+    }
+
+    if (state.gameMode === 'snakes' || state.boardVariant === 'snakes10') {
+        if (tokenIndex !== 0) {
+            return { newState: state, captured: false, finishedToken: false, bonusRoll: false, applied: false };
+        }
+        const currentPos = state.positions[tokenColor]?.[0];
+        if (currentPos === undefined) {
+            return { newState: state, captured: false, finishedToken: false, bonusRoll: false, applied: false };
+        }
+        const outcome = resolveSnakesMove(tokenColor, currentPos, steps);
+        if (!outcome.legal) {
+            return { newState: state, captured: false, finishedToken: false, bonusRoll: false, applied: false };
+        }
+        const newPositions: Record<PlayerColor, number[]> = {
+            ...state.positions,
+            [tokenColor]: [outcome.finalTile],
+        };
+        const victory = outcome.won
+            ? { winner: tokenColor, status: 'finished' as const }
+            : { winner: state.winner, status: state.status };
+        const newlyFinished = outcome.won && !state.winners.includes(tokenColor) ? [tokenColor] : [];
+        const nextPlayer = outcome.bonusRoll && !outcome.won
+            ? actingColor
+            : getNextPlayer(actingColor, playerCount, activeColors, cc);
+        const captureMessage =
+            outcome.won
+                ? `${tokenColor.toUpperCase()} reached 100!`
+                : outcome.jump?.kind === 'ladder'
+                    ? `Ladder! ${outcome.landedTile} → ${outcome.finalTile}`
+                    : outcome.jump?.kind === 'snake'
+                        ? `Snake bite! ${outcome.landedTile} → ${outcome.finalTile}`
+                        : null;
+        return {
+            newState: {
+                ...state,
+                positions: newPositions,
+                currentPlayer: nextPlayer,
+                diceValue: null,
+                gamePhase: 'rolling',
+                winner: victory.winner,
+                status: victory.status,
+                winners: newlyFinished.length ? [...state.winners, ...newlyFinished] : state.winners,
+                lastSnakesJump: outcome.jump,
+                captureMessage,
+                lastUpdate: Date.now(),
+            },
+            captured: false,
+            finishedToken: outcome.won,
+            bonusRoll: outcome.bonusRoll,
+            applied: true,
+        };
     }
 
     const profile = getBoardProfile(state.boardVariant);
@@ -951,7 +1029,9 @@ export function checkThreeSixesForMove(
  * match. Seating is the first filter here, not a patch in `getNextPlayer`.
  */
 export function activeColorsForTurns(state: EngineGameState): PlayerColor[] {
-    const { finishIndex } = getBoardProfile(state.boardVariant);
+    const finishIndex = state.gameMode === 'snakes' || state.boardVariant === 'snakes10'
+        ? SNAKES_FINISH_TILE
+        : getBoardProfile(state.boardVariant).finishIndex;
     const all: PlayerColor[] = [...ALL_COLORS];
     const hasTokens = (c: PlayerColor) =>
         (state.positions[c] || []).some(p => p !== finishIndex);
@@ -974,7 +1054,7 @@ export function activeColorsForTurns(state: EngineGameState): PlayerColor[] {
 export const PERSISTED_STATE_FIELDS = [
     'positions', 'currentPlayer', 'diceValue', 'isRolling', 'gamePhase', 'status',
     'winner', 'winners', 'consecutiveSixes', 'playerCount', 'gameMode', 'boardVariant', 'isStarted',
-    'lastUpdate', 'timeLeft', 'strikes', 'afkStats', 'matchStats',
+    'lastUpdate', 'timeLeft', 'strikes', 'afkStats', 'matchStats', 'lastSnakesJump',
     'activeShields', 'activeTraps', 'activeBoost', 'boostPendingDice',
     'boostSubMoveBonus', 'powerSpentThisTurn',
     'boostTrail', 'nukeFlash', 'captureMessage', 'playerPowers',
@@ -1544,10 +1624,11 @@ export function resolveRollWithBoost(params: {
         };
     }
 
-    const variant = state.boardVariant;
-    const targetColor = resolveControllableColor(state.positions, color, playerCount, variant);
-    const gateLocked = isHomeGateLocked(state, targetColor);
-    const boosted = state.activeBoost === color || state.activeBoost === targetColor;
+    const isSnakes = state.gameMode === 'snakes' || state.boardVariant === 'snakes10';
+    const variant = isSnakes ? 'snakes10' : state.boardVariant;
+    const targetColor = isSnakes ? color : resolveControllableColor(state.positions, color, playerCount, variant);
+    const gateLocked = isSnakes ? false : isHomeGateLocked(state, targetColor);
+    const boosted = !isSnakes && (state.activeBoost === color || state.activeBoost === targetColor);
     const legalForSix = boosted ? getLegalTokenIndices(state.positions, targetColor, DICE_ROLL_SIX, cc, variant, gateLocked) : [];
 
     if (boosted && legalForSix.length > 0) {
@@ -1761,10 +1842,12 @@ export function resolveNetworkedMove(params: {
     const sixes = checkThreeSixesForMove(state, dice);
     if (sixes.forbidden) return { ok: false, error: sixes.reason, code: 'THREE_SIXES' };
 
-    const targetColor = resolveControllableColor(state.positions, color, playerCount, profile.variant);
-    const gateLocked = isHomeGateLocked(state, targetColor);
-    const boostedFallback = state.activeBoost === color || state.activeBoost === targetColor;
-    const legal = getLegalTokenIndices(state.positions, targetColor, dice, cc, profile.variant, gateLocked);
+    const isSnakes = state.gameMode === 'snakes' || state.boardVariant === 'snakes10';
+    const effectiveVariant = isSnakes ? 'snakes10' : profile.variant;
+    const targetColor = isSnakes ? color : resolveControllableColor(state.positions, color, playerCount, profile.variant);
+    const gateLocked = isSnakes ? false : isHomeGateLocked(state, targetColor);
+    const boostedFallback = !isSnakes && (state.activeBoost === color || state.activeBoost === targetColor);
+    const legal = getLegalTokenIndices(state.positions, targetColor, dice, cc, effectiveVariant, gateLocked);
     if (!legal.includes(tokenIndex)) {
         return { ok: false, error: 'Illegal token for this roll' };
     }
@@ -1773,11 +1856,14 @@ export function resolveNetworkedMove(params: {
     if (!result.applied) return { ok: false, error: 'Move rejected by engine' };
 
     const toPos = result.newState.positions[targetColor][tokenIndex];
-    const finishedToken = toPos === profile.finishIndex;
-    const streakBreaker = result.captured || finishedToken || Boolean(state.boostSubMoveBonus);
-    const bonusRoll = streakBreaker || dice === DICE_ROLL_SIX || Boolean(result.newState.winner);
+    const finishedToken = isSnakes ? toPos === SNAKES_FINISH_TILE : toPos === profile.finishIndex;
+    const ladderClimbed = isSnakes && result.newState.lastSnakesJump?.kind === 'ladder';
+    const streakBreaker = result.captured || finishedToken || ladderClimbed || Boolean(state.boostSubMoveBonus);
+    const bonusRoll = isSnakes
+        ? (result.bonusRoll || Boolean(result.newState.winner))
+        : (streakBreaker || dice === DICE_ROLL_SIX || Boolean(result.newState.winner));
 
-    // Capturing or finishing breaks the consecutive-sixes streak so the player gets a fresh streak!
+    // Capturing, finishing, or climbing a ladder breaks the consecutive-sixes streak!
     const nextSixes = streakBreaker ? 0 : (bonusRoll ? sixes.nextSixes : 0);
 
     let next: EngineGameState = {
@@ -1791,8 +1877,10 @@ export function resolveNetworkedMove(params: {
         boostSubMoveBonus: false,
         boostTrail: boostedFallback ? targetColor : null,
     };
-    next = applyPowerPickup(next, targetColor, toPos, cc, now);
-    next = sweepExpiredPowers(next, now);
+    if (!isSnakes) {
+        next = applyPowerPickup(next, targetColor, toPos, cc, now);
+        next = sweepExpiredPowers(next, now);
+    }
     next = { ...next, powerSpentThisTurn: false, lastUpdate: now };
 
     return {

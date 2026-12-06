@@ -114,10 +114,13 @@ export async function POST(request: Request) {
         if (!playerId || !gameMode || !matchType) {
             return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
         }
-        const ALLOWED_MODES = new Set(['classic', 'power', 'quicky']);
+        const ALLOWED_MODES = new Set(['classic', 'power', 'quicky', 'snakes']);
         const ALLOWED_TYPES = new Set(['1v1', '2v2', '4P']);
         if (!ALLOWED_MODES.has(gameMode) || !ALLOWED_TYPES.has(matchType)) {
             return NextResponse.json({ error: 'Invalid gameMode or matchType' }, { status: 400 });
+        }
+        if (gameMode === 'snakes' && matchType === '2v2') {
+            return NextResponse.json({ error: 'Snakes & Ladders supports 1v1 and 4P only' }, { status: 400 });
         }
 
         const numericWager = Number(wager ?? 0);

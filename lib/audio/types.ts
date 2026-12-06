@@ -81,6 +81,8 @@ export type SoundId =
     | 'token_stack_force'
     | 'token_finish_home'
     | 'token_invalid'
+    | 'snakes_ladder_climb'
+    | 'snakes_snake_slide'
     // Combat
     | 'capture_kick'
     | 'capture_got_kicked'

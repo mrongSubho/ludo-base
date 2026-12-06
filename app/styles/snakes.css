@@ -1,0 +1,351 @@
+/* ==========================================================================
+   Snakes & Ladders (snakes10) — 10×10 CNC Hardware Serpentine Board
+   Zero 45° chamfers (tight 16px rounded-square bezel), native 3-theme
+   materiality (3077 / Retro / Daybreak), compositor-only motion.
+   ========================================================================== */
+
+.snakes-chassis {
+  position: relative;
+  width: min(100%, var(--board-area-h, 540px));
+  aspect-ratio: 1 / 1;
+  margin: 0 auto;
+  border-radius: 16px;
+  padding: 8px;
+  box-sizing: border-box;
+  background: linear-gradient(145deg, #2a3038 0%, #171c23 55%, #11151b 100%);
+  box-shadow:
+    0 18px 42px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.snakes-bezel {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 11px;
+  overflow: hidden;
+  background: #0f1319;
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.72),
+    0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+.snakes-grid {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  grid-template-rows: repeat(10, 1fr);
+  gap: 2px;
+  padding: 2px;
+  box-sizing: border-box;
+}
+
+.snakes-tile {
+  position: relative;
+  border-radius: 4px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: flex-start;
+  padding: 2px 3px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.snakes-tile.is-base {
+  background: linear-gradient(155deg, #232a34 0%, #1a2028 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.55);
+}
+
+.snakes-tile.is-alt {
+  background: linear-gradient(155deg, #1b212a 0%, #141920 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.6);
+}
+
+.snakes-tile-num {
+  position: relative;
+  z-index: 1;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, monospace);
+  font-size: clamp(8px, 1.85vw, 11px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: rgba(226, 232, 240, 0.74);
+  font-variant-numeric: tabular-nums;
+}
+
+.snakes-tile.is-start {
+  background: linear-gradient(145deg, rgba(16, 185, 129, 0.24) 0%, #15241f 100%);
+  box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.45);
+}
+
+.snakes-tile.is-start .snakes-tile-num {
+  color: #6ee7b7;
+}
+
+.snakes-tile.is-finish {
+  background: linear-gradient(145deg, rgba(245, 158, 11, 0.34) 0%, #2a2010 100%);
+  box-shadow: inset 0 0 0 1.5px rgba(251, 191, 36, 0.72);
+}
+
+.snakes-tile.is-finish .snakes-tile-num {
+  color: #fde68a;
+}
+
+.snakes-tile.is-ladder-foot {
+  box-shadow: inset 0 0 0 1px rgba(0, 229, 255, 0.28);
+}
+
+.snakes-tile.is-snake-head {
+  box-shadow: inset 0 0 0 1px rgba(0, 255, 102, 0.28);
+}
+
+.snakes-start-tag {
+  margin-top: auto;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: clamp(6px, 1.25vw, 8px);
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: rgba(110, 231, 183, 0.86);
+}
+
+.snakes-finish-crown {
+  position: absolute;
+  right: 3px;
+  bottom: 2px;
+  width: 48%;
+  height: 48%;
+  color: #fbbf24;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.snakes-finish-crown svg {
+  width: 100%;
+  height: 100%;
+}
+
+.snakes-flow-arrow {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 5px;
+  height: 5px;
+  border-right: 1.5px solid rgba(148, 163, 184, 0.22);
+  border-bottom: 1.5px solid rgba(148, 163, 184, 0.22);
+  pointer-events: none;
+}
+
+.snakes-flow-arrow.is-right {
+  transform: rotate(-45deg);
+}
+
+.snakes-flow-arrow.is-left {
+  transform: rotate(135deg);
+}
+
+.snakes-flow-arrow.is-up {
+  transform: rotate(-135deg);
+}
+
+/* ── SVG Overlay & Token Layer ─────────────────────────────────────────── */
+
+.snakes-overlay-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.snakes-ladder-group.is-active,
+.snakes-serpent-group.is-active {
+  animation: snakesLinkPulse 0.65s ease-in-out infinite alternate;
+}
+
+@keyframes snakesLinkPulse {
+  from {
+    opacity: 0.88;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.snakes-token-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+
+.snakes-token {
+  position: absolute;
+  width: clamp(20px, 6.2%, 34px);
+  height: clamp(20px, 6.2%, 34px);
+  border-radius: 9999px;
+  padding: 2px;
+  border: 2px solid var(--token-rim, #fff);
+  background: radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.52) 0%, var(--token-fill, #10b981) 52%, rgba(0, 0, 0, 0.55) 100%);
+  box-shadow:
+    0 4px 10px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(0, 0, 0, 0.55),
+    0 0 12px var(--token-glow, rgba(16, 185, 129, 0.45));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  cursor: default;
+  transform: translate3d(-50%, -50%, 0);
+}
+
+.snakes-token.is-staging {
+  opacity: 0.88;
+}
+
+.snakes-token.is-turn {
+  z-index: 9;
+}
+
+.snakes-token.is-movable {
+  cursor: pointer;
+  animation: snakesTokenReady 0.85s ease-in-out infinite alternate;
+}
+
+@keyframes snakesTokenReady {
+  from {
+    opacity: 0.92;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.snakes-token-core {
+  width: 58%;
+  height: 58%;
+  border-radius: 9999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.65);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.16);
+}
+
+.snakes-token-dot {
+  width: 36%;
+  height: 36%;
+  border-radius: 9999px;
+  background: #ffffff;
+}
+
+/* ── Retro-Futurism Theme ──────────────────────────────────────────────── */
+
+.snakes-chassis.snakes-theme-retro {
+  background: linear-gradient(145deg, #162238 0%, #0b1220 55%, #070c17 100%);
+  border-color: rgba(56, 189, 248, 0.34);
+}
+
+.snakes-chassis.snakes-theme-retro .snakes-bezel {
+  background: #060a14;
+}
+
+.snakes-chassis.snakes-theme-retro .snakes-tile.is-base {
+  background: linear-gradient(155deg, #16233a 0%, #0f182a 100%);
+}
+
+.snakes-chassis.snakes-theme-retro .snakes-tile.is-alt {
+  background: linear-gradient(155deg, #111c30 0%, #0b1322 100%);
+}
+
+.snakes-chassis.snakes-theme-retro .snakes-tile-num {
+  color: rgba(186, 230, 253, 0.8);
+}
+
+/* ── Daybreak Studio Theme (Warm Porcelain & Walnut) ───────────────────── */
+
+.snakes-chassis.snakes-theme-daybreak {
+  background: linear-gradient(145deg, #ebe3d3 0%, #dcd1bd 55%, #cfc2aa 100%);
+  border-color: rgba(120, 96, 68, 0.35);
+  box-shadow:
+    0 14px 32px rgba(68, 49, 28, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    inset 0 -2px 0 rgba(120, 96, 68, 0.28);
+}
+
+.snakes-chassis.snakes-theme-daybreak .snakes-bezel {
+  background: #d8ccb8;
+  box-shadow: inset 0 2px 5px rgba(82, 62, 38, 0.22);
+}
+
+.snakes-chassis.snakes-theme-daybreak .snakes-tile.is-base {
+  background: linear-gradient(155deg, #fdfbf6 0%, #f6f0e4 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -1px 0 rgba(145, 121, 90, 0.2);
+}
+
+.snakes-chassis.snakes-theme-daybreak .snakes-tile.is-alt {
+  background: linear-gradient(155deg, #f3e8d7 0%, #eadbc5 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.7),
+    inset 0 -1px 0 rgba(145, 121, 90, 0.22);
+}
+
+.snakes-chassis.snakes-theme-daybreak .snakes-tile-num {
+  color: rgba(68, 50, 32, 0.82);
+}
+
+.snakes-chassis.snakes-theme-daybreak .snakes-tile.is-start {
+  background: linear-gradient(145deg, #dcfce7 0%, #bbf7d0 100%);
+  box-shadow: inset 0 0 0 1px rgba(22, 163, 74, 0.45);
+}
+
+.snakes-chassis.snakes-theme-daybreak .snakes-tile.is-start .snakes-tile-num,
+.snakes-chassis.snakes-theme-daybreak .snakes-start-tag {
+  color: #166534;
+}
+
+.snakes-chassis.snakes-theme-daybreak .snakes-tile.is-finish {
+  background: linear-gradient(145deg, #fef3c7 0%, #fde68a 100%);
+  box-shadow: inset 0 0 0 1.5px rgba(180, 83, 9, 0.55);
+}
+
+.snakes-chassis.snakes-theme-daybreak .snakes-tile.is-finish .snakes-tile-num,
+.snakes-chassis.snakes-theme-daybreak .snakes-finish-crown {
+  color: #92400e;
+}
+
+.snakes-chassis.snakes-theme-daybreak .snakes-flow-arrow {
+  border-right-color: rgba(120, 96, 68, 0.28);
+  border-bottom-color: rgba(120, 96, 68, 0.28);
+}
+
+/* ── Reduced Motion Kill Switch (check:reduce-motion compliant) ─────────── */
+
+@media (prefers-reduced-motion: reduce) {
+  body:not(.motion-force-full) .snakes-ladder-group.is-active,
+  body:not(.motion-force-full) .snakes-serpent-group.is-active,
+  body:not(.motion-force-full) .snakes-token.is-movable {
+    animation: none;
+  }
+}
+
+body.motion-force-reduced .snakes-ladder-group.is-active,
+body.motion-force-reduced .snakes-serpent-group.is-active,
+body.motion-force-reduced .snakes-token.is-movable {
+  animation: none;
+}

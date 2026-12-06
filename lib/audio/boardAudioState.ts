@@ -182,6 +182,19 @@ export function computeMatchAudioMood(
     if (state.winner || state.status === 'finished') {
         return { scene: 'result', urgency: 0 };
     }
+    if (state.gameMode === 'snakes' || state.boardVariant === 'snakes10') {
+        const seats = seatedColorsFor(playerCount);
+        let maxTile = 0;
+        for (const c of seats) {
+            maxTile = Math.max(maxTile, Number(state.positions?.[c]?.[0] ?? 0));
+        }
+        if (maxTile >= 85) {
+            const baseUrgency = Math.max(0.2, Math.min(1, (maxTile - 82) / 18));
+            return { scene: 'match_crunch', urgency: Math.min(1, baseUrgency + (state.isRolling ? 0.15 : 0)) };
+        }
+        if (maxTile >= 35) return { scene: 'match_heat', urgency: 0 };
+        return { scene: 'match_calm', urgency: 0 };
+    }
 
     const boardVariant = state.boardVariant;
     const profile = getBoardProfile(boardVariant);
@@ -322,6 +335,33 @@ export function diffGameStateForAudio(
         prev.gamePhase === 'rolling';
     if (bustByMsg || bustByStreak) {
         events.push({ id: 'dice_three_sixes_bust' });
+    }
+
+    // 1b. Snakes & Ladders climb / slide cues aligned to Phase 2 Bézier glide
+    if (next.gameMode === 'snakes' || next.boardVariant === 'snakes10') {
+        const jump = next.lastSnakesJump;
+        const prevJump = prev.lastSnakesJump;
+        const jumpChanged = Boolean(
+            jump && (
+                !prevJump ||
+                jump.color !== prevJump.color ||
+                jump.fromPos !== prevJump.fromPos ||
+                jump.finalTile !== prevJump.finalTile ||
+                next.lastUpdate !== prev.lastUpdate
+            )
+        );
+        if (jump && jumpChanged) {
+            const walkMs = ctx.reducedMotion
+                ? 0
+                : jump.fromPos <= 0
+                    ? 300
+                    : Math.max(1, jump.landedTile - jump.fromPos) * 145;
+            if (jump.kind === 'ladder') {
+                events.push({ id: 'snakes_ladder_climb', ...withDelay(walkMs) });
+            } else if (jump.kind === 'snake') {
+                events.push({ id: 'snakes_snake_slide', ...withDelay(walkMs) });
+            }
+        }
     }
 
     // 2. Token movements: capture (kick vs got kicked), finish home, home lane, safe star, stack reinforce

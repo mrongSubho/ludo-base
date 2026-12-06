@@ -158,6 +158,42 @@ export function deriveMatchFeedEvent(
     const actor = prev.currentPlayer;
     const actorUpper = actor.toUpperCase();
 
+    // 0. Snakes & Ladders authoritative transition events
+    if (next.gameMode === 'snakes' || next.boardVariant === 'snakes10') {
+        const jump = next.lastSnakesJump;
+        const prevJump = prev.lastSnakesJump;
+        const jumpChanged = Boolean(
+            jump && (
+                !prevJump ||
+                jump.color !== prevJump.color ||
+                jump.fromPos !== prevJump.fromPos ||
+                jump.finalTile !== prevJump.finalTile ||
+                next.lastUpdate !== prev.lastUpdate
+            )
+        );
+        if (jump && jumpChanged) {
+            const mover = jump.color.toUpperCase();
+            if (jump.finalTile === 100) {
+                return { text: `${mover} REACHED TILE 100 · VICTORY!`, tone: 'finish' };
+            }
+            if (jump.kind === 'ladder') {
+                return {
+                    text: `${mover} CLIMBED LADDER ${jump.landedTile} → ${jump.finalTile} · BONUS ROLL`,
+                    tone: 'boost',
+                };
+            }
+            if (jump.kind === 'snake') {
+                return {
+                    text: `${mover} BITTEN BY SNAKE ${jump.landedTile} → ${jump.finalTile}`,
+                    tone: 'bust',
+                };
+            }
+            if (jump.fromPos <= 0 && jump.finalTile === 1) {
+                return { text: `${mover} ENTERED THE BOARD ON TILE 1`, tone: 'yours' };
+            }
+        }
+    }
+
     // Collect board-to-base knockdowns & finish arrivals on this transition
     const knockedTokens: { color: PlayerColor; count: number }[] = [];
     let forwardMover: PlayerColor | null = null;

@@ -66,7 +66,8 @@ export function isTimerOnlyTransition(prev: GameState, next: GameState): boolean
         JSON.stringify(prev.activeTraps ?? []) !== JSON.stringify(next.activeTraps ?? []) ||
         JSON.stringify(prev.nukeFlash ?? []) !== JSON.stringify(next.nukeFlash ?? []) ||
         JSON.stringify(prev.afkStats ?? {}) !== JSON.stringify(next.afkStats ?? {}) ||
-        JSON.stringify(prev.idleWarning ?? null) !== JSON.stringify(next.idleWarning ?? null)
+        JSON.stringify(prev.idleWarning ?? null) !== JSON.stringify(next.idleWarning ?? null) ||
+        JSON.stringify(prev.lastSnakesJump ?? null) !== JSON.stringify(next.lastSnakesJump ?? null)
     ) {
         return false;
     }
@@ -102,6 +103,30 @@ export function estimateTransitionDurationMs(
 ): number {
     if (!prev || next.winner || next.abortReason) return 0;
     if (prev.matchId && next.matchId && prev.matchId !== next.matchId) return 0;
+
+    if (next.gameMode === 'snakes' || next.boardVariant === 'snakes10') {
+        const jump = next.lastSnakesJump;
+        const prevJump = prev.lastSnakesJump;
+        const jumpChanged = Boolean(
+            jump && (
+                !prevJump ||
+                jump.color !== prevJump.color ||
+                jump.fromPos !== prevJump.fromPos ||
+                jump.finalTile !== prevJump.finalTile ||
+                next.lastUpdate !== prev.lastUpdate
+            )
+        );
+        if (jump && jumpChanged) {
+            const stepCount = jump.fromPos <= 0 ? 1 : Math.max(1, jump.landedTile - jump.fromPos);
+            const walkMs = jump.fromPos <= 0 ? 320 : stepCount * 145;
+            const glideMs = jump.kind === 'ladder' ? 680 : jump.kind === 'snake' ? 760 : 0;
+            const padMs = jump.finalTile === 100 ? 280 : 90;
+            return Math.min(MAX_BARRIER_WATCHDOG_MS, walkMs + glideMs + padMs);
+        }
+        if (prev.diceValue == null && next.diceValue != null && !next.isRolling) return 340;
+        if (prev.isRolling && !next.isRolling && next.diceValue != null) return 220;
+        return 0;
+    }
 
     const msg = next.captureMessage || '';
     const isTeleport = msg !== prev.captureMessage && /TELEPORT!/i.test(msg);

@@ -60,7 +60,7 @@ const QuickTile = () => (
 );
 
 interface QuickMatchPanelProps {
-    gameMode: 'classic' | 'power' | 'quicky';
+    gameMode: 'classic' | 'power' | 'quicky' | 'snakes';
     matchType: '1v1' | '2v2' | '4P';
     wager: number;
     onStartGame: (isBotMatch?: boolean) => void;

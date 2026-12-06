@@ -175,13 +175,14 @@ export function MatchStatsOverlay({
     const [selectedProfileAddress, setSelectedProfileAddress] = useState<string | null>(null);
     const seats = playerCount === '1v1' ? 2 : 4;
 
-    const finishIndex = getBoardProfile(gameState.boardVariant).finishIndex;
+    const isSnakes = gameMode === 'snakes' || gameState.boardVariant === 'snakes10';
+    const finishIndex = isSnakes ? 100 : getBoardProfile(gameState.boardVariant).finishIndex;
     const rows = useMemo(() => {
         return players
             .map((p) => {
                 const arr = gameState.positions?.[p.color];
-                const totalTokens = arr && arr.length > 0 ? arr.length : (gameMode === 'quicky' ? 2 : 4);
-                const home = tokensHome(gameState.positions, p.color, finishIndex);
+                const totalTokens = isSnakes ? 100 : (arr && arr.length > 0 ? arr.length : (gameMode === 'quicky' ? 2 : 4));
+                const home = isSnakes ? Number(arr?.[0] ?? 0) : tokensHome(gameState.positions, p.color, finishIndex);
                 const won = playerDidWin(p, gameState, playerCount);
                 const combat = combatFor(p.color, gameState);
                 const quickyScore = gameMode === 'quicky'
@@ -196,7 +197,7 @@ export function MatchStatsOverlay({
                 }
                 return b.home - a.home;
             });
-    }, [players, gameState, playerCount, finishIndex, gameMode]);
+    }, [players, gameState, playerCount, finishIndex, gameMode, isSnakes]);
 
     const winnerCount = Math.max(1, rows.filter((r) => r.won).length);
     const iWon = !!myPlayer && rows.find((r) => r.player.color === myPlayer.color)?.won;
@@ -465,12 +466,12 @@ export function MatchStatsOverlay({
                                             )}
                                             <span
                                                 className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-recessed border border-line-soft font-bold text-positive"
-                                                title="Tokens Home"
+                                                title={isSnakes ? 'Final Tile Reached' : 'Tokens Home'}
                                             >
                                                 <FiHome className="w-2.5 h-2.5 text-positive shrink-0" />
                                                 <span className="tabular-nums font-bold">{row.home}/{row.totalTokens}</span>
                                                 <span className="text-ludo-xs text-ink-faint uppercase tracking-tight">
-                                                    Home
+                                                    {isSnakes ? 'Tile' : 'Home'}
                                                 </span>
                                             </span>
 

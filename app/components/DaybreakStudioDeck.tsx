@@ -6,11 +6,11 @@ import { seatedColorsFor } from '@/lib/engine/core';
 import { getSoundEngine } from '@/lib/audio/SoundEngine';
 import { type DeployModeId, useDeployTheme } from '@/lib/deployTheme';
 import { onReducedMotionChange, prefersReducedMotion } from '@/lib/motion';
-import { ClassicGridIcon, OverdriveBoltIcon, QuickDeployIcon } from './icons';
+import { ClassicGridIcon, OverdriveBoltIcon, QuickDeployIcon, SnakesLadderIcon } from './icons';
 import type { LobbyGameMode, LobbyMatchType } from './LobbyCommandDeck';
 import { TerminalTypeText } from './TerminalTypeText';
 
-export const DAYBREAK_MODE_ORDER: readonly LobbyGameMode[] = ['power', 'classic', 'quicky'] as const;
+export const DAYBREAK_MODE_ORDER: readonly LobbyGameMode[] = ['power', 'classic', 'quicky', 'snakes'] as const;
 export const DAYBREAK_FORMATION_ORDER: readonly LobbyMatchType[] = ['1v1', '2v2', '4P'] as const;
 
 export const DAYBREAK_PALETTES: Record<
@@ -167,9 +167,13 @@ export function DaybreakStudioDeck({
             getSoundEngine().triggerHaptic(6);
         }
         onChangeGameMode(next);
+        if (next === 'snakes' && matchType === '2v2') {
+            onChangeMatchType('1v1');
+        }
     };
 
     const selectFormation = (next: LobbyMatchType) => {
+        if (next === '2v2' && gameMode === 'snakes') return;
         if (next === matchType) return;
         if (sfxEnabled) {
             const tierIndex = next === '1v1' ? 2 : next === '2v2' ? 4 : 6;
@@ -203,7 +207,9 @@ export function DaybreakStudioDeck({
                                 ? '6 Power Tiles · Boosts'
                                 : gameMode === 'quicky'
                                   ? '2-Token Quicky · 3–5 min'
-                                  : 'Pure Classic Rules'
+                                  : gameMode === 'snakes'
+                                    ? '10×10 Serpentine · 10 Snakes'
+                                    : 'Pure Classic Rules'
                         }
                         charMs={20}
                         className="text-ludo-xs font-bold tracking-wide whitespace-nowrap shrink-0"
@@ -214,7 +220,7 @@ export function DaybreakStudioDeck({
                 <div
                     role="radiogroup"
                     aria-label="Select Game Mode"
-                    className="relative rounded-xl p-1 grid grid-cols-3"
+                    className="relative rounded-xl p-1 grid grid-cols-4"
                     style={{
                         background: '#EAE5DC',
                         boxShadow:
@@ -224,7 +230,7 @@ export function DaybreakStudioDeck({
                     {/* Sliding raised matte-white ceramic keycap */}
                     <div
                         aria-hidden="true"
-                        className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(33.333%-3px)] rounded-lg border"
+                        className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(25%-2px)] rounded-lg border"
                         style={{
                             transform: `translateX(${Math.max(0, DAYBREAK_MODE_ORDER.indexOf(gameMode)) * 100}%)`,
                             transition: reducedMotion
@@ -246,17 +252,19 @@ export function DaybreakStudioDeck({
                                 role="radio"
                                 aria-checked={selected}
                                 onClick={() => selectMode(mode)}
-                                className="relative z-10 min-h-[38px] flex items-center justify-center gap-1.5 px-2 text-ludo-sm font-extrabold uppercase tracking-[0.14em] transition-colors cursor-pointer"
+                                className="relative z-10 min-h-[38px] flex items-center justify-center gap-1 px-1 text-ludo-xs font-extrabold uppercase tracking-[0.08em] transition-colors cursor-pointer"
                                 style={{
                                     color: selected ? palette.deep : 'var(--ink-muted)',
                                 }}
                             >
                                 {mode === 'power' ? (
-                                    <OverdriveBoltIcon className="w-3.5 h-3.5 shrink-0" active={selected} />
+                                    <OverdriveBoltIcon className="w-3 h-3 shrink-0" active={selected} />
                                 ) : mode === 'quicky' ? (
-                                    <QuickDeployIcon className="w-3.5 h-3.5 shrink-0" />
+                                    <QuickDeployIcon className="w-3 h-3 shrink-0" />
+                                ) : mode === 'snakes' ? (
+                                    <SnakesLadderIcon className="w-3 h-3 shrink-0" active={selected} />
                                 ) : (
-                                    <ClassicGridIcon className="w-3.5 h-3.5 shrink-0" active={selected} />
+                                    <ClassicGridIcon className="w-3 h-3 shrink-0" active={selected} />
                                 )}
                                 <span>{mode}</span>
                                 <span
@@ -300,14 +308,17 @@ export function DaybreakStudioDeck({
                 >
                     {DAYBREAK_FORMATION_ORDER.map((type) => {
                         const active = matchType === type;
+                        const disabled = type === '2v2' && gameMode === 'snakes';
                         return (
                             <button
                                 key={type}
                                 type="button"
                                 role="radio"
                                 aria-checked={active}
+                                aria-disabled={disabled}
+                                disabled={disabled}
                                 onClick={() => selectFormation(type)}
-                                className="relative min-h-[52px] rounded-lg border flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-[0.98] transition-[background-color,border-color,transform]"
+                                className={`relative min-h-[52px] rounded-lg border flex flex-col items-center justify-center gap-1 transition-[background-color,border-color,transform] ${disabled ? 'opacity-35 cursor-not-allowed' : 'cursor-pointer active:scale-[0.98]'}`}
                                 style={{
                                     background: active
                                         ? 'linear-gradient(180deg, #FFFFFF 0%, #FBF9F5 100%)'

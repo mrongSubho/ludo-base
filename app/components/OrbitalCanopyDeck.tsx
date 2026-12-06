@@ -62,9 +62,10 @@ const RETRO_PALETTES: Record<DeployModeId, CanopyPalette> = {
 };
 
 const CANOPY_MODES: readonly { id: LobbyGameMode; label: string; startDeg: number; endDeg: number }[] = [
-    { id: 'power', label: 'POWER', startDeg: -31.5, endDeg: -11 },
-    { id: 'classic', label: 'CLASSIC', startDeg: -10, endDeg: 10 },
-    { id: 'quicky', label: 'QUICKY', startDeg: 11, endDeg: 31.5 },
+    { id: 'power', label: 'POWER', startDeg: -34.5, endDeg: -18 },
+    { id: 'classic', label: 'CLASSIC', startDeg: -17, endDeg: -0.5 },
+    { id: 'quicky', label: 'QUICKY', startDeg: 0.5, endDeg: 17 },
+    { id: 'snakes', label: 'SNAKES', startDeg: 18, endDeg: 34.5 },
 ];
 
 const CANOPY_FORMATIONS: readonly { id: LobbyMatchType; label: string; startDeg: number; endDeg: number }[] = [
@@ -192,25 +193,29 @@ export function OrbitalCanopyDeck({
     const selectMode = useCallback(
         (next: LobbyGameMode) => {
             if (next === gameMode) return;
-            playOrbitalClick(next === 'power' ? 740 : 580, sfxEnabled);
+            playOrbitalClick(next === 'power' ? 740 : next === 'snakes' ? 680 : 580, sfxEnabled);
             triggerOrbitalHaptic(hapticsEnabled);
             onChangeGameMode(next);
+            if (next === 'snakes' && matchType === '2v2') {
+                onChangeMatchType('1v1');
+            }
         },
-        [gameMode, sfxEnabled, hapticsEnabled, onChangeGameMode],
+        [gameMode, matchType, sfxEnabled, hapticsEnabled, onChangeGameMode, onChangeMatchType],
     );
 
     const selectFormation = useCallback(
         (next: LobbyMatchType) => {
             if (next === matchType) return;
+            if (gameMode === 'snakes' && next === '2v2') return;
             const freq = next === '1v1' ? 620 : next === '2v2' ? 720 : 820;
             playOrbitalClick(freq, sfxEnabled);
             triggerOrbitalHaptic(hapticsEnabled);
             onChangeMatchType(next);
         },
-        [matchType, sfxEnabled, hapticsEnabled, onChangeMatchType],
+        [gameMode, matchType, sfxEnabled, hapticsEnabled, onChangeMatchType],
     );
 
-    const outerHousingPath = describeAnnularWedge(CX, CY, OUTER_R_IN, OUTER_R_OUT, -31.8, 31.8);
+    const outerHousingPath = describeAnnularWedge(CX, CY, OUTER_R_IN, OUTER_R_OUT, -34.8, 34.8);
     const innerHousingPath = describeAnnularWedge(CX, CY, INNER_R_IN, INNER_R_OUT, -26.8, 26.8);
 
     const handleModeKeyDown = (idx: number, e: React.KeyboardEvent<SVGGElement>) => {
@@ -227,14 +232,14 @@ export function OrbitalCanopyDeck({
     };
 
     const handleFormationKeyDown = (idx: number, e: React.KeyboardEvent<SVGGElement>) => {
+        const available = CANOPY_FORMATIONS.filter((f) => !(gameMode === 'snakes' && f.id === '2v2'));
+        const curIdx = Math.max(0, available.findIndex((f) => f.id === CANOPY_FORMATIONS[idx]?.id));
         if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
             e.preventDefault();
-            selectFormation(CANOPY_FORMATIONS[(idx + 1) % CANOPY_FORMATIONS.length].id);
+            selectFormation(available[(curIdx + 1) % available.length].id);
         } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
             e.preventDefault();
-            selectFormation(
-                CANOPY_FORMATIONS[(idx - 1 + CANOPY_FORMATIONS.length) % CANOPY_FORMATIONS.length].id,
-            );
+            selectFormation(available[(curIdx - 1 + available.length) % available.length].id);
         } else if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             selectFormation(CANOPY_FORMATIONS[idx].id);
@@ -305,7 +310,7 @@ export function OrbitalCanopyDeck({
                                 key={m.id}
                                 role="radio"
                                 aria-checked={active}
-                                aria-label={m.id === 'classic' ? 'Classic Mode' : m.id === 'quicky' ? 'Quicky Mode' : 'Power Mode'}
+                                aria-label={m.id === 'classic' ? 'Classic Mode' : m.id === 'quicky' ? 'Quicky Mode' : m.id === 'snakes' ? 'Snakes Mode' : 'Power Mode'}
                                 tabIndex={active ? 0 : -1}
                                 onClick={() => selectMode(m.id)}
                                 onKeyDown={(e) => handleModeKeyDown(idx, e)}
@@ -334,20 +339,20 @@ export function OrbitalCanopyDeck({
                                     pointerEvents="none"
                                 >
                                     {m.id === 'power' ? (
-                                        <g transform="translate(-26, -5)">
+                                        <g transform="translate(-24, -5)">
                                             <path
                                                 d="M5.5 0.8L1.5 6.8H5L4.2 11.2L8.8 5.2H5.2L5.5 0.8Z"
                                                 fill={active ? palette.bright : 'rgba(155, 176, 201, 0.55)'}
                                             />
                                             <text
-                                                x="32"
-                                                y="6.8"
+                                                x="29"
+                                                y="6.5"
                                                 textAnchor="middle"
                                                 dominantBaseline="middle"
                                                 fill={active ? palette.bright : 'rgba(155, 176, 201, 0.62)'}
-                                                fontSize="10.5"
+                                                fontSize="9.5"
                                                 fontWeight="700"
-                                                letterSpacing="1.6"
+                                                letterSpacing="1.2"
                                                 style={{ fontFamily: 'var(--font-mono)' }}
                                             >
                                                 POWER
@@ -360,9 +365,9 @@ export function OrbitalCanopyDeck({
                                             textAnchor="middle"
                                             dominantBaseline="middle"
                                             fill={active ? palette.bright : 'rgba(155, 176, 201, 0.62)'}
-                                            fontSize="10.5"
+                                            fontSize="9.5"
                                             fontWeight="700"
-                                            letterSpacing="1.6"
+                                            letterSpacing="1.2"
                                             style={{ fontFamily: 'var(--font-mono)' }}
                                         >
                                             {m.label}
@@ -378,6 +383,7 @@ export function OrbitalCanopyDeck({
                 <g role="radiogroup" aria-label="Match Type">
                     {CANOPY_FORMATIONS.map((f, idx) => {
                         const active = matchType === f.id;
+                        const disabled = gameMode === 'snakes' && f.id === '2v2';
                         const pathD = describeAnnularWedge(
                             CX,
                             CY,
@@ -395,11 +401,13 @@ export function OrbitalCanopyDeck({
                                 key={f.id}
                                 role="radio"
                                 aria-checked={active}
+                                aria-disabled={disabled}
                                 aria-label={`${f.label} Formation`}
-                                tabIndex={active ? 0 : -1}
+                                tabIndex={active && !disabled ? 0 : -1}
+                                opacity={disabled ? 0.32 : 1}
                                 onClick={() => selectFormation(f.id)}
                                 onKeyDown={(e) => handleFormationKeyDown(idx, e)}
-                                className="cursor-pointer outline-none focus-visible:outline-none"
+                                className={disabled ? 'cursor-not-allowed outline-none' : 'cursor-pointer outline-none focus-visible:outline-none'}
                                 filter={active && !reducedMotion ? `url(#${uid}-glow)` : undefined}
                             >
                                 <path

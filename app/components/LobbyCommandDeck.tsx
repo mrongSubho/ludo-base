@@ -5,10 +5,10 @@ import { TEAM_PAIRINGS } from '@/lib/constants';
 import { seatedColorsFor } from '@/lib/engine/core';
 import { onReducedMotionChange, prefersReducedMotion } from '@/lib/motion';
 import { useDeployTheme } from '@/lib/deployTheme';
-import { ClassicGridIcon, OverdriveBoltIcon, QuickDeployIcon } from './icons';
+import { ClassicGridIcon, OverdriveBoltIcon, QuickDeployIcon, SnakesLadderIcon } from './icons';
 import { TerminalTypeText } from './TerminalTypeText';
 
-export type LobbyGameMode = 'classic' | 'power' | 'quicky';
+export type LobbyGameMode = 'classic' | 'power' | 'quicky' | 'snakes';
 export type LobbyMatchType = '1v1' | '2v2' | '4P';
 
 interface LobbyCommandDeckProps {
@@ -33,7 +33,7 @@ const RETRO_DECK_PALETTES: Record<
     offline: { hex: '#34D399', rgb: '52, 211, 153', bright: '#A7F3D0' },
 };
 
-const MODE_ORDER: readonly LobbyGameMode[] = ['power', 'classic', 'quicky'] as const;
+const MODE_ORDER: readonly LobbyGameMode[] = ['power', 'classic', 'quicky', 'snakes'] as const;
 const FORMATION_ORDER: readonly LobbyMatchType[] = ['1v1', '2v2', '4P'] as const;
 
 const FORMATION_META: Record<LobbyMatchType, string> = {
@@ -223,9 +223,12 @@ export function LobbyCommandDeck({
 
     const { mode: deployMode, theme: deployTheme } = useDeployTheme();
 
-    // 0 = POWER (top), 0.5 = CLASSIC (mid), 1 = QUICKY (bottom)
-    const activeRatio = dragRatio !== null ? dragRatio : gameMode === 'power' ? 0 : gameMode === 'classic' ? 0.5 : 1;
-    const previewMode: LobbyGameMode = activeRatio < 0.25 ? 'power' : activeRatio < 0.75 ? 'classic' : 'quicky';
+    const modeForRatio = (r: number): LobbyGameMode =>
+        MODE_ORDER[Math.min(MODE_ORDER.length - 1, Math.max(0, Math.round(r * (MODE_ORDER.length - 1))))];
+    const modeIdx = MODE_ORDER.indexOf(gameMode);
+    const modeRatio = (modeIdx >= 0 ? modeIdx : 0) / (MODE_ORDER.length - 1);
+    const activeRatio = dragRatio !== null ? dragRatio : modeRatio;
+    const previewMode: LobbyGameMode = modeForRatio(activeRatio);
     const activePalette =
         themeVariant === 'retro'
             ? (RETRO_DECK_PALETTES[deployMode] ?? RETRO_DECK_PALETTES.arena)
@@ -236,22 +239,26 @@ export function LobbyCommandDeck({
     const commitGameMode = useCallback(
         (next: LobbyGameMode) => {
             if (next === gameMode) return;
-            playDeckClick(next === 'power' ? 760 : 540, next === 'power' ? 175 : 140, sfxEnabled);
+            playDeckClick(next === 'power' ? 760 : next === 'snakes' ? 700 : 540, next === 'power' ? 175 : 140, sfxEnabled);
             triggerDeckHaptic(6, hapticsEnabled);
             onChangeGameMode(next);
+            if (next === 'snakes' && matchType === '2v2') {
+                onChangeMatchType('1v1');
+            }
         },
-        [gameMode, hapticsEnabled, onChangeGameMode, sfxEnabled],
+        [gameMode, hapticsEnabled, matchType, onChangeGameMode, onChangeMatchType, sfxEnabled],
     );
 
     const commitMatchType = useCallback(
         (next: LobbyMatchType) => {
             if (next === matchType) return;
+            if (gameMode === 'snakes' && next === '2v2') return;
             const freqMap: Record<LobbyMatchType, number> = { '1v1': 560, '2v2': 640, '4P': 720 };
             playDeckClick(freqMap[next], 150, sfxEnabled);
             triggerDeckHaptic(4, hapticsEnabled);
             onChangeMatchType(next);
         },
-        [hapticsEnabled, matchType, onChangeMatchType, sfxEnabled],
+        [gameMode, hapticsEnabled, matchType, onChangeMatchType, sfxEnabled],
     );
 
     const pointerToRatio = useCallback((clientY: number): number | null => {
@@ -260,12 +267,10 @@ export function LobbyCommandDeck({
         const rect = el.getBoundingClientRect();
         if (rect.height <= 0) return null;
         const raw = (clientY - rect.top) / rect.height;
-        // Center of 3 slots: POWER = 1/6, CLASSIC = 0.5, QUICK = 5/6
-        const mapped = (raw - 1 / 6) / (4 / 6);
+        // Center of 4 slots: 1/8, 3/8, 5/8, 7/8
+        const mapped = (raw - 1 / 8) / (6 / 8);
         return Math.max(0, Math.min(1, mapped));
     }, []);
-
-    const modeForRatio = (r: number): LobbyGameMode => (r < 0.25 ? 'power' : r < 0.75 ? 'classic' : 'quicky');
 
     const handleBreakerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
         e.preventDefault();
@@ -283,7 +288,7 @@ export function LobbyCommandDeck({
             const target: LobbyGameMode = modeForRatio(r);
             if (target !== dragModeRef.current) {
                 dragModeRef.current = target;
-                playDeckClick(target === 'power' ? 760 : target === 'quicky' ? 660 : 540, target === 'power' ? 175 : 140, sfxEnabled);
+                playDeckClick(target === 'power' ? 760 : target === 'snakes' ? 700 : target === 'quicky' ? 660 : 540, target === 'power' ? 175 : 140, sfxEnabled);
                 triggerDeckHaptic(6, hapticsEnabled);
             }
         }
@@ -297,7 +302,7 @@ export function LobbyCommandDeck({
         const target: LobbyGameMode = modeForRatio(r);
         if (target !== dragModeRef.current) {
             dragModeRef.current = target;
-            playDeckClick(target === 'power' ? 760 : target === 'quicky' ? 660 : 540, target === 'power' ? 175 : 140, sfxEnabled);
+            playDeckClick(target === 'power' ? 760 : target === 'snakes' ? 700 : target === 'quicky' ? 660 : 540, target === 'power' ? 175 : 140, sfxEnabled);
             triggerDeckHaptic(6, hapticsEnabled);
         }
     };
@@ -312,16 +317,18 @@ export function LobbyCommandDeck({
         } catch {
             /* ignore */
         }
-        const fallbackRatio = gameMode === 'power' ? 0 : gameMode === 'classic' ? 0.5 : 1;
-        const r = pointerToRatio(e.clientY) ?? dragRatio ?? fallbackRatio;
+        const r = pointerToRatio(e.clientY) ?? dragRatio ?? modeRatio;
         const target: LobbyGameMode = modeForRatio(r);
         setDragRatio(null);
         if (target !== gameMode) {
             if (dragModeRef.current !== target) {
-                playDeckClick(target === 'power' ? 760 : target === 'quicky' ? 660 : 540, target === 'power' ? 175 : 140, sfxEnabled);
+                playDeckClick(target === 'power' ? 760 : target === 'snakes' ? 700 : target === 'quicky' ? 660 : 540, target === 'power' ? 175 : 140, sfxEnabled);
                 triggerDeckHaptic(6, hapticsEnabled);
             }
             onChangeGameMode(target);
+            if (target === 'snakes' && matchType === '2v2') {
+                onChangeMatchType('1v1');
+            }
         }
     };
 
@@ -338,7 +345,7 @@ export function LobbyCommandDeck({
             commitGameMode('power');
         } else if (e.key === 'End') {
             e.preventDefault();
-            commitGameMode('quicky');
+            commitGameMode('snakes');
         } else if (e.key === ' ' || e.key === 'Enter') {
             e.preventDefault();
             commitGameMode(MODE_ORDER[(curIdx + 1) % MODE_ORDER.length]);
@@ -391,7 +398,7 @@ export function LobbyCommandDeck({
                         onPointerMove={handleBreakerPointerMove}
                         onPointerUp={finishBreakerPointer}
                         onPointerCancel={finishBreakerPointer}
-                        className="relative h-[108px] rounded-xl p-1.5 grid grid-rows-3 touch-none select-none cursor-grab active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+                        className="relative h-[124px] rounded-xl p-1.5 grid grid-rows-4 touch-none select-none cursor-grab active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
                         style={{
                             background: 'rgba(4, 7, 14, 0.84)',
                             border: `1px solid ${accentHex}2e`,
@@ -401,9 +408,9 @@ export function LobbyCommandDeck({
                         {/* Vertical Sliding Knurled Cartridge (strictly transform-only) */}
                         <div className="pointer-events-none absolute inset-1.5">
                             <div
-                                className="w-full h-1/3 rounded-lg"
+                                className="w-full h-1/4 rounded-lg"
                                 style={{
-                                    transform: `translateY(${activeRatio * 200}%)`,
+                                    transform: `translateY(${activeRatio * 300}%)`,
                                     transition:
                                         dragRatio !== null || reducedMotion
                                             ? 'none'
@@ -429,7 +436,7 @@ export function LobbyCommandDeck({
                                         e.stopPropagation();
                                         commitGameMode(mode);
                                     }}
-                                    className="relative z-10 flex items-center justify-between gap-2 px-3 text-ludo-sm font-mono font-extrabold uppercase tracking-[0.12em] transition-colors cursor-pointer"
+                                    className="relative z-10 flex items-center justify-between gap-2 px-3 text-ludo-xs font-mono font-extrabold uppercase tracking-[0.12em] transition-colors cursor-pointer"
                                     style={{
                                         color: selected ? activePalette.bright : 'var(--ink-muted)',
                                     }}
@@ -437,14 +444,19 @@ export function LobbyCommandDeck({
                                     <span className="inline-flex items-center gap-2 min-w-0">
                                         {mode === 'power' ? (
                                             <OverdriveBoltIcon
-                                                className="w-4 h-4 shrink-0"
+                                                className="w-3.5 h-3.5 shrink-0"
                                                 active={selected}
                                             />
                                         ) : mode === 'quicky' ? (
-                                            <QuickDeployIcon className="w-4 h-4 shrink-0" />
+                                            <QuickDeployIcon className="w-3.5 h-3.5 shrink-0" />
+                                        ) : mode === 'snakes' ? (
+                                            <SnakesLadderIcon
+                                                className="w-3.5 h-3.5 shrink-0"
+                                                active={selected}
+                                            />
                                         ) : (
                                             <ClassicGridIcon
-                                                className="w-4 h-4 shrink-0"
+                                                className="w-3.5 h-3.5 shrink-0"
                                                 active={selected}
                                             />
                                         )}
@@ -483,7 +495,7 @@ export function LobbyCommandDeck({
                     <div
                         role="radiogroup"
                         aria-label="Match Type"
-                        className="h-[96px] rounded-xl p-1.5 grid grid-cols-3 gap-2"
+                        className="h-[124px] rounded-xl p-1.5 grid grid-cols-3 gap-2"
                         style={{
                             background: 'rgba(4, 7, 14, 0.84)',
                             border: `1px solid ${accentHex}29`,
@@ -492,14 +504,17 @@ export function LobbyCommandDeck({
                     >
                         {FORMATION_ORDER.map((type) => {
                             const active = matchType === type;
+                            const disabled = gameMode === 'snakes' && type === '2v2';
                             return (
                                 <button
                                     key={type}
                                     type="button"
                                     role="radio"
                                     aria-checked={active}
+                                    aria-disabled={disabled}
+                                    disabled={disabled}
                                     onClick={() => commitMatchType(type)}
-                                    className="relative h-full rounded-lg flex flex-col items-center justify-center gap-2 cursor-pointer transition-[border-color,box-shadow,transform] active:scale-[0.98]"
+                                    className={`relative h-full rounded-lg flex flex-col items-center justify-center gap-2 transition-[border-color,box-shadow,transform,opacity] ${disabled ? 'opacity-35 cursor-not-allowed' : 'cursor-pointer active:scale-[0.98]'}`}
                                     style={
                                         active
                                             ? {

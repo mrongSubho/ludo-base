@@ -1,0 +1,113 @@
+'use client';
+
+import React, { useMemo, useState } from 'react';
+import type { GameState, PlayerColor } from '@/lib/types';
+import type { Player } from '@/hooks/useGameEngine';
+import type { AnimationBarrier } from '@/lib/animationBarrier';
+import { buildSnakesGridTiles } from '@/lib/engine/snakes';
+import { SnakesOverlaySvg, type SnakesVisualTheme } from './SnakesOverlaySvg';
+import { SnakesTokenLayer } from './SnakesTokenLayer';
+
+interface SnakesBoardProps {
+    squarePx?: number;
+    players: Player[];
+    gameState: GameState;
+    myColor?: PlayerColor;
+    canInteract: boolean;
+    theme: SnakesVisualTheme;
+    onTokenClick: (color: PlayerColor, tokenIndex: number) => void;
+    animationBarrier?: AnimationBarrier | null;
+}
+
+export const SnakesBoard: React.FC<SnakesBoardProps> = ({
+    squarePx,
+    players,
+    gameState,
+    myColor,
+    canInteract,
+    theme,
+    onTokenClick,
+    animationBarrier,
+}) => {
+    const tiles = useMemo(() => buildSnakesGridTiles(), []);
+    const [activeLinkId, setActiveLinkId] = useState<string | null>(null);
+
+    const sizeStyle: React.CSSProperties = squarePx
+        ? { width: `${squarePx}px`, height: `${squarePx}px` }
+        : {};
+
+    return (
+        <div
+            className={`snakes-chassis snakes-theme-${theme}`}
+            style={sizeStyle}
+            data-board-variant="snakes10"
+        >
+            <div className="snakes-bezel">
+                <div className="snakes-grid" role="grid" aria-label="10 by 10 Snakes and Ladders board">
+                    {tiles.map((cell) => {
+                        const isStart = cell.tile === 1;
+                        const isFinish = cell.tile === 100;
+                        const isLadderStart = cell.jump?.kind === 'ladder';
+                        const isSnakeHead = cell.jump?.kind === 'snake';
+
+                        return (
+                            <div
+                                key={cell.tile}
+                                role="gridcell"
+                                className={[
+                                    'snakes-tile',
+                                    cell.isAlt ? 'is-alt' : 'is-base',
+                                    isStart ? 'is-start' : '',
+                                    isFinish ? 'is-finish' : '',
+                                    isLadderStart ? 'is-ladder-foot' : '',
+                                    isSnakeHead ? 'is-snake-head' : '',
+                                ]
+                                    .filter(Boolean)
+                                    .join(' ')}
+                                data-tile={cell.tile}
+                            >
+                                <span className="snakes-tile-num">{cell.tile}</span>
+
+                                {isStart && (
+                                    <span className="snakes-tile-tag snakes-start-tag" aria-hidden="true">
+                                        START
+                                    </span>
+                                )}
+
+                                {isFinish && (
+                                    <span className="snakes-finish-crown" aria-hidden="true">
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                                            <path d="M5 20V5l13 4.5L5 14" />
+                                            <path d="M3 20h6" />
+                                        </svg>
+                                    </span>
+                                )}
+
+                                {!isFinish && !isStart && (
+                                    <span
+                                        className={`snakes-flow-arrow is-${cell.flow}`}
+                                        aria-hidden="true"
+                                    />
+                                )}
+                            </div>
+                        );
+                    })}
+
+                    <SnakesOverlaySvg theme={theme} activeLinkId={activeLinkId} />
+
+                    <SnakesTokenLayer
+                        players={players}
+                        gameState={gameState}
+                        myColor={myColor}
+                        canInteract={canInteract}
+                        onTokenClick={onTokenClick}
+                        onActiveLinkChange={setActiveLinkId}
+                        animationBarrier={animationBarrier}
+                    />
+                </div>
+            </div>
+        </div>
+    );
+};
+
+export default SnakesBoard;

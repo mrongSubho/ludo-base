@@ -26,6 +26,8 @@ import { resolveDiceThemeId } from '@/lib/diceVisuals';
 import { HomeBlock } from './BoardHome';
 import { BoardTokens, type BoardTransitStatus } from './BoardTokens';
 import { BoardGrid } from './BoardGrid';
+import { SnakesBoard } from './snakes/SnakesBoard';
+import type { SnakesVisualTheme } from './snakes/SnakesOverlaySvg';
 import {
     AfkReclaimBar,
     KickedAlertModal,
@@ -100,7 +102,7 @@ export default function Board({
     showLeaderboard?: boolean;
     onToggleLeaderboard?: (show: boolean) => void;
     playerCount?: '1v1' | '4P' | '2v2';
-    gameMode?: 'classic' | 'power' | 'quicky';
+    gameMode?: 'classic' | 'power' | 'quicky' | 'snakes';
     isBotMatch?: boolean;
     onOpenProfile?: (address: string) => void;
     initialPlayers?: Player[];
@@ -659,11 +661,23 @@ export default function Board({
                     className="board-wrapper"
                     style={{
                         position: 'relative',
-                        transform: boardRotationDeg !== 0 ? `rotate(${boardRotationDeg}deg)` : undefined,
+                        transform: liveBoardVariant !== 'snakes10' && boardRotationDeg !== 0 ? `rotate(${boardRotationDeg}deg)` : undefined,
                         transition: 'transform 0.6s cubic-bezier(0.4, 0, 0.2, 1)',
                         '--active-faction-color': activeColor,
                     } as React.CSSProperties}
                 >
+                    {liveBoardVariant === 'snakes10' ? (
+                        <SnakesBoard
+                            squarePx={boardSquarePx}
+                            players={players}
+                            gameState={localGameState}
+                            myColor={myPlayer?.color}
+                            canInteract={isPresentationSynced && !spectatorMode}
+                            theme={(preferences?.theme === 'light' ? 'daybreak' : preferences?.theme === 'retro' ? 'retro' : '3077') as SnakesVisualTheme}
+                            onTokenClick={(c, idx) => handleTokenClick(c, idx, localGameState.diceValue)}
+                            animationBarrier={animationBarrier}
+                        />
+                    ) : (
                     <BoardGrid
                         squarePx={boardSquarePx}
                         pathCells={renderedPathCells}
@@ -763,6 +777,7 @@ export default function Board({
                             animationBarrier={animationBarrier}
                         />
                     </BoardGrid>
+                    )}
 
                     <NameOverlay
                         uiSlots={uiSlots}

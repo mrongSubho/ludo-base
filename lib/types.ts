@@ -2,7 +2,18 @@ export type PlayerColor = 'green' | 'red' | 'yellow' | 'blue';
 export type PowerType = 'shield' | 'boost' | 'nuke' | 'teleport';
 export type Corner = 'BL' | 'BR' | 'TR' | 'TL';
 export type ColorCorner = Record<PlayerColor, Corner>;
-export type BoardVariant = 'standard' | 'mini11_1v1';
+export type BoardVariant = 'standard' | 'mini11_1v1' | 'snakes10';
+
+/** Authoritative 2-phase animation & commentary record for a Snakes & Ladders move. */
+export interface SnakesJumpEvent {
+    color: PlayerColor;
+    fromPos: number;
+    dice: number;
+    landedTile: number;
+    finalTile: number;
+    kind: 'walk' | 'ladder' | 'snake';
+    linkId?: string | null;
+}
 import type { Dispatch, SetStateAction } from 'react';
 import type { BotDifficulty } from './constants';
 import type { RematchSignalPayload } from './rematch';
@@ -178,10 +189,12 @@ export interface GameState {
     powerTiles: (PowerTile | PowerTilePublic)[];
     playerPowers: Record<PlayerColor, PowerItem[]>;
     powerSpentThisTurn: boolean;
-    /** Ruleset mode ('classic' | 'power' | 'quicky'). Optional for older snapshots. */
-    gameMode?: 'classic' | 'power' | 'quicky';
-    /** Board geometry variant ('standard' 15x15 | 'mini11_1v1' 11x11 Compact Cross Quicky 1v1). */
+    /** Ruleset mode ('classic' | 'power' | 'quicky' | 'snakes'). Optional for older snapshots. */
+    gameMode?: 'classic' | 'power' | 'quicky' | 'snakes';
+    /** Board geometry variant ('standard' 15x15 | 'mini11_1v1' 11x11 Quicky 1v1 | 'snakes10' 10x10 Snakes). */
     boardVariant?: BoardVariant;
+    /** Last committed Snakes & Ladders transition for 2-phase hop + Bézier climb/slide animation & feed. */
+    lastSnakesJump?: SnakesJumpEvent | null;
     /** Active boost owner — next roll plays a bonus 6 first, then the rolled die. */
     activeBoost: PlayerColor | null;
     /** Queued rolled die (1..6) waiting for Boost Step 1 (6) to finish. */
@@ -254,7 +267,7 @@ export interface LobbyState {
     roomCode: string;
     hostId: string;
     matchType: '1v1' | '2v2' | '4P';
-    gameMode: 'classic' | 'power' | 'quicky';
+    gameMode: 'classic' | 'power' | 'quicky' | 'snakes';
     entryFee: number;
     joinPolicy?: 'open' | 'invite' | 'matchmaking' | 'clan_war';
     allowInspect?: boolean;
@@ -273,7 +286,7 @@ export interface InvitePayload {
     hostName: string;
     hostAvatar?: string;
     matchType: '1v1' | '2v2' | '4P';
-    gameMode: 'classic' | 'power' | 'quicky';
+    gameMode: 'classic' | 'power' | 'quicky' | 'snakes';
     entryFee: number;
 }
 

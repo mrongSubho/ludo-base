@@ -770,7 +770,13 @@ export class MatchRoomCore {
               const matchShape = (matchRows[0].match_shape || '4P') as '1v1' | '2v2' | '4P';
               const rawMode = matchRows[0].game_mode;
               const gameMode: EngineGameMode =
-                rawMode === 'power' ? 'power' : (rawMode === 'quicky' || rawMode === 'quick') ? 'quicky' : 'classic';
+                rawMode === 'power'
+                  ? 'power'
+                  : (rawMode === 'quicky' || rawMode === 'quick')
+                    ? 'quicky'
+                    : rawMode === 'snakes'
+                      ? 'snakes'
+                      : 'classic';
               const boardVariant = resolveBoardVariant(gameMode, matchShape);
               const defaultCorners = assignCornersForShape(matchShape, gameMode);
 

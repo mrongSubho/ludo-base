@@ -306,7 +306,7 @@ contract MatchPool is Ownable2StepPausable, ReentrancyGuard {
         bytes32 poolId = a.poolId;
         if (_pools[poolId].createdAt != 0) revert BadStatus();
         if (a.maxSeats != 2 && a.maxSeats != 4) revert InvalidParam();
-        if (a.gameMode > 2) revert InvalidParam();
+        if (a.gameMode > 3) revert InvalidParam();
         _requireShapeSeats(a.shape, a.maxSeats);
         if (a.poolKind == uint8(PoolKind.Match) && a.entryFee == 0) revert InvalidParam();
         if (a.poolKind == uint8(PoolKind.Predict) && a.parentPoolId == bytes32(0)) {

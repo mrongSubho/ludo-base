@@ -209,7 +209,13 @@ export async function GET(request: Request) {
             const matchStats = stateObj?.matchStats;
             const positions = stateObj?.positions;
             const modeKey: EngineGameMode =
-                m.game_mode === 'power' ? 'power' : (m.game_mode === 'quicky' || m.game_mode === 'quick') ? 'quicky' : 'classic';
+                m.game_mode === 'power'
+                    ? 'power'
+                    : (m.game_mode === 'quicky' || m.game_mode === 'quick')
+                        ? 'quicky'
+                        : m.game_mode === 'snakes'
+                            ? 'snakes'
+                            : 'classic';
             const historyProfile = getBoardProfile(stateObj?.boardVariant ?? resolveBoardVariant(modeKey, shape));
 
             const colorByWallet = new Map<string, string>();
@@ -256,9 +262,11 @@ export async function GET(request: Request) {
                 }
 
                 if (col && Array.isArray(positions?.[col])) {
-                    pHome = positions[col].filter((pos: number) => pos === historyProfile.finishIndex).length;
+                    pHome = modeKey === 'snakes'
+                        ? Number(positions[col][0] ?? 0)
+                        : positions[col].filter((pos: number) => pos === historyProfile.finishIndex).length;
                 } else if (winnerLc !== null && addr === winnerLc) {
-                    pHome = modeKey === 'quicky' ? 2 : 4;
+                    pHome = modeKey === 'snakes' ? 100 : modeKey === 'quicky' ? 2 : 4;
                 }
 
                 return {

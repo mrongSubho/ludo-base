@@ -15,7 +15,7 @@ export type MatchLifecycleStatus =
 export interface ActiveMatchSummary {
     matchId: string;
     roomCode: string | null;
-    gameMode: 'classic' | 'power' | 'quicky';
+    gameMode: 'classic' | 'power' | 'quicky' | 'snakes';
     playerCount: '1v1' | '2v2' | '4P';
     seatColor: PlayerColor;
     seatStatus: 'active' | 'tier1_afk' | 'kicked';
@@ -152,7 +152,7 @@ export async function GET(request: Request) {
                 const activeMatch: ActiveMatchSummary = {
                     matchId: id,
                     roomCode: matchRow?.room_code || null,
-                    gameMode: (matchRow?.game_mode || 'power') as 'classic' | 'power' | 'quicky',
+                    gameMode: (matchRow?.game_mode || 'power') as 'classic' | 'power' | 'quicky' | 'snakes',
                     playerCount: (matchRow?.match_shape || '4P') as '1v1' | '2v2' | '4P',
                     seatColor: seat.color,
                     seatStatus: 'active',
@@ -183,7 +183,7 @@ export async function GET(request: Request) {
             const activeMatch: ActiveMatchSummary = {
                 matchId: id,
                 roomCode: stateRow?.room_code || matchRow?.room_code || null,
-                gameMode: (st.gameMode || matchRow?.game_mode || 'power') as 'classic' | 'power' | 'quicky',
+                gameMode: (st.gameMode || matchRow?.game_mode || 'power') as 'classic' | 'power' | 'quicky' | 'snakes',
                 playerCount: (st.playerCount || matchRow?.match_shape || '4P') as '1v1' | '2v2' | '4P',
                 seatColor: seat.color,
                 seatStatus: kicked ? 'kicked' : tier1 ? 'tier1_afk' : 'active',

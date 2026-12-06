@@ -10,7 +10,7 @@ const MAX_OFFLINE_SNAPSHOT_AGE_MS = 6 * 60 * 60 * 1000;
 
 export interface PersistedOfflineMatch {
     matchId: string;
-    gameMode: 'classic' | 'power' | 'quicky';
+    gameMode: 'classic' | 'power' | 'quicky' | 'snakes';
     playerCount: '1v1' | '2v2' | '4P';
     isBotMatch: boolean;
     botDifficulty: BotDifficulty;

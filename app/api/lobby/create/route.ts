@@ -57,11 +57,14 @@ export async function POST(request: Request) {
                     ? body.matchType
                     : '2v2';
         const gameMode =
-            body.gameMode === 'classic' || body.gameMode === 'power' || body.gameMode === 'quicky'
+            body.gameMode === 'classic' || body.gameMode === 'power' || body.gameMode === 'quicky' || body.gameMode === 'snakes'
                 ? body.gameMode
                 : body.gameMode === 'quick'
                     ? 'quicky'
                     : 'power';
+        if (gameMode === 'snakes' && matchShape === '2v2') {
+            return NextResponse.json({ error: 'Snakes & Ladders supports 1v1 and 4P only' }, { status: 400 });
+        }
         const entryFee = Number.isFinite(Number(body.entryFee)) ? Math.max(0, Number(body.entryFee)) : 0;
         const joinPolicy = body.joinPolicy === 'open' ? 'open' : 'invite';
         const idempotencyKey =

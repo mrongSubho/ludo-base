@@ -66,7 +66,7 @@ interface TeamUpMatchPanelProps {
     huntTimeoutS?: number;
     onCancelHunt?: () => void;
     matchType?: '1v1' | '2v2' | '4P';
-    gameMode?: 'classic' | 'power' | 'quicky';
+    gameMode?: 'classic' | 'power' | 'quicky' | 'snakes';
     entryFee?: number;
 }
 
@@ -391,7 +391,7 @@ export const TeamUpMatchPanel = ({
     };
 
     const activeGameMode = lobbyState?.gameMode ?? gameMode;
-    const modeLabel = activeGameMode === 'power' ? 'Power' : activeGameMode === 'quicky' ? 'Quicky' : 'Classic';
+    const modeLabel = activeGameMode === 'power' ? 'Power' : activeGameMode === 'quicky' ? 'Quicky' : activeGameMode === 'snakes' ? 'Snakes' : 'Classic';
     const fee = lobbyState?.entryFee ?? entryFee;
     const feeLabel = fee > 0 ? fee.toLocaleString() : 'Free';
 
