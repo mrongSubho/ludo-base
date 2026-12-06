@@ -259,6 +259,8 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
             {players.map((p) => {
                 const color = p.color;
                 const tile = Number(gameState.positions?.[color]?.[0] ?? 0);
+                // Un-entered (pos === 0) tokens rest in the off-board SnakesStagingTray until rolling a 6.
+                if (tile <= 0 && animatingColor !== color) return null;
                 const palette = COLOR_RING[color];
                 const isTurn = gameState.currentPlayer === color;
                 const isMovable =
@@ -274,7 +276,7 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
                             tokenElsRef.current[color] = el;
                         }}
                         type="button"
-                        className={`snakes-token snakes-token-${color}${tile <= 0 ? ' is-staging' : ''}${isMovable ? ' is-movable' : ''}${isTurn ? ' is-turn' : ''}`}
+                        className={`snakes-token snakes-token-${color}${isMovable ? ' is-movable' : ''}${isTurn ? ' is-turn' : ''}`}
                         style={
                             {
                                 '--token-fill': palette.fill,
@@ -285,7 +287,7 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
                         onClick={() => {
                             if (isMovable) onTokenClick(color, 0);
                         }}
-                        aria-label={`${p.name} token on ${tile <= 0 ? 'staging (roll 6 to enter)' : `tile ${tile}`}`}
+                        aria-label={`${p.name} token on tile ${tile}`}
                     >
                         <span className="snakes-token-core" aria-hidden="true">
                             <span className="snakes-token-dot" />

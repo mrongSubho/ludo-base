@@ -427,6 +427,7 @@ export function NameOverlay({
             });
     };
 
+    const isSnakes = boardVariant === 'snakes10' || gameMode === 'snakes';
     const chamferInsetCls = isChamferedBoard ? ' label-chamfer-inset' : '';
 
     return (
@@ -442,10 +443,10 @@ export function NameOverlay({
                 transform: counterRotationDeg ? `rotate(${counterRotationDeg}deg)` : undefined,
             }}
         >
-            {renderLabel('TL', `label-top-inside${chamferInsetCls}`, { position: 'absolute', top: labelEdgeInset, left: leftCenter, width: pillWidth, transform: 'translateX(-50%)' })}
-            {renderLabel('TR', `label-top-inside${chamferInsetCls}`, { position: 'absolute', top: labelEdgeInset, left: rightCenter, width: pillWidth, transform: 'translateX(-50%)' })}
-            {renderLabel('BL', `label-bottom-inside${chamferInsetCls}`, { position: 'absolute', bottom: labelEdgeInset, left: leftCenter, width: pillWidth, transform: 'translateX(-50%)' })}
-            {renderLabel('BR', `label-bottom-inside${chamferInsetCls}`, { position: 'absolute', bottom: labelEdgeInset, left: rightCenter, width: pillWidth, transform: 'translateX(-50%)' })}
+            {!isSnakes && renderLabel('TL', `label-top-inside${chamferInsetCls}`, { position: 'absolute', top: labelEdgeInset, left: leftCenter, width: pillWidth, transform: 'translateX(-50%)' })}
+            {!isSnakes && renderLabel('TR', `label-top-inside${chamferInsetCls}`, { position: 'absolute', top: labelEdgeInset, left: rightCenter, width: pillWidth, transform: 'translateX(-50%)' })}
+            {!isSnakes && renderLabel('BL', `label-bottom-inside${chamferInsetCls}`, { position: 'absolute', bottom: labelEdgeInset, left: leftCenter, width: pillWidth, transform: 'translateX(-50%)' })}
+            {!isSnakes && renderLabel('BR', `label-bottom-inside${chamferInsetCls}`, { position: 'absolute', bottom: labelEdgeInset, left: rightCenter, width: pillWidth, transform: 'translateX(-50%)' })}
             {renderQuickyScore('TL')}
             {renderQuickyScore('TR')}
             {renderQuickyScore('BL')}

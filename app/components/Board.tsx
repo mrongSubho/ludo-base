@@ -27,6 +27,7 @@ import { HomeBlock } from './BoardHome';
 import { BoardTokens, type BoardTransitStatus } from './BoardTokens';
 import { BoardGrid } from './BoardGrid';
 import { SnakesBoard } from './snakes/SnakesBoard';
+import { SnakesStagingTray } from './snakes/SnakesStagingTray';
 import type { SnakesVisualTheme } from './snakes/SnakesOverlaySvg';
 import {
     AfkReclaimBar,
@@ -624,6 +625,22 @@ export default function Board({
                 bustState={bustState}
                 turnRolls={displayedTurnRolls}
                 onQuickThrow={(toColor, projectileId) => handleThrowProjectile(projectileId, toColor)}
+                showMicroName={liveBoardVariant === 'snakes10'}
+                centerSlot={
+                    liveBoardVariant === 'snakes10' ? (
+                        <SnakesStagingTray
+                            leftCorner="TL"
+                            rightCorner="TR"
+                            uiSlots={uiSlots}
+                            players={players}
+                            gameState={localGameState}
+                            myColor={myPlayer?.color}
+                            canInteract={isPresentationSynced && !spectatorMode}
+                            theme={(preferences?.theme === 'light' ? 'daybreak' : preferences?.theme === 'retro' ? 'retro' : '3077') as SnakesVisualTheme}
+                            onTokenClick={(c, idx) => handleTokenClick(c, idx, localGameState.diceValue)}
+                        />
+                    ) : undefined
+                }
             />
 
             <BoardTerminalHud line1={primaryTurnLine} line2={feedEvent} />
@@ -783,7 +800,7 @@ export default function Board({
                         uiSlots={uiSlots}
                         players={players}
                         getDisplayName={getDisplayNameHelper}
-                        counterRotationDeg={counterRotationDeg}
+                        counterRotationDeg={liveBoardVariant === 'snakes10' ? 0 : counterRotationDeg}
                         chatBubbles={chatBubbles}
                         emoteFloats={emoteFloats}
                         viewerColor={ownColor}
@@ -797,7 +814,7 @@ export default function Board({
                     <BoardProjectileLayer
                         projectiles={projectiles}
                         uiSlots={uiSlots}
-                        counterRotationDeg={counterRotationDeg}
+                        counterRotationDeg={liveBoardVariant === 'snakes10' ? 0 : counterRotationDeg}
                     />
 
                     {lxpGain !== null && (
@@ -861,17 +878,30 @@ export default function Board({
                 bustState={bustState}
                 turnRolls={displayedTurnRolls}
                 onQuickThrow={(toColor, projectileId) => handleThrowProjectile(projectileId, toColor)}
+                showMicroName={liveBoardVariant === 'snakes10'}
                 centerSlot={
-                    <AnimatePresence>
-                        {isMeTier1Afk && myAfk && myPlayer?.color && (
+                    isMeTier1Afk && myAfk && myPlayer?.color ? (
+                        <AnimatePresence>
                             <AfkReclaimBar
                                 afkStats={myAfk}
                                 getNow={getRoomServerNow}
                                 onReclaim={() => cancelAfk(myPlayer.color)}
                                 reducedMotion={reduced}
                             />
-                        )}
-                    </AnimatePresence>
+                        </AnimatePresence>
+                    ) : liveBoardVariant === 'snakes10' ? (
+                        <SnakesStagingTray
+                            leftCorner="BL"
+                            rightCorner="BR"
+                            uiSlots={uiSlots}
+                            players={players}
+                            gameState={localGameState}
+                            myColor={myPlayer?.color}
+                            canInteract={isPresentationSynced && !spectatorMode}
+                            theme={(preferences?.theme === 'light' ? 'daybreak' : preferences?.theme === 'retro' ? 'retro' : '3077') as SnakesVisualTheme}
+                            onTokenClick={(c, idx) => handleTokenClick(c, idx, localGameState.diceValue)}
+                        />
+                    ) : undefined
                 }
             />
 

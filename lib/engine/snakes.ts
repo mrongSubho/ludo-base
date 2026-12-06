@@ -161,12 +161,38 @@ export function buildSnakesGridTiles(): Array<{
 // ── Shared Parametric Bézier Curve Engine (SVG + GSAP Token Glide) ───────────
 
 /**
- * Generates the exact multi-segment cubic Bézier spline for a snake or ladder
+ * Analytic C²-continuous sinuous spine for a snake at t ∈ [0, 1].
+ * Guaranteed zero kinks/pinches at any span (including 1-tile vertical `19 -> 2`).
+ */
+function evalAnalyticSnakePoint(
+    start: SnakesSvgPoint,
+    end: SnakesSvgPoint,
+    waves: number,
+    amp: number,
+    swaySign: number,
+    t: number,
+): SnakesSvgPoint {
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const nx = -dy / dist;
+    const ny = dx / dist;
+    const env = Math.pow(Math.sin(t * Math.PI), 0.58);
+    const wave = Math.sin(t * Math.PI * waves) * env * amp * swaySign;
+    return {
+        x: start.x + dx * t + nx * wave,
+        y: start.y + dy * t + ny * wave,
+    };
+}
+
+/**
+ * Generates a C¹-smooth multi-segment cubic Bézier spline for a snake or ladder
  * in 1000×1000 SVG coordinates.
  *
  * - Ladders: 1 straight linear cubic segment from foot center to top center.
- * - Snakes: 1..3 smooth S-wave cubic segments with guaranteed lateral bow
- *   (>= 36 SVG units) so even 1-tile vertical snakes (`19 -> 2`) curve naturally.
+ * - Snakes: Hermite-fitted smooth S-wave segments sampled from the analytic
+ *   sinuous centerline so tangents match identically across every segment join
+ *   (zero mid-body kinks or caterpillar pinches).
  */
 export function computeSnakesCubicBezier(link: SnakesLink): SnakesCubicSegment[] {
     const start = tileToSvgCenter(link.from);
@@ -186,31 +212,41 @@ export function computeSnakesCubicBezier(link: SnakesLink): SnakesCubicSegment[]
         ];
     }
 
-    // Unit tangent & perpendicular normal
-    const nx = -dy / dist;
-    const ny = dx / dist;
     const tileSpan = dist / SNAKES_TILE_SVG;
-    const waves = tileSpan >= 5 ? 3 : tileSpan >= 2.4 ? 2 : 1;
+    const waves = tileSpan >= 5.2 ? 3.5 : tileSpan >= 2.8 ? 2.5 : 1.5;
+    const segCount = tileSpan >= 5.2 ? 6 : tileSpan >= 2.8 ? 4 : 3;
     const swaySign = link.sway ?? 1;
-    // Guarantee generous lateral S-bow on short vertical spans like 19 -> 2
-    const amp = Math.max(42, Math.min(82, dist * (waves === 1 ? 0.34 : 0.19)));
+    // Generous natural lateral coil amplitude (even on 1-tile vertical 19 -> 2)
+    const amp = Math.max(38, Math.min(72, dist * (tileSpan < 2 ? 0.34 : 0.16)));
+
+    const eps = 1e-3;
+    const evalPt = (t: number) => evalAnalyticSnakePoint(start, end, waves, amp, swaySign, t);
+    const evalDeriv = (t: number): SnakesSvgPoint => {
+        const tA = Math.max(0, t - eps);
+        const tB = Math.min(1, t + eps);
+        const pA = evalPt(tA);
+        const pB = evalPt(tB);
+        const dt = tB - tA || 1;
+        return { x: (pB.x - pA.x) / dt, y: (pB.y - pA.y) / dt };
+    };
 
     const segments: SnakesCubicSegment[] = [];
-    for (let i = 0; i < waves; i++) {
-        const t0 = i / waves;
-        const t1 = (i + 1) / waves;
-        const p0: SnakesSvgPoint = { x: start.x + dx * t0, y: start.y + dy * t0 };
-        const p3: SnakesSvgPoint = { x: start.x + dx * t1, y: start.y + dy * t1 };
-        const dir = (i % 2 === 0 ? 1 : -1) * swaySign;
-        const segDx = p3.x - p0.x;
-        const segDy = p3.y - p0.y;
+    const dt = 1 / segCount;
+    for (let i = 0; i < segCount; i++) {
+        const t0 = i * dt;
+        const t1 = (i + 1) * dt;
+        const p0 = evalPt(t0);
+        const p3 = evalPt(t1);
+        const d0 = evalDeriv(t0);
+        const d1 = evalDeriv(t1);
+        // Exact Hermite -> Cubic Bézier conversion guarantees C1 tangent continuity
         const p1: SnakesSvgPoint = {
-            x: p0.x + segDx * 0.33 + nx * amp * dir,
-            y: p0.y + segDy * 0.33 + ny * amp * dir,
+            x: p0.x + (d0.x * dt) / 3,
+            y: p0.y + (d0.y * dt) / 3,
         };
         const p2: SnakesSvgPoint = {
-            x: p0.x + segDx * 0.67 - nx * amp * dir * 0.85,
-            y: p0.y + segDy * 0.67 - ny * amp * dir * 0.85,
+            x: p3.x - (d1.x * dt) / 3,
+            y: p3.y - (d1.y * dt) / 3,
         };
         segments.push({ p0, p1, p2, p3 });
     }
@@ -265,13 +301,32 @@ export function bezierSegmentsToSvgPath(segments: readonly SnakesCubicSegment[])
 }
 
 /**
- * Samples a tapered anatomical serpent polygon (thick neck → muscular mid-body → pointed tail)
- * around the exact Bézier spine so the rendered serpent is 100% pure vector SVG.
+ * Anatomical viper half-width multiplier along spine parameter t ∈ [0, 1]:
+ * slender pinched neck behind the jaw -> muscular tapered torso -> fine whip tail.
+ */
+export function snakeHalfWidthFactor(t: number): number {
+    if (t < 0.08) {
+        // Pinched slender neck behind the angular viper jaw
+        return 0.52 + (t / 0.08) * 0.28;
+    }
+    if (t < 0.24) {
+        // Muscular shoulder swell
+        const u = (t - 0.08) / 0.16;
+        return 0.80 + Math.sin(u * Math.PI * 0.5) * 0.22;
+    }
+    // Smooth organic taper to a fine pointed whip tail
+    const tailT = (t - 0.24) / 0.76;
+    return Math.max(0.04, 1.02 * Math.pow(1 - tailT, 1.18));
+}
+
+/**
+ * Samples a tapered anatomical serpent polygon (pinched neck → muscular mid-body → whip tail)
+ * around the C¹-smooth Bézier spine so the rendered serpent is 100% pure vector SVG.
  */
 export function buildTaperedSnakeBodyPath(
     segments: readonly SnakesCubicSegment[],
-    samples = 44,
-    maxHalfWidth = 14.5,
+    samples = 56,
+    maxHalfWidth = 14.2,
 ): string {
     const leftPts: SnakesSvgPoint[] = [];
     const rightPts: SnakesSvgPoint[] = [];
@@ -284,16 +339,7 @@ export function buildTaperedSnakeBodyPath(
         const nx = -tan.y / len;
         const ny = tan.x / len;
 
-        // Taper profile: slightly narrower right at neck (t=0), full muscular body (t=0.14..0.55),
-        // smoothly tapering to a sharp tail tip (t=1).
-        let wFactor: number;
-        if (t < 0.12) {
-            wFactor = 0.68 + (t / 0.12) * 0.32;
-        } else {
-            const tailT = (t - 0.12) / 0.88;
-            wFactor = Math.max(0.06, Math.pow(1 - tailT, 0.88));
-        }
-        const hw = maxHalfWidth * wFactor;
+        const hw = maxHalfWidth * snakeHalfWidthFactor(t);
         leftPts.push({ x: pt.x + nx * hw, y: pt.y + ny * hw });
         rightPts.push({ x: pt.x - nx * hw, y: pt.y - ny * hw });
     }

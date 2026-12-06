@@ -57,6 +57,8 @@ interface PlayerCardProps {
     isKicked?: boolean;
     canQuickThrow?: boolean;
     onQuickThrow?: (toColor: PlayerColor, projectileId: ProjectileId) => void;
+    showMicroName?: boolean;
+    rowEdge?: 'top' | 'bottom';
 }
 
 export function PlayerCard({
@@ -67,6 +69,8 @@ export function PlayerCard({
     isKicked = false,
     canQuickThrow = false,
     onQuickThrow,
+    showMicroName = false,
+    rowEdge = 'bottom',
 }: PlayerCardProps) {
     const { preferences } = usePreferences();
     const is3077 = preferences.theme === '3077';
@@ -104,9 +108,18 @@ export function PlayerCard({
     }, [player.level]);
 
     const ringColor = (is3077 ? AWAIT_RING_COLORS_3077 : AWAIT_RING_COLORS)[player.color] || '#00E5FF';
+    const microNameEl = showMicroName ? (
+        <span
+            className={`snakes-avatar-name snakes-avatar-name-${player.color}`}
+            title={getDisplayNameHelper(player)}
+        >
+            {getDisplayNameHelper(player)}
+        </span>
+    ) : null;
 
     return (
-        <div ref={cardRef} className={`player-card player-card-corner ${player.position} ${isActive ? 'player-card-active' : ''}`}>
+        <div ref={cardRef} className={`player-card player-card-corner ${player.position} ${isActive ? 'player-card-active' : ''}${showMicroName ? ' has-micro-name' : ''}`}>
+            {rowEdge === 'top' && microNameEl}
             <div className="avatar-circle-wrapper" style={{ position: 'relative' }}>
                 {awaitingMove && ([0, 0.8] as const).map(delay => (
                     <span
@@ -188,6 +201,7 @@ export function PlayerCard({
                     </div>
                 )}
             </div>
+            {rowEdge === 'bottom' && microNameEl}
         </div>
     );
 }
@@ -206,6 +220,7 @@ interface PlayerRowProps {
     turnRolls?: TurnRollEntry[];
     onQuickThrow?: (toColor: PlayerColor, projectileId: ProjectileId) => void;
     centerSlot?: React.ReactNode;
+    showMicroName?: boolean;
 }
 
 export function PlayerRow({
@@ -221,6 +236,7 @@ export function PlayerRow({
     turnRolls = [],
     onQuickThrow,
     centerSlot,
+    showMicroName = false,
 }: PlayerRowProps) {
     const isTop = (corners as any).includes('TL');
     const items = (corners as any as Corner[]).map((corner) => {
@@ -270,6 +286,8 @@ export function PlayerRow({
                     isKicked={isMyColor && !spectatorMode && isKicked && !p.isAi}
                     canQuickThrow={canQuickThrow}
                     onQuickThrow={onQuickThrow}
+                    showMicroName={showMicroName}
+                    rowEdge={rowEdge}
                 />
                 {isMyTurn && !spectatorMode && (
                     <AnchoredDiceBay
