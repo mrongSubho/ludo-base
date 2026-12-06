@@ -222,31 +222,19 @@ export function DaybreakStudioDeck({
                 <div
                     role="radiogroup"
                     aria-label="Select Game Mode"
-                    className="relative rounded-xl p-1 grid grid-cols-5"
+                    className="rounded-xl p-1.5 grid grid-cols-6 gap-1.5"
                     style={{
                         background: '#EAE5DC',
                         boxShadow:
                             'inset 0 2px 5px rgba(28, 25, 23, 0.10), inset 0 -1px 0 rgba(255, 255, 255, 0.85)',
                     }}
                 >
-                    {/* Sliding raised matte-white ceramic keycap */}
-                    <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(20%-1.6px)] rounded-lg border"
-                        style={{
-                            transform: `translateX(${Math.max(0, DAYBREAK_MODE_ORDER.indexOf(gameMode)) * 100}%)`,
-                            transition: reducedMotion
-                                ? 'none'
-                                : 'transform 190ms cubic-bezier(0.22, 1, 0.36, 1)',
-                            background: 'linear-gradient(180deg, #FFFFFF 0%, #FBF9F5 100%)',
-                            borderColor: `rgba(${palette.rgb}, 0.36)`,
-                            boxShadow:
-                                '0 3px 8px rgba(28, 25, 23, 0.12), inset 0 1px 0 #FFFFFF',
-                        }}
-                    />
-
-                    {DAYBREAK_MODE_ORDER.map((mode) => {
+                    {DAYBREAK_MODE_ORDER.map((mode, idx) => {
                         const selected = gameMode === mode;
+                        const isHeroRow = idx < 2;
+                        const transitionCls = reducedMotion
+                            ? ''
+                            : 'transition-[background-color,border-color,box-shadow,transform] duration-150';
                         return (
                             <button
                                 key={mode}
@@ -254,32 +242,59 @@ export function DaybreakStudioDeck({
                                 role="radio"
                                 aria-checked={selected}
                                 onClick={() => selectMode(mode)}
-                                className="relative z-10 min-h-[38px] flex items-center justify-center gap-0.5 px-0.5 text-ludo-xs font-extrabold uppercase tracking-[0.04em] transition-colors cursor-pointer"
+                                className={`relative rounded-lg border ${transitionCls} cursor-pointer active:scale-[0.98] ${
+                                    isHeroRow
+                                        ? 'col-span-3 min-h-[44px] px-3 flex items-center justify-center gap-2'
+                                        : 'col-span-2 min-h-[54px] px-1.5 py-1.5 flex flex-col items-center justify-center gap-1'
+                                }`}
                                 style={{
+                                    background: selected
+                                        ? 'linear-gradient(180deg, #FFFFFF 0%, #FBF9F5 100%)'
+                                        : 'linear-gradient(180deg, #F6F3EC 0%, #EEE9DF 100%)',
+                                    borderColor: selected
+                                        ? `rgba(${palette.rgb}, 0.44)`
+                                        : 'rgba(28, 25, 23, 0.08)',
+                                    boxShadow: selected
+                                        ? '0 4px 10px -2px rgba(28, 25, 23, 0.14), inset 0 1px 0 #FFFFFF'
+                                        : '0 1px 2px rgba(28, 25, 23, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.78)',
                                     color: selected ? palette.deep : 'var(--ink-muted)',
                                 }}
                             >
-                                {mode === 'power' ? (
-                                    <OverdriveBoltIcon className="w-3 h-3 shrink-0" active={selected} />
-                                ) : mode === 'quicky' ? (
-                                    <QuickDeployIcon className="w-3 h-3 shrink-0" />
-                                ) : mode === 'snakes' ? (
-                                    <SnakesLadderIcon className="w-3 h-3 shrink-0" active={selected} />
-                                ) : mode === 'ctf' ? (
-                                    <CtfFlagBeaconIcon className="w-3 h-3 shrink-0" active={selected} />
-                                ) : (
-                                    <ClassicGridIcon className="w-3 h-3 shrink-0" active={selected} />
-                                )}
-                                <span className="truncate">{mode}</span>
                                 <span
                                     aria-hidden="true"
-                                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                                    className="w-4 h-0.5 rounded-full absolute top-1 left-1/2 -translate-x-1/2"
                                     style={{
-                                        backgroundColor: selected
-                                            ? palette.hex
-                                            : 'rgba(28, 25, 23, 0.20)',
+                                        backgroundColor: selected ? palette.hex : 'transparent',
                                     }}
                                 />
+                                {mode === 'power' ? (
+                                    <OverdriveBoltIcon
+                                        className={isHeroRow ? 'w-3.5 h-3.5 shrink-0' : 'w-4 h-4 shrink-0'}
+                                        active={selected}
+                                    />
+                                ) : mode === 'quicky' ? (
+                                    <QuickDeployIcon
+                                        className={isHeroRow ? 'w-3.5 h-3.5 shrink-0' : 'w-4 h-4 shrink-0'}
+                                    />
+                                ) : mode === 'snakes' ? (
+                                    <SnakesLadderIcon
+                                        className={isHeroRow ? 'w-3.5 h-3.5 shrink-0' : 'w-4 h-4 shrink-0'}
+                                        active={selected}
+                                    />
+                                ) : mode === 'ctf' ? (
+                                    <CtfFlagBeaconIcon
+                                        className={isHeroRow ? 'w-3.5 h-3.5 shrink-0' : 'w-4 h-4 shrink-0'}
+                                        active={selected}
+                                    />
+                                ) : (
+                                    <ClassicGridIcon
+                                        className={isHeroRow ? 'w-3.5 h-3.5 shrink-0' : 'w-4 h-4 shrink-0'}
+                                        active={selected}
+                                    />
+                                )}
+                                <span className="text-ludo-xs font-extrabold uppercase tracking-[0.08em] leading-none">
+                                    {mode}
+                                </span>
                             </button>
                         );
                     })}

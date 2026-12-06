@@ -36,6 +36,14 @@ const RETRO_DECK_PALETTES: Record<
 const MODE_ORDER: readonly LobbyGameMode[] = ['power', 'classic', 'quicky', 'snakes', 'ctf'] as const;
 const FORMATION_ORDER: readonly LobbyMatchType[] = ['1v1', '2v2', '4P'] as const;
 
+const MODE_META: Record<LobbyGameMode, string> = {
+    power: '6 POWER TILES · BOOSTS',
+    classic: 'PURE CLASSIC RULES',
+    quicky: '2-TOKEN BLITZ',
+    snakes: '10×10 SERPENTINE',
+    ctf: 'FLAG EXTRACTION',
+};
+
 const FORMATION_META: Record<LobbyMatchType, string> = {
     '1v1': '2P DUEL',
     '2v2': '2v2 TEAM',
@@ -191,9 +199,9 @@ function FormationRadarGlyph({
 }
 
 /**
- * Option C: Retro Compact Dual-Bay Console housing:
- * 1. Left Bay (`// MODE`) — vertical dual slide-breaker (`POWER` top first, `CLASSIC` bottom)
- * 2. Right Bay (`// FORMATION`) — 3 vertical keycaps (`1v1`, `2v2`, `4P`) with corner radar glyphs
+ * Retro Stacked Console Deck housing:
+ * 1. Top Bay (`// MODE`) — full-width 5-slot icon-over-label cartridge bar with horizontal slide-scrub
+ * 2. Middle Bay (`// FORMATION`) — full-width 3 keycaps (`1v1`, `2v2`, `4P`) with corner radar glyphs
  * 3. Bottom Dock — RetroSynthFeeFader entry fee capsule & drawer
  */
 export function LobbyCommandDeck({
@@ -261,13 +269,13 @@ export function LobbyCommandDeck({
         [gameMode, hapticsEnabled, matchType, onChangeMatchType, sfxEnabled],
     );
 
-    const pointerToRatio = useCallback((clientY: number): number | null => {
+    const pointerToRatio = useCallback((clientX: number): number | null => {
         const el = trackRef.current;
         if (!el) return null;
         const rect = el.getBoundingClientRect();
-        if (rect.height <= 0) return null;
-        const raw = (clientY - rect.top) / rect.height;
-        // Center of 5 slots: 1/10, 3/10, 5/10, 7/10, 9/10
+        if (rect.width <= 0) return null;
+        const raw = (clientX - rect.left) / rect.width;
+        // Center of 5 equal horizontal slots: 1/10, 3/10, 5/10, 7/10, 9/10
         const mapped = (raw - 1 / 10) / (8 / 10);
         return Math.max(0, Math.min(1, mapped));
     }, []);
@@ -282,13 +290,13 @@ export function LobbyCommandDeck({
         draggingRef.current = true;
         dragModeRef.current = gameMode;
 
-        const r = pointerToRatio(e.clientY);
+        const r = pointerToRatio(e.clientX);
         if (r !== null) {
             setDragRatio(r);
             const target: LobbyGameMode = modeForRatio(r);
             if (target !== dragModeRef.current) {
                 dragModeRef.current = target;
-                playDeckClick(target === 'power' ? 760 : target === 'snakes' ? 700 : target === 'quicky' ? 660 : 540, target === 'power' ? 175 : 140, sfxEnabled);
+                playDeckClick(target === 'power' ? 760 : target === 'ctf' ? 720 : target === 'snakes' ? 700 : target === 'quicky' ? 660 : 540, target === 'power' ? 175 : 140, sfxEnabled);
                 triggerDeckHaptic(6, hapticsEnabled);
             }
         }
@@ -296,13 +304,13 @@ export function LobbyCommandDeck({
 
     const handleBreakerPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
         if (!draggingRef.current) return;
-        const r = pointerToRatio(e.clientY);
+        const r = pointerToRatio(e.clientX);
         if (r === null) return;
         setDragRatio(r);
         const target: LobbyGameMode = modeForRatio(r);
         if (target !== dragModeRef.current) {
             dragModeRef.current = target;
-            playDeckClick(target === 'power' ? 760 : target === 'snakes' ? 700 : target === 'quicky' ? 660 : 540, target === 'power' ? 175 : 140, sfxEnabled);
+            playDeckClick(target === 'power' ? 760 : target === 'ctf' ? 720 : target === 'snakes' ? 700 : target === 'quicky' ? 660 : 540, target === 'power' ? 175 : 140, sfxEnabled);
             triggerDeckHaptic(6, hapticsEnabled);
         }
     };
@@ -317,12 +325,12 @@ export function LobbyCommandDeck({
         } catch {
             /* ignore */
         }
-        const r = pointerToRatio(e.clientY) ?? dragRatio ?? modeRatio;
+        const r = pointerToRatio(e.clientX) ?? dragRatio ?? modeRatio;
         const target: LobbyGameMode = modeForRatio(r);
         setDragRatio(null);
         if (target !== gameMode) {
             if (dragModeRef.current !== target) {
-                playDeckClick(target === 'power' ? 760 : target === 'snakes' ? 700 : target === 'quicky' ? 660 : 540, target === 'power' ? 175 : 140, sfxEnabled);
+                playDeckClick(target === 'power' ? 760 : target === 'ctf' ? 720 : target === 'snakes' ? 700 : target === 'quicky' ? 660 : 540, target === 'power' ? 175 : 140, sfxEnabled);
                 triggerDeckHaptic(6, hapticsEnabled);
             }
             onChangeGameMode(target);
@@ -370,14 +378,11 @@ export function LobbyCommandDeck({
             <span aria-hidden="true" className="pointer-events-none absolute bottom-1.5 left-1.5 w-1 h-1 rounded-full bg-ink-faint/35" />
             <span aria-hidden="true" className="pointer-events-none absolute bottom-1.5 right-1.5 w-1 h-1 rounded-full bg-ink-faint/35" />
 
-            {/* Dual-Bay Split Row: Left = Mode (vertical), Right = Formation (3 tall keys) */}
-            <div className="grid grid-cols-[minmax(0,0.95fr)_minmax(0,1.35fr)] gap-2.5 items-stretch">
-                {/* LEFT BAY: // MODE (POWER first on top, CLASSIC bottom) */}
-                <div className="flex flex-col gap-1 min-w-0">
-                    <div className="flex items-center justify-between px-1">
-                        <span className="text-ludo-xs font-mono font-bold uppercase tracking-[0.18em] text-ink-faint">
-                            {'// MODE'}
-                        </span>
+            {/* SECTION 1: // MODE (Full-Width 5-Slot Icon-Over-Label Bar) */}
+            <div className="flex flex-col gap-1 min-w-0">
+                <div className="flex items-center justify-between px-1 gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-ludo-xs font-mono font-bold uppercase tracking-[0.16em] text-ink-faint shrink-0">
+                        <span>{'// MODE'}</span>
                         <span
                             className="w-1.5 h-1.5 rounded-full shrink-0"
                             style={{
@@ -386,48 +391,60 @@ export function LobbyCommandDeck({
                             }}
                             aria-hidden="true"
                         />
-                    </div>
+                    </span>
+                    <TerminalTypeText
+                        text={MODE_META[previewMode]}
+                        charMs={16}
+                        className="text-ludo-xs font-mono font-bold uppercase tracking-[0.08em] whitespace-nowrap shrink-0"
+                        style={{ color: activePalette.bright }}
+                    />
+                </div>
 
-                    <div
-                        ref={trackRef}
-                        role="radiogroup"
-                        aria-label="Select Game Mode"
-                        tabIndex={0}
-                        onKeyDown={handleBreakerKeyDown}
-                        onPointerDown={handleBreakerPointerDown}
-                        onPointerMove={handleBreakerPointerMove}
-                        onPointerUp={finishBreakerPointer}
-                        onPointerCancel={finishBreakerPointer}
-                        className="relative h-[152px] rounded-xl p-1.5 grid grid-rows-5 touch-none select-none cursor-grab active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
-                        style={{
-                            background: 'rgba(4, 7, 14, 0.84)',
-                            border: `1px solid ${accentHex}2e`,
-                            boxShadow: 'inset 0 2px 8px rgba(0, 0, 0, 0.82)',
-                        }}
-                    >
-                        {/* Vertical Sliding Knurled Cartridge (strictly transform-only) */}
-                        <div className="pointer-events-none absolute inset-1.5">
+                <div
+                    ref={trackRef}
+                    role="radiogroup"
+                    aria-label="Select Game Mode"
+                    tabIndex={0}
+                    onKeyDown={handleBreakerKeyDown}
+                    onPointerDown={handleBreakerPointerDown}
+                    onPointerMove={handleBreakerPointerMove}
+                    onPointerUp={finishBreakerPointer}
+                    onPointerCancel={finishBreakerPointer}
+                    className="relative rounded-xl p-1 grid grid-cols-5 gap-0 touch-none select-none cursor-grab active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+                    style={{
+                        background: 'rgba(4, 7, 14, 0.86)',
+                        border: `1px solid ${accentHex}2e`,
+                        boxShadow: 'inset 0 2px 8px rgba(0, 0, 0, 0.84)',
+                    }}
+                >
+                    {/* Horizontal Sliding Luminous Cartridge (strictly transform-only, exact 20% cell alignment) */}
+                    <div className="pointer-events-none absolute inset-1">
+                        <div
+                            className="h-full w-1/5 p-[2px]"
+                            style={{
+                                transform: `translateX(${activeRatio * (MODE_ORDER.length - 1) * 100}%)`,
+                                transition:
+                                    dragRatio !== null || reducedMotion
+                                        ? 'none'
+                                        : 'transform 190ms cubic-bezier(0.22, 1, 0.36, 1)',
+                            }}
+                        >
                             <div
-                                className="w-full h-1/5 rounded-lg"
+                                className="w-full h-full rounded-lg"
                                 style={{
-                                    transform: `translateY(${activeRatio * 400}%)`,
-                                    transition:
-                                        dragRatio !== null || reducedMotion
-                                            ? 'none'
-                                            : 'transform 190ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, box-shadow 180ms ease',
-                                    background:
-                                        'linear-gradient(180deg, #27354a 0%, #151e2e 58%, #0c121e 100%)',
-                                    border: `1px solid ${accentHex}cc`,
-                                    boxShadow: `0 4px 12px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(${activePalette.rgb}, 0.28), 0 0 14px ${accentHex}2a`,
+                                    background: `linear-gradient(180deg, ${activePalette.bright} 0%, ${accentHex} 100%)`,
+                                    border: `1px solid ${activePalette.bright}`,
+                                    boxShadow: `0 0 18px rgba(${activePalette.rgb}, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.65)`,
                                 }}
                             />
                         </div>
+                    </div>
 
-                        {MODE_ORDER.map((mode) => {
-                            const selected = previewMode === mode;
-                            return (
+                    {MODE_ORDER.map((mode) => {
+                        const selected = previewMode === mode;
+                        return (
+                            <div key={mode} className="relative z-10 p-[2px] min-w-0">
                                 <button
-                                    key={mode}
                                     type="button"
                                     role="radio"
                                     aria-checked={gameMode === mode}
@@ -436,132 +453,134 @@ export function LobbyCommandDeck({
                                         e.stopPropagation();
                                         commitGameMode(mode);
                                     }}
-                                    className="relative z-10 flex items-center justify-between gap-2 px-3 text-ludo-xs font-mono font-extrabold uppercase tracking-[0.12em] transition-colors cursor-pointer"
-                                    style={{
-                                        color: selected ? activePalette.bright : 'var(--ink-muted)',
-                                    }}
-                                >
-                                    <span className="inline-flex items-center gap-2 min-w-0">
-                                        {mode === 'power' ? (
-                                            <OverdriveBoltIcon
-                                                className="w-3.5 h-3.5 shrink-0"
-                                                active={selected}
-                                            />
-                                        ) : mode === 'quicky' ? (
-                                            <QuickDeployIcon className="w-3.5 h-3.5 shrink-0" />
-                                        ) : mode === 'snakes' ? (
-                                            <SnakesLadderIcon
-                                                className="w-3.5 h-3.5 shrink-0"
-                                                active={selected}
-                                            />
-                                        ) : mode === 'ctf' ? (
-                                            <CtfFlagBeaconIcon
-                                                className="w-3.5 h-3.5 shrink-0"
-                                                active={selected}
-                                            />
-                                        ) : (
-                                            <ClassicGridIcon
-                                                className="w-3.5 h-3.5 shrink-0"
-                                                active={selected}
-                                            />
-                                        )}
-                                        <span className="truncate">{mode}</span>
-                                    </span>
-                                    <span
-                                        className="w-1.5 h-1.5 rounded-full shrink-0"
-                                        style={{
-                                            backgroundColor: selected
-                                                ? accentHex
-                                                : 'rgba(100, 116, 139, 0.4)',
-                                            boxShadow: selected ? `0 0 6px ${accentHex}` : undefined,
-                                        }}
-                                        aria-hidden="true"
-                                    />
-                                </button>
-                            );
-                        })}
-                    </div>
-                </div>
-
-                {/* RIGHT BAY: // FORMATION (3 Vertical Keycaps 1v1 · 2v2 · 4P) */}
-                <div className="flex flex-col gap-1 min-w-0">
-                    <div className="flex items-center justify-between px-1 gap-1">
-                        <span className="text-ludo-xs font-mono font-bold uppercase tracking-[0.12em] text-ink-faint shrink-0">
-                            {'// FORMATION'}
-                        </span>
-                        <TerminalTypeText
-                            text={FORMATION_META[matchType]}
-                            charMs={18}
-                            className="text-ludo-xs font-mono font-bold uppercase tracking-[0.08em] whitespace-nowrap shrink-0"
-                            style={{ color: activePalette.bright }}
-                        />
-                    </div>
-
-                    <div
-                        role="radiogroup"
-                        aria-label="Match Type"
-                        className="h-[152px] rounded-xl p-1.5 grid grid-cols-3 gap-2"
-                        style={{
-                            background: 'rgba(4, 7, 14, 0.84)',
-                            border: `1px solid ${accentHex}29`,
-                            boxShadow: 'inset 0 2px 8px rgba(0, 0, 0, 0.82)',
-                        }}
-                    >
-                        {FORMATION_ORDER.map((type) => {
-                            const active = matchType === type;
-                            const disabled = gameMode === 'snakes' && type === '2v2';
-                            return (
-                                <button
-                                    key={type}
-                                    type="button"
-                                    role="radio"
-                                    aria-checked={active}
-                                    aria-disabled={disabled}
-                                    disabled={disabled}
-                                    onClick={() => commitMatchType(type)}
-                                    className={`relative h-full rounded-lg flex flex-col items-center justify-center gap-2 transition-[border-color,box-shadow,transform,opacity] ${disabled ? 'opacity-35 cursor-not-allowed' : 'cursor-pointer active:scale-[0.98]'}`}
+                                    className="w-full min-h-[64px] px-0.5 py-1.5 rounded-lg flex flex-col items-center justify-between gap-1 text-ludo-xs font-mono font-extrabold uppercase tracking-[0.04em] sm:tracking-[0.08em] transition-colors cursor-pointer min-w-0"
                                     style={
-                                        active
-                                            ? {
-                                                  background: `linear-gradient(180deg, rgba(${activePalette.rgb}, 0.16) 0%, rgba(${activePalette.rgb}, 0.06) 100%)`,
-                                                  border: `1px solid ${accentHex}cc`,
-                                                  boxShadow: `inset 0 2px 8px rgba(0, 0, 0, 0.78), 0 0 12px ${accentHex}2e`,
-                                              }
+                                        selected
+                                            ? { color: '#04101A' }
                                             : {
-                                                  background:
-                                                      'linear-gradient(180deg, #172030 0%, #0d1320 100%)',
-                                                  border: '1px solid rgba(148, 163, 184, 0.16)',
-                                                  boxShadow:
-                                                      '0 2px 0 #04070d, inset 0 1px 0 rgba(255, 255, 255, 0.08)',
+                                                  background: 'linear-gradient(180deg, #172030 0%, #0D1320 100%)',
+                                                  border: '1px solid rgba(148, 163, 184, 0.14)',
+                                                  boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.06)',
+                                                  color: 'var(--ink-muted)',
                                               }
                                     }
                                 >
-                                    {active && (
+                                    {/* Top Machined Cartridge Grip Lines */}
+                                    <span className="flex flex-col items-center gap-[2px] pt-0.5" aria-hidden="true">
                                         <span
-                                            className="absolute top-0 left-2.5 right-2.5 h-[2px] rounded-b-full"
+                                            className="w-4 h-[1.5px] rounded-full"
                                             style={{
-                                                backgroundColor: accentHex,
-                                                boxShadow: `0 0 6px ${accentHex}`,
+                                                backgroundColor: selected
+                                                    ? 'rgba(4, 16, 26, 0.38)'
+                                                    : 'rgba(148, 163, 184, 0.28)',
                                             }}
-                                            aria-hidden="true"
                                         />
-                                    )}
-                                    <FormationRadarGlyph
-                                        type={type}
-                                        accentHex={accentHex}
-                                        active={active}
-                                        teamHex={activeTeamHex}
-                                    />
-                                    <span
-                                        className="text-ludo-sm font-mono font-extrabold leading-none tracking-wider"
-                                        style={{ color: active ? accentHex : 'var(--ink-muted)' }}
-                                    >
-                                        {type}
+                                        <span
+                                            className="w-2.5 h-[1.5px] rounded-full"
+                                            style={{
+                                                backgroundColor: selected
+                                                    ? 'rgba(4, 16, 26, 0.24)'
+                                                    : 'rgba(148, 163, 184, 0.16)',
+                                            }}
+                                        />
                                     </span>
+
+                                    {mode === 'power' ? (
+                                        <OverdriveBoltIcon className="w-4 h-4 shrink-0" active={selected} />
+                                    ) : mode === 'quicky' ? (
+                                        <QuickDeployIcon className="w-4 h-4 shrink-0" />
+                                    ) : mode === 'snakes' ? (
+                                        <SnakesLadderIcon className="w-4 h-4 shrink-0" active={selected} />
+                                    ) : mode === 'ctf' ? (
+                                        <CtfFlagBeaconIcon className="w-4 h-4 shrink-0" active={selected} />
+                                    ) : (
+                                        <ClassicGridIcon className="w-4 h-4 shrink-0" active={selected} />
+                                    )}
+
+                                    <span className="truncate max-w-full leading-none pb-0.5">{mode}</span>
                                 </button>
-                            );
-                        })}
-                    </div>
+                            </div>
+                        );
+                    })}
+                </div>
+            </div>
+
+            {/* SECTION 2: // FORMATION (Full-Width 3 Keycaps 1v1 · 2v2 · 4P) */}
+            <div className="flex flex-col gap-1 min-w-0">
+                <div className="flex items-center justify-between px-1 gap-1">
+                    <span className="text-ludo-xs font-mono font-bold uppercase tracking-[0.16em] text-ink-faint shrink-0">
+                        {'// FORMATION'}
+                    </span>
+                    <TerminalTypeText
+                        text={FORMATION_META[matchType]}
+                        charMs={18}
+                        className="text-ludo-xs font-mono font-bold uppercase tracking-[0.08em] whitespace-nowrap shrink-0"
+                        style={{ color: activePalette.bright }}
+                    />
+                </div>
+
+                <div
+                    role="radiogroup"
+                    aria-label="Match Type"
+                    className="rounded-xl p-1.5 grid grid-cols-3 gap-2"
+                    style={{
+                        background: 'rgba(4, 7, 14, 0.86)',
+                        border: `1px solid ${accentHex}29`,
+                        boxShadow: 'inset 0 2px 8px rgba(0, 0, 0, 0.82)',
+                    }}
+                >
+                    {FORMATION_ORDER.map((type) => {
+                        const active = matchType === type;
+                        const disabled = gameMode === 'snakes' && type === '2v2';
+                        return (
+                            <button
+                                key={type}
+                                type="button"
+                                role="radio"
+                                aria-checked={active}
+                                aria-disabled={disabled}
+                                disabled={disabled}
+                                onClick={() => commitMatchType(type)}
+                                className={`relative min-h-[54px] rounded-lg px-2 py-1.5 flex items-center justify-center gap-2 transition-[border-color,box-shadow,transform,opacity] ${disabled ? 'opacity-35 cursor-not-allowed' : 'cursor-pointer active:scale-[0.98]'}`}
+                                style={
+                                    active
+                                        ? {
+                                              background: `linear-gradient(180deg, rgba(${activePalette.rgb}, 0.18) 0%, rgba(${activePalette.rgb}, 0.06) 100%)`,
+                                              border: `1px solid ${accentHex}cc`,
+                                              boxShadow: `inset 0 2px 8px rgba(0, 0, 0, 0.78), 0 0 14px ${accentHex}2e`,
+                                          }
+                                        : {
+                                              background: 'linear-gradient(180deg, #172030 0%, #0d1320 100%)',
+                                              border: '1px solid rgba(148, 163, 184, 0.16)',
+                                              boxShadow: '0 2px 0 #04070d, inset 0 1px 0 rgba(255, 255, 255, 0.08)',
+                                          }
+                                }
+                            >
+                                {active && (
+                                    <span
+                                        className="absolute top-0 left-2 right-2 h-[2.5px] rounded-b-full"
+                                        style={{
+                                            backgroundColor: accentHex,
+                                            boxShadow: `0 0 8px ${accentHex}`,
+                                        }}
+                                        aria-hidden="true"
+                                    />
+                                )}
+                                <FormationRadarGlyph
+                                    type={type}
+                                    accentHex={accentHex}
+                                    active={active}
+                                    teamHex={activeTeamHex}
+                                />
+                                <span
+                                    className="text-ludo-sm font-mono font-extrabold leading-none tracking-wider"
+                                    style={{ color: active ? accentHex : 'var(--ink-muted)' }}
+                                >
+                                    {type}
+                                </span>
+                            </button>
+                        );
+                    })}
                 </div>
             </div>
 

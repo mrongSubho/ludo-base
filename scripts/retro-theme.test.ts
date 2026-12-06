@@ -98,8 +98,8 @@ describe('Retro Theme Redesign & Swapped Lobby Setup Decks', () => {
         assert.match(lobby, /<RetroSynthFeeFader/);
 
         const deck = read('app/components/LobbyCommandDeck.tsx');
-        assert.match(deck, /grid-cols-\[minmax\(0,0\.95fr\)_minmax\(0,1\.35fr\)\]/);
-        assert.match(deck, /translateY\(/);
+        assert.match(deck, /grid-cols-5/);
+        assert.match(deck, /translateX\(/);
         assert.doesNotMatch(deck, /backdrop-blur-md/);
 
         assert.match(lobby, /fee-open/);
