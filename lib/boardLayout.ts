@@ -150,7 +150,7 @@ export function assignCornersFFA(
     const corners: Corner[] = ['BL', 'BR', 'TR', 'TL'];
 
     if (playerCount === '1v1') {
-        const axis = gameMode === 'quicky'
+        const axis = gameMode === 'quicky' || gameMode === 'ctf'
             ? ['BL', 'TR']
             : (Math.random() < 0.5 ? ['BL', 'TR'] : ['BR', 'TL']);
         const otherAxis = axis[0] === 'BL' ? ['BR', 'TL'] : ['BL', 'TR'];

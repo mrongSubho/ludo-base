@@ -17,6 +17,7 @@ import {
     type ColorCorner,
     type EngineGameState,
 } from '../lib/engine/core';
+import { assignCornersForShape } from '../lib/boardLayout';
 
 const CC_1V1: ColorCorner = {
     green: 'BL',
@@ -67,6 +68,14 @@ describe('Capture the Flag (ctf) — Geometry, Spawn & Loop Guard', () => {
         assert.equal(resolveBoardVariant('ctf', '1v1'), 'mini11_1v1');
         assert.equal(resolveBoardVariant('ctf', '2v2'), 'standard');
         assert.equal(resolveBoardVariant('ctf', '4P'), 'standard');
+    });
+
+    it('always seats 1v1 CTF players on the BL/TR active diagonal of mini11_1v1', () => {
+        for (let i = 0; i < 60; i++) {
+            const cc = assignCornersForShape('1v1', 'ctf');
+            assert.deepEqual(new Set([cc.green, cc.yellow]), new Set(['BL', 'TR']));
+            assert.deepEqual(new Set([cc.red, cc.blue]), new Set(['BR', 'TL']));
+        }
     });
 
     it('deploys 1 token per seated player onto their 1st track square at match start', () => {
