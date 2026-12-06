@@ -119,7 +119,7 @@ export function PlayerCard({
 
     return (
         <div ref={cardRef} className={`player-card player-card-corner ${player.position} ${isActive ? 'player-card-active' : ''}${showMicroName ? ' has-micro-name' : ''}`}>
-            {rowEdge === 'top' && microNameEl}
+            {rowEdge === 'bottom' && microNameEl}
             <div className="avatar-circle-wrapper" style={{ position: 'relative' }}>
                 {awaitingMove && ([0, 0.8] as const).map(delay => (
                     <span
@@ -201,7 +201,7 @@ export function PlayerCard({
                     </div>
                 )}
             </div>
-            {rowEdge === 'bottom' && microNameEl}
+            {rowEdge === 'top' && microNameEl}
         </div>
     );
 }

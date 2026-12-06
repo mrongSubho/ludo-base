@@ -409,43 +409,68 @@ body.theme-daybreak .snakes-avatar-name-blue {
   border-color: rgba(59, 130, 246, 0.45);
 }
 
-/* ── Dual-Socket Off-Board Staging Tray (Between TL/TR & BL/BR Avatars) ── */
+/* ── Board-Attached Off-Board Staging Docks (Welded to Top & Bottom Bezel) ── */
 
 .snakes-staging-tray {
+  position: absolute;
+  left: 50%;
+  z-index: 12;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 5px 7px;
-  border-radius: 9999px;
+  gap: 7px;
+  padding: 4px 8px;
   flex-shrink: 0;
-  background: linear-gradient(180deg, #1f242c 0%, #12161c 100%);
-  border: 1.5px solid rgba(148, 163, 184, 0.26);
+  background: linear-gradient(180deg, #252b34 0%, #14181f 100%);
+  border: 1.5px solid rgba(148, 163, 184, 0.28);
   box-shadow:
-    inset 0 2px 5px rgba(0, 0, 0, 0.85),
+    inset 0 2px 5px rgba(0, 0, 0, 0.82),
     inset 0 -1px 0 rgba(255, 255, 255, 0.1),
-    0 4px 12px rgba(0, 0, 0, 0.48);
+    0 5px 14px rgba(0, 0, 0, 0.5);
+}
+
+/* Welded flush to top edge of Snakes chassis */
+.snakes-staging-tray.snakes-tray-top {
+  bottom: calc(100% - 2px);
+  transform: translateX(-50%);
+  border-radius: 16px 16px 4px 4px;
+  border-bottom: none;
+  padding-bottom: 5px;
+}
+
+/* Welded flush to bottom edge of Snakes chassis */
+.snakes-staging-tray.snakes-tray-bottom {
+  top: calc(100% - 2px);
+  transform: translateX(-50%);
+  border-radius: 4px 4px 16px 16px;
+  border-top: none;
+  padding-top: 5px;
+}
+
+.snakes-staging-tray.is-single {
+  padding-left: 7px;
+  padding-right: 7px;
 }
 
 .snakes-staging-tray.snakes-tray-retro {
-  background: linear-gradient(180deg, #131f36 0%, #09101e 100%);
-  border-color: rgba(56, 189, 248, 0.34);
+  background: linear-gradient(180deg, #16233b 0%, #0a1120 100%);
+  border-color: rgba(56, 189, 248, 0.36);
 }
 
 .snakes-staging-tray.snakes-tray-daybreak {
   background: linear-gradient(180deg, #faf7f0 0%, #ece4d5 100%);
-  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  border: 1.5px solid rgba(120, 96, 68, 0.32);
   box-shadow:
-    0 5px 14px rgba(45, 32, 18, 0.2),
+    0 5px 14px rgba(45, 32, 18, 0.18),
     inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    inset 0 -1.5px 3px rgba(120, 96, 68, 0.18);
+    inset 0 -1.5px 3px rgba(120, 96, 68, 0.16);
 }
 
 .snakes-staging-divider {
   width: 2px;
   height: 18px;
   border-radius: 9999px;
-  background: rgba(0, 0, 0, 0.42);
+  background: rgba(0, 0, 0, 0.45);
   box-shadow: 1px 0 0 rgba(255, 255, 255, 0.08);
 }
 
@@ -463,16 +488,18 @@ body.theme-daybreak .snakes-avatar-name-blue {
   align-items: center;
   justify-content: center;
   background: radial-gradient(circle at 60% 65%, #1c2129 0%, #0b0e13 78%);
+  border: 1.5px solid var(--socket-rim, rgba(148, 163, 184, 0.32));
   box-shadow:
     inset 0 2.5px 5px rgba(0, 0, 0, 0.92),
-    inset 0 -1px 1px rgba(255, 255, 255, 0.1);
+    0 0 6px var(--socket-rim-soft, transparent);
 }
 
 .snakes-tray-daybreak .snakes-staging-socket {
   background: radial-gradient(circle at 60% 65%, #ebe2d2 0%, #d8ccb8 82%);
+  border: 1.5px solid var(--socket-rim, rgba(120, 96, 68, 0.32));
   box-shadow:
     inset 0 2px 4px rgba(82, 62, 38, 0.28),
-    inset 0 -1px 1px rgba(255, 255, 255, 0.85);
+    0 0 5px var(--socket-rim-soft, transparent);
 }
 
 .snakes-staging-marble {

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
-import type { GameState, PlayerColor, SnakesJumpEvent } from '@/lib/types';
+import type { GameState, PlayerColor } from '@/lib/types';
 import type { Player } from '@/hooks/useGameEngine';
 import type { AnimationBarrier } from '@/lib/animationBarrier';
 import {
@@ -55,14 +55,10 @@ function clusterOffset(indexInCluster: number, clusterSize: number): { dx: numbe
     return pts[indexInCluster] ?? { dx: 0, dy: 0 };
 }
 
-/** Staging coordinates along bottom-left edge of Tile 1 for off-board (pos = 0) tokens. */
-function stagingSvgPoint(seatIdx: number, totalSeats: number): { x: number; y: number } {
+/** Entry launch point right below Tile 1 when launching from off-board staging tray. */
+function launchOriginPoint(): { x: number; y: number } {
     const base = tileToSvgCenter(1); // (50, 950)
-    const offset = clusterOffset(seatIdx, totalSeats);
-    return {
-        x: Math.max(22, Math.min(96, base.x + offset.dx * 0.72)),
-        y: Math.max(918, Math.min(984, base.y + 18 + offset.dy * 0.5)),
-    };
+    return { x: base.x, y: 1015 };
 }
 
 export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
@@ -75,16 +71,24 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
     animationBarrier,
 }) => {
     const tokenElsRef = useRef<Partial<Record<PlayerColor, HTMLButtonElement | null>>>({});
-    const prevJumpKeyRef = useRef<string>('');
+    // Track each seat's last committed tile so animations ONLY fire on actual tile changes
+    // (immune to timer ticks, dice rolls, turn passes, or stale lastSnakesJump).
+    const prevPositionsRef = useRef<Partial<Record<PlayerColor, number>>>({});
+    const initializedRef = useRef(false);
     const [animatingColor, setAnimatingColor] = useState<PlayerColor | null>(null);
     const activeTlRef = useRef<gsap.core.Timeline | null>(null);
 
-    // Compute static resting SVG positions for all seated players
     const seatedColors = players.map((p) => p.color);
+    const positionsKey = seatedColors
+        .map((c) => `${c}:${Number(gameState.positions?.[c]?.[0] ?? 0)}`)
+        .join('|');
+
+    // Compute static resting SVG positions for all on-board seated players
     const restingCoords = (() => {
         const byTile = new Map<number, PlayerColor[]>();
         for (const color of seatedColors) {
             const tile = Number(gameState.positions?.[color]?.[0] ?? 0);
+            if (tile <= 0) continue;
             const list = byTile.get(tile) ?? [];
             list.push(color);
             byTile.set(tile, list);
@@ -92,16 +96,12 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
         const out: Partial<Record<PlayerColor, { x: number; y: number; tile: number }>> = {};
         for (const color of seatedColors) {
             const tile = Number(gameState.positions?.[color]?.[0] ?? 0);
+            if (tile <= 0) continue;
             const peers = byTile.get(tile) ?? [color];
             const idx = Math.max(0, peers.indexOf(color));
-            if (tile <= 0) {
-                const pt = stagingSvgPoint(idx, peers.length);
-                out[color] = { x: pt.x, y: pt.y, tile: 0 };
-            } else {
-                const center = tileToSvgCenter(tile);
-                const off = clusterOffset(idx, peers.length);
-                out[color] = { x: center.x + off.dx, y: center.y + off.dy, tile };
-            }
+            const center = tileToSvgCenter(tile);
+            const off = clusterOffset(idx, peers.length);
+            out[color] = { x: center.x + off.dx, y: center.y + off.dy, tile };
         }
         return out;
     })();
@@ -119,17 +119,36 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
             el.style.top = `${yPct.toFixed(3)}%`;
             el.style.transform = 'translate3d(-50%, -50%, 0) scale(1)';
         }
-    }, [seatedColors, restingCoords, animatingColor]);
+    }, [positionsKey, animatingColor]);
 
-    // 2-Phase GSAP animation on authoritative `lastSnakesJump`
+    // 2-Phase GSAP animation triggered strictly when a seat's actual tile position changes
     useEffect(() => {
-        const jump: SnakesJumpEvent | null | undefined = gameState.lastSnakesJump;
-        if (!jump) return;
-        const jumpKey = `${jump.color}|${jump.fromPos}|${jump.landedTile}|${jump.finalTile}|${gameState.lastUpdate}`;
-        if (jumpKey === prevJumpKeyRef.current) return;
-        prevJumpKeyRef.current = jumpKey;
+        if (!initializedRef.current) {
+            for (const color of seatedColors) {
+                prevPositionsRef.current[color] = Number(gameState.positions?.[color]?.[0] ?? 0);
+            }
+            initializedRef.current = true;
+            return;
+        }
 
-        const el = tokenElsRef.current[jump.color];
+        // Find the seat whose position actually changed since the last render
+        let movedColor: PlayerColor | null = null;
+        let fromPos = 0;
+        let toPos = 0;
+        for (const color of seatedColors) {
+            const cur = Number(gameState.positions?.[color]?.[0] ?? 0);
+            const prev = prevPositionsRef.current[color] ?? 0;
+            if (cur !== prev) {
+                movedColor = color;
+                fromPos = prev;
+                toPos = cur;
+                prevPositionsRef.current[color] = cur;
+            }
+        }
+
+        if (!movedColor || toPos <= 0) return;
+
+        const el = tokenElsRef.current[movedColor];
         if (!el || prefersReducedMotion()) {
             onActiveLinkChange?.(null);
             return;
@@ -140,13 +159,26 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
             activeTlRef.current = null;
         }
 
-        const lockName = `snakes-move-${jump.color}`;
-        const stepCount = jump.fromPos <= 0 ? 1 : Math.max(1, jump.landedTile - jump.fromPos);
-        const glideMs = jump.kind === 'ladder' ? 660 : jump.kind === 'snake' ? 740 : 0;
-        const totalEstMs = (jump.fromPos <= 0 ? 300 : stepCount * 145) + glideMs + 80;
+        // Check if authoritative lastSnakesJump matches this exact transition
+        const authJump = gameState.lastSnakesJump;
+        const matchedJump =
+            authJump &&
+            authJump.color === movedColor &&
+            authJump.fromPos === fromPos &&
+            authJump.finalTile === toPos
+                ? authJump
+                : null;
+
+        const landedTile = matchedJump ? matchedJump.landedTile : toPos;
+        const jumpKind = matchedJump ? matchedJump.kind : 'walk';
+
+        const lockName = `snakes-move-${movedColor}`;
+        const stepCount = fromPos <= 0 ? 1 : Math.max(1, landedTile - fromPos);
+        const glideMs = jumpKind === 'ladder' ? 660 : jumpKind === 'snake' ? 740 : 0;
+        const totalEstMs = (fromPos <= 0 ? 300 : stepCount * 145) + glideMs + 80;
         animationBarrier?.acquireLock(lockName, totalEstMs);
 
-        setAnimatingColor(jump.color);
+        setAnimatingColor(movedColor);
 
         const setElPos = (x: number, y: number, liftPx = 0, scale = 1) => {
             el.style.left = `${((x / SNAKES_SVG_SIZE) * 100).toFixed(3)}%`;
@@ -165,26 +197,25 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
         activeTlRef.current = tl;
 
         // Phase 1: Step-by-step arc hops from fromPos -> landedTile
-        const startPt =
-            jump.fromPos <= 0
-                ? stagingSvgPoint(Math.max(0, seatedColors.indexOf(jump.color)), seatedColors.length)
-                : tileToSvgCenter(jump.fromPos);
+        const startPt = fromPos <= 0 ? launchOriginPoint() : tileToSvgCenter(fromPos);
         setElPos(startPt.x, startPt.y, 0, 1);
 
         const waypoints: Array<{ x: number; y: number }> = [];
-        if (jump.fromPos <= 0) {
-            waypoints.push(tileToSvgCenter(jump.landedTile));
-        } else {
-            for (let t = jump.fromPos + 1; t <= jump.landedTile; t++) {
+        if (fromPos <= 0) {
+            waypoints.push(tileToSvgCenter(landedTile));
+        } else if (landedTile > fromPos) {
+            for (let t = fromPos + 1; t <= landedTile; t++) {
                 waypoints.push(tileToSvgCenter(t));
             }
+        } else {
+            waypoints.push(tileToSvgCenter(landedTile));
         }
 
         let prevPt = startPt;
         waypoints.forEach((wp, idx) => {
             const fromP = prevPt;
             const proxy = { p: 0 };
-            const hopSec = jump.fromPos <= 0 ? 0.28 : 0.14;
+            const hopSec = fromPos <= 0 ? 0.28 : 0.14;
             tl.to(proxy, {
                 p: 1,
                 duration: hopSec,
@@ -205,12 +236,12 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
         });
 
         // Phase 2: Parametric cubic Bézier climb (ladder) or slide (snake)
-        const link = jump.kind !== 'walk' ? SNAKES_JUMP_MAP.get(jump.landedTile) ?? null : null;
+        const link = jumpKind !== 'walk' ? SNAKES_JUMP_MAP.get(landedTile) ?? null : null;
         if (link) {
             const segments = computeSnakesCubicBezier(link);
             const glideProxy = { t: 0 };
-            const glideSec = jump.kind === 'ladder' ? 0.64 : 0.72;
-            const glideEase = jump.kind === 'ladder' ? 'power2.inOut' : 'sine.inOut';
+            const glideSec = jumpKind === 'ladder' ? 0.64 : 0.72;
+            const glideEase = jumpKind === 'ladder' ? 'power2.inOut' : 'sine.inOut';
             tl.to(glideProxy, {
                 t: 1,
                 duration: glideSec,
@@ -220,18 +251,18 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
                 },
                 onUpdate: () => {
                     const pt = evalCubicBezier(segments, glideProxy.t);
-                    const lift = jump.kind === 'ladder' ? 8 + Math.sin(glideProxy.t * Math.PI) * 10 : 4;
-                    const sc = jump.kind === 'ladder' ? 1.12 : 0.96 + Math.sin(glideProxy.t * Math.PI) * 0.08;
+                    const lift = jumpKind === 'ladder' ? 8 + Math.sin(glideProxy.t * Math.PI) * 10 : 4;
+                    const sc = jumpKind === 'ladder' ? 1.12 : 0.96 + Math.sin(glideProxy.t * Math.PI) * 0.08;
                     setElPos(pt.x, pt.y, lift, sc);
                 },
             });
         }
 
         // Settle cleanly onto final resting cluster offset
-        const finalRest = restingCoords[jump.color];
+        const finalRest = restingCoords[movedColor];
         if (finalRest) {
             const settleProxy = { p: 0 };
-            const fromFinal = link ? tileToSvgCenter(jump.finalTile) : prevPt;
+            const fromFinal = link ? tileToSvgCenter(toPos) : prevPt;
             tl.to(settleProxy, {
                 p: 1,
                 duration: 0.08,
@@ -252,14 +283,14 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
             tl.kill();
             animationBarrier?.releaseLock(lockName);
         };
-    }, [gameState.lastSnakesJump, gameState.lastUpdate]);
+    }, [positionsKey]);
 
     return (
         <div className="snakes-token-layer" aria-label="Snakes & Ladders tokens">
             {players.map((p) => {
                 const color = p.color;
                 const tile = Number(gameState.positions?.[color]?.[0] ?? 0);
-                // Un-entered (pos === 0) tokens rest in the off-board SnakesStagingTray until rolling a 6.
+                // Un-entered (pos === 0) tokens rest in the board-attached SnakesStagingTray until rolling a 6.
                 if (tile <= 0 && animatingColor !== color) return null;
                 const palette = COLOR_RING[color];
                 const isTurn = gameState.currentPlayer === color;

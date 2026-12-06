@@ -25,7 +25,7 @@ test('MM-4: /api/matchmaking/join enforces runtime whitelist boundary on mode an
     const routeSrc = read('app/api/matchmaking/join/route.ts');
     
     // Asserts route defines ALLOWED_MODES and ALLOWED_TYPES sets
-    assert.match(routeSrc, /const\s+ALLOWED_MODES\s*=\s*new\s+Set\(\['classic',\s*'power',\s*'quicky'\]\)/);
+    assert.match(routeSrc, /const\s+ALLOWED_MODES\s*=\s*new\s+Set\(\['classic',\s*'power',\s*'quicky',\s*'snakes'\]\)/);
     assert.match(routeSrc, /const\s+ALLOWED_TYPES\s*=\s*new\s+Set\(\['1v1',\s*'2v2',\s*'4P'\]\)/);
     // Asserts that invalid modes/types are rejected with 400
     assert.match(routeSrc, /if\s*\(!ALLOWED_MODES\.has\(gameMode\)\s*\|\|\s*!ALLOWED_TYPES\.has\(matchType\)\)/);
@@ -50,8 +50,8 @@ test('MO-2: spectator view derives dynamic shape and mode from loaded match reco
     
     // Asserts dynamic player count
     assert.match(pageSrc, /playerCount=\{spectatorGameState\?\.playerCount\s*\|\|\s*"4P"\}/);
-    // Asserts dynamic mode based on powerTiles presence
-    assert.match(pageSrc, /gameMode=\{\(spectatorGameState\?\.powerTiles\?\.length\s*\?\?\s*0\)\s*>\s*0\s*\?\s*"power"\s*:\s*"classic"\}/);
+    // Asserts dynamic mode based on explicit gameMode or powerTiles fallback
+    assert.match(pageSrc, /gameMode=\{spectatorGameState\?\.gameMode\s*\|\|\s*\(\(spectatorGameState\?\.powerTiles\?\.length\s*\?\?\s*0\)\s*>\s*0\s*\?\s*"power"\s*:\s*"classic"\)\}/);
 });
 
 test('MM-6: validation_token is shared across participants in join and status routes', () => {

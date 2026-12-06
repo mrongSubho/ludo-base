@@ -7,10 +7,12 @@ import type { AnimationBarrier } from '@/lib/animationBarrier';
 import { buildSnakesGridTiles } from '@/lib/engine/snakes';
 import { SnakesOverlaySvg, type SnakesVisualTheme } from './SnakesOverlaySvg';
 import { SnakesTokenLayer } from './SnakesTokenLayer';
+import { SnakesStagingTray } from './SnakesStagingTray';
 
 interface SnakesBoardProps {
     squarePx?: number;
     players: Player[];
+    uiSlots: Record<string, PlayerColor | null>;
     gameState: GameState;
     myColor?: PlayerColor;
     canInteract: boolean;
@@ -22,6 +24,7 @@ interface SnakesBoardProps {
 export const SnakesBoard: React.FC<SnakesBoardProps> = ({
     squarePx,
     players,
+    uiSlots,
     gameState,
     myColor,
     canInteract,
@@ -42,6 +45,20 @@ export const SnakesBoard: React.FC<SnakesBoardProps> = ({
             style={sizeStyle}
             data-board-variant="snakes10"
         >
+            {/* Top-attached staging dock (TL / TR) — auto-hides once entered */}
+            <SnakesStagingTray
+                edge="top"
+                leftCorner="TL"
+                rightCorner="TR"
+                uiSlots={uiSlots}
+                players={players}
+                gameState={gameState}
+                myColor={myColor}
+                canInteract={canInteract}
+                theme={theme}
+                onTokenClick={onTokenClick}
+            />
+
             <div className="snakes-bezel">
                 <div className="snakes-grid" role="grid" aria-label="10 by 10 Snakes and Ladders board">
                     {tiles.map((cell) => {
@@ -106,6 +123,20 @@ export const SnakesBoard: React.FC<SnakesBoardProps> = ({
                     />
                 </div>
             </div>
+
+            {/* Bottom-attached staging dock (BL / BR) — auto-hides once entered */}
+            <SnakesStagingTray
+                edge="bottom"
+                leftCorner="BL"
+                rightCorner="BR"
+                uiSlots={uiSlots}
+                players={players}
+                gameState={gameState}
+                myColor={myColor}
+                canInteract={canInteract}
+                theme={theme}
+                onTokenClick={onTokenClick}
+            />
         </div>
     );
 };
