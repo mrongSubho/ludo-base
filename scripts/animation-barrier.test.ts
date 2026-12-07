@@ -49,24 +49,55 @@ describe('AnimationBarrier — FIFO Presentation Queue, Watchdogs & Timer Pass-T
             assert.equal(barrier.getPresented().positions.green[0], 34, 'board stays on s0 while locked');
             assert.equal(barrier.getQueueLength(), 1);
 
-            // 2. Timer-only tick arrives while locked -> updates clock on presented AND tail queued frame
+            // 2. Timer-only tick arrives while locked -> T4-15 attaches its clock to the
+            //    queued turn only; it must not bleed onto the older animating board.
             const s1Tick = makeState({
                 ...s1,
                 timeLeft: 11,
                 deadlineAt: 999999,
             });
             assert.equal(isTimerOnlyTransition(s1, s1Tick), true);
+            const presentationsBeforeTick = presentedLog.length;
             barrier.enqueue(s1Tick, { estimatedMs: 0 });
-            assert.equal(barrier.getPresented().timeLeft, 11, 'timer tick passes straight through to presented clock');
+            assert.equal(barrier.getPresented().timeLeft, 15, 'older animating board keeps its own clock');
             assert.equal(barrier.getPresented().positions.green[0], 34, 'board positions remain locked until animation releases');
             assert.equal(barrier.getQueueLength(), 1, 'timer tick does not consume a queue slot');
+            assert.equal(presentedLog.length, presentationsBeforeTick, 'timer tick does not present the queued turn early');
 
             // 3. Release lock -> queued s1 presents with updated clock
             barrier.releaseLock('hop:green-0');
             assert.equal(barrier.getPresented().positions.green[0], 38);
             assert.equal(barrier.getPresented().timeLeft, 11);
             assert.equal(barrier.getPresented().deadlineAt, 999999);
-            assert.ok(presentedLog.length >= 2);
+            assert.equal(presentedLog.length, 1, 'only the released gameplay frame is presented');
+
+            barrier.dispose();
+        } finally {
+            t.mock.timers.reset();
+        }
+    });
+
+    it('passes timer-only ticks straight through when no gameplay frame is queued', (t) => {
+        t.mock.timers.enable({ apis: ['setTimeout'] });
+        try {
+            const presentedLog: GameState[] = [];
+            const s0 = makeState({
+                positions: { green: [34, -1, -1, -1], red: [-1, -1, -1, -1], yellow: [-1, -1, -1, -1], blue: [-1, -1, -1, -1] },
+                timeLeft: 15,
+            });
+            const barrier = new AnimationBarrier({
+                initialState: s0,
+                onPresent: (st) => presentedLog.push(st),
+            });
+
+            const tick = makeState({ ...s0, timeLeft: 11, deadlineAt: 999999 });
+            assert.equal(isTimerOnlyTransition(s0, tick), true);
+            barrier.enqueue(tick, { estimatedMs: 0 });
+
+            assert.equal(barrier.getPresented().timeLeft, 11);
+            assert.equal(barrier.getPresented().deadlineAt, 999999);
+            assert.equal(barrier.getQueueLength(), 0);
+            assert.equal(presentedLog.length, 1);
 
             barrier.dispose();
         } finally {
