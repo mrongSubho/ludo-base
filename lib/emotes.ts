@@ -91,9 +91,15 @@ export const EMOJI_PACKS: readonly EmojiPack[] = [CYBER_ORB_PACK];
 export const EMOJI_EMOTES: readonly EmojiEmote[] = CYBER_ORB_PACK.items;
 
 const CHAT_EMOTE_TOKEN = /\[\[ludo-emote:([^|\]]+)\|([^|\]]*)\]\]/g;
+const SAFE_EMOTE_ASSET_RE = /^\/emotes\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.(?:png|webp|svg|gif)$/i;
+
+/** T4-14-M4: Prevent path traversal (.., //, query/hash) in chat emote asset URLs. */
+export function isSafeEmoteAssetUrl(url: string | undefined): url is string {
+    return typeof url === 'string' && !url.includes('..') && !url.includes('//') && SAFE_EMOTE_ASSET_RE.test(url);
+}
 
 export function encodeChatEmote(emote: EmojiEmote): string {
-    const asset = emote.assetUrl?.startsWith('/emotes/') ? emote.assetUrl : '';
+    const asset = isSafeEmoteAssetUrl(emote.assetUrl) ? emote.assetUrl : '';
     return asset ? `[[ludo-emote:${asset}|${emote.glyph}]]` : emote.glyph;
 }
 
@@ -224,7 +230,7 @@ export function parseChatContent(value: string): ChatContentPart[] {
     for (const match of value.matchAll(CHAT_EMOTE_TOKEN)) {
         const index = match.index ?? 0;
         if (index > cursor) parts.push({ text: value.slice(cursor, index) });
-        const assetUrl = match[1].startsWith('/emotes/') ? match[1] : undefined;
+        const assetUrl = isSafeEmoteAssetUrl(match[1]) ? match[1] : undefined;
         if (assetUrl) parts.push({ assetUrl, glyph: match[2] });
         else parts.push({ text: match[2] });
         cursor = index + match[0].length;

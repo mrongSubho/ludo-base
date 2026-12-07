@@ -39,7 +39,17 @@ export async function GET(request: Request) {
         const expectedWallet = searchParams.get('walletAddress') || undefined;
         const wallet = await requireSessionWallet(request, { scope: 'app', expectedWallet });
         if (!wallet) return NextResponse.json({ error: 'Invalid session' }, { status: 401 });
-        const target = String(searchParams.get('target') || '').toLowerCase();
+        const rawTarget = searchParams.get('target');
+        if (!rawTarget) {
+            const { data, error } = await serviceDb().from('user_blocks')
+                .select('blocked_address')
+                .eq('blocker_address', wallet);
+            if (error) throw error;
+            return NextResponse.json({
+                blocked: (data || []).map((row) => String(row.blocked_address).toLowerCase()),
+            });
+        }
+        const target = String(rawTarget).toLowerCase();
         if (!walletPattern.test(target)) {
             return NextResponse.json({ error: 'Invalid target' }, { status: 400 });
         }
@@ -105,6 +115,16 @@ export async function POST(request: Request) {
         if (action === 'report') {
             const cleanReason = String(reason || '').trim().slice(0, 2000);
             if (!cleanReason) return NextResponse.json({ error: 'Reason is required' }, { status: 400 });
+            const cutoffIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+            const { data: recentReport } = await db.from('user_reports')
+                .select('id')
+                .eq('reporter_address', wallet)
+                .eq('reported_address', targetWallet)
+                .gte('created_at', cutoffIso)
+                .limit(1);
+            if (recentReport?.length) {
+                return NextResponse.json({ success: true, deduplicated: true });
+            }
             const { error } = await db.from('user_reports').insert({
                 reporter_address: wallet, reported_address: targetWallet, reason: cleanReason,
             });

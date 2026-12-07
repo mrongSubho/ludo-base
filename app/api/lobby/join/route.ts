@@ -8,6 +8,7 @@ import { lobbyRpcResponse, notifyRoomLobbySync, runLobbyRpc } from '@/lib/lobby/
 import { broadcastArenaDirectoryDelta } from '@/lib/realtime/serverBroadcast';
 import { extractTraceId } from '@/lib/latencyTrace';
 import { complianceErrorResponse, requirePaidPlayCompliance } from '@/lib/compliance';
+import { getBlockedWallets } from '@/lib/moderation';
 
 const lobbyJoinSchema = z
     .object({
@@ -53,17 +54,34 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'matchId or roomCode required' }, { status: 400 });
         }
 
-        // T2-B14: Enforce paid-play compliance if the target lobby has entry_fee > 0
+        // T2-B14 & T4-14-L8: Enforce paid-play compliance and user_blocks against lobby host/participants.
         {
             const db = serviceDb();
             const q = matchId
-                ? db.from('matches').select('entry_fee').eq('id', matchId).maybeSingle()
-                : db.from('matches').select('entry_fee').eq('room_code', roomCode!).order('created_at', { ascending: false }).limit(1).maybeSingle();
+                ? db.from('matches').select('entry_fee, room_owner, participants').eq('id', matchId).maybeSingle()
+                : db.from('matches').select('entry_fee, room_owner, participants').eq('room_code', roomCode!).order('created_at', { ascending: false }).limit(1).maybeSingle();
             const { data: targetLobby } = await q;
-            if (targetLobby && Number(targetLobby.entry_fee ?? 0) > 0) {
-                const compliance = await requirePaidPlayCompliance(request, actorWallet, 'paidPools');
-                if (!compliance.ok) {
-                    return complianceErrorResponse(compliance);
+            if (targetLobby) {
+                const lobbyWallets = [
+                    String((targetLobby as { room_owner?: string | null }).room_owner || ''),
+                    ...(((targetLobby as { participants?: string[] | null }).participants) || []),
+                ]
+                    .map((w) => w.toLowerCase())
+                    .filter((w) => /^0x[a-f0-9]{40}$/.test(w) && w !== actorWallet.toLowerCase());
+                if (lobbyWallets.length > 0) {
+                    const blockedSet = await getBlockedWallets(db, actorWallet.toLowerCase());
+                    if (lobbyWallets.some((w) => blockedSet.has(w))) {
+                        return NextResponse.json(
+                            { error: 'Unable to join this lobby due to block settings' },
+                            { status: 403 },
+                        );
+                    }
+                }
+                if (Number(targetLobby.entry_fee ?? 0) > 0) {
+                    const compliance = await requirePaidPlayCompliance(request, actorWallet, 'paidPools');
+                    if (!compliance.ok) {
+                        return complianceErrorResponse(compliance);
+                    }
                 }
             }
         }

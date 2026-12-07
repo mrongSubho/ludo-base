@@ -10,6 +10,7 @@ import { useGuestWall } from '@/hooks/GuestWallContext';
 import { PanelChildTabs } from '../PanelTabs';
 import { TacticalChatComposer, TacticalMessageBubble } from '../TacticalChat';
 import { encodeChatDraft, type ChatDraftEmote } from '@/lib/emotes';
+import { resolveAvatarImageUrl } from '@/lib/avatars';
 import { CloseReticleIcon, WarningHexIcon } from '../icons';
 import type { CScope, ChatMsg } from './activityTypes';
 
@@ -31,6 +32,7 @@ export const LiveChatPanel = ({ onOpenProfile, onJoin }: { onOpenProfile?: (addr
     const [sendError, setSendError] = useState<string | null>(null);
     const [country, setCountry] = useState('XX');
     const chatScrollRef = useRef<HTMLDivElement>(null);
+    const blockedWalletsRef = useRef<Set<string>>(new Set());
 
     useEffect(() => {
         (async () => {
@@ -45,6 +47,43 @@ export const LiveChatPanel = ({ onOpenProfile, onJoin }: { onOpenProfile?: (addr
             }
         })();
     }, []);
+
+    // T4-14-M2: Keep viewer's blocked wallet set synced so realtime inserts from blocked users are filtered out.
+    useEffect(() => {
+        const sid = peekAppSession();
+        if (!sid) {
+            blockedWalletsRef.current = new Set();
+            return;
+        }
+        let cancelled = false;
+        (async () => {
+            try {
+                const res = await fetch('/api/social/moderation', {
+                    headers: { Authorization: `Bearer ${sid}` },
+                    cache: 'no-store',
+                });
+                if (!res.ok || cancelled) return;
+                const data = (await res.json()) as { blocked?: Array<{ blocked_wallet?: string; wallet_address?: string } | string> };
+                const next = new Set<string>();
+                for (const item of data.blocked ?? []) {
+                    const w = typeof item === 'string' ? item : item.blocked_wallet ?? item.wallet_address ?? '';
+                    if (w) next.add(w.toLowerCase());
+                }
+                blockedWalletsRef.current = next;
+                if (next.size > 0) {
+                    setMsgs((prev) => ({
+                        global: prev.global.filter((m) => !next.has(m.sender_id.toLowerCase())),
+                        local: prev.local.filter((m) => !next.has(m.sender_id.toLowerCase())),
+                    }));
+                }
+            } catch {
+                /* best-effort block list sync */
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [me, peekAppSession]);
 
     useEffect(() => {
         const upsertMsg = (list: ChatMsg[], incoming: ChatMsg): ChatMsg[] => {
@@ -94,6 +133,7 @@ export const LiveChatPanel = ({ onOpenProfile, onJoin }: { onOpenProfile?: (addr
             .channel('live-broadcast-chat')
             .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'live_chat' }, (payload) => {
                 const m = payload.new as ChatMsg;
+                if (m.sender_id && blockedWalletsRef.current.has(m.sender_id.toLowerCase())) return;
                 setMsgs(prev => {
                     const next = { ...prev, global: upsertMsg(prev.global, m) };
                     if (m.country === country) {
@@ -104,6 +144,7 @@ export const LiveChatPanel = ({ onOpenProfile, onJoin }: { onOpenProfile?: (addr
             })
             .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'live_chat' }, (payload) => {
                 const m = payload.new as ChatMsg;
+                if (m.sender_id && blockedWalletsRef.current.has(m.sender_id.toLowerCase())) return;
                 setMsgs(prev => ({
                     global: upsertMsg(prev.global, m),
                     local: m.country === country ? upsertMsg(prev.local, m) : prev.local,
@@ -253,8 +294,8 @@ export const LiveChatPanel = ({ onOpenProfile, onJoin }: { onOpenProfile?: (addr
                                                 disabled={mine}
                                                 className="w-8 h-8 rounded-full overflow-hidden bg-accent-soft border border-line-soft shrink-0 flex items-center justify-center disabled:cursor-default enabled:hover:scale-105 enabled:hover:ring-2 enabled:hover:ring-accent/60 transition-all"
                                             >
-                                                {m.avatar_url ? (
-                                                    <img loading="lazy" decoding="async" src={m.avatar_url} alt="" aria-hidden className="w-full h-full object-cover pointer-events-none" width={96} height={96} />
+                                                {resolveAvatarImageUrl(m.avatar_url) ? (
+                                                    <img loading="lazy" decoding="async" src={resolveAvatarImageUrl(m.avatar_url)!} alt="" aria-hidden className="w-full h-full object-cover pointer-events-none" width={96} height={96} />
                                                 ) : (
                                                     <span className="text-ink-muted font-extrabold text-xs pointer-events-none">{(m.username?.[0] || 'U').toUpperCase()}</span>
                                                 )}

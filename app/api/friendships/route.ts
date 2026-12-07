@@ -59,6 +59,14 @@ export async function GET(request: Request) {
         });
 
         const blockedSet = await getBlockedWallets(db, walletLower);
+        // T4-14-M3: Strip live presence (current_room_code, last_played_at, status) for non-accepted requests.
+        const sanitizePendingProfile = <T extends { status: string | null; last_played_at: string | null; current_room_code: string | null }>(
+            p: T,
+            isAccepted: boolean,
+        ): T =>
+            isAccepted
+                ? p
+                : { ...p, status: 'Offline', last_played_at: null, current_room_code: null };
         const result = rows
             .filter((row) => {
                 const other =
@@ -67,11 +75,16 @@ export async function GET(request: Request) {
                         : String(row.user_address).toLowerCase();
                 return !blockedSet.has(other);
             })
-            .map((row) => ({
-                ...row,
-                requester: profiles.get(String(row.user_address).toLowerCase()) || fallbackProfile(row.user_address),
-                receiver: profiles.get(String(row.friend_address).toLowerCase()) || fallbackProfile(row.friend_address),
-            }));
+            .map((row) => {
+                const isAccepted = row.status === 'accepted';
+                const reqProfile = profiles.get(String(row.user_address).toLowerCase()) || fallbackProfile(row.user_address);
+                const recProfile = profiles.get(String(row.friend_address).toLowerCase()) || fallbackProfile(row.friend_address);
+                return {
+                    ...row,
+                    requester: sanitizePendingProfile(reqProfile, isAccepted),
+                    receiver: sanitizePendingProfile(recProfile, isAccepted),
+                };
+            });
         return NextResponse.json({
             accepted: result.filter((row) => row.status === 'accepted'),
             incoming: result.filter((row) => row.status === 'pending' && String(row.friend_address).toLowerCase() === walletLower),

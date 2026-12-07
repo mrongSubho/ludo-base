@@ -15,6 +15,28 @@ const profilePostSchema = z
     .passthrough();
 import { getClanTagsForWallets } from '@/lib/clan/clanService';
 import { pickRandomPilotAvatar } from '@/lib/avatars';
+
+const SAFE_AVATAR_RE = /^(?:r2:avatars\/[a-zA-Z0-9._/-]+|\/(?:avatars|emotes|api\/media\/avatars)\/[a-zA-Z0-9._/-]+)$/;
+const ALLOWED_AVATAR_HOSTS = new Set([
+    'ludobase.live',
+    'www.ludobase.live',
+    'imagedelivery.net',
+    'i.imgur.com',
+    'ipfs.io',
+    'avatars.githubusercontent.com',
+    'lh3.googleusercontent.com',
+]);
+
+function isSafeAvatarUrl(raw: string): boolean {
+    if (!raw || raw.length > 500 || raw.includes('..') || raw.includes('\\')) return false;
+    if (SAFE_AVATAR_RE.test(raw)) return true;
+    try {
+        const u = new URL(raw);
+        return u.protocol === 'https:' && ALLOWED_AVATAR_HOSTS.has(u.hostname.toLowerCase());
+    } catch {
+        return false;
+    }
+}
 import { filterProfanity } from '@/lib/moderation';
 
 /**
@@ -84,6 +106,9 @@ export async function POST(request: Request) {
         if (avatarUrl !== undefined) {
             const trimmedAvatar = avatarUrl === null ? '' : String(avatarUrl).trim();
             if (trimmedAvatar.length > 0) {
+                if (!isSafeAvatarUrl(trimmedAvatar)) {
+                    return NextResponse.json({ error: 'Invalid or disallowed avatar URL' }, { status: 400 });
+                }
                 updates.avatar_url = trimmedAvatar.slice(0, 500);
             } else {
                 const { data: existingPlayer } = await db

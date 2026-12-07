@@ -8,7 +8,9 @@ import { showTxPrompt, updateAuthPromptStatus } from "@/hooks/useAuthPrompt";
 import { useAppSession } from "@/hooks/useAppSession";
 import { usePlayerSigner } from "@/hooks/usePlayerSigner";
 import { useCdpUserOp } from "@/hooks/useCdpUserOp";
-import { DEFAULT_CHAIN_ID } from "@/lib/chains";
+import { ACTIVE_CHAIN_ID } from "@/lib/chains";
+import { DATA_SUFFIX } from "@/lib/builderCode";
+import { ensureActiveChain } from "@/lib/ensureActiveChain";
 import type { ClanClaimItem, IssuedClanClaimVoucher } from "@/lib/clan/types";
 
 export const CLAN_CLAIM_ABI = [
@@ -150,7 +152,7 @@ export function useClanClaims() {
                 claimId,
                 walletAddress: address,
                 sessionId,
-                chainId: chainId || DEFAULT_CHAIN_ID,
+                chainId: ACTIVE_CHAIN_ID,
             }),
         });
 
@@ -158,7 +160,7 @@ export function useClanClaims() {
         if (!res.ok) throw new Error(data.error || "Failed to issue claim voucher");
 
         return data as IssuedClanClaimVoucher;
-    }, [address, chainId]);
+    }, [address]);
 
     /**
      * Confirm claimed rows on the server once the on-chain tx confirms.
@@ -205,6 +207,11 @@ export function useClanClaims() {
                 statusText: `Please approve the transaction in your wallet to withdraw ${Number(claimItem.amount).toLocaleString()} CHIPS.`,
             });
 
+            // T4-13-M5: Ensure active Base chain BEFORE issuing voucher / submitting tx for external wallets.
+            if (!(player.mode === "ingame" && cdpUserOp.isInGame)) {
+                await ensureActiveChain(chainId, switchChainAsync);
+            }
+
             updateAuthPromptStatus("Requesting cryptographic claim voucher...", "Issuing Voucher");
             const issued = await requestVoucher(claimItem.id, sessionId);
 
@@ -227,22 +234,21 @@ export function useClanClaims() {
                 });
                 txHash = await cdpUserOp.sendCallsAndWait([{ to: issued.clanClaimContract, data: calldata }]);
             } else {
-                if (chainId && chainId !== DEFAULT_CHAIN_ID) {
-                    await switchChainAsync({ chainId: DEFAULT_CHAIN_ID });
-                }
-
                 updateAuthPromptStatus("Awaiting on-chain transaction approval...", "Awaiting Signature");
                 const hash = await writeContractAsync({
                     address: issued.clanClaimContract,
                     abi: CLAN_CLAIM_ABI,
                     functionName: "claimReward",
                     args: [voucherTuple, issued.signature],
+                    chainId: ACTIVE_CHAIN_ID,
+                    dataSuffix: DATA_SUFFIX,
                 });
                 txHash = hash;
 
                 if (publicClient && hash) {
-                    updateAuthPromptStatus("Claim broadcast! Confirming on Base Sepolia...", "Confirming On-Chain");
-                    await publicClient.waitForTransactionReceipt({ hash });
+                    updateAuthPromptStatus("Claim broadcast! Confirming on-chain...", "Confirming On-Chain");
+                    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+                    if (receipt.status !== "success") throw new Error("Clan claim transaction reverted on-chain");
                 }
             }
 
@@ -296,6 +302,11 @@ export function useClanClaims() {
                 statusText: `Please approve the batch transaction to withdraw ${totalClaimableChips.toLocaleString()} CHIPS across ${claims.length} claims.`,
             });
 
+            // T4-13-M5: Ensure active Base chain BEFORE issuing vouchers / submitting batch tx.
+            if (!(player.mode === "ingame" && cdpUserOp.isInGame)) {
+                await ensureActiveChain(chainId, switchChainAsync);
+            }
+
             updateAuthPromptStatus(`Issuing ${claims.length} cryptographic vouchers...`, "Preparing Vouchers");
             const vouchers: Array<{
                 claimId: `0x${string}`;
@@ -335,22 +346,21 @@ export function useClanClaims() {
                 });
                 txHash = await cdpUserOp.sendCallsAndWait([{ to: contractAddress, data: calldata }]);
             } else {
-                if (chainId && chainId !== DEFAULT_CHAIN_ID) {
-                    await switchChainAsync({ chainId: DEFAULT_CHAIN_ID });
-                }
-
                 updateAuthPromptStatus("Awaiting batch transaction confirmation...", "Awaiting Signature");
                 const hash = await writeContractAsync({
                     address: contractAddress,
                     abi: CLAN_CLAIM_ABI,
                     functionName: "claimBatch",
                     args: [vouchers, signatures],
+                    chainId: ACTIVE_CHAIN_ID,
+                    dataSuffix: DATA_SUFFIX,
                 });
                 txHash = hash;
 
                 if (publicClient && hash) {
-                    updateAuthPromptStatus("Batch claim broadcast! Confirming on Base Sepolia...", "Confirming On-Chain");
-                    await publicClient.waitForTransactionReceipt({ hash });
+                    updateAuthPromptStatus("Batch claim broadcast! Confirming on-chain...", "Confirming On-Chain");
+                    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+                    if (receipt.status !== "success") throw new Error("Clan batch claim reverted on-chain");
                 }
             }
 

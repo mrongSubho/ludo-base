@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireSessionWallet, serviceDb } from '@/lib/serverAuth';
 import { getClanTagsForWallets } from '@/lib/clan/clanService';
+import { isBlockedBetween } from '@/lib/moderation';
 
 const BASE_PUBLIC_COLS =
     'wallet_address, username, avatar_url, lxp, rxp, status, classic_played, power_played, ai_played, total_wins, total_games, rank_tier, last_played_at, created_at';
@@ -25,6 +26,11 @@ export async function GET(request: Request) {
         const isSelf = !!viewerLower && viewerLower === target;
 
         const db = serviceDb();
+        // T4-14-M1: Blocked users cannot view blocker's profile, online status, or match history.
+        if (viewerLower && !isSelf && (await isBlockedBetween(db, viewerLower, target))) {
+            return NextResponse.json({ error: 'Profile unavailable' }, { status: 403 });
+        }
+
         let { data: player, error } = await db
             .from('players')
             .select(`${BASE_PUBLIC_COLS}, is_public, allow_requests`)

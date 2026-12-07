@@ -24,7 +24,7 @@ import type {
     FixtureStatus,
 } from './types';
 import { ClanServiceError } from './clanService';
-import { settleWarCallOnChain } from './clanScorer';
+import { settleExpiredWarIfDue, settleWarCallOnChain } from './clanScorer';
 
 /**
  * Fetch the active war call (notice/search) for a clan.
@@ -121,8 +121,14 @@ export async function postWarNotice(params: {
         throw new ClanServiceError('Clan is already participating in an active war', 409);
     }
 
-    if (params.memberFee < 500) {
+    if (!Number.isFinite(params.memberFee) || params.memberFee < 500) {
         throw new ClanServiceError('Minimum war entry fee is 500 CHIPS', 400);
+    }
+
+    // T4-13-L7: Enforce 0..100 bounds on each governance split field.
+    const splits = [params.stakersPct, params.treasuryPct, params.leaderPct, params.officersPct];
+    if (splits.some((v) => !Number.isFinite(v) || v < 0 || v > 100)) {
+        throw new ClanServiceError('Governance split percentages must each be between 0 and 100', 400);
     }
 
     const splitSum = params.stakersPct + params.treasuryPct + params.leaderPct + params.officersPct;
@@ -315,8 +321,9 @@ export async function buyInWarCall(params: {
         throw new ClanServiceError('War notice is not currently open for buy-in', 400);
     }
 
-    if (params.stakeAmount < warCall.member_fee) {
-        throw new ClanServiceError(`Required member fee is ${warCall.member_fee} CHIPS`, 400);
+    // T4-13-H1: Require exact member_fee so excess CHIPS are never trapped in ClanClaim.
+    if (!Number.isFinite(params.stakeAmount) || params.stakeAmount !== Number(warCall.member_fee)) {
+        throw new ClanServiceError(`Exact member fee of ${warCall.member_fee} CHIPS is required`, 400);
     }
 
     // Prevent duplicate lock before verifying tx
@@ -559,6 +566,18 @@ export async function getActiveWarForClan(clanId: string): Promise<{
         war.status = 'active_war';
     }
 
+    // T4-13-H2: Automatically settle expired active wars once war_end_at elapses.
+    if (war.status === 'active_war' && war.war_end_at && Date.now() >= new Date(war.war_end_at).getTime()) {
+        try {
+            const settled = await settleExpiredWarIfDue(war.id);
+            if (settled) {
+                return { activeWar: null, fixtures: [] };
+            }
+        } catch (settleErr) {
+            console.error('[clanWarService:getActiveWarForClan] expired war settlement failed:', settleErr);
+        }
+    }
+
     const fixtures = await getWarFixtures(war.id);
     return {
         activeWar: war as ClanWar,
@@ -583,6 +602,10 @@ export async function matchClans(
     if (!callA || !callB) throw new ClanServiceError('One or both war calls not found', 404);
     if (callA.clan_id === callB.clan_id) throw new ClanServiceError('Cannot match clan with itself', 400);
     if (callA.bracket !== callB.bracket) throw new ClanServiceError('War brackets do not match', 400);
+    // T4-13-H1: Require identical member_fee and total_stake so excess CHIPS are never trapped on-chain.
+    if (Number(callA.member_fee) !== Number(callB.member_fee) || Number(callA.total_stake) !== Number(callB.total_stake)) {
+        throw new ClanServiceError('War stakes must match exactly between both clans', 400, 'STAKE_MISMATCH');
+    }
     if (callA.status !== 'searching' || callB.status !== 'searching') {
         throw new ClanServiceError('Both war calls must be actively searching to match', 409);
     }
@@ -734,11 +757,13 @@ async function tryAutoMatch(callerWarCallId: string): Promise<ClanWar | null> {
     const { data: callA } = await (db as any).from('clan_war_calls').select('*').eq('id', callerWarCallId).single();
     if (!callA || callA.status !== 'searching') return null;
 
-    // Find another searching call with same bracket and comparable stake
+    // T4-13-H1: Match only searching calls with identical bracket, member_fee, and total_stake.
     const { data: candidates } = await (db as any)
         .from('clan_war_calls')
         .select('*')
         .eq('bracket', callA.bracket)
+        .eq('member_fee', callA.member_fee)
+        .eq('total_stake', callA.total_stake)
         .eq('status', 'searching')
         .neq('clan_id', callA.clan_id)
         .order('created_at', { ascending: true })

@@ -91,6 +91,23 @@ export async function requestJoinClan(clanId: string, walletAddress: string): Pr
         throw new ClanServiceError('This clan is invite-only', 403, 'INVITE_ONLY');
     }
 
+    // T4-13-L8: Enforce clan min_rxp and min_level requirements before joining or requesting.
+    if ((clan.min_rxp ?? 0) > 0 || (clan.min_level ?? 1) > 1) {
+        const { data: playerRow } = await (db as any)
+            .from('players')
+            .select('rxp, lxp')
+            .eq('wallet_address', wallet)
+            .maybeSingle();
+        const playerRxp = Number(playerRow?.rxp ?? 0);
+        const playerLevel = Math.max(1, Math.floor(Math.sqrt(Math.max(0, Number(playerRow?.lxp ?? 0)) / 100)) + 1);
+        if ((clan.min_rxp ?? 0) > 0 && playerRxp < clan.min_rxp) {
+            throw new ClanServiceError(`Minimum ${clan.min_rxp} RXP required to join this clan`, 403, 'MIN_RXP_NOT_MET');
+        }
+        if ((clan.min_level ?? 1) > 1 && playerLevel < clan.min_level) {
+            throw new ClanServiceError(`Minimum Level ${clan.min_level} required to join this clan`, 403, 'MIN_LEVEL_NOT_MET');
+        }
+    }
+
     if (clan.join_policy === 'open') {
         // Direct join
         const { error: joinErr } = await (db as any).from('clan_members').insert({

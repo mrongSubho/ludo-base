@@ -298,7 +298,10 @@ export function ClanWarTab({
                                     ? "a"
                                     : "b";
                             const isClanAHost = myAddr && f.clan_a_seats?.[0]?.toLowerCase() === myAddr;
-                            const canPlay = activeWar?.status === "active_war" && f.status !== "completed" && isSeated;
+                            const canPlay =
+                                activeWar?.status === "active_war" &&
+                                !["completed", "walkover", "mutual_void"].includes(f.status) &&
+                                isSeated;
                             const canConfirmProposal =
                                 f.status === "reschedule_pending" &&
                                 f.proposed_by &&

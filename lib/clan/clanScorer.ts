@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createPublicClient, createWalletClient, http, keccak256, parseUnits, toBytes, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { ACTIVE_CHAIN } from '@/lib/chains';
+import { ACTIVE_CHAIN, IS_MAINNET } from '@/lib/chains';
 import { serviceDb } from '@/lib/serverAuth';
 import { CLAN_CLAIM_DEPOSIT_ABI, DEFAULT_CLAN_CLAIM_ADDRESS, clanClaimAddress } from '@/lib/chips';
 import { getActiveRpcUrl } from '@/lib/onchainReceipt';
@@ -17,6 +17,7 @@ export function validateWarFixtureMatch(params: {
         game_shape: '1v1' | '2v2';
         clan_a_seats: string[];
         clan_b_seats: string[];
+        match_id?: string | null;
     };
     war: {
         status: string;
@@ -26,6 +27,8 @@ export function validateWarFixtureMatch(params: {
     };
     participants: string[];
     winnerLower: string | null;
+    matchId?: string;
+    origin?: string | null;
     nowMs?: number;
 }):
     | {
@@ -38,6 +41,13 @@ export function validateWarFixtureMatch(params: {
     | { valid: false; reason: string } {
     if (!params.winnerLower) {
         return { valid: false, reason: 'Winner address required' };
+    }
+    // T4-13-M4: Bind match origin & pre-assigned fixture match_id so casual matches cannot count as war fixtures.
+    if (params.origin !== undefined && params.origin !== 'clan_war') {
+        return { valid: false, reason: 'Match origin must be clan_war' };
+    }
+    if (params.fixture.match_id && params.matchId && params.fixture.match_id !== params.matchId) {
+        return { valid: false, reason: 'Match ID does not match bound war fixture' };
     }
     if (['completed', 'walkover', 'mutual_void'].includes(params.fixture.status)) {
         return { valid: false, reason: 'Fixture already resolved' };
@@ -167,18 +177,22 @@ export async function settleWarCallOnChain(params: {
     winningClanId: string | null;
     protocolRakeChips: number;
     winningTreasuryCutChips: number;
-}): Promise<void> {
+}): Promise<{ ok: boolean; skipped?: boolean; error?: string }> {
     const pkRaw =
         process.env.SETTLEMENT_OP_KEY ||
         process.env.MISSION_OP_PRIVATE_KEY ||
         process.env.EDGE_SETTLE_PRIVATE_KEY;
-    if (!pkRaw) return;
+    if (!pkRaw) return { ok: true, skipped: true };
+
+    const claimContract = clanClaimAddress() || (IS_MAINNET ? undefined : DEFAULT_CLAN_CLAIM_ADDRESS);
+    if (!claimContract) {
+        return { ok: false, error: 'ClanClaim contract not configured on mainnet' };
+    }
 
     try {
         const pk = (pkRaw.startsWith('0x') ? pkRaw : `0x${pkRaw}`) as Hex;
         const account = privateKeyToAccount(pk);
         const rpc = getActiveRpcUrl();
-        const claimContract = clanClaimAddress() || DEFAULT_CLAN_CLAIM_ADDRESS;
         const walletClient = createWalletClient({
             account,
             chain: ACTIVE_CHAIN,
@@ -202,15 +216,45 @@ export async function settleWarCallOnChain(params: {
             functionName: 'settleWar',
             args: [warIdBytes32, winClanBytes32, rakeWei, cutWei],
         });
-        await publicClient.waitForTransactionReceipt({ hash });
+        const receipt = await publicClient.waitForTransactionReceipt({ hash });
+        if (receipt.status !== 'success') {
+            return { ok: false, error: `ClanClaim.settleWar reverted (${hash})` };
+        }
+        return { ok: true };
     } catch (err) {
-        console.warn('[clanScorer:settleWarOnChain] skipped/failed:', err);
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error('[clanScorer:settleWarOnChain] failed:', msg);
+        return { ok: false, error: msg };
     }
 }
 
 /**
+ * T4-13-H2: Settle expired wars past war_end_at by voiding remaining unplayed fixtures
+ * so neither clan can grief-stall and freeze stakes indefinitely.
+ */
+export async function settleExpiredWarIfDue(warId: string): Promise<boolean> {
+    const db = serviceDb();
+    const { data: war } = await (db as any)
+        .from('clan_wars')
+        .select('id, status, war_end_at')
+        .eq('id', warId)
+        .maybeSingle();
+    if (!war || war.status !== 'active_war' || !war.war_end_at) return false;
+    if (Date.now() < new Date(war.war_end_at).getTime()) return false;
+
+    await (db as any)
+        .from('clan_war_fixtures')
+        .update({ status: 'mutual_void' })
+        .eq('war_id', warId)
+        .in('status', ['unscheduled', 'scheduled_agreed', 'in_progress', 'reschedule_pending']);
+
+    await settleClanWar(warId);
+    return true;
+}
+
+/**
  * Handle match score finalization for a clan war fixture.
- * Idempotent: checks if fixture is already completed.
+ * Atomic CAS prevents concurrent double-scoring of the same fixture (T4-13-H3).
  */
 export async function finalizeFixtureScore(params: {
     matchId: string;
@@ -224,26 +268,22 @@ export async function finalizeFixtureScore(params: {
 }): Promise<{ warCompleted: boolean }> {
     const db = serviceDb();
 
-    // Check if fixture is already completed
-    const { data: fixture } = await (db as any)
-        .from('clan_war_fixtures')
-        .select('*')
-        .eq('id', params.fixtureId)
-        .single();
-
-    if (!fixture || fixture.status === 'completed') {
-        return { warCompleted: false };
-    }
-
-    // 1. Mark fixture completed
-    await (db as any)
+    // 1. Atomic CAS: transition fixture to completed only if not already resolved.
+    const { data: claimedFixture, error: claimErr } = await (db as any)
         .from('clan_war_fixtures')
         .update({
             status: 'completed',
             winner_clan_id: params.winnerClanId,
             match_id: params.matchId,
         })
-        .eq('id', params.fixtureId);
+        .eq('id', params.fixtureId)
+        .not('status', 'in', '(completed,walkover,mutual_void)')
+        .select('id')
+        .maybeSingle();
+
+    if (claimErr || !claimedFixture) {
+        return { warCompleted: false };
+    }
 
     // 2. War Points calculation
     // 1v1: Win = 3 WP, Loss = 1 WP
@@ -383,6 +423,17 @@ export async function settleClanWar(warId: string): Promise<void> {
 
         if (calls) {
             for (const c of calls) {
+                const onchainRes = await settleWarCallOnChain({
+                    warCallId: c.id,
+                    winningClanId: null,
+                    protocolRakeChips: 0,
+                    winningTreasuryCutChips: 0,
+                });
+                if (!onchainRes.ok) {
+                    // T4-13-M6: Roll back war status so settlement can be retried without unclaimable DB vouchers.
+                    await (db as any).from('clan_wars').update({ status: 'active_war' }).eq('id', warId);
+                    throw new Error(`On-chain draw settlement failed for ${c.id}: ${onchainRes.error}`);
+                }
                 const { data: stakes } = await (db as any).from('clan_war_stakes').select('*').eq('war_call_id', c.id);
                 for (const s of (stakes || [])) {
                     await (db as any).from('clan_claims').upsert({
@@ -395,12 +446,6 @@ export async function settleClanWar(warId: string): Promise<void> {
                     }, { onConflict: 'wallet_address,claim_type,source_id', ignoreDuplicates: true });
                     await (db as any).from('clan_war_stakes').update({ status: 'claimable_refund' }).eq('id', s.id);
                 }
-                await settleWarCallOnChain({
-                    warCallId: c.id,
-                    winningClanId: null,
-                    protocolRakeChips: 0,
-                    winningTreasuryCutChips: 0,
-                });
             }
         }
         return;
@@ -441,26 +486,10 @@ export async function settleClanWar(warId: string): Promise<void> {
         .eq('war_call_id', winCall?.id)
         .eq('status', 'locked');
 
-    let totalPrincipalReturned = 0;
-    if (winStakes) {
-        for (const s of winStakes) {
-            totalPrincipalReturned += Number(s.stake_amount);
-            // 100% principal return pull claim (idempotent)
-            await (db as any).from('clan_claims').upsert({
-                wallet_address: s.wallet_address,
-                clan_id: winnerClanId,
-                claim_type: 'war_principal',
-                amount: s.stake_amount,
-                source_id: s.id,
-                status: 'claimable',
-            }, { onConflict: 'wallet_address,claim_type,source_id', ignoreDuplicates: true });
-            await (db as any).from('clan_war_stakes').update({ status: 'settled' }).eq('id', s.id);
-        }
-    }
-
-    if (loseCall?.id) {
-        await (db as any).from('clan_war_stakes').update({ status: 'settled' }).eq('war_call_id', loseCall.id);
-    }
+    const totalPrincipalReturned = (winStakes || []).reduce(
+        (sum: number, s: any) => sum + Number(s.stake_amount),
+        0,
+    );
 
     const stakersPct = winCall?.stakers_pct ?? 50;
     const treasuryPct = winCall?.treasury_pct ?? 25;
@@ -477,6 +506,65 @@ export async function settleClanWar(warId: string): Promise<void> {
     });
 
     let effectiveTreasuryCut = floorChips6(settlement.treasuryCut);
+    const { data: officers } =
+        settlement.netProfit > 0 && settlement.officersCut > 0
+            ? await (db as any)
+                  .from('clan_members')
+                  .select('wallet_address')
+                  .eq('clan_id', winnerClanId)
+                  .eq('role', 'officer')
+            : { data: null };
+
+    if (settlement.netProfit > 0 && settlement.officersCut > 0 && (!officers || officers.length === 0)) {
+        effectiveTreasuryCut = floorChips6(effectiveTreasuryCut + settlement.officersCut);
+    }
+
+    // T4-13-M6: Settle both warCall escrow buckets on-chain BEFORE mutating DB claims/treasury
+    // so a transient RPC failure can roll back clan_wars.status cleanly without double-crediting on retry.
+    const rakePerCall = floorChips6(settlement.protocolRake / 2);
+    if (loseCall?.id) {
+        const resLose = await settleWarCallOnChain({
+            warCallId: loseCall.id,
+            winningClanId: winnerClanId,
+            protocolRakeChips: rakePerCall,
+            winningTreasuryCutChips: 0,
+        });
+        if (!resLose.ok) {
+            await (db as any).from('clan_wars').update({ status: 'active_war' }).eq('id', war.id);
+            throw new Error(`On-chain war settlement failed (loseCall ${loseCall.id}): ${resLose.error}`);
+        }
+    }
+    if (winCall?.id) {
+        const resWin = await settleWarCallOnChain({
+            warCallId: winCall.id,
+            winningClanId: winnerClanId,
+            protocolRakeChips: rakePerCall,
+            winningTreasuryCutChips: effectiveTreasuryCut,
+        });
+        if (!resWin.ok) {
+            await (db as any).from('clan_wars').update({ status: 'active_war' }).eq('id', war.id);
+            throw new Error(`On-chain war settlement failed (winCall ${winCall.id}): ${resWin.error}`);
+        }
+    }
+
+    if (winStakes) {
+        for (const s of winStakes) {
+            // 100% principal return pull claim (idempotent)
+            await (db as any).from('clan_claims').upsert({
+                wallet_address: s.wallet_address,
+                clan_id: winnerClanId,
+                claim_type: 'war_principal',
+                amount: s.stake_amount,
+                source_id: s.id,
+                status: 'claimable',
+            }, { onConflict: 'wallet_address,claim_type,source_id', ignoreDuplicates: true });
+            await (db as any).from('clan_war_stakes').update({ status: 'settled' }).eq('id', s.id);
+        }
+    }
+
+    if (loseCall?.id) {
+        await (db as any).from('clan_war_stakes').update({ status: 'settled' }).eq('war_call_id', loseCall.id);
+    }
 
     if (settlement.netProfit > 0) {
         // 2. 80% War Points Merit Pool (floored to 6 decimals so sum <= settled on-chain pool)
@@ -528,30 +616,20 @@ export async function settleClanWar(warId: string): Promise<void> {
             }
         }
 
-        // D. Officers cut (check before treasury credit so 0-officer clans route officersCut to treasury)
-        const { data: officers } = await (db as any)
-            .from('clan_members')
-            .select('wallet_address')
-            .eq('clan_id', winnerClanId)
-            .eq('role', 'officer');
-
-        if (settlement.officersCut > 0) {
-            if (officers && officers.length > 0) {
-                const perOfficer = floorChips6(settlement.officersCut / officers.length);
-                if (perOfficer > 0) {
-                    for (const o of officers) {
-                        await (db as any).from('clan_claims').upsert({
-                            wallet_address: o.wallet_address,
-                            clan_id: winnerClanId,
-                            claim_type: 'war_gov_share',
-                            amount: perOfficer,
-                            source_id: war.id,
-                            status: 'claimable',
-                        }, { onConflict: 'wallet_address,claim_type,source_id', ignoreDuplicates: true });
-                    }
+        // D. Officers cut (0-officer clans already routed officersCut to effectiveTreasuryCut above)
+        if (settlement.officersCut > 0 && officers && officers.length > 0) {
+            const perOfficer = floorChips6(settlement.officersCut / officers.length);
+            if (perOfficer > 0) {
+                for (const o of officers) {
+                    await (db as any).from('clan_claims').upsert({
+                        wallet_address: o.wallet_address,
+                        clan_id: winnerClanId,
+                        claim_type: 'war_gov_share',
+                        amount: perOfficer,
+                        source_id: war.id,
+                        status: 'claimable',
+                    }, { onConflict: 'wallet_address,claim_type,source_id', ignoreDuplicates: true });
                 }
-            } else {
-                effectiveTreasuryCut = floorChips6(effectiveTreasuryCut + settlement.officersCut);
             }
         }
 
@@ -585,25 +663,6 @@ export async function settleClanWar(warId: string): Promise<void> {
                 status: 'claimable',
             }, { onConflict: 'wallet_address,claim_type,source_id', ignoreDuplicates: true });
         }
-    }
-
-    // Settle both warCall escrow buckets on-chain via ClanClaim.settleWar (when oracle key configured)
-    const rakePerCall = floorChips6(settlement.protocolRake / 2);
-    if (loseCall?.id) {
-        await settleWarCallOnChain({
-            warCallId: loseCall.id,
-            winningClanId: winnerClanId,
-            protocolRakeChips: rakePerCall,
-            winningTreasuryCutChips: 0,
-        });
-    }
-    if (winCall?.id) {
-        await settleWarCallOnChain({
-            warCallId: winCall.id,
-            winningClanId: winnerClanId,
-            protocolRakeChips: rakePerCall,
-            winningTreasuryCutChips: effectiveTreasuryCut,
-        });
     }
 
     // 4. Update CWR (Elo rating adjustment: Winner +32, Loser -24)

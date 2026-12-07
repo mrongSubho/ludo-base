@@ -160,6 +160,7 @@ export async function POST(request: Request) {
         // agree with its stored identity.
         let matchCreatedAtIso: string | null = null;
         let canonicalMatchShape: string | null = null;
+        let canonicalMatchOrigin: string | null = null;
         let isBotBackfillOrUnranked = false;
         {
             const { data: existing, error: fetchMatchErr } = await supabase
@@ -182,6 +183,7 @@ export async function POST(request: Request) {
             };
             matchCreatedAtIso = exRecord.created_at ?? null;
             canonicalMatchShape = exRecord.match_shape ?? null;
+            canonicalMatchOrigin = exRecord.origin ?? null;
             isBotBackfillOrUnranked =
                 exRecord.origin === 'bot_backfill' ||
                 Boolean(exRecord.metadata?.botBackfill) ||
@@ -716,11 +718,11 @@ export async function POST(request: Request) {
                 const db = supabase as any;
                 const { data: fixture } = await db
                     .from('clan_war_fixtures')
-                    .select('id, war_id, clan_a_seats, clan_b_seats, game_shape, status')
+                    .select('id, war_id, clan_a_seats, clan_b_seats, game_shape, status, match_id')
                     .eq('id', fixtureId)
                     .maybeSingle();
 
-                if (fixture && fixture.status !== 'completed') {
+                if (fixture && !['completed', 'walkover', 'mutual_void'].includes(fixture.status)) {
                     const { data: war } = await db
                         .from('clan_wars')
                         .select('id, clan_a_id, clan_b_id, status, war_start_at')
@@ -734,6 +736,8 @@ export async function POST(request: Request) {
                             war,
                             participants: lowerParts,
                             winnerLower,
+                            matchId: String(matchId),
+                            origin: canonicalMatchOrigin,
                         });
 
                         if (!check.valid) {

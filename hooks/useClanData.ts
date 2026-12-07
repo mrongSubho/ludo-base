@@ -14,7 +14,9 @@ import {
     chipsAddress,
     clanClaimAddress,
 } from "@/lib/chips";
-import { DEFAULT_CHAIN_ID } from "@/lib/chains";
+import { ACTIVE_CHAIN_ID, IS_MAINNET } from "@/lib/chains";
+import { DATA_SUFFIX } from "@/lib/builderCode";
+import { ensureActiveChain } from "@/lib/ensureActiveChain";
 import { useAppSession } from "@/hooks/useAppSession";
 import { createPrivateChannel, supabase } from "@/lib/supabase";
 import type {
@@ -229,7 +231,8 @@ export function useClanData() {
             throw new Error("Insufficient on-chain CHIPS balance (10,000 CHIPS required)");
         }
 
-        const tokenAddress = chipsAddress() || ("0xB200000000000000000000821408122b9Ed3d05B" as Address);
+        const tokenAddress = chipsAddress() || (IS_MAINNET ? undefined : ("0xB200000000000000000000821408122b9Ed3d05B" as Address));
+        if (!tokenAddress) throw new Error("CHIPS contract is not configured for this network");
         const treasuryAddress = PROTOCOL_TREASURY_WALLET;
         const feeAmount = parseUnits("10000", 18);
 
@@ -241,7 +244,7 @@ export function useClanData() {
                 context: "clan-create",
                 title: "FORGE CLAN",
                 statusText: "Please approve the 10,000 CHIPS creation fee transfer in your wallet.",
-                explanationText: "10,000 CHIPS one-time fee transferred directly to protocol treasury on Base Sepolia.",
+                explanationText: "10,000 CHIPS one-time fee transferred directly to protocol treasury on Base.",
             });
 
             const data = encodeFunctionData({
@@ -253,19 +256,20 @@ export function useClanData() {
             if (player.mode === "ingame" && cdpUserOp.isInGame) {
                 txHash = await cdpUserOp.sendCallsAndWait([{ to: tokenAddress, data }]);
             } else {
-                if (chainId && chainId !== DEFAULT_CHAIN_ID) {
-                    await switchChainAsync({ chainId: DEFAULT_CHAIN_ID });
-                }
+                await ensureActiveChain(chainId, switchChainAsync);
                 const hash = await writeContractAsync({
                     address: tokenAddress,
                     abi: CHIPS_ERC20_ABI,
                     functionName: "transfer",
                     args: [treasuryAddress, feeAmount],
+                    chainId: ACTIVE_CHAIN_ID,
+                    dataSuffix: DATA_SUFFIX,
                 });
                 txHash = hash;
                 if (publicClient && hash) {
                     updateAuthPromptStatus("Transfer broadcast! Confirming on-chain...", "Confirming On-Chain");
-                    await publicClient.waitForTransactionReceipt({ hash });
+                    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+                    if (receipt.status !== "success") throw new Error("Clan creation fee transfer reverted on-chain");
                 }
             }
         } finally {
@@ -323,8 +327,11 @@ export function useClanData() {
         const sessionId = await ensureAppSession();
         if (!sessionId) throw new Error("Session required");
 
-        const chipsToken = chipsAddress() || ("0xB200000000000000000000821408122b9Ed3d05B" as Address);
-        const claimContract = clanClaimAddress() || DEFAULT_CLAN_CLAIM_ADDRESS;
+        const chipsToken = chipsAddress() || (IS_MAINNET ? undefined : ("0xB200000000000000000000821408122b9Ed3d05B" as Address));
+        const claimContract = clanClaimAddress() || (IS_MAINNET ? undefined : DEFAULT_CLAN_CLAIM_ADDRESS);
+        if (!chipsToken || !claimContract) {
+            throw new Error("Clan treasury contracts are not configured for this network");
+        }
         const clanIdBytes32 = keccak256(toBytes(clan.id));
         const amountWei = parseUnits(String(cleanAmount), 18);
 
@@ -341,7 +348,7 @@ export function useClanData() {
                 statusText: hasAllowance
                     ? `Confirm ${cleanAmount.toLocaleString()} CHIPS deposit to your clan treasury.`
                     : `Approve CHIPS allowance and deposit ${cleanAmount.toLocaleString()} CHIPS to your clan treasury.`,
-                explanationText: "Funds are held non-custodially in ClanClaim on Base Sepolia for war subsidies and grants.",
+                explanationText: "Funds are held non-custodially in ClanClaim on Base for war subsidies and grants.",
             });
 
             const fundData = encodeFunctionData({
@@ -366,9 +373,7 @@ export function useClanData() {
                       ];
                 txHash = await cdpUserOp.sendCallsAndWait(calls);
             } else {
-                if (chainId && chainId !== DEFAULT_CHAIN_ID) {
-                    await switchChainAsync({ chainId: DEFAULT_CHAIN_ID });
-                }
+                await ensureActiveChain(chainId, switchChainAsync);
                 if (!hasAllowance) {
                     updateAuthPromptStatus(
                         `Step 1/2: Approve ${cleanAmount.toLocaleString()} CHIPS allowance...`,
@@ -379,9 +384,12 @@ export function useClanData() {
                         abi: CHIPS_ERC20_ABI,
                         functionName: "approve",
                         args: [claimContract, amountWei],
+                        chainId: ACTIVE_CHAIN_ID,
+                        dataSuffix: DATA_SUFFIX,
                     });
                     if (publicClient && approveHash) {
-                        await publicClient.waitForTransactionReceipt({ hash: approveHash });
+                        const approveReceipt = await publicClient.waitForTransactionReceipt({ hash: approveHash });
+                        if (approveReceipt.status !== "success") throw new Error("CHIPS approval reverted on-chain");
                     }
                 }
                 updateAuthPromptStatus(
@@ -393,11 +401,14 @@ export function useClanData() {
                     abi: CLAN_CLAIM_DEPOSIT_ABI,
                     functionName: "fundTreasury",
                     args: [clanIdBytes32, amountWei],
+                    chainId: ACTIVE_CHAIN_ID,
+                    dataSuffix: DATA_SUFFIX,
                 });
                 txHash = hash;
                 if (publicClient && hash) {
                     updateAuthPromptStatus("Deposit broadcast! Confirming on-chain...", "Confirming On-Chain");
-                    await publicClient.waitForTransactionReceipt({ hash });
+                    const depositReceipt = await publicClient.waitForTransactionReceipt({ hash });
+                    if (depositReceipt.status !== "success") throw new Error("Treasury deposit reverted on-chain");
                 }
             }
         } finally {
@@ -543,7 +554,8 @@ export function useClanData() {
         if (!sessionId) throw new Error("Session required");
 
         const feeClean = Math.max(2000, Math.round(params.feeChips));
-        const tokenAddress = chipsAddress() || ("0xB200000000000000000000821408122b9Ed3d05B" as Address);
+        const tokenAddress = chipsAddress() || (IS_MAINNET ? undefined : ("0xB200000000000000000000821408122b9Ed3d05B" as Address));
+        if (!tokenAddress) throw new Error("CHIPS contract is not configured for this network");
         const feeAmount = parseUnits(String(feeClean), 18);
 
         let hidePrompt: (() => void) | undefined;
@@ -554,7 +566,7 @@ export function useClanData() {
                 context: "clan-rename",
                 title: "REBRAND CLAN",
                 statusText: `Approve the ${feeClean.toLocaleString()} CHIPS rebrand fee transfer in your wallet.`,
-                explanationText: `${feeClean.toLocaleString()} CHIPS rebrand fee transferred directly to protocol treasury on Base Sepolia.`,
+                explanationText: `${feeClean.toLocaleString()} CHIPS rebrand fee transferred directly to protocol treasury on Base.`,
             });
 
             const data = encodeFunctionData({
@@ -566,19 +578,20 @@ export function useClanData() {
             if (player.mode === "ingame" && cdpUserOp.isInGame) {
                 txHash = await cdpUserOp.sendCallsAndWait([{ to: tokenAddress, data }]);
             } else {
-                if (chainId && chainId !== DEFAULT_CHAIN_ID) {
-                    await switchChainAsync({ chainId: DEFAULT_CHAIN_ID });
-                }
+                await ensureActiveChain(chainId, switchChainAsync);
                 const hash = await writeContractAsync({
                     address: tokenAddress,
                     abi: CHIPS_ERC20_ABI,
                     functionName: "transfer",
                     args: [PROTOCOL_TREASURY_WALLET, feeAmount],
+                    chainId: ACTIVE_CHAIN_ID,
+                    dataSuffix: DATA_SUFFIX,
                 });
                 txHash = hash;
                 if (publicClient && hash) {
                     updateAuthPromptStatus("Rebrand transfer broadcast! Confirming on-chain...", "Confirming On-Chain");
-                    await publicClient.waitForTransactionReceipt({ hash });
+                    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+                    if (receipt.status !== "success") throw new Error("Rebrand transfer reverted on-chain");
                 }
             }
         } finally {
