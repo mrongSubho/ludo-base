@@ -80,6 +80,7 @@ interface PendingArrivalRelease {
 }
 
 interface TrackedTransitionState {
+    matchId: string | undefined;
     signature: string;
     positions: Record<PlayerColor, number[]>;
     seq: number;
@@ -154,6 +155,7 @@ export function BoardTokens({
             });
         });
         return {
+            matchId: localGameState.matchId,
             signature: currentSignature,
             positions: initPositions,
             seq: 0,
@@ -173,10 +175,37 @@ export function BoardTokens({
         };
     });
 
-    // Synchronously classify position diffs BEFORE DOM commit so finishing tokens
-    // stay mounted for their center hop, deployed tokens know their Yard slot on
-    // first mount, and captured victims hold until the attacker lands.
-    if (currentSignature !== tracked.signature) {
+    // T4-15: Reset all transition holds/ghosts cleanly if matchId changes.
+    const matchChanged = Boolean(localGameState.matchId && tracked.matchId && localGameState.matchId !== tracked.matchId);
+    if (matchChanged) {
+        const resetPositions = clonePositions(localGameState.positions);
+        const resetArrival: Record<string, number> = {};
+        let resetSeq = 0;
+        ALL_COLORS.forEach((c) => {
+            (resetPositions[c] || []).forEach((p, idx) => {
+                if (p >= 0 && p < profile.finishIndex) resetArrival[`${c}-${idx}`] = ++resetSeq;
+            });
+        });
+        setTracked({
+            matchId: localGameState.matchId,
+            signature: currentSignature,
+            positions: resetPositions,
+            seq: 0,
+            arrivalSeq: resetSeq,
+            arrivalOrder: resetArrival,
+            deployedKeys: {},
+            teleportKeys: {},
+            finishingKeys: {},
+            finishingHomeHoldKeys: {},
+            returningYardKeys: {},
+            inFlightArrivalKeys: {},
+            victimHolds: {},
+            pendingArrivalReleases: [],
+            pendingCaptures: [],
+            pendingFinishes: [],
+            pendingRipples: [],
+        });
+    } else if (currentSignature !== tracked.signature) {
         const nextPositions = clonePositions(localGameState.positions);
         const nextSeq = tracked.seq + 1;
         let nextArrivalSeq = tracked.arrivalSeq;
@@ -325,7 +354,9 @@ export function BoardTokens({
             });
         });
 
+        // T4-15: Preserve unprocessed pending arrays if a second signature arrives before useEffect drains the prior seq.
         setTracked({
+            matchId: localGameState.matchId,
             signature: currentSignature,
             positions: nextPositions,
             seq: nextSeq,
@@ -338,10 +369,10 @@ export function BoardTokens({
             returningYardKeys: nextReturningYard,
             inFlightArrivalKeys: nextInFlightArrival,
             victimHolds: nextVictimHolds,
-            pendingArrivalReleases: newArrivalReleases,
-            pendingCaptures: newPendingCaptures,
-            pendingFinishes: newPendingFinishes,
-            pendingRipples: newRipples,
+            pendingArrivalReleases: [...tracked.pendingArrivalReleases, ...newArrivalReleases],
+            pendingCaptures: [...tracked.pendingCaptures, ...newPendingCaptures],
+            pendingFinishes: [...tracked.pendingFinishes, ...newPendingFinishes],
+            pendingRipples: [...tracked.pendingRipples, ...newRipples],
         });
     }
 
@@ -384,11 +415,37 @@ export function BoardTokens({
         onTransitStatusChange({ finishingKeys, returningYardKeys });
     }, [tracked.finishingHomeHoldKeys, tracked.returningYardKeys, onTransitStatusChange]);
 
+    // Clear transient VFX arrays & pending timers whenever matchId changes.
+    React.useEffect(() => {
+        timersRef.current.forEach((id) => clearTimeout(id));
+        timersRef.current.clear();
+        lastProcessedSeqRef.current = 0;
+        setCaptureBursts([]);
+        setFinishBursts([]);
+        setRunHomeGhosts([]);
+        setStepRipples([]);
+    }, [localGameState.matchId]);
+
     // Schedule synchronized landing VFX, step ripples, arrival restacking & delayed capture runs per transition seq
     React.useEffect(() => {
         if (tracked.seq === 0 || tracked.seq === lastProcessedSeqRef.current) return;
         const batchSeq = tracked.seq;
         lastProcessedSeqRef.current = batchSeq;
+        const hasPending = (
+            tracked.pendingArrivalReleases.length > 0 ||
+            tracked.pendingRipples.length > 0 ||
+            tracked.pendingFinishes.length > 0 ||
+            tracked.pendingCaptures.length > 0
+        );
+        if (hasPending) {
+            setTracked((cur) => ({
+                ...cur,
+                pendingArrivalReleases: [],
+                pendingRipples: [],
+                pendingFinishes: [],
+                pendingCaptures: [],
+            }));
+        }
 
         if (tracked.pendingArrivalReleases.length > 0) {
             tracked.pendingArrivalReleases.forEach((rel) => {

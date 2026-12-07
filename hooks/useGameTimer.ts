@@ -59,8 +59,11 @@ export function useGameTimer({
         }
 
         const nowFn = () => getServerNowRef.current();
+        // T4-15: Only trust server deadlineAt on networked matches so stale offline deadlines never fire false AFK.
         const hasValidServerDeadline =
-            typeof localGameState.deadlineAt === 'number' && localGameState.deadlineAt > 0;
+            isNetworked &&
+            typeof localGameState.deadlineAt === 'number' &&
+            localGameState.deadlineAt > 0;
 
         // Never invent a local fallback deadline in networked matches: wait for the room's deadlineAt.
         if (isNetworked && !hasValidServerDeadline) {

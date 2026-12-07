@@ -212,6 +212,25 @@ export function computeMatchAudioMood(
         return { scene: 'match_calm', urgency: 0 };
     }
 
+    if (state.gameMode === 'quicky') {
+        const qProfile = getBoardProfile(state.boardVariant);
+        const seats = seatedColorsFor(playerCount);
+        const scoreOf = (c: PlayerColor) =>
+            (state.matchStats?.[c]?.kicks ?? 0) +
+            (state.positions?.[c] ?? []).filter((p) => Number(p) === qProfile.finishIndex).length;
+        if (playerCount === '2v2') {
+            const maxTeam = Math.max(scoreOf('green') + scoreOf('blue'), scoreOf('red') + scoreOf('yellow'));
+            if (maxTeam >= 5) {
+                return { scene: 'match_crunch', urgency: Math.min(1, 0.85 + (state.isRolling ? 0.15 : 0)) };
+            }
+        } else {
+            const maxScore = Math.max(...seats.map(scoreOf));
+            if (maxScore >= 2) {
+                return { scene: 'match_crunch', urgency: Math.min(1, 0.85 + (state.isRolling ? 0.15 : 0)) };
+            }
+        }
+    }
+
     const boardVariant = state.boardVariant;
     const profile = getBoardProfile(boardVariant);
     const crunchWindow = profile.variant === 'mini11_1v1' ? 12 : 14;

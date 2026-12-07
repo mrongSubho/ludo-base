@@ -76,7 +76,7 @@ export const SignWaitModal: React.FC<SignWaitModalProps> = ({
 
     return (
         <div
-            className="fixed inset-0 z-[350] bg-surface-page/80 backdrop-blur-md flex items-center justify-center p-4 sm:p-5 animate-in fade-in duration-200"
+            className="fixed inset-0 z-[1300] bg-surface-page/80 backdrop-blur-md flex items-center justify-center p-4 sm:p-5 animate-in fade-in duration-200"
             onClick={onCancel}
             role="dialog"
             aria-modal="true"

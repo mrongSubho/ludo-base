@@ -60,6 +60,7 @@ export class SoundEngine {
     private queueingCount = 0;
     private stingerDuckFactor = 1;
     private stingerTimer: ReturnType<typeof setTimeout> | null = null;
+    private callVolumeTimers = new Set<ReturnType<typeof setTimeout>>();
 
     private lastPlayedAt = new Map<SoundId, number>();
     private lifecycleCleanup: (() => void) | null = null;
@@ -292,6 +293,8 @@ export class SoundEngine {
             clearTimeout(this.stingerTimer);
             this.stingerTimer = null;
         }
+        for (const t of this.callVolumeTimers) clearTimeout(t);
+        this.callVolumeTimers.clear();
         if (this.lifecycleCleanup) {
             this.lifecycleCleanup();
             this.lifecycleCleanup = null;
@@ -542,13 +545,15 @@ export class SoundEngine {
         const g = ctx.createGain();
         g.gain.setValueAtTime(Math.max(0, Math.min(1.5, volume)), ctx.currentTime);
         g.connect(bus);
-        setTimeout(() => {
+        const timer = setTimeout(() => {
+            this.callVolumeTimers.delete(timer);
             try {
                 g.disconnect();
             } catch {
                 /* ignore */
             }
         }, 2500);
+        this.callVolumeTimers.add(timer);
         return g;
     }
 }

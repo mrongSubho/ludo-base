@@ -68,7 +68,9 @@ export function isTimerOnlyTransition(prev: GameState, next: GameState): boolean
         JSON.stringify(prev.afkStats ?? {}) !== JSON.stringify(next.afkStats ?? {}) ||
         JSON.stringify(prev.idleWarning ?? null) !== JSON.stringify(next.idleWarning ?? null) ||
         JSON.stringify(prev.lastSnakesJump ?? null) !== JSON.stringify(next.lastSnakesJump ?? null) ||
-        JSON.stringify(prev.ctfState ?? null) !== JSON.stringify(next.ctfState ?? null)
+        JSON.stringify(prev.ctfState ?? null) !== JSON.stringify(next.ctfState ?? null) ||
+        JSON.stringify(prev.matchStats ?? null) !== JSON.stringify(next.matchStats ?? null) ||
+        JSON.stringify(prev.kickedSeats ?? null) !== JSON.stringify(next.kickedSeats ?? null)
     ) {
         return false;
     }
@@ -124,6 +126,19 @@ export function estimateTransitionDurationMs(
             const padMs = jump.finalTile === 100 ? 280 : 90;
             return Math.min(MAX_BARRIER_WATCHDOG_MS, walkMs + glideMs + padMs);
         }
+        // T4-15: Pace normal tile-by-tile Snakes walks even when no snake/ladder jump triggers.
+        let maxSnakesWalkMs = 0;
+        for (const color of ALL_COLORS) {
+            const oldTile = Number(prev.positions?.[color]?.[0] ?? 0);
+            const newTile = Number(next.positions?.[color]?.[0] ?? 0);
+            if (oldTile !== newTile && newTile > 0) {
+                const stepCount = oldTile <= 0 ? 1 : Math.max(1, Math.abs(newTile - oldTile));
+                const walkMs = oldTile <= 0 ? 320 : stepCount * 145;
+                const padMs = newTile >= 100 ? 280 : 90;
+                maxSnakesWalkMs = Math.max(maxSnakesWalkMs, walkMs + padMs);
+            }
+        }
+        if (maxSnakesWalkMs > 0) return Math.min(MAX_BARRIER_WATCHDOG_MS, maxSnakesWalkMs);
         if (prev.diceValue == null && next.diceValue != null && !next.isRolling) return 340;
         if (prev.isRolling && !next.isRolling && next.diceValue != null) return 220;
         return 0;
@@ -217,6 +232,7 @@ export interface AnimationBarrierOptions {
     initialState: GameState;
     maxQueue?: number;
     onPresent: (state: GameState, meta: { flushed: boolean; resync: boolean }) => void;
+    onLockChange?: (locked: boolean) => void;
     getReducedMotion?: () => boolean;
     isHidden?: () => boolean;
     setTimeoutFn?: BarrierSetTimeoutFn;
@@ -234,6 +250,7 @@ export class AnimationBarrier {
     private locks = new Map<string, LockEntry>();
     private readonly maxQueue: number;
     private readonly onPresent: AnimationBarrierOptions['onPresent'];
+    private readonly onLockChange?: (locked: boolean) => void;
     private readonly getReducedMotion: () => boolean;
     private readonly isHidden: () => boolean;
     private readonly setTimeoutFn: BarrierSetTimeoutFn;
@@ -244,6 +261,7 @@ export class AnimationBarrier {
         this.authoritative = opts.initialState;
         this.maxQueue = Math.max(1, opts.maxQueue ?? MAX_PRESENTATION_QUEUE);
         this.onPresent = opts.onPresent;
+        this.onLockChange = opts.onLockChange;
         this.getReducedMotion = opts.getReducedMotion ?? (() => false);
         this.isHidden = opts.isHidden ?? (() => false);
         this.setTimeoutFn = opts.setTimeoutFn ?? ((fn, ms) => globalThis.setTimeout(fn, ms));
@@ -289,22 +307,33 @@ export class AnimationBarrier {
     }
 
     private armLockTimer(name: string, timeoutMs: number): void {
+        const wasLocked = this.locks.size > 0;
         const prev = this.locks.get(name);
         if (prev) this.clearTimeoutFn(prev.timer);
         const timer = this.setTimeoutFn(() => {
             this.locks.delete(name);
             this.drainNextIfUnlocked();
+            if (this.locks.size === 0) {
+                this.onLockChange?.(false);
+            }
         }, Math.max(0, timeoutMs));
         this.locks.set(name, { timer });
+        if (!wasLocked) {
+            this.onLockChange?.(true);
+        }
     }
 
     public releaseLock(name: string): void {
+        const wasLocked = this.locks.size > 0;
         const entry = this.locks.get(name);
         if (entry) {
             this.clearTimeoutFn(entry.timer);
             this.locks.delete(name);
         }
         this.drainNextIfUnlocked();
+        if (wasLocked && this.locks.size === 0) {
+            this.onLockChange?.(false);
+        }
     }
 
     public enqueue(
@@ -339,11 +368,13 @@ export class AnimationBarrier {
         const tail = this.queue.length > 0 ? this.queue[this.queue.length - 1].state : this.presented;
         if (isTimerOnlyTransition(tail, nextState)) {
             if (this.queue.length > 0) {
+                // T4-15: Keep queued turn clock attached to the queued turn instead of bleeding onto an older animating board.
                 const last = this.queue[this.queue.length - 1];
                 last.state = mergeClockFields(last.state, nextState);
+            } else {
+                this.presented = mergeClockFields(this.presented, nextState);
+                this.onPresent(this.presented, { flushed: false, resync: false });
             }
-            this.presented = mergeClockFields(this.presented, nextState);
-            this.onPresent(this.presented, { flushed: false, resync: false });
             return;
         }
 
@@ -396,10 +427,14 @@ export class AnimationBarrier {
     }
 
     private clearAllLocks(): void {
+        const wasLocked = this.locks.size > 0;
         for (const entry of this.locks.values()) {
             this.clearTimeoutFn(entry.timer);
         }
         this.locks.clear();
+        if (wasLocked) {
+            this.onLockChange?.(false);
+        }
     }
 
     public dispose(): void {

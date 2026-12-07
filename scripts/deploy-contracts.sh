@@ -26,7 +26,8 @@ shift || true
 
 BROADCAST=""
 RPC=""
-CHAIN_FLAG=""
+CHAIN_FLAG="sepolia"
+CONFIRM_MAINNET=0
 ACCOUNT=""   # resolved after contracts/.env is loaded (see below)
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -109,10 +110,31 @@ MSG
   exit 1
 fi
 
-if [[ -z "$RPC" ]]; then
-  RPC="${SEPOLIA_RPC:-${BASE_RPC:-}}"
+if [[ "$CHAIN_FLAG" == "mainnet" ]]; then
+  EXPECTED_CHAIN_ID=8453
+  if [[ -z "$RPC" ]]; then
+    RPC="${BASE_RPC:-}"
+  fi
+  [[ -n "$RPC" ]] || { echo "no mainnet RPC: set BASE_RPC (or pass --rpc)" >&2; exit 1; }
+  if [[ -n "$BROADCAST" && "$CONFIRM_MAINNET" != "1" ]]; then
+    echo "Refusing Base Mainnet broadcast without --yes confirmation." >&2
+    exit 2
+  fi
+else
+  EXPECTED_CHAIN_ID=84532
+  if [[ -z "$RPC" ]]; then
+    RPC="${SEPOLIA_RPC:-}"
+  fi
+  [[ -n "$RPC" ]] || { echo "no Sepolia RPC: set SEPOLIA_RPC (or pass --rpc)" >&2; exit 1; }
 fi
-[[ -n "$RPC" ]] || { echo "no RPC: set SEPOLIA_RPC/BASE_RPC (or pass --rpc)" >&2; exit 1; }
+
+if command -v cast >/dev/null 2>&1; then
+  ACTUAL_CHAIN_ID="$(cast chain-id --rpc-url "$RPC" 2>/dev/null || true)"
+  if [[ -n "$ACTUAL_CHAIN_ID" && "$ACTUAL_CHAIN_ID" != "$EXPECTED_CHAIN_ID" ]]; then
+    echo "RPC chain-id mismatch: expected $EXPECTED_CHAIN_ID ($CHAIN_FLAG), got $ACTUAL_CHAIN_ID from $RPC" >&2
+    exit 1
+  fi
+fi
 
 require_env() {
   for v in "$@"; do
@@ -165,7 +187,7 @@ echo "rpc:              $RPC"
 echo "broadcast:        ${BROADCAST:-no (dry run)}"
 
 case "$TARGET" in
-  all) for t in missionclaim matchpool seasonclaim legacyclaim; do run_one "$t"; done ;;
+  all) for t in missionclaim matchpool seasonclaim legacyclaim clanclaim; do run_one "$t"; done ;;
   *)   run_one "$TARGET" ;;
 esac
 

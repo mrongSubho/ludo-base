@@ -49,6 +49,9 @@ export function usePresentedGameState({
                 setPresentedState(nextPresented);
                 setIsLocked(barrierRef.current?.isLocked() ?? false);
             },
+            onLockChange: (locked) => {
+                setIsLocked(locked);
+            },
         });
     }
 

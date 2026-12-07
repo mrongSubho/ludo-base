@@ -73,7 +73,7 @@ export default function ComplianceGateModal({
             role="dialog"
             aria-modal="true"
             aria-labelledby="compliance-gate-title"
-            className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
+            className="fixed inset-0 z-[1200] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
         >
             <div className="panel-shell-3077 w-full max-w-[440px] rounded-[28px] bg-surface-panel border border-line-soft shadow-2xl p-6 space-y-4 text-left">
                 <div className="flex items-start justify-between gap-3">

@@ -141,16 +141,23 @@ export async function handleOutboxBatch(
             ? payload.participants.map((p) => String(p || '').toLowerCase()).filter(Boolean)
             : [];
           if (participants.length > 0 && matchId) {
-            const ok = await sendMatchFound(participants, {
-              matchId,
-              roomCode: typeof payload.room_code === 'string' ? payload.room_code : undefined,
-            });
+            const ok = await sendMatchFound(
+              participants,
+              {
+                matchId,
+                roomCode: typeof payload.room_code === 'string' ? payload.room_code : undefined,
+              },
+              { supabaseUrl, serviceKey },
+            );
             if (!ok) throw new Error('broadcastMatchFoundSignals failed');
           }
           break;
         }
         case 'lobby_sync_hint': {
-          const ok = await sendDirectory(payload as unknown as ArenaDirectoryDelta);
+          const ok = await sendDirectory(payload as unknown as ArenaDirectoryDelta, {
+            supabaseUrl,
+            serviceKey,
+          });
           if (!ok) throw new Error('broadcastArenaDirectoryDelta failed');
           break;
         }

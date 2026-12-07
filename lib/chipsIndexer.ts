@@ -11,6 +11,7 @@ import {
     parseAbiItem,
 } from "viem";
 import { viemChainFor, parseChainId, type SupportedChainId } from "@/lib/chains";
+import { createFallbackRpcTransport } from "@/lib/rpcTransport";
 
 export interface PoolCacheRow {
     poolId: Hex;
@@ -48,6 +49,16 @@ const SEASON_CLAIMED = parseAbiItem(
     "event SeasonClaimed(uint256 indexed epoch, address indexed wallet, uint256 amount)",
 );
 const LEGACY_CLAIMED = parseAbiItem("event LegacyClaimed(address indexed wallet, uint256 amount)");
+const VAULT_DEPOSITED = parseAbiItem("event Deposited(address indexed player, uint256 amount)");
+const VAULT_REWARD_CLAIMED = parseAbiItem(
+    "event RewardClaimed(bytes32 indexed claimId, address indexed recipient, uint256 amount)",
+);
+const CLAN_WAR_STAKE_DEPOSITED = parseAbiItem(
+    "event WarStakeDeposited(bytes32 indexed warId, bytes32 indexed clanId, address indexed contributor, uint256 amount)",
+);
+const CLAN_TREASURY_FUNDED = parseAbiItem(
+    "event TreasuryFunded(bytes32 indexed clanId, address indexed contributor, uint256 amount)",
+);
 
 export class ChipsIndexer {
     /** Narrow pull surface — avoids brittle dual-viem PublicClient generics. */
@@ -63,7 +74,7 @@ export class ChipsIndexer {
         this.chainId = chainId;
         this.client = createPublicClient({
             chain: viemChainFor(chainId),
-            transport: http(opts.rpcUrl),
+            transport: opts.rpcUrl ? http(opts.rpcUrl) : createFallbackRpcTransport(chainId),
         }) as unknown as ChipsIndexer["client"];
     }
 
@@ -98,18 +109,34 @@ export class ChipsIndexer {
             address,
             fromBlock,
             toBlock,
-            events: [POOL_JOINED, POOL_SETTLED, PRIZE_CLAIMED, SEASON_CLAIMED, LEGACY_CLAIMED],
+            events: [
+                POOL_JOINED,
+                POOL_SETTLED,
+                PRIZE_CLAIMED,
+                SEASON_CLAIMED,
+                LEGACY_CLAIMED,
+                VAULT_DEPOSITED,
+                VAULT_REWARD_CLAIMED,
+                CLAN_WAR_STAKE_DEPOSITED,
+                CLAN_TREASURY_FUNDED,
+            ],
         });
         for (const log of logs) {
             const tx = (log.transactionHash ?? "0x0").toLowerCase() as Hex;
+            const args = (log.args ?? {}) as {
+                player?: Address;
+                wallet?: Address;
+                recipient?: Address;
+                contributor?: Address;
+                amount?: bigint;
+            };
             this.ingest({
                 chainId: this.chainId,
                 txHash: tx,
                 logIndex: log.logIndex ?? 0,
                 eventName: log.eventName ?? "Unknown",
-                wallet: (log.args as { player?: Address; wallet?: Address }).player
-                    ?? (log.args as { wallet?: Address }).wallet,
-                amount: (log.args as { amount?: bigint }).amount?.toString(),
+                wallet: args.player ?? args.wallet ?? args.recipient ?? args.contributor,
+                amount: args.amount?.toString(),
                 payload: this.sanitizeJson(log.args) as Record<string, unknown>,
             });
         }
@@ -222,7 +249,9 @@ export class ChipsIndexer {
             cursorData = contractCursorRes.data;
         }
 
-        let fromBlock = BigInt(Number(cursorData ?? 0));
+        const cursorBlock = BigInt(Number(cursorData ?? 0));
+        // T4-16: Start at cursorBlock + 1 so already-indexed blocks are not re-fetched on every cycle.
+        let fromBlock = cursorBlock > BigInt(0) ? cursorBlock + BigInt(1) : BigInt(0);
         if (fromBlock === BigInt(0) && opts.defaultStartBlock) {
             fromBlock = opts.defaultStartBlock;
         }

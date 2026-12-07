@@ -39,10 +39,18 @@ export interface ArenaDirectoryDelta {
     sentAt?: number;
 }
 
-export async function broadcastRealtimeMessages(messages: BroadcastMessage[]): Promise<boolean> {
+export interface BroadcastCredentials {
+    supabaseUrl?: string;
+    serviceKey?: string;
+}
+
+export async function broadcastRealtimeMessages(
+    messages: BroadcastMessage[],
+    creds?: BroadcastCredentials,
+): Promise<boolean> {
     if (!messages.length) return true;
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+    const supabaseUrl = (creds?.supabaseUrl || process.env.NEXT_PUBLIC_SUPABASE_URL)?.trim();
+    const serviceKey = (creds?.serviceKey || process.env.SUPABASE_SERVICE_ROLE_KEY)?.trim();
     if (!supabaseUrl || !serviceKey) return false;
 
     const endpoint = `${supabaseUrl.replace(/\/+$/, '')}/realtime/v1/api/broadcast`;
@@ -96,6 +104,7 @@ export async function broadcastMatchFoundSignals(
         traceId?: string;
         sentAt?: number;
     },
+    creds?: BroadcastCredentials,
 ): Promise<boolean> {
     const sentAt = payload.sentAt ?? Date.now();
     const unique = Array.from(new Set(wallets.map((w) => w.trim().toLowerCase()).filter(Boolean)));
@@ -111,18 +120,25 @@ export async function broadcastMatchFoundSignals(
                 sentAt,
             },
         })),
+        creds,
     );
 }
 
-export async function broadcastArenaDirectoryDelta(delta: ArenaDirectoryDelta): Promise<boolean> {
-    return broadcastRealtimeMessages([
-        {
-            topic: 'live-arena-directory',
-            event: 'directory-delta',
-            payload: {
-                ...delta,
-                sentAt: delta.sentAt ?? Date.now(),
+export async function broadcastArenaDirectoryDelta(
+    delta: ArenaDirectoryDelta,
+    creds?: BroadcastCredentials,
+): Promise<boolean> {
+    return broadcastRealtimeMessages(
+        [
+            {
+                topic: 'live-arena-directory',
+                event: 'directory-delta',
+                payload: {
+                    ...delta,
+                    sentAt: delta.sentAt ?? Date.now(),
+                },
             },
-        },
-    ]);
+        ],
+        creds,
+    );
 }
