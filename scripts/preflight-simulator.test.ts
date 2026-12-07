@@ -6,6 +6,7 @@ import {
 } from '../lib/txSimulator';
 import { MISSION_SYSTEM_ABI } from '../lib/missionSystem';
 import { CHIPS_ERC20_ABI, MATCH_POOL_ABI } from '../lib/chips';
+import { usdcAddress } from '../lib/marketplacePrices';
 import {
     isAuthPromptOpen,
     getAuthPromptState,
@@ -60,22 +61,34 @@ test('preflight: flags unlimited ERC-20 approval with caution warning', async ()
     assert.equal(res.assetFlow.sending[0].amount, 'Unlimited CHIPS');
 });
 
-test('preflight: marks exact ERC-20 approval as safe', async () => {
+test('preflight: marks exact ERC-20 approval to verified core spender as safe and warns on unknown spender', async () => {
     const exactAmount = parseUnits('100', 18);
-    const data = encodeFunctionData({
+    const coreSpender = usdcAddress();
+    const safeData = encodeFunctionData({
+        abi: CHIPS_ERC20_ABI,
+        functionName: 'approve',
+        args: [coreSpender, exactAmount],
+    });
+
+    const safeRes = await simulatePreflight({
+        to: '0x1111111111111111111111111111111111111111',
+        data: safeData,
+    });
+
+    assert.equal(safeRes.methodName, 'Token Allowance Approval');
+    assert.equal(safeRes.approvalSafety, 'safe');
+    assert.equal(safeRes.assetFlow.sending[0].amount, '100 CHIPS');
+
+    const unknownData = encodeFunctionData({
         abi: CHIPS_ERC20_ABI,
         functionName: 'approve',
         args: ['0x2222222222222222222222222222222222222222', exactAmount],
     });
-
-    const res = await simulatePreflight({
+    const warnRes = await simulatePreflight({
         to: '0x1111111111111111111111111111111111111111',
-        data,
+        data: unknownData,
     });
-
-    assert.equal(res.methodName, 'Token Allowance Approval');
-    assert.equal(res.approvalSafety, 'safe');
-    assert.equal(res.assetFlow.sending[0].amount, '100 CHIPS');
+    assert.equal(warnRes.approvalSafety, 'warning');
 });
 
 test('preflight: decodes match pool entry fee and state change', async () => {

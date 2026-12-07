@@ -16,6 +16,7 @@ const clanClaimsSchema = z
     })
     .passthrough();
 import { checkRateLimit, rateKey, rateLimitHeaders } from '@/lib/rateLimit';
+import { ACTIVE_CHAIN_ID, parseChainId } from '@/lib/chains';
 import {
     getClaimableList,
     issueClanClaimVoucher,
@@ -82,10 +83,14 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'claimId required' }, { status: 400 });
         }
 
+        const resolvedChainId = chainId !== undefined ? parseChainId(chainId) : ACTIVE_CHAIN_ID;
+        if (!resolvedChainId) {
+            return NextResponse.json({ error: `Unsupported chainId (expected ${ACTIVE_CHAIN_ID})` }, { status: 400 });
+        }
         const voucher = await issueClanClaimVoucher({
             claimId,
             walletAddress: authed,
-            chainId: chainId ? Number(chainId) : 84532,
+            chainId: resolvedChainId,
         });
 
         return NextResponse.json({ success: true, ...voucher });

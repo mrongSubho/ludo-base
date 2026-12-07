@@ -15,17 +15,21 @@ export type MarketCurrency = 'CHIPS' | 'USDC' | 'ETH';
 
 export const MARKET_CURRENCIES: readonly MarketCurrency[] = ['CHIPS', 'USDC', 'ETH'];
 
+import { IS_MAINNET } from './chains';
+
 export const DEFAULT_TREASURY_WALLET = '0xbcCa5DcBF293D98A627fD3814D5AE8249bB1DFaF' as const;
 export const DEFAULT_CHIPS_ADDRESS = '0xB200000000000000000000821408122b9Ed3d05B' as const;
+export const DEFAULT_USDC_MAINNET_ADDRESS = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913' as const;
 export const DEFAULT_USDC_SEPOLIA_ADDRESS = '0x036CbD53842c5426634e7929541eC2318f3dCF7e' as const;
 
-/** Base Sepolia USDC address (safe for both server routes and client hooks). */
+/** Active Base chain USDC address (Base Mainnet vs Base Sepolia). */
 export function usdcAddress(): `0x${string}` {
-    const raw = (process.env.NEXT_PUBLIC_USDC_ADDRESS || DEFAULT_USDC_SEPOLIA_ADDRESS).trim();
-    return (/^0x[0-9a-fA-F]{40}$/.test(raw) ? raw : DEFAULT_USDC_SEPOLIA_ADDRESS) as `0x${string}`;
+    const fallback = IS_MAINNET ? DEFAULT_USDC_MAINNET_ADDRESS : DEFAULT_USDC_SEPOLIA_ADDRESS;
+    const raw = (process.env.NEXT_PUBLIC_USDC_ADDRESS || fallback).trim();
+    return (/^0x[0-9a-fA-F]{40}$/.test(raw) ? raw : fallback) as `0x${string}`;
 }
 
-/** Treasury address receiving Base Sepolia marketplace payments. */
+/** Treasury address receiving marketplace payments. */
 export function treasuryWalletAddress(): `0x${string}` {
     const raw = (process.env.NEXT_PUBLIC_TREASURY_WALLET || DEFAULT_TREASURY_WALLET).trim();
     return (/^0x[0-9a-fA-F]{40}$/.test(raw) ? raw : DEFAULT_TREASURY_WALLET) as `0x${string}`;

@@ -6,7 +6,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { encodePacked, keccak256, type Address, type Hex } from "viem";
-import { parseChainId } from "../lib/chains";
+import { ACTIVE_CHAIN_ID, parseChainId } from "../lib/chains";
 
 function leaf(chainId: number, claim: Address, wallet: Address, amount: bigint): Hex {
     return keccak256(
@@ -21,6 +21,14 @@ function pair(a: Hex, b: Hex): Hex {
     return a.toLowerCase() <= b.toLowerCase()
         ? keccak256(encodePacked(["bytes32", "bytes32"], [a, b]))
         : keccak256(encodePacked(["bytes32", "bytes32"], [b, a]));
+}
+
+function verifyProof(leafHash: Hex, proof: Hex[], root: Hex): boolean {
+    let computed = leafHash;
+    for (const p of proof) {
+        computed = pair(computed, p);
+    }
+    return computed.toLowerCase() === root.toLowerCase();
 }
 
 function merkle(leaves: Hex[]): { root: Hex; proofs: Hex[][] } {
@@ -38,22 +46,27 @@ function merkle(leaves: Hex[]): { root: Hex; proofs: Hex[][] } {
         layers.push(level);
     }
     const root = level[0];
-    const proofs: Hex[][] = leaves.map((_, idx) => {
+    const proofs: Hex[][] = leaves.map((leafHash, idx) => {
         const proof: Hex[] = [];
         let i = idx;
         for (let d = 0; d < layers.length - 1; d++) {
             const layer = layers[d];
             const sib = i % 2 === 0 ? i + 1 : i - 1;
-            if (sib < layer.length) proof.push(layer[sib]);
+            proof.push(sib < layer.length ? layer[sib] : layer[i]);
             i = Math.floor(i / 2);
+        }
+        if (!verifyProof(leafHash, proof, root)) {
+            throw new Error(`Merkle proof self-verification failed for leaf index ${idx}`);
         }
         return proof;
     });
     return { root, proofs };
 }
 
+const EVM_ADDR_RE = /^0x[a-f0-9]{40}$/i;
+
 async function main() {
-    const chainId = parseChainId(Number(process.env.CHAIN_ID ?? 84532));
+    const chainId = parseChainId(Number(process.env.CHAIN_ID ?? ACTIVE_CHAIN_ID));
     if (!chainId) throw new Error("bad CHAIN_ID");
     const claim = (process.env.LEGACY_CLAIM_ADDRESS ??
         "0x140b790ea880ca7da31f88db75058964699e7ebd") as Address;
@@ -61,15 +74,22 @@ async function main() {
     const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
     if (!url || !key) throw new Error("missing SUPABASE_URL / SERVICE_ROLE_KEY");
 
-    const res = await fetch(
-        `${url.replace(/\/$/, "")}/rest/v1/players?select=wallet_address,coins&coins=gt.0`,
-        { headers: { apikey: key, Authorization: `Bearer ${key}` } },
-    );
-    if (!res.ok) throw new Error(await res.text());
-    const rows = (await res.json()) as { wallet_address: string; coins: number }[];
+    const rows: { wallet_address: string; coins: number }[] = [];
+    const PAGE_SIZE = 1000;
+    for (let offset = 0; offset < 100_000; offset += PAGE_SIZE) {
+        const res = await fetch(
+            `${url.replace(/\/$/, "")}/rest/v1/players?select=wallet_address,coins&coins=gt.0&order=wallet_address.asc&limit=${PAGE_SIZE}&offset=${offset}`,
+            { headers: { apikey: key, Authorization: `Bearer ${key}` } },
+        );
+        if (!res.ok) throw new Error(await res.text());
+        const page = (await res.json()) as { wallet_address: string; coins: number }[];
+        rows.push(...page);
+        if (page.length < PAGE_SIZE) break;
+    }
 
     const RATE = 100; // 100 legacy = 1 CHIPS
     const entries = rows
+        .filter((r) => typeof r.wallet_address === "string" && EVM_ADDR_RE.test(r.wallet_address))
         .map((r) => ({
             wallet: r.wallet_address.toLowerCase() as Address,
             legacyCoins: String(r.coins),

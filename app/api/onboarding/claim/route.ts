@@ -4,6 +4,7 @@ import type { Address, Hex } from 'viem';
 import { keccak256, toBytes } from 'viem';
 import { requireAppSession, serviceDb } from '@/lib/serverAuth';
 import { parseJsonBody } from '@/lib/apiValidation';
+import { ACTIVE_CHAIN_ID } from '@/lib/chains';
 import {
     missionClaimAddress,
     parseChainForMission,
@@ -48,39 +49,36 @@ export async function POST(request: Request) {
         if (rawTrack === WELCOME_GRANT_MISSION_ID) {
             const { data: prior, error: priorError } = await db
                 .from('mission_vouchers')
-                .select('id, signature')
+                .select('id, signature, created_at')
                 .eq('wallet_address', wallet)
                 .eq('mission_id', WELCOME_GRANT_MISSION_ID)
-                .limit(1);
+                .limit(5);
             if (priorError) return NextResponse.json({ error: priorError.message }, { status: 500 });
 
-            // Same definition of "claimed" as /api/onboarding/progress: a
-            // reservation (signature 'pending') is not a payout. A request that
-            // died between reserving and signing used to leave a permanent
-            // 'pending' row here, which reported the grant as Claimed and then
-            // refused every retry through the unique (wallet, mission, period)
-            // constraint.
-            const priorRows = prior ?? [];
+            const priorRows = (prior ?? []) as Array<{ id: string; signature: string | null; created_at?: string | null }>;
             const claimed = priorRows.some(
-                (r: { signature: string | null }) => !!r.signature && r.signature !== 'pending',
+                (r) => !!r.signature && r.signature !== 'pending',
             );
             const check = checkWelcomeGrantClaimable(claimed);
             if (!check.ok) return NextResponse.json({ error: check.error }, { status: check.status });
 
-            // Drop abandoned reservations so the slot is retryable. Re-issuing is
-            // safe: MissionClaim enforces `claimedInPeriod` (one payout per
-            // wallet/mission/period) and a per-voucher `usedVoucher` digest, so a
-            // voucher that was already redeemed on-chain cannot pay twice.
-            const stale = priorRows.filter(
-                (r: { signature: string | null }) => !r.signature || r.signature === 'pending',
-            );
-            if (stale.length > 0) {
-                await db.from('mission_vouchers').delete().in('id', stale.map((r: { id: string }) => r.id));
+            // Guard in-flight pending reservations for 60s before treating them as abandoned.
+            const nowMs = Date.now();
+            const pendingRows = priorRows.filter((r) => !r.signature || r.signature === 'pending');
+            const freshPending = pendingRows.some((r) => {
+                const ts = r.created_at ? Date.parse(r.created_at) : NaN;
+                return Number.isFinite(ts) && nowMs - ts < 60_000;
+            });
+            if (freshPending) {
+                return NextResponse.json({ error: 'Claim already in progress, retry shortly' }, { status: 409 });
+            }
+            if (pendingRows.length > 0) {
+                await db.from('mission_vouchers').delete().in('id', pendingRows.map((r) => r.id));
             }
 
             const claim = missionClaimAddress();
             if (!claim) return NextResponse.json({ error: 'MissionClaim not configured' }, { status: 503 });
-            const chainId = parseChainForMission(body?.chainId ?? 84532);
+            const chainId = parseChainForMission(body?.chainId ?? ACTIVE_CHAIN_ID);
 
             // 50 CHIPS in 1e18 base units — matches mission_vouchers.amount everywhere else.
             const amount = BigInt(WELCOME_GRANT_REWARD) * BigInt(10) ** BigInt(18);
@@ -186,7 +184,7 @@ export async function POST(request: Request) {
         );
         if (!check.ok) return NextResponse.json({ error: check.error }, { status: check.status });
 
-        const chainId = parseChainForMission(body?.chainId ?? 84532);
+        const chainId = parseChainForMission(body?.chainId ?? ACTIVE_CHAIN_ID);
         const claim = missionClaimAddress();
         if (!claim) {
             return NextResponse.json({ error: 'MissionClaim not configured' }, { status: 503 });

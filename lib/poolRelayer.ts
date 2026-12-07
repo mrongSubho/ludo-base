@@ -1,11 +1,9 @@
-import { createWalletClient, http, type Address, type Hex } from "viem";
+import { createPublicClient, createWalletClient, http, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { MATCH_POOL_ABI, matchPoolAddress } from "@/lib/chips";
-import { viemChainFor, verifyRpcUrl } from "@/lib/chains";
+import { ACTIVE_CHAIN_ID, viemChainFor, verifyRpcUrl } from "@/lib/chains";
 import { reportProgress } from "@/lib/missionOracle";
 import type { PayoutEntry } from "@/lib/chipsSettle";
-
-const CHAIN_ID = 84532 as const; // Base Sepolia
 
 export function getRelayerAccount() {
     const rawPk = process.env.EDGE_SETTLE_PRIVATE_KEY || process.env.MISSION_PROGRESS_PRIVATE_KEY;
@@ -16,8 +14,8 @@ export function getRelayerAccount() {
 }
 
 /**
- * Server Relayer (Option 2): Auto-broadcasts settlePool for Paid Matches
- * and Arena Betting pools, funded by the protocol rake.
+ * Server Relayer (Option 2): Simulates, broadcasts, and confirms `settlePool`
+ * on the active Base chain before emitting bounded on-chain mission progress.
  */
 export async function relaySettlePool(args: {
     poolId: Hex;
@@ -37,38 +35,54 @@ export async function relaySettlePool(args: {
     }
 
     try {
-        const chain = viemChainFor(CHAIN_ID);
-        const rpc = verifyRpcUrl(CHAIN_ID) || undefined;
+        const chain = viemChainFor(ACTIVE_CHAIN_ID);
+        const rpc = verifyRpcUrl(ACTIVE_CHAIN_ID) || undefined;
+        const publicClient = createPublicClient({ chain, transport: http(rpc) });
         const walletClient = createWalletClient({ account, chain, transport: http(rpc) });
 
-        const tx = await walletClient.writeContract({
+        const contractArgs = [
+            args.poolId,
+            args.payoutPlan.map((p) => ({ addr: p.addr, amount: p.amount })),
+            args.deadline,
+            args.nonce,
+            args.hostSig,
+            args.edgeSig,
+        ] as const;
+
+        // Pre-flight simulation prevents relayer gas drain from invalid/stale signatures.
+        const { request } = await publicClient.simulateContract({
+            account,
             address: pool,
             abi: MATCH_POOL_ABI,
             functionName: "settlePool",
-            args: [
-                args.poolId,
-                args.payoutPlan.map((p) => ({ addr: p.addr, amount: p.amount })),
-                args.deadline,
-                args.nonce,
-                args.hostSig,
-                args.edgeSig,
-            ],
+            args: contractArgs,
         });
+
+        const tx = await walletClient.writeContract(request);
+        const receipt = await publicClient.waitForTransactionReceipt({
+            hash: tx,
+            confirmations: 1,
+            timeout: 30_000,
+        });
+
+        if (receipt.status !== "success") {
+            console.error(`[poolRelayer] settlePool tx reverted: ${tx}`);
+            return null;
+        }
 
         console.info(`[poolRelayer] auto-settled pool ${args.poolId} in tx ${tx}`);
 
-        // On-chain progress reporting for paid match participants
-        if (args.winnerAddresses && args.winnerAddresses.length > 0) {
-            for (const w of args.winnerAddresses) {
-                void reportProgress(w, "daily_win_1", 1);
-                void reportProgress(w, "weekly_win_3", 1);
-            }
+        // Derive winners strictly from the confirmed payoutPlan (never trust unbounded caller arrays).
+        const verifiedWinners = [...new Set(args.payoutPlan.filter((p) => p.amount > BigInt(0)).map((p) => p.addr))].slice(0, 4);
+        for (const w of verifiedWinners) {
+            void reportProgress(w, "daily_win_1", 1);
+            void reportProgress(w, "weekly_win_3", 1);
         }
-        if (args.participants && args.participants.length > 0) {
-            for (const p of args.participants) {
-                void reportProgress(p, "daily_play_3", 1);
-                void reportProgress(p, "weekly_play_10", 1);
-            }
+
+        const boundedParticipants = [...new Set((args.participants ?? verifiedWinners))].slice(0, 4);
+        for (const p of boundedParticipants) {
+            void reportProgress(p, "daily_play_3", 1);
+            void reportProgress(p, "weekly_play_10", 1);
         }
 
         return tx;

@@ -6,7 +6,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { encodePacked, keccak256, type Address, type Hex } from "viem";
-import { parseChainId } from "../lib/chains";
+import { ACTIVE_CHAIN_ID, parseChainId } from "../lib/chains";
 
 function leaf(chainId: number, claim: Address, epoch: bigint, wallet: Address, amount: bigint): Hex {
     return keccak256(
@@ -21,6 +21,14 @@ function pair(a: Hex, b: Hex): Hex {
     return a.toLowerCase() <= b.toLowerCase()
         ? keccak256(encodePacked(["bytes32", "bytes32"], [a, b]))
         : keccak256(encodePacked(["bytes32", "bytes32"], [b, a]));
+}
+
+function verifyProof(leafHash: Hex, proof: Hex[], root: Hex): boolean {
+    let computed = leafHash;
+    for (const p of proof) {
+        computed = pair(computed, p);
+    }
+    return computed.toLowerCase() === root.toLowerCase();
 }
 
 function merkle(leaves: Hex[]): { root: Hex; proofs: Hex[][] } {
@@ -38,14 +46,17 @@ function merkle(leaves: Hex[]): { root: Hex; proofs: Hex[][] } {
         layers.push(level);
     }
     const root = level[0];
-    const proofs: Hex[][] = leaves.map((_, idx) => {
+    const proofs: Hex[][] = leaves.map((leafHash, idx) => {
         const proof: Hex[] = [];
         let i = idx;
         for (let d = 0; d < layers.length - 1; d++) {
             const layer = layers[d];
             const sib = i % 2 === 0 ? i + 1 : i - 1;
-            if (sib < layer.length) proof.push(layer[sib]);
+            proof.push(sib < layer.length ? layer[sib] : layer[i]);
             i = Math.floor(i / 2);
+        }
+        if (!verifyProof(leafHash, proof, root)) {
+            throw new Error(`Merkle proof self-verification failed for leaf index ${idx}`);
         }
         return proof;
     });
@@ -71,7 +82,7 @@ function main() {
                       amount: BigInt(200) * BigInt(10) ** BigInt(18),
                   },
               ];
-    const chainId = parseChainId(Number(process.env.CHAIN_ID ?? 84532));
+    const chainId = parseChainId(Number(process.env.CHAIN_ID ?? ACTIVE_CHAIN_ID));
     if (chainId == null) throw new Error("bad CHAIN_ID");
     const claim = (process.env.SEASON_CLAIM_ADDRESS ??
         "0x83ae874e85c94920540f43fc6706ee485be44cbe") as Address;

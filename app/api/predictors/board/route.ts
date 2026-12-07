@@ -13,7 +13,7 @@ export async function GET() {
 
         const { data: bets, error } = await db
             .from('spectator_bets')
-            .select('player_id, amount, potential_payout, status')
+            .select('player_id, amount, payout_amount, status')
             .gte('resolved_at', startOfToday.toISOString())
             .in('status', ['won', 'lost']);
 
@@ -25,7 +25,7 @@ export async function GET() {
             cur.played += 1;
             if (b.status === 'won') {
                 cur.wins += 1;
-                cur.profit += (b.potential_payout ?? 0) - (b.amount ?? 0);
+                cur.profit += (b.payout_amount ?? 0) - (b.amount ?? 0);
             } else {
                 cur.profit -= (b.amount ?? 0);
             }

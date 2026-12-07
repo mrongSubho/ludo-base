@@ -12,7 +12,10 @@ import {
     updateAuthPromptStatus,
     updateAuthPromptTelemetry,
 } from '@/hooks/useAuthPrompt';
+import { ACTIVE_CHAIN_ID, ACTIVE_CHAIN_NAME } from '@/lib/chains';
 import { simulatePreflight, getInitialTelemetry } from '@/lib/txSimulator';
+
+const ACTIVE_NETWORK_TEXT = `${ACTIVE_CHAIN_NAME} (${ACTIVE_CHAIN_ID})`;
 
 export const SIGNATURE_METHODS = new Set([
     'personal_sign',
@@ -34,52 +37,50 @@ export interface Eip1193Provider {
     [key: string]: unknown;
 }
 
-function extractTxInfo(args: { method: string; params?: unknown[] | Record<string, unknown> }): {
+type ExtractedTx = {
     to?: `0x${string}`;
     data?: `0x${string}`;
     value?: bigint;
     from?: `0x${string}`;
-} | null {
-    if (!args.params) return null;
-    if (args.method === 'eth_sendTransaction' && Array.isArray(args.params) && args.params[0]) {
+};
+
+function parseValue(raw: unknown): bigint | undefined {
+    if (typeof raw === 'bigint') return raw;
+    if (typeof raw === 'string') {
+        try {
+            return BigInt(raw);
+        } catch {
+            return undefined;
+        }
+    }
+    return undefined;
+}
+
+function extractTxList(args: { method: string; params?: unknown[] | Record<string, unknown> }): ExtractedTx[] {
+    if (!args.params || !Array.isArray(args.params) || !args.params[0]) return [];
+    if (args.method === 'eth_sendTransaction') {
         const tx = args.params[0] as Record<string, unknown>;
-        const to = typeof tx.to === 'string' && tx.to.startsWith('0x') ? (tx.to as `0x${string}`) : undefined;
-        const data = typeof tx.data === 'string' && tx.data.startsWith('0x') ? (tx.data as `0x${string}`) : undefined;
-        const from = typeof tx.from === 'string' && tx.from.startsWith('0x') ? (tx.from as `0x${string}`) : undefined;
-        let value: bigint | undefined;
-        if (typeof tx.value === 'bigint') {
-            value = tx.value;
-        } else if (typeof tx.value === 'string') {
-            try {
-                value = BigInt(tx.value);
-            } catch {
-                value = undefined;
-            }
-        }
-        return { to, data, value, from };
+        return [{
+            to: typeof tx.to === 'string' && tx.to.startsWith('0x') ? (tx.to as `0x${string}`) : undefined,
+            data: typeof tx.data === 'string' && tx.data.startsWith('0x') ? (tx.data as `0x${string}`) : undefined,
+            from: typeof tx.from === 'string' && tx.from.startsWith('0x') ? (tx.from as `0x${string}`) : undefined,
+            value: parseValue(tx.value),
+        }];
     }
-    if (args.method === 'wallet_sendCalls' && Array.isArray(args.params) && args.params[0]) {
+    if (args.method === 'wallet_sendCalls') {
         const req = args.params[0] as Record<string, unknown>;
+        const from = typeof req.from === 'string' && req.from.startsWith('0x') ? (req.from as `0x${string}`) : undefined;
         const calls = Array.isArray(req.calls) ? req.calls : [];
-        if (calls[0] && typeof calls[0] === 'object') {
-            const firstCall = calls[0] as Record<string, unknown>;
-            const to = typeof firstCall.to === 'string' && firstCall.to.startsWith('0x') ? (firstCall.to as `0x${string}`) : undefined;
-            const data = typeof firstCall.data === 'string' && firstCall.data.startsWith('0x') ? (firstCall.data as `0x${string}`) : undefined;
-            const from = typeof req.from === 'string' && req.from.startsWith('0x') ? (req.from as `0x${string}`) : undefined;
-            let value: bigint | undefined;
-            if (typeof firstCall.value === 'bigint') {
-                value = firstCall.value;
-            } else if (typeof firstCall.value === 'string') {
-                try {
-                    value = BigInt(firstCall.value);
-                } catch {
-                    value = undefined;
-                }
-            }
-            return { to, data, value, from };
-        }
+        return calls
+            .filter((c): c is Record<string, unknown> => Boolean(c && typeof c === 'object'))
+            .map((c) => ({
+                to: typeof c.to === 'string' && c.to.startsWith('0x') ? (c.to as `0x${string}`) : undefined,
+                data: typeof c.data === 'string' && c.data.startsWith('0x') ? (c.data as `0x${string}`) : undefined,
+                from,
+                value: parseValue(c.value),
+            }));
     }
-    return null;
+    return [];
 }
 
 export function wrapEip1193Provider<T extends Eip1193Provider>(provider: T | null | undefined): T | null | undefined {
@@ -112,32 +113,42 @@ export function wrapEip1193Provider<T extends Eip1193Provider>(provider: T | nul
         }
 
         if (isTx) {
-            const txInfo = extractTxInfo(args);
-            const triggerSimulation = () => {
-                if (txInfo?.to) {
+            const txList = extractTxList(args);
+            const runPreflightCheck = async () => {
+                for (const txInfo of txList) {
+                    if (!txInfo.to) continue;
                     const initial = getInitialTelemetry({
                         to: txInfo.to,
                         data: txInfo.data,
                         value: txInfo.value,
                     });
                     updateAuthPromptTelemetry(initial);
-                    simulatePreflight({
-                        to: txInfo.to,
-                        data: txInfo.data,
-                        value: txInfo.value,
-                        from: txInfo.from,
-                    })
-                        .then((telemetry) => {
+                    try {
+                        const telemetry = await Promise.race([
+                            simulatePreflight({
+                                to: txInfo.to,
+                                data: txInfo.data,
+                                value: txInfo.value,
+                                from: txInfo.from,
+                            }),
+                            new Promise<null>((resolve) => setTimeout(() => resolve(null), 4_000)),
+                        ]);
+                        if (telemetry) {
                             updateAuthPromptTelemetry(telemetry);
-                        })
-                        .catch(() => {
-                            // Non-fatal fallback
-                        });
+                            if (telemetry.status === 'reverted') {
+                                throw new Error(telemetry.revertReason || 'Pre-flight simulation reverted');
+                            }
+                        }
+                    } catch (simErr) {
+                        if (simErr instanceof Error && simErr.message) {
+                            throw simErr;
+                        }
+                    }
                 }
             };
 
             if (isAuthPromptOpen()) {
-                triggerSimulation();
+                await runPreflightCheck();
                 const res = await originalRequest(args);
                 updateAuthPromptStatus('Transaction submitted! Confirming on-chain...', 'Confirming On-Chain');
                 return res;
@@ -148,10 +159,10 @@ export function wrapEip1193Provider<T extends Eip1193Provider>(provider: T | nul
                 badgeText: 'Awaiting Confirmation',
                 statusText: 'Please approve the transaction in your wallet to proceed on-chain.',
                 explanationText: 'Standard network gas fee applies on Base. Transaction will be verified on-chain.',
-                networkText: 'Base Sepolia (84532)',
+                networkText: ACTIVE_NETWORK_TEXT,
             });
-            triggerSimulation();
             try {
+                await runPreflightCheck();
                 const res = await originalRequest(args);
                 updateAuthPromptStatus('Transaction submitted! Confirming on-chain...', 'Confirming On-Chain');
                 return res;
@@ -236,7 +247,7 @@ export async function guardAsyncTransaction<T>(
         badgeText: 'Awaiting Confirmation',
         statusText: opts?.statusText || 'Please approve the transaction in your wallet to proceed on-chain.',
         explanationText: opts?.explanationText || 'Standard network gas fee applies on Base. Transaction will be verified on-chain.',
-        networkText: opts?.networkText || 'Base Sepolia (84532)',
+        networkText: opts?.networkText || ACTIVE_NETWORK_TEXT,
     });
     try {
         const res = await fn();

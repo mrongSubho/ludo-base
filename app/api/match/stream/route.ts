@@ -64,7 +64,7 @@ export async function POST(request: Request) {
 
         const sb = db();
         const { data: match, error: matchLookupError } = await sb.from('matches')
-            .select('id, room_code, participants')
+            .select('id, room_code, participants, finished_at, winner_address')
             .eq('id', matchId).maybeSingle();
         if (matchLookupError) return NextResponse.json({ error: matchLookupError.message }, { status: 500 });
         if (!match) return NextResponse.json({ error: 'Match not found' }, { status: 404 });
@@ -72,6 +72,9 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Room does not match canonical match' }, { status: 403 });
         }
         const canonicalHost = String(match.participants?.[0] || '').toLowerCase();
+        if (!canonicalHost) {
+            return NextResponse.json({ error: 'Match has no canonical host' }, { status: 403 });
+        }
         const session = (await requireSession(request, { scope: 'match', matchId: String(matchId) })) ||
                         (await requireSession(request, { scope: 'app' }));
         const hasSignatureProof = Boolean(message && signature && issuedAt && hostAddress);
@@ -81,12 +84,11 @@ export async function POST(request: Request) {
         }
 
         if (hasSignatureProof && message && signature && issuedAt && hostAddress) {
-            if (!canonicalHost || String(hostAddress).toLowerCase() !== canonicalHost ||
+            if (String(hostAddress).toLowerCase() !== canonicalHost ||
                 !isFreshIssuedAt(issuedAt) ||
                 message !== buildStreamMessage({ matchId: String(matchId), roomCode: String(roomCode), hostAddress: canonicalHost, enabled: !!enabled, issuedAt })) {
                 return NextResponse.json({ error: 'Invalid host proof' }, { status: 401 });
             }
-            // 6492-aware host proof (EOA ecrecover + 1271/6492 on Base 8453).
             const verdict = await verifyPersonalSign({
                 address: canonicalHost,
                 message,
@@ -98,7 +100,18 @@ export async function POST(request: Request) {
                     { status: 401 },
                 );
             }
+        } else if (!session || session.wallet.toLowerCase() !== canonicalHost) {
+            return NextResponse.json({ error: 'Only the canonical match host may toggle streaming' }, { status: 403 });
         }
+
+        // Never open or modify a betting window after a match outcome is already decided.
+        const { data: stateRow } = await sb
+            .from('match_states')
+            .select('state')
+            .eq('match_id', matchId)
+            .maybeSingle();
+        const stateWinner = (stateRow?.state as { winner?: unknown } | null)?.winner;
+        const isMatchDecided = Boolean(match.finished_at || match.winner_address || stateWinner);
         const recovered = canonicalHost;
 
         const { error: matchError } = await withTimeout(
@@ -115,6 +128,9 @@ export async function POST(request: Request) {
         }
 
         if (enabled) {
+            if (isMatchDecided) {
+                return NextResponse.json({ error: 'Cannot open stream or betting window on a finished match' }, { status: 409 });
+            }
             const { data: existingLive } = await sb
                 .from('live_matches')
                 .select('bet_window_status, current_bet_type, window_opened_at, window_closed_at, spectator_count')
@@ -137,13 +153,12 @@ export async function POST(request: Request) {
                       : 'closed'
                 : 'open';
 
-            // Live DB PK is match_id (not room_code). Upsert on match_id.
             const { error: liveError } = await withTimeout(
                 sb.from('live_matches')
                     .upsert({
                         match_id: matchId,
                         room_code: String(roomCode),
-                        host_address: hostAddress ? String(hostAddress).toLowerCase() : null,
+                        host_address: canonicalHost,
                         bet_window_status: windowStatus,
                         current_bet_type: existingLive?.current_bet_type || 'winner',
                         window_opened_at: existingLive?.window_opened_at || bounds.windowOpenedAt,
@@ -161,13 +176,17 @@ export async function POST(request: Request) {
                 return NextResponse.json({ error: liveError.message }, { status: 500 });
             }
         } else {
+            // Never DELETE the live_matches row (that would erase window_opened_at and allow re-opening a fresh 90s window).
+            const nowIso = new Date().toISOString();
             const { error: liveError } = await withTimeout(
-                sb.from('live_matches').delete().eq('match_id', matchId),
+                sb.from('live_matches')
+                    .update({ bet_window_status: 'closed', window_closed_at: nowIso, updated_at: nowIso })
+                    .eq('match_id', matchId),
                 12_000,
-                'live_matches.delete'
+                'live_matches.close'
             );
             if (liveError) {
-                console.error('❌ [API] live_matches delete:', liveError);
+                console.error('❌ [API] live_matches close:', liveError);
             }
         }
 

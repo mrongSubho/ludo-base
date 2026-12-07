@@ -86,7 +86,8 @@ test('/api/marketplace/purchase supports verified Base Sepolia CHIPS, USDC, ETH 
     assert.match(routeSrc, /waitForConfirmedReceipt/);
     assert.match(routeSrc, /verifyErc20TransferLog/);
     assert.match(routeSrc, /getTransaction/);
-    assert.match(routeSrc, /UserOperationEvent/);
+    assert.match(routeSrc, /directOk/);
+    assert.doesNotMatch(routeSrc, /smartAccountOk/);
     assert.match(routeSrc, /chips_events/);
     assert.match(routeSrc, /chips_escrow_spend_purchase/);
 });

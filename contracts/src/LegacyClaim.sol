@@ -3,17 +3,18 @@ pragma solidity ^0.8.24;
 
 import {IChips} from "./interfaces/IChips.sol";
 import {ReentrancyGuard} from "./lib/ReentrancyGuard.sol";
+import {Ownable2StepPausable} from "./lib/Ownable2StepPausable.sol";
 
 /// @title LegacyClaim
-/// @notice 100:1 legacy coins → CHIPS conversion (capped Treasury pool, 90-day window).
+/// @notice 100:1 legacy coins -> CHIPS conversion (capped Treasury pool, 90-day window).
 /// @dev Leaves: keccak256(abi.encodePacked(chainId, address(this), wallet, chipsAmount)).
-contract LegacyClaim is ReentrancyGuard {
+contract LegacyClaim is Ownable2StepPausable, ReentrancyGuard {
     IChips public immutable chips;
-    address public owner;
     address public snapshotSetter;
 
     bytes32 public snapshotRoot;
     bool public rootFrozen;
+    bool public swept;
     uint256 public windowEndsAt;
     uint256 public constant WINDOW_SECONDS = 90 days;
     uint256 public totalClaimed;
@@ -23,27 +24,25 @@ contract LegacyClaim is ReentrancyGuard {
 
     event RootSet(bytes32 root, uint256 windowEndsAt, uint256 poolCap);
     event LegacyClaimed(address indexed wallet, uint256 amount);
+    event ExpiredSwept(address indexed to, uint256 amount);
 
-    error OnlyOwner();
     error OnlySetter();
     error BadParam();
     error Frozen();
     error NotOpen();
     error WindowOver();
+    error WindowOpen();
+    error AlreadySwept();
     error Used();
     error BadProof();
     error Cap();
 
-    modifier onlyOwner() {
-        if (msg.sender != owner) revert OnlyOwner();
-        _;
-    }
-
-    constructor(IChips chips_, address snapshotSetter_, address owner_, uint256 poolCap_) {
-        if (address(chips_) == address(0) || owner_ == address(0) || poolCap_ == 0) revert BadParam();
+    constructor(IChips chips_, address snapshotSetter_, address owner_, uint256 poolCap_)
+        Ownable2StepPausable(owner_)
+    {
+        if (address(chips_) == address(0) || poolCap_ == 0) revert BadParam();
         chips = chips_;
         snapshotSetter = snapshotSetter_;
-        owner = owner_;
         poolCap = poolCap_;
     }
 
@@ -62,7 +61,7 @@ contract LegacyClaim is ReentrancyGuard {
         return keccak256(abi.encodePacked(block.chainid, address(this), wallet, chipsAmount));
     }
 
-    function claim(uint256 chipsAmount, bytes32[] calldata proof) external nonReentrant {
+    function claim(uint256 chipsAmount, bytes32[] calldata proof) external whenNotPaused nonReentrant {
         if (!rootFrozen || windowEndsAt == 0) revert NotOpen();
         if (block.timestamp > windowEndsAt) revert WindowOver();
         if (claimed[msg.sender]) revert Used();
@@ -77,6 +76,22 @@ contract LegacyClaim is ReentrancyGuard {
         bool ok = chips.transferWithMemo(msg.sender, chipsAmount, keccak256("legacy:convert"));
         if (!ok) revert BadParam();
         emit LegacyClaimed(msg.sender, chipsAmount);
+    }
+
+    /// @notice Recover unclaimed CHIPS strictly after the 90-day conversion window ends.
+    function sweepExpired(address to) external onlyOwner nonReentrant {
+        if (to == address(0)) revert BadParam();
+        if (!rootFrozen || windowEndsAt == 0) revert NotOpen();
+        if (block.timestamp <= windowEndsAt) revert WindowOpen();
+        if (swept) revert AlreadySwept();
+
+        swept = true;
+        uint256 bal = chips.balanceOf(address(this));
+        if (bal > 0) {
+            bool ok = chips.transfer(to, bal);
+            if (!ok) revert BadParam();
+        }
+        emit ExpiredSwept(to, bal);
     }
 
     function _verify(bytes32[] calldata proof, bytes32 root, bytes32 leaf) private pure returns (bool) {

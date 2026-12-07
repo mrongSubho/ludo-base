@@ -10,7 +10,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { usePlayerSigner } from "@/hooks/usePlayerSigner";
 import { useCdpUserOp } from "@/hooks/useCdpUserOp";
 import { showTxPrompt, updateAuthPromptStatus } from "@/hooks/useAuthPrompt";
-import { parseChainId } from "@/lib/chains";
+import { ACTIVE_CHAIN_ID, parseChainId } from "@/lib/chains";
 import { formatWeb3Error } from "@/lib/web3Error";
 
 export interface UnsyncedMatchItem {
@@ -54,7 +54,7 @@ export function useUnsyncedMatches(targetWallet?: string | null) {
                 setTotalCount(0);
                 return;
             }
-            const chainId = parseChainId(chainIdRaw) ?? 84532;
+            const chainId = parseChainId(chainIdRaw) ?? ACTIVE_CHAIN_ID;
             const res = await fetch(
                 `/api/matches/unsynced?walletAddress=${encodeURIComponent(address)}&chainId=${chainId}`,
                 {
@@ -108,7 +108,7 @@ export function useUnsyncedMatches(targetWallet?: string | null) {
             if (!sessionId) {
                 throw new Error("Sign in to sync matches");
             }
-            const chainId = parseChainId(chainIdRaw) ?? 84532;
+            const chainId = parseChainId(chainIdRaw) ?? ACTIVE_CHAIN_ID;
             const res = await fetch(
                 `/api/matches/unsynced?walletAddress=${encodeURIComponent(address)}&chainId=${chainId}`,
                 {
@@ -164,9 +164,9 @@ export function useUnsyncedMatches(targetWallet?: string | null) {
                 const res = await cdpUserOp.sendCalls([{ to: sysAddr, data: callData }]);
                 tx = res?.userOperationHash ?? "cdp-userop-submitted";
             } else {
-                if (chainIdRaw && chainIdRaw !== 84532) {
+                if (chainIdRaw && chainIdRaw !== ACTIVE_CHAIN_ID) {
                     try {
-                        await switchChainAsync({ chainId: 84532 });
+                        await switchChainAsync({ chainId: ACTIVE_CHAIN_ID });
                     } catch (err) {
                         console.warn("[useUnsyncedMatches] Network switch failed:", err);
                     }

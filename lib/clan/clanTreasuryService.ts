@@ -8,6 +8,7 @@ import {
     type Hex,
     type Log,
 } from 'viem';
+import { ACTIVE_CHAIN_ID } from '@/lib/chains';
 import {
     CLAN_CLAIM_DEPOSIT_ABI,
     DEFAULT_CLAN_CLAIM_ADDRESS,
@@ -82,12 +83,12 @@ export async function fundClanTreasuryWithTx(params: {
 }): Promise<{ treasuryBalance: number }> {
     const db = serviceDb();
     const wallet = params.walletAddress.toLowerCase();
-    const txHash = params.txHash.trim();
+    const txHash = params.txHash.trim().toLowerCase();
 
     if (!Number.isFinite(params.amountChips) || params.amountChips <= 0) {
         throw new ClanServiceError('Positive CHIPS amount required', 400);
     }
-    if (!/^0x[0-9a-fA-F]{64}$/.test(txHash)) {
+    if (!/^0x[0-9a-f]{64}$/.test(txHash)) {
         throw new ClanServiceError('Invalid transaction hash format', 400);
     }
 
@@ -105,7 +106,7 @@ export async function fundClanTreasuryWithTx(params: {
     const { data: usedTx } = await (db as any)
         .from('chips_events')
         .select('tx_hash')
-        .eq('chain_id', 84532)
+        .eq('chain_id', ACTIVE_CHAIN_ID)
         .eq('tx_hash', txHash)
         .eq('event_name', 'ClanTreasuryFunded')
         .maybeSingle();
@@ -133,7 +134,7 @@ export async function fundClanTreasuryWithTx(params: {
 
     try {
         await (db as any).from('chips_events').upsert({
-            chain_id: 84532,
+            chain_id: ACTIVE_CHAIN_ID,
             tx_hash: txHash,
             log_index: 0,
             event_name: 'ClanTreasuryFunded',

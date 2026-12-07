@@ -11,7 +11,7 @@ import { usePlayerSigner } from "@/hooks/usePlayerSigner";
 import { useCdpUserOp } from "@/hooks/useCdpUserOp";
 import { showTxPrompt, updateAuthPromptStatus } from "@/hooks/useAuthPrompt";
 import { formatWeb3Error } from "@/lib/web3Error";
-import { parseChainId } from "@/lib/chains";
+import { ACTIVE_CHAIN_ID, parseChainId } from "@/lib/chains";
 
 export const MISSION_CLAIM_ABI = [
     {
@@ -80,9 +80,9 @@ export function useMissionVoucherClaim() {
                         const res = await cdpUserOp.sendCalls([{ to: sysAddr, data: callData }]);
                         tx = res?.userOperationHash ?? "cdp-userop-submitted";
                     } else {
-                        if (chainIdRaw && chainIdRaw !== 84532) {
+                        if (chainIdRaw && chainIdRaw !== ACTIVE_CHAIN_ID) {
                             try {
-                                await switchChainAsync({ chainId: 84532 });
+                                await switchChainAsync({ chainId: ACTIVE_CHAIN_ID });
                             } catch (err) {
                                 console.warn("[useMissionVoucher] Network switch before claim failed:", err);
                             }
@@ -112,7 +112,7 @@ export function useMissionVoucherClaim() {
                     setStep("error");
                     throw new Error(msg);
                 }
-                const chainId = parseChainId(chainIdRaw) ?? 84532;
+                const chainId = parseChainId(chainIdRaw) ?? ACTIVE_CHAIN_ID;
                 const res = await fetch("/api/missions/voucher", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
@@ -152,9 +152,9 @@ export function useMissionVoucherClaim() {
                     const res = await cdpUserOp.sendCalls([{ to: claimAddr!, data: callData }]);
                     tx = res?.userOperationHash ?? "cdp-userop-submitted";
                 } else {
-                    if (chainIdRaw && chainIdRaw !== 84532) {
+                    if (chainIdRaw && chainIdRaw !== ACTIVE_CHAIN_ID) {
                         try {
-                            await switchChainAsync({ chainId: 84532 });
+                            await switchChainAsync({ chainId: ACTIVE_CHAIN_ID });
                         } catch (err) {
                             console.warn("[useMissionVoucher] Network switch before voucher claim failed:", err);
                         }

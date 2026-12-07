@@ -20,7 +20,7 @@ test('SA-2: match/record requires authoritative server winner when no signature 
     
     // When hasSignatureProof is false, server-recorded winner is mandatory
     assert.match(src, /code: 'SERVER_WINNER_REQUIRED'/);
-    assert.match(src, /Match has no server-recorded winner; cannot record progression without host signature/);
+    assert.match(src, /Match has no server-recorded winner in match_states; cannot settle/);
     
     // Claimed winner must match server authoritative winner set (including 2v2 teams)
     assert.match(src, /!authoritativeWinnerWallets\.includes\(winnerAddress\.toLowerCase\(\)\)/);

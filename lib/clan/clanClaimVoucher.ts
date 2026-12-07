@@ -18,6 +18,7 @@ import {
     DEFAULT_CLAN_CLAIM_ADDRESS,
     clanClaimAddress,
 } from '@/lib/chips';
+import { ACTIVE_CHAIN_ID, IS_MAINNET, parseChainId } from '@/lib/chains';
 import { waitForConfirmedReceipt } from '@/lib/onchainReceipt';
 import type { IssuedClanClaimVoucher, ClanClaimItem, ClanClaimVoucherPayload } from './types';
 import { ClanServiceError } from './clanService';
@@ -38,7 +39,12 @@ export const CLAN_CLAIM_TYPEHASH = keccak256(
 );
 
 export function clanClaimContractAddress(): Address {
-    return clanClaimAddress() || DEFAULT_CLAN_CLAIM_ADDRESS;
+    const configured = clanClaimAddress();
+    if (configured) return configured;
+    if (IS_MAINNET) {
+        throw new Error('NEXT_PUBLIC_CLAN_CLAIM_ADDRESS must be configured on Base Mainnet');
+    }
+    return DEFAULT_CLAN_CLAIM_ADDRESS;
 }
 
 export function clanOraclePrivateKey(): Hex {
@@ -52,7 +58,7 @@ export function clanOraclePrivateKey(): Hex {
     return (pk.startsWith('0x') ? pk : `0x${pk}`) as Hex;
 }
 
-export function clanClaimDomainSeparator(contractAddress: Address, chainId: number = 84532): Hex {
+export function clanClaimDomainSeparator(contractAddress: Address, chainId: number = ACTIVE_CHAIN_ID): Hex {
     return keccak256(
         encodeAbiParameters(
             parseAbiParameters('bytes32, bytes32, bytes32, uint256, address'),
@@ -80,7 +86,7 @@ export function buildClanClaimDigest(
         deadline: bigint;
     },
     contractAddress: Address,
-    chainId: number = 84532,
+    chainId: number = ACTIVE_CHAIN_ID,
 ): Hex {
     const structHash = keccak256(
         encodeAbiParameters(
@@ -114,7 +120,11 @@ export async function issueClanClaimVoucher(params: {
 }): Promise<IssuedClanClaimVoucher> {
     const db = serviceDb();
     const wallet = params.walletAddress.toLowerCase() as Address;
-    const chainId = params.chainId ?? 84532;
+    const resolvedChainId = params.chainId !== undefined ? parseChainId(params.chainId) : ACTIVE_CHAIN_ID;
+    if (!resolvedChainId) {
+        throw new ClanServiceError(`Unsupported chainId: ${String(params.chainId)} (expected ${ACTIVE_CHAIN_ID})`, 400);
+    }
+    const chainId = resolvedChainId;
 
     const { data: claim, error } = await (db as any)
         .from('clan_claims')
@@ -259,7 +269,7 @@ export async function confirmClanClaimsExecuted(params: {
 }): Promise<{ confirmedIds: string[] }> {
     const db = serviceDb();
     const wallet = params.walletAddress.toLowerCase() as Address;
-    const txHash = params.txHash.trim();
+    const txHash = params.txHash.trim().toLowerCase();
 
     if (!/^0x[0-9a-fA-F]{64}$/.test(txHash)) {
         throw new ClanServiceError('Invalid transaction hash format', 400);

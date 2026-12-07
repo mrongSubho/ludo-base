@@ -55,10 +55,10 @@
  */
 import { createPublicClient, createWalletClient, encodeFunctionData, http, keccak256, toBytes } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { ACTIVE_CHAIN } from './chains';
-import { verifyRpcUrl } from '@/lib/chains';
+import { ACTIVE_CHAIN, ACTIVE_CHAIN_ID, verifyRpcUrl } from './chains';
 
-const CHAIN_ID = 84532 as const; // Base Sepolia — the only supported signing chain
+// Serialize concurrent oracle transactions in-process to prevent EOA nonce collisions.
+let oracleTxQueue: Promise<void> = Promise.resolve();
 
 // Minimal ABI for the single function the oracle calls.
 const MISSION_SYSTEM_ABI = [
@@ -120,7 +120,7 @@ async function getClients(): Promise<Clients | null> {
         return null;
     }
 
-    const rpc = verifyRpcUrl(CHAIN_ID) || undefined; // '' => viem public endpoint (dev fallback)
+    const rpc = verifyRpcUrl(ACTIVE_CHAIN_ID) || undefined; // '' => viem public endpoint (dev fallback)
     return makeClients(address as `0x${string}`, pk as `0x${string}`, rpc);
 }
 
@@ -153,27 +153,33 @@ export async function reportProgress(
     const amount = typeof delta === 'bigint' ? delta : BigInt(Math.max(0, Math.floor(Number(delta))));
     if (amount <= BigInt(0)) return false;
 
-    try {
-        const data = encodeFunctionData({
-            abi: MISSION_SYSTEM_ABI,
-            functionName: 'recordProgress',
-            args: [w as `0x${string}`, missionIdBytes32(missionId), amount],
-        });
-        const hash = await clients.walletClient.sendTransaction({
-            to: clients.address,
-            data,
-        });
-        console.info(
-            `[missionOracle] recordProgress ${missionId} -> ${w} delta ${amount.toString()} tx ${hash}`,
-        );
-        if (waitForReceipt) {
-            const receipt = await clients.publicClient.waitForTransactionReceipt({ hash });
-            return receipt.status === 'success';
+    const run = async (): Promise<boolean> => {
+        try {
+            const data = encodeFunctionData({
+                abi: MISSION_SYSTEM_ABI,
+                functionName: 'recordProgress',
+                args: [w as `0x${string}`, missionIdBytes32(missionId), amount],
+            });
+            const hash = await clients.walletClient.sendTransaction({
+                to: clients.address,
+                data,
+            });
+            console.info(
+                `[missionOracle] recordProgress ${missionId} -> ${w} delta ${amount.toString()} tx ${hash}`,
+            );
+            if (waitForReceipt) {
+                const receipt = await clients.publicClient.waitForTransactionReceipt({ hash });
+                return receipt.status === 'success';
+            }
+            return true;
+        } catch (err) {
+            // Never break the request. The Postgres write already succeeded.
+            console.error(`[missionOracle] recordProgress failed for ${missionId}/${w}:`, err);
+            return false;
         }
-        return true;
-    } catch (err) {
-        // Never break the request. The Postgres write already succeeded.
-        console.error(`[missionOracle] recordProgress failed for ${missionId}/${w}:`, err);
-        return false;
-    }
+    };
+
+    const queued = oracleTxQueue.then(run);
+    oracleTxQueue = queued.then(() => undefined, () => undefined);
+    return queued;
 }

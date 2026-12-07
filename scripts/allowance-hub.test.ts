@@ -83,21 +83,28 @@ test('allowance: readAllowanceDirect fails closed on invalid addresses', async (
 });
 
 test('allowance: preflight simulator handles tactical 500 CHIPS approval', async () => {
-    const fakeSpender = '0x2222222222222222222222222222222222222222';
-    const calldata = encodeFunctionData({
-        abi: CHIPS_ERC20_ABI,
-        functionName: 'approve',
-        args: [fakeSpender, DEFAULT_TACTICAL_ALLOWANCE],
-    });
+    const prevPool = process.env.NEXT_PUBLIC_MATCH_POOL_ADDRESS;
+    const coreSpender = prevPool || '0x4f681140FfCe778295f066f0a48C29ECE3bE3921';
+    process.env.NEXT_PUBLIC_MATCH_POOL_ADDRESS = coreSpender;
+    try {
+        const calldata = encodeFunctionData({
+            abi: CHIPS_ERC20_ABI,
+            functionName: 'approve',
+            args: [coreSpender as `0x${string}`, DEFAULT_TACTICAL_ALLOWANCE],
+        });
 
-    const res = await simulatePreflight({
-        to: '0x1111111111111111111111111111111111111111',
-        data: calldata,
-    });
+        const res = await simulatePreflight({
+            to: '0x1111111111111111111111111111111111111111',
+            data: calldata,
+        });
 
-    assert.equal(res.methodName, 'Token Allowance Approval');
-    assert.equal(res.approvalSafety, 'safe');
-    assert.equal(res.assetFlow.sending[0].amount, '500 CHIPS');
+        assert.equal(res.methodName, 'Token Allowance Approval');
+        assert.equal(res.approvalSafety, 'safe');
+        assert.equal(res.assetFlow.sending[0].amount, '500 CHIPS');
+    } finally {
+        if (prevPool === undefined) delete process.env.NEXT_PUBLIC_MATCH_POOL_ADDRESS;
+        else process.env.NEXT_PUBLIC_MATCH_POOL_ADDRESS = prevPool;
+    }
 });
 
 test('allowance: preflight simulator handles 0 CHIPS revoke', async () => {

@@ -32,12 +32,12 @@ export async function POST(request: Request) {
         const db = serviceDb();
         const { data: match } = await db
             .from('matches')
-            .select('room_code, participants, metadata')
+            .select('room_code, participants, metadata, finished_at, winner_address')
             .eq('id', matchId)
             .maybeSingle();
 
         const host = String(match?.participants?.[0] || '').toLowerCase();
-        if (!wallet || !match || !host || wallet !== host) {
+        if (!wallet || !match || !host || wallet.toLowerCase() !== host) {
             return NextResponse.json({ error: 'Invalid host signature' }, { status: 401 });
         }
 
@@ -115,8 +115,22 @@ export async function POST(request: Request) {
                     { status: 403 },
                 );
             }
+            const { data: stateRow } = await db
+                .from('match_states')
+                .select('state')
+                .eq('match_id', matchId)
+                .maybeSingle();
+            if (match.finished_at || match.winner_address || (stateRow?.state as { winner?: unknown } | null)?.winner) {
+                return NextResponse.json({ error: 'Cannot open betting window on a finished match' }, { status: 409 });
+            }
             const normalizedType = String(betType || 'winner').trim().toLowerCase();
-            if (normalizedType === 'winner' && existingLive?.window_opened_at) {
+            if (normalizedType !== 'winner') {
+                return NextResponse.json(
+                    { error: 'Only winner betting windows are supported', code: 'UNSUPPORTED_BET_TYPE' },
+                    { status: 400 },
+                );
+            }
+            if (existingLive?.window_opened_at) {
                 const stillOpen = isBetWindowOpen({
                     status: existingLive.bet_window_status,
                     windowClosedAt: existingLive.window_closed_at,
@@ -136,20 +150,14 @@ export async function POST(request: Request) {
                 });
             }
 
-            const bounds =
-                normalizedType === 'winner'
-                    ? computeBetWindowBounds(nowMs, durationSec ?? SPECTATOR_BET_WINDOW_DEFAULT_SEC)
-                    : {
-                          windowOpenedAt: nowIso,
-                          windowClosedAt: new Date(nowMs + 3000).toISOString(),
-                      };
+            const bounds = computeBetWindowBounds(nowMs, durationSec ?? SPECTATOR_BET_WINDOW_DEFAULT_SEC);
 
             const update = {
                 match_id: matchId,
                 room_code: match.room_code,
                 host_address: host,
                 bet_window_status: 'open',
-                current_bet_type: normalizedType,
+                current_bet_type: 'winner',
                 window_opened_at: bounds.windowOpenedAt,
                 window_closed_at: bounds.windowClosedAt,
                 updated_at: nowIso,

@@ -386,11 +386,15 @@ contract MatchPool is Ownable2StepPausable, ReentrancyGuard {
             if (p.windowClosedAt == 0 || p.windowClosedAt > bound) revert PredictCutoff();
         }
 
-        _seats[poolId] = seatWallets;
-        _seatColors[poolId] = seatColors;
         for (uint256 i = 0; i < seatWallets.length; i++) {
             if (seatWallets[i] == address(0)) revert InvalidParam();
+            if (seatColors[i] < 1 || seatColors[i] > 4) revert InvalidParam();
+            for (uint256 j = i + 1; j < seatWallets.length; j++) {
+                if (seatWallets[i] == seatWallets[j]) revert InvalidParam();
+            }
         }
+        _seats[poolId] = seatWallets;
+        _seatColors[poolId] = seatColors;
 
         emit PoolCreated(poolId, p.authority, p.entryFee, p.maxSeats);
     }
@@ -430,7 +434,7 @@ contract MatchPool is Ownable2StepPausable, ReentrancyGuard {
         emit PoolJoined(poolId, msg.sender, uint8(idx), fee);
     }
 
-    function lockPool(bytes32 poolId, uint64 settleWindow) external whenNotPaused {
+    function lockPool(bytes32 poolId, uint64 settleWindow) external whenNotPaused nonReentrant {
         Pool storage p = _pools[poolId];
         if (msg.sender != p.authority) revert OnlyHost();
         if (p.status != Status.Funded) revert BadStatus();
@@ -440,18 +444,23 @@ contract MatchPool is Ownable2StepPausable, ReentrancyGuard {
         p.burnAmount = uint128((uint256(p.gross) * p.burnBps) / 10_000);
         p.prizeFund = p.gross - p.protocolAmount - p.burnAmount;
 
+        uint256 bond;
         if (p.entryFee >= 1_000e18) {
-            uint256 bond = (uint256(p.prizeFund) * BOND_BPS_OF_PRIZE) / 10_000;
+            bond = (uint256(p.prizeFund) * BOND_BPS_OF_PRIZE) / 10_000;
             uint256 floorBond = (uint256(p.gross) * BOND_BPS_OF_GROSS) / 10_000;
             if (floorBond > bond) bond = floorBond;
             p.hostBond = uint128(bond);
-            bool ok = chips.transferFrom(msg.sender, address(this), bond);
-            if (!ok) revert NoBond();
         }
 
         p.status = Status.Locked;
         p.lockedAt = uint64(block.timestamp);
         p.settleBy = p.lockedAt + settleWindow;
+
+        if (bond > 0) {
+            bool ok = chips.transferFrom(msg.sender, address(this), bond);
+            if (!ok) revert NoBond();
+        }
+
         emit PoolLocked(poolId, p.hostBond);
     }
 
@@ -480,23 +489,25 @@ contract MatchPool is Ownable2StepPausable, ReentrancyGuard {
         bytes memory hostSig,
         bytes memory edgeSig
     ) external nonReentrant {
-        Pool storage p = _pools[poolId];
-        if (p.status != Status.Locked) revert BadStatus();
-        uint64 eff = p.settleBy + p.pauseDelta;
-        bool modeB = block.timestamp > eff;
-        if (!modeB && block.timestamp > deadline) revert BadDeadline();
-        if (!modeB && block.timestamp > eff) revert TooLate();
-        if (modeB && block.timestamp > eff + p.refundGrace + 24 hours) revert TooLate();
+        bool modeB;
+        {
+            Pool storage p = _pools[poolId];
+            if (p.status != Status.Locked) revert BadStatus();
+            uint64 eff = p.settleBy + p.pauseDelta;
+            modeB = block.timestamp > eff;
+            if (block.timestamp > deadline) revert BadDeadline();
+            if (modeB && block.timestamp > eff + p.refundGrace + 24 hours) revert TooLate();
 
-        bytes32 structHash = settleStructHash(poolId, payoutPlan, deadline, nonce, p.authority);
-        bytes32 d = EIP712.digest(_domainSep(), structHash);
-        if (!modeB) {
-            if (!_verifyHost(d, hostSig, p.authority)) revert BadSignature();
+            bytes32 structHash = settleStructHash(poolId, payoutPlan, deadline, nonce, p.authority);
+            bytes32 d = EIP712.digest(_domainSep(), structHash);
+            if (!modeB) {
+                if (!_verifyHost(d, hostSig, p.authority)) revert BadSignature();
+            }
+            if (_recover(d, edgeSig) != edgeSigner) revert BadSignature();
+            if (nonce != p.settleNonce) revert BadSignature();
+            p.settleNonce += 1;
         }
-        if (_recover(d, edgeSig) != edgeSigner) revert BadSignature();
-        if (nonce != p.settleNonce) revert BadSignature();
-        p.settleNonce += 1;
-        _applySettle(poolId, p, payoutPlan, modeB);
+        _applySettle(poolId, payoutPlan, modeB);
     }
 
     function submitAbandon(
@@ -632,45 +643,42 @@ contract MatchPool is Ownable2StepPausable, ReentrancyGuard {
         return EIP712.digest(_domainSep(), structHash);
     }
 
-    function _applySettle(bytes32 poolId, Pool storage p, Payout[] memory payoutPlan, bool modeB)
+    function _applySettle(bytes32 poolId, Payout[] memory payoutPlan, bool modeB)
         private
     {
-        uint256 sum;
-        for (uint256 i = 0; i < payoutPlan.length; i++) {
-            sum += payoutPlan[i].amount;
-            if (seatIndex[poolId][payoutPlan[i].addr] == 0) revert NotSeated();
-        }
-        if (sum != p.prizeFund) revert SumMismatch();
-
-        if (p.maxSeats == 4 && payoutPlan.length == 2) {
-            address first = payoutPlan[0].addr;
-            address second = payoutPlan[1].addr;
-            if (seatIndex[poolId][first] > seatIndex[poolId][second]) {
-                (first, second) = (second, first);
-            }
-            uint256 aAmt;
-            uint256 bAmt;
+        Pool storage p = _pools[poolId];
+        {
+            uint256 sum;
             for (uint256 i = 0; i < payoutPlan.length; i++) {
-                if (payoutPlan[i].addr == first) aAmt = payoutPlan[i].amount;
-                else bAmt = payoutPlan[i].amount;
+                if (payoutPlan[i].amount == 0) revert InvalidParam();
+                sum += payoutPlan[i].amount;
+                if (seatIndex[poolId][payoutPlan[i].addr] == 0) revert NotSeated();
             }
-            uint256 hi = aAmt >= bAmt ? aAmt : bAmt;
-            uint256 lo = aAmt >= bAmt ? bAmt : aAmt;
-            if (p.shape == uint8(PoolShape.TwoVsTwo)) {
-                if (!_isTeamPair(poolId, first, second)) revert NotTeammates();
-                uint256 half = uint256(p.prizeFund) / 2;
-                uint256 dust = uint256(p.prizeFund) % 2;
-                if (aAmt != half + dust || bAmt != half) revert SumMismatch();
+            if (payoutPlan.length == 2 && payoutPlan[0].addr == payoutPlan[1].addr) revert InvalidParam();
+            if (sum != p.prizeFund) revert SumMismatch();
+
+            if (p.shape == uint8(PoolShape.OneVsOne)) {
+                if (payoutPlan.length != 1) revert InvalidParam();
             } else {
-                uint256 firstDue = (uint256(p.prizeFund) * 75) / 100;
-                uint256 secondDue = uint256(p.prizeFund) - firstDue;
-                if (hi != firstDue || lo != secondDue) revert SumMismatch();
+                if (payoutPlan.length != 2) revert InvalidParam();
+                bool swapOrder = seatIndex[poolId][payoutPlan[0].addr] > seatIndex[poolId][payoutPlan[1].addr];
+                uint256 aAmt = swapOrder ? payoutPlan[1].amount : payoutPlan[0].amount;
+                uint256 bAmt = swapOrder ? payoutPlan[0].amount : payoutPlan[1].amount;
+                if (p.shape == uint8(PoolShape.TwoVsTwo)) {
+                    if (!_isTeamPair(poolId, payoutPlan[0].addr, payoutPlan[1].addr)) revert NotTeammates();
+                    uint256 half = uint256(p.prizeFund) / 2;
+                    if (aAmt != half + (uint256(p.prizeFund) % 2) || bAmt != half) revert SumMismatch();
+                } else {
+                    uint256 firstDue = (uint256(p.prizeFund) * 75) / 100;
+                    if ((aAmt >= bAmt ? aAmt : bAmt) != firstDue || (aAmt >= bAmt ? bAmt : aAmt) != uint256(p.prizeFund) - firstDue) {
+                        revert SumMismatch();
+                    }
+                }
             }
         }
 
         uint256 slashed;
-        bool slashBond = modeB && p.hostBond != 0 && !p.bondSlashed;
-        if (slashBond) {
+        if (modeB && p.hostBond != 0 && !p.bondSlashed) {
             slashed = p.hostBond;
             p.hostBond = 0;
             p.bondSlashed = true;
@@ -684,20 +692,18 @@ contract MatchPool is Ownable2StepPausable, ReentrancyGuard {
             p.entryFee >= 10_000e18 ? 10 minutes : p.entryFee >= 1_000e18 ? 5 minutes : 2 minutes;
         p.claimUnlockAt = p.settledAt + dw;
 
+        uint256 distributed;
         for (uint256 i = 0; i < payoutPlan.length; i++) {
-            credit[poolId][payoutPlan[i].addr] += payoutPlan[i].amount;
-        }
-        // H3: distribute slashed host bond proportionally across ALL winners (1v1, 2v2, 4P)
-        if (slashed != 0 && payoutPlan.length > 0) {
-            uint256 distributed;
-            for (uint256 i = 0; i < payoutPlan.length; i++) {
-                uint256 share = (slashed * payoutPlan[i].amount) / p.prizeFund;
-                credit[poolId][payoutPlan[i].addr] += share;
+            uint256 amt = payoutPlan[i].amount;
+            if (slashed != 0) {
+                uint256 share = (slashed * amt) / p.prizeFund;
+                amt += share;
                 distributed += share;
             }
-            if (slashed > distributed) {
-                credit[poolId][payoutPlan[0].addr] += (slashed - distributed);
-            }
+            credit[poolId][payoutPlan[i].addr] += amt;
+        }
+        if (slashed > distributed && payoutPlan.length > 0) {
+            credit[poolId][payoutPlan[0].addr] += (slashed - distributed);
         }
 
         if (p.burnAmount != 0) {

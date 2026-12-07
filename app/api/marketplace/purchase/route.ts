@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { parseAbiItem, parseEventLogs, type Address } from 'viem';
+import type { Address } from 'viem';
 import { requireAppSession, requireSessionWallet, serviceDb } from '@/lib/serverAuth';
 import { parseJsonBody } from '@/lib/apiValidation';
 import { checkRateLimit, rateKey, rateLimitHeaders } from '@/lib/rateLimit';
@@ -14,10 +14,10 @@ import {
     usdcAddress,
     type MarketCurrency,
 } from '@/lib/marketplacePrices';
-import { DEFAULT_CHAIN_ID } from '@/lib/chains';
+import { ACTIVE_CHAIN_NAME, DEFAULT_CHAIN_ID } from '@/lib/chains';
 import { chipsAddress } from '@/lib/chips';
 import { isFreshIssuedAt } from '@/lib/matchProof';
-import { getBaseSepoliaPublicClient, verifyErc20TransferLog, waitForConfirmedReceipt } from '@/lib/onchainReceipt';
+import { getActivePublicClient, verifyErc20TransferLog, waitForConfirmedReceipt } from '@/lib/onchainReceipt';
 import { verifyPersonalSign } from '@/lib/walletVerify';
 
 const purchaseSchema = z
@@ -44,9 +44,7 @@ class PurchaseHttpError extends Error {
     }
 }
 
-const USER_OP_EVENT = parseAbiItem(
-    'event UserOperationEvent(bytes32 indexed userOpHash, address indexed sender, address indexed paymaster, uint256 nonce, bool success, uint256 actualGasCost, uint256 actualGasUsed)',
-);
+
 
 export async function POST(request: Request) {
     try {
@@ -81,16 +79,24 @@ export async function POST(request: Request) {
 
         const ids = Array.isArray(itemIds) ? [...new Set(itemIds.map(String))] : [];
         const id = String(requestId || '').slice(0, 100);
-        if (!ids.length || ids.length > 30 || !id || ids.some(sku => !PRICES[sku])) {
+        if (
+            !ids.length ||
+            ids.length > 30 ||
+            !id ||
+            ids.some((sku) => !Object.prototype.hasOwnProperty.call(PRICES, sku) || typeof PRICES[sku] !== 'number' || PRICES[sku] <= 0)
+        ) {
             return NextResponse.json({ error: 'Invalid purchase' }, { status: 400 });
         }
 
         const totalChips = ids.reduce((sum, sku) => sum + PRICES[sku], 0);
+        if (!Number.isFinite(totalChips) || totalChips <= 0) {
+            return NextResponse.json({ error: 'Invalid purchase total' }, { status: 400 });
+        }
 
-        // On-chain Base Sepolia payment path (CHIPS / USDC / ETH)
+        // On-chain payment path (CHIPS / USDC / ETH on active Base chain)
         if (txHash !== undefined && txHash !== null && String(txHash).trim() !== '') {
-            const cleanTxHash = String(txHash).trim();
-            if (!/^0x[0-9a-fA-F]{64}$/.test(cleanTxHash)) {
+            const cleanTxHash = String(txHash).trim().toLowerCase();
+            if (!/^0x[0-9a-f]{64}$/.test(cleanTxHash)) {
                 return NextResponse.json({ error: 'Invalid transaction hash' }, { status: 400 });
             }
             const payCurrency = String(currency || '').toUpperCase() as MarketCurrency;
@@ -136,6 +142,9 @@ export async function POST(request: Request) {
             const receipt = await waitForConfirmedReceipt(cleanTxHash, makeError);
             const treasury = treasuryWalletAddress();
             const expectedWei = marketCurrencyAmountWei(totalChips, payCurrency);
+            if (expectedWei <= BigInt(0)) {
+                throw new PurchaseHttpError('Invalid expected payment amount', 400);
+            }
 
             if (payCurrency === 'CHIPS' || payCurrency === 'USDC') {
                 const tokenContract: Address =
@@ -159,73 +168,63 @@ export async function POST(request: Request) {
                     );
                 }
             } else {
-                const client = getBaseSepoliaPublicClient();
+                const client = getActivePublicClient();
                 const tx = await client.getTransaction({ hash: cleanTxHash as `0x${string}` });
                 const walletLower = wallet.toLowerCase();
                 const treasuryLower = treasury.toLowerCase();
+                // Native ETH payments must be direct value transfers from the authenticated wallet to treasury.
                 const directOk =
                     tx.from.toLowerCase() === walletLower &&
                     tx.to?.toLowerCase() === treasuryLower &&
                     tx.value >= expectedWei;
 
-                let smartAccountOk = false;
                 if (!directOk) {
-                    const userOpLogs = parseEventLogs({
-                        abi: [USER_OP_EVENT],
-                        logs: receipt.logs,
-                        eventName: 'UserOperationEvent',
-                    });
-                    const senderMatched = userOpLogs.some((ev) => {
-                        const args = ev.args as { sender?: string; success?: boolean };
-                        return args.sender?.toLowerCase() === walletLower && args.success === true;
-                    });
-                    const inputHex = tx.input.toLowerCase();
-                    const paddedTreasury = treasuryLower.slice(2).padStart(64, '0');
-                    const paddedWei = expectedWei.toString(16).padStart(64, '0');
-                    smartAccountOk =
-                        senderMatched &&
-                        inputHex.includes(paddedTreasury) &&
-                        inputHex.includes(paddedWei);
-                }
-
-                if (!directOk && !smartAccountOk) {
                     throw new PurchaseHttpError(
-                        'Transaction does not show the required ETH transfer to the protocol treasury on Base Sepolia',
+                        `Transaction does not show the required direct ETH transfer to the protocol treasury on ${ACTIVE_CHAIN_NAME}`,
                         400,
                     );
                 }
             }
 
-            await db.from('chips_events').upsert(
-                {
-                    chain_id: DEFAULT_CHAIN_ID,
-                    tx_hash: cleanTxHash,
-                    log_index: 0,
-                    event_name: `MarketplacePurchase${payCurrency}`,
-                    wallet_address: wallet,
-                    amount: Number(expectedWei),
-                    payload: {
-                        requestId: id,
-                        itemIds: ids,
-                        currency: payCurrency,
-                        totalChips,
-                        wei: expectedWei.toString(),
-                        treasury,
-                    },
+            // Atomic insert (never upsert) so concurrent replay of the same txHash fails with 23505.
+            const { error: eventInsertErr } = await db.from('chips_events').insert({
+                chain_id: DEFAULT_CHAIN_ID,
+                tx_hash: cleanTxHash,
+                log_index: 0,
+                event_name: `MarketplacePurchase${payCurrency}`,
+                wallet_address: wallet.toLowerCase(),
+                amount: Number(expectedWei),
+                payload: {
+                    requestId: id,
+                    itemIds: ids,
+                    currency: payCurrency,
+                    totalChips,
+                    wei: expectedWei.toString(),
+                    treasury,
                 },
-                { onConflict: 'chain_id,tx_hash,log_index' },
-            );
+            });
+            if (eventInsertErr) {
+                if (eventInsertErr.code === '23505') {
+                    return NextResponse.json(
+                        { error: 'Transaction hash has already been used for a purchase' },
+                        { status: 409 },
+                    );
+                }
+                console.error('[marketplace/purchase] chips_events insert error:', eventInsertErr.message);
+                return NextResponse.json({ error: 'Failed to record purchase event' }, { status: 500 });
+            }
 
             const { error: purchaseInsertErr } = await db
                 .from('chips_marketplace_purchases')
                 .insert({
                     request_id: id,
-                    wallet_address: wallet,
+                    wallet_address: wallet.toLowerCase(),
                     item_ids: ids,
                     total_base: totalChips,
                 });
             if (purchaseInsertErr && purchaseInsertErr.code !== '23505') {
                 console.error('[marketplace/purchase] ledger insert error:', purchaseInsertErr.message);
+                return NextResponse.json({ error: 'Failed to record marketplace purchase' }, { status: 500 });
             }
 
             return NextResponse.json({

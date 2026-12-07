@@ -10,6 +10,7 @@ import { toViemAccount } from "@coinbase/cdp-core";
 import { toCoinbaseSmartAccount } from "viem/account-abstraction";
 import { createPublicClient, http, type Address, type TypedDataDefinition } from "viem";
 import { base, baseSepolia } from "viem/chains";
+import { ACTIVE_CHAIN_ID } from "@/lib/chains";
 import type { WalletSigner } from "@/lib/walletSigner";
 import { guardAsyncSignature } from "@/lib/walletGuard";
 
@@ -49,7 +50,7 @@ async function parentSmartAccount(params: {
     });
 }
 
-export function useCdpParentSigner(defaultChainId = 84532): WalletSigner & {
+export function useCdpParentSigner(defaultChainId: number = ACTIVE_CHAIN_ID): WalletSigner & {
     ownerEoa: string | undefined;
     signWithEoa: string | undefined;
     isSignedIn: boolean;

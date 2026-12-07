@@ -10,7 +10,7 @@ import {
 } from "@/lib/chipsSettle";
 import { buildPayoutPlan, type MatchShape, type RankedWinner } from "@/lib/payoutPlan";
 import { MATCH_POOL_ABI, isChipsConfigured, matchPoolAddress } from "@/lib/chips";
-import { parseChainId, type SupportedChainId } from "@/lib/chains";
+import { ACTIVE_CHAIN_ID, parseChainId, type SupportedChainId } from "@/lib/chains";
 import { useAppSession } from "@/hooks/useAppSession";
 import { showAuthPrompt, showTxPrompt, updateAuthPromptStatus } from "@/hooks/useAuthPrompt";
 
@@ -55,7 +55,7 @@ export function useSettlePool() {
             setError(null);
             let hidePrompt: (() => void) | undefined;
             try {
-                const chainId = (parseChainId(chainIdRaw) ?? 84532) as SupportedChainId;
+                const chainId = (parseChainId(chainIdRaw) ?? ACTIVE_CHAIN_ID) as SupportedChainId;
                 const sessionId = await ensureAppSession();
                 if (!sessionId) {
                     setError("Sign in to settle");
@@ -149,9 +149,9 @@ export function useSettlePool() {
                 }
 
                 setStep("submit");
-                if (chainIdRaw && chainIdRaw !== 84532) {
+                if (chainIdRaw && chainIdRaw !== ACTIVE_CHAIN_ID) {
                     try {
-                        await switchChainAsync({ chainId: 84532 });
+                        await switchChainAsync({ chainId: ACTIVE_CHAIN_ID });
                     } catch (err) {
                         console.warn("[useSettlePool] Network switch failed:", err);
                     }

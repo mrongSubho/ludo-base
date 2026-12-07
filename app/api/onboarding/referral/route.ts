@@ -112,20 +112,45 @@ export async function POST(request: Request) {
             referrer = String(matches[0].wallet_address).toLowerCase();
         }
 
+        const normalizedWallet = wallet.toLowerCase();
         // Anti-self-referral (DB CHECK enforces too).
-        if (!referrer || referrer === wallet) {
+        if (!referrer || referrer.toLowerCase() === normalizedWallet) {
             return NextResponse.json({ error: 'Cannot refer yourself' }, { status: 400 });
         }
+        referrer = referrer.toLowerCase();
 
         // One referrer per referee, ever (no code rotation / re-bind farming).
         const { data: prior, error: priorError } = await db
             .from('referral_links')
             .select('referrer_wallet, code, status')
-            .eq('referee_wallet', wallet)
+            .eq('referee_wallet', normalizedWallet)
             .limit(1);
         if (priorError) return NextResponse.json({ error: priorError.message }, { status: 500 });
         if (prior && prior.length > 0) {
             return NextResponse.json({ error: 'Already referred' }, { status: 409 });
+        }
+
+        // Cycle protection: walk upstream from `referrer` so A -> B -> ... -> A cannot form.
+        let cursor: string | null = referrer;
+        const visited = new Set<string>([normalizedWallet]);
+        for (let depth = 0; depth < 10 && cursor; depth++) {
+            if (visited.has(cursor)) {
+                return NextResponse.json({ error: 'Referral cycle not allowed' }, { status: 400 });
+            }
+            visited.add(cursor);
+            const parentRes: { data: { referrer_wallet?: string | null } | null } = await db
+                .from('referral_links')
+                .select('referrer_wallet')
+                .eq('referee_wallet', cursor)
+                .limit(1)
+                .maybeSingle();
+            const nextParent: string | null = parentRes.data?.referrer_wallet
+                ? String(parentRes.data.referrer_wallet).toLowerCase()
+                : null;
+            if (nextParent === normalizedWallet) {
+                return NextResponse.json({ error: 'Referral cycle not allowed' }, { status: 400 });
+            }
+            cursor = nextParent;
         }
 
         const { data: referrerRow, error: referrerError } = await db

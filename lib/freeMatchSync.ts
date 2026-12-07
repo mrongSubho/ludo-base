@@ -14,6 +14,7 @@ export async function backfillPlayerFreeMatches(
             .from('matches')
             .select('id, created_at, finished_at, game_mode, match_shape, participants, winner_address, metadata')
             .overlaps('participants', [me])
+            .not('finished_at', 'is', null)
             .order('created_at', { ascending: false })
             .limit(50);
 

@@ -21,12 +21,17 @@ import {
     MATCH_POOL_ABI,
     CLAIM_HUB_ABI,
     SEASON_CLAIM_ABI,
+    ARENA_VAULT_ABI,
+    CLAN_CLAIM_DEPOSIT_ABI,
     chipsAddress,
     matchPoolAddress,
     claimHubAddress,
     seasonClaimAddress,
     legacyClaimAddress,
+    arenaVaultAddress,
+    clanClaimAddress,
 } from './chips';
+import { usdcAddress } from './marketplacePrices';
 import { missionClaimAddress } from './missionVoucher';
 import { MISSION_CLAIM_ABI } from '@/hooks/useMissionVoucher';
 import { formatWeb3Error } from './web3Error';
@@ -69,9 +74,14 @@ function resolveCoreContract(toAddr?: string): { name: string; isCore: boolean }
     if (lower === chipsAddress()?.toLowerCase()) {
         return { name: 'CHIPS Token (Core)', isCore: true };
     }
-    const usdcAddr = (process.env.NEXT_PUBLIC_USDC_ADDRESS || "0x036CbD53842c5426634e7929541eC2318f3dCF7e").toLowerCase();
-    if (lower === usdcAddr) {
+    if (lower === usdcAddress().toLowerCase()) {
         return { name: 'USDC Token (Circle)', isCore: true };
+    }
+    if (lower === arenaVaultAddress()?.toLowerCase()) {
+        return { name: 'ArenaVault (Match Vault)', isCore: true };
+    }
+    if (lower === clanClaimAddress()?.toLowerCase()) {
+        return { name: 'ClanClaim (Clan Vault)', isCore: true };
     }
     if (lower === matchPoolAddress()?.toLowerCase()) {
         return { name: 'MatchPool (Ranked)', isCore: true };
@@ -138,12 +148,15 @@ function decodeCalldata(to: `0x${string}`, data: `0x${string}`, value?: bigint):
     // 3. Try ERC-20 ABI (CHIPS / USDC)
     try {
         const decoded = decodeFunctionData({ abi: CHIPS_ERC20_ABI, data });
+        const isUsdc = to.toLowerCase() === usdcAddress().toLowerCase();
+        const decimals = isUsdc ? 6 : 18;
+        const symbol = isUsdc ? 'USDC' : 'CHIPS';
         if (decoded.functionName === 'approve') {
+            const spenderAddr = decoded.args?.[0] as string | undefined;
             const rawAmount = decoded.args?.[1] as bigint | undefined;
-            const isUsdc = to.toLowerCase() === (process.env.NEXT_PUBLIC_USDC_ADDRESS || "0x036CbD53842c5426634e7929541eC2318f3dCF7e").toLowerCase();
-            const decimals = isUsdc ? 6 : 18;
-            const symbol = isUsdc ? 'USDC' : 'CHIPS';
+            const spenderInfo = resolveCoreContract(spenderAddr);
             const amount = rawAmount != null ? formatUnits(rawAmount, decimals) : '0';
+            const isRevoke = rawAmount === BigInt(0);
             const isUnlimited = rawAmount != null && rawAmount >= (BigInt(1) << BigInt(250));
             const displayAmount = isUnlimited ? `Unlimited ${symbol}` : isUsdc ? `$${amount} USDC` : `${amount} CHIPS`;
             return {
@@ -156,20 +169,62 @@ function decodeCalldata(to: `0x${string}`, data: `0x${string}`, value?: bigint):
                 ],
                 receiving: [
                     {
-                        label: 'Spender Authorization',
-                        amount: isUnlimited ? 'High Allowance' : 'Exact Allowance',
+                        label: `Spender (${spenderInfo.name})`,
+                        amount: isRevoke ? 'Revoke Allowance' : !spenderInfo.isCore ? 'Unverified Spender' : isUnlimited ? 'High Allowance' : 'Exact Allowance',
                     },
                 ],
-                approvalSafety: isUnlimited ? 'warning' : 'safe',
+                approvalSafety: isRevoke ? 'safe' : !spenderInfo.isCore || isUnlimited ? 'warning' : 'safe',
             };
         }
         if (decoded.functionName === 'transfer') {
             const rawAmount = decoded.args?.[1] as bigint | undefined;
+            const amount = rawAmount != null ? formatUnits(rawAmount, decimals) : '0';
+            return {
+                methodName: `Transfer ${symbol}`,
+                sending: [{ label: 'Token Amount', amount: isUsdc ? `$${amount} USDC` : `${amount} CHIPS` }],
+                receiving: [{ label: 'Recipient Delivery', amount: 'Transfer Receipt' }],
+            };
+        }
+    } catch { /* try next */ }
+
+    // 3b. Try ArenaVault ABI
+    try {
+        const decoded = decodeFunctionData({ abi: ARENA_VAULT_ABI, data });
+        if (decoded.functionName === 'depositVault') {
+            const rawAmount = decoded.args?.[0] as bigint | undefined;
             const amount = rawAmount != null ? formatUnits(rawAmount, 18) : '0';
             return {
-                methodName: 'Transfer CHIPS',
-                sending: [{ label: 'Token Amount', amount: `${amount} CHIPS` }],
-                receiving: [{ label: 'Recipient Delivery', amount: 'Transfer Receipt' }],
+                methodName: 'Deposit to ArenaVault',
+                sending: [{ label: 'Vault Deposit', amount: `${amount} CHIPS` }],
+                receiving: [{ label: 'Reusable Match Balance', amount: `+${amount} CHIPS` }],
+            };
+        }
+        if (decoded.functionName === 'claimReward' || decoded.functionName === 'claimBatch') {
+            return {
+                methodName: decoded.functionName === 'claimBatch' ? 'Batch Claim ArenaVault' : 'Claim ArenaVault Reward',
+                sending: [],
+                receiving: [{ label: 'Vault Payout', amount: '+CHIPS' }],
+            };
+        }
+    } catch { /* try next */ }
+
+    // 3c. Try ClanClaim ABI
+    try {
+        const decoded = decodeFunctionData({ abi: CLAN_CLAIM_DEPOSIT_ABI, data });
+        if (decoded.functionName === 'depositWarStake' || decoded.functionName === 'fundTreasury') {
+            const rawAmount = (decoded.functionName === 'depositWarStake' ? decoded.args?.[2] : decoded.args?.[1]) as bigint | undefined;
+            const amount = rawAmount != null ? formatUnits(rawAmount, 18) : '0';
+            return {
+                methodName: decoded.functionName === 'depositWarStake' ? 'Deposit War Stake' : 'Fund Clan Treasury',
+                sending: [{ label: 'CHIPS Deposit', amount: `${amount} CHIPS` }],
+                receiving: [{ label: 'Clan Vault Credit', amount: `+${amount} CHIPS` }],
+            };
+        }
+        if (decoded.functionName === 'settleWar') {
+            return {
+                methodName: 'Settle Clan War',
+                sending: [],
+                receiving: [{ label: 'War Settlement', amount: 'Escrow Settled' }],
             };
         }
     } catch { /* try next */ }

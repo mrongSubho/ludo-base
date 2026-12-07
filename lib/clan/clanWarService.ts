@@ -8,6 +8,7 @@ import {
     type Hex,
     type Log,
 } from 'viem';
+import { ACTIVE_CHAIN_ID } from '@/lib/chains';
 import {
     CLAN_CLAIM_DEPOSIT_ABI,
     DEFAULT_CLAN_CLAIM_ADDRESS,
@@ -23,6 +24,7 @@ import type {
     FixtureStatus,
 } from './types';
 import { ClanServiceError, getClan } from './clanService';
+import { settleWarCallOnChain } from './clanScorer';
 
 /**
  * Fetch the active war call (notice/search) for a clan.
@@ -216,6 +218,15 @@ export async function cancelWarNotice(clanId: string, actorWallet: string): Prom
                 status: 'claimable',
             });
         }
+
+        // Release the on-chain war escrow bucket into totalSettledWarClaimPool with 0 rake/cut
+        // so refunded members can claim their war_refund vouchers on ClanClaim.
+        await settleWarCallOnChain({
+            warCallId: warCall.id,
+            winningClanId: null,
+            protocolRakeChips: 0,
+            winningTreasuryCutChips: 0,
+        });
     }
 }
 
@@ -275,8 +286,8 @@ export async function buyInWarCall(params: {
     if (!params.txHash || !params.txHash.trim()) {
         throw new ClanServiceError('On-chain transaction hash (txHash) is required for war buy-in', 400);
     }
-    const txHash = params.txHash.trim();
-    if (!/^0x[0-9a-fA-F]{64}$/.test(txHash)) {
+    const txHash = params.txHash.trim().toLowerCase();
+    if (!/^0x[0-9a-f]{64}$/.test(txHash)) {
         throw new ClanServiceError('Invalid transaction hash format', 400);
     }
 
@@ -328,7 +339,7 @@ export async function buyInWarCall(params: {
     const { data: usedTx } = await (db as any)
         .from('chips_events')
         .select('tx_hash')
-        .eq('chain_id', 84532)
+        .eq('chain_id', ACTIVE_CHAIN_ID)
         .eq('tx_hash', txHash)
         .eq('event_name', 'WarStakeDeposited')
         .maybeSingle();
@@ -360,7 +371,7 @@ export async function buyInWarCall(params: {
         await (db as any)
             .from('chips_events')
             .upsert({
-                chain_id: 84532,
+                chain_id: ACTIVE_CHAIN_ID,
                 tx_hash: txHash,
                 log_index: 0,
                 event_name: 'WarStakeDeposited',

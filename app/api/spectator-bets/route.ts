@@ -104,11 +104,6 @@ export async function GET(request: Request) {
         const poolSummary = computeSpectatorPoolSummary(allRows, matchShape);
         const myBets = allRows.filter((r) => String(r.player_id || '').toLowerCase() === wallet);
 
-        const wonRows = myBets.filter((r) => r.status === 'won');
-        if (wonRows.length > 0) {
-            void reportProgress(wallet, 'daily_predict_1', 1);
-        }
-
         return NextResponse.json({
             bets: allRows.filter((r) => r.status === 'open').slice(0, 50),
             myBets,
@@ -177,7 +172,7 @@ export async function POST(request: Request) {
 
         if (
             !matchId ||
-            !['winner', 'dice_roll'].includes(normalizedType) ||
+            normalizedType !== 'winner' ||
             !normalizedValue ||
             !Number.isInteger(numericAmount) ||
             numericAmount < SPECTATOR_BET_MIN_CHIPS ||

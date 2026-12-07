@@ -14,7 +14,6 @@ import type { ArenaVaultClaimItem } from "@/lib/arenaVaultService";
 import type { IssuedVaultVoucher } from "@/lib/arenaVaultVoucher";
 
 const VAULT_EVENT = "ludo-arena-vault-updated";
-const DEFAULT_CHIPS_ADDRESS: Address = "0xB200000000000000000000821408122b9Ed3d05B";
 
 function notifyVaultUpdated() {
     if (typeof window !== "undefined") {
@@ -110,8 +109,8 @@ export function useArenaVault() {
             if (!sessionId) throw new Error("Session required to top up Match Vault");
 
             const vaultContract = arenaVaultAddress();
-            const chipsToken = chipsAddress() || DEFAULT_CHIPS_ADDRESS;
-            if (!vaultContract) throw new Error("ArenaVault contract is not configured");
+            const chipsToken = chipsAddress();
+            if (!vaultContract || !chipsToken) throw new Error("ArenaVault or CHIPS contract is not configured");
 
             const cleanAmount = Math.ceil(amountChips);
             const amountWei = parseUnits(String(cleanAmount), 18);

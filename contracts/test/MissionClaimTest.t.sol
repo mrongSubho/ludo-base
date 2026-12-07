@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
 import {MissionClaim} from "../src/MissionClaim.sol";
+import {Ownable2StepPausable} from "../src/lib/Ownable2StepPausable.sol";
 import {MockChips} from "./MockChips.sol";
 
 /// @dev Mirrors the contract event so vm.expectEmit can match it by signature.
@@ -107,7 +108,7 @@ contract MissionClaimTest is Test {
 
     function test_setOpKey_onlyOwner_and_nonzero() public {
         vm.prank(mallory);
-        vm.expectRevert(MissionClaim.OnlyOwner.selector);
+        vm.expectRevert(Ownable2StepPausable.OnlyOwner.selector);
         missions.setOpKey(mallory);
 
         vm.prank(owner);
@@ -188,7 +189,7 @@ contract MissionClaimTest is Test {
     function test_setPeriod_onlyOwner_and_sane() public {
         bytes32 period = keccak256("p");
         vm.prank(mallory);
-        vm.expectRevert(MissionClaim.OnlyOwner.selector);
+        vm.expectRevert(Ownable2StepPausable.OnlyOwner.selector);
         missions.setPeriod(period, 1, 2);
 
         vm.prank(owner);
@@ -296,7 +297,7 @@ contract MissionClaimTest is Test {
 
     function test_rollPeriod_onlyOwner() public {
         vm.prank(mallory);
-        vm.expectRevert(MissionClaim.OnlyOwner.selector);
+        vm.expectRevert(Ownable2StepPausable.OnlyOwner.selector);
         missions.rollPeriod(PERIOD);
     }
 
@@ -326,7 +327,7 @@ contract MissionClaimTest is Test {
 
     function test_setPaused_onlyOwner() public {
         vm.prank(mallory);
-        vm.expectRevert(MissionClaim.OnlyOwner.selector);
+        vm.expectRevert(Ownable2StepPausable.OnlyOwner.selector);
         missions.setPaused(true);
     }
 
@@ -340,7 +341,7 @@ contract MissionClaimTest is Test {
 
     function test_setCeiling_onlyOwner() public {
         vm.prank(mallory);
-        vm.expectRevert(MissionClaim.OnlyOwner.selector);
+        vm.expectRevert(Ownable2StepPausable.OnlyOwner.selector);
         missions.setPerPeriodCeiling(1);
     }
 
@@ -430,13 +431,13 @@ contract MissionClaimTest is Test {
 
     function test_withdraw_surplus_onlyOwner() public {
         vm.prank(mallory);
-        vm.expectRevert(MissionClaim.OnlyOwner.selector);
+        vm.expectRevert(Ownable2StepPausable.OnlyOwner.selector);
         missions.withdrawSurplus(1);
     }
 
     function test_setMinReserve_onlyOwner() public {
         vm.prank(mallory);
-        vm.expectRevert(MissionClaim.OnlyOwner.selector);
+        vm.expectRevert(Ownable2StepPausable.OnlyOwner.selector);
         missions.setMinReserve(1);
     }
 
@@ -486,7 +487,7 @@ contract MissionClaimTest is Test {
 
     function test_setClaimRelayer_onlyOwner_and_nonzero() public {
         vm.prank(mallory);
-        vm.expectRevert(MissionClaim.OnlyOwner.selector);
+        vm.expectRevert(Ownable2StepPausable.OnlyOwner.selector);
         missions.setClaimRelayer(mallory, true);
 
         vm.prank(owner);

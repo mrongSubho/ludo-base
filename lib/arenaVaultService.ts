@@ -127,7 +127,7 @@ export async function creditVaultDeposit(params: {
 }): Promise<{ balance: number; creditedChips: number; idempotent: boolean }> {
     const db = serviceDb() as any;
     const wallet = params.walletAddress.toLowerCase();
-    const txHash = params.txHash.trim();
+    const txHash = params.txHash.trim().toLowerCase();
 
     const vaultAddr = arenaVaultAddress();
     if (!vaultAddr) {
@@ -170,8 +170,8 @@ export async function reserveMatchStake(params: {
     const db = serviceDb() as any;
     const wallet = params.walletAddress.toLowerCase();
 
-    if (!params.matchKey || params.amountChips <= 0) {
-        throw new ArenaVaultError('matchKey and positive amountChips required', 400);
+    if (!params.matchKey || !Number.isInteger(params.amountChips) || params.amountChips < 1) {
+        throw new ArenaVaultError('matchKey and positive whole-CHIPS amountChips required', 400);
     }
 
     const { data, error } = await db.rpc('arena_vault_reserve', {
@@ -218,12 +218,14 @@ export async function releaseMatchStake(params: {
 export async function commitMatchStakes(params: {
     matchKeys: string[];
     matchId: string;
+    expectedWager?: number;
 }): Promise<{ committed: number }> {
     if (!params.matchKeys.length || !params.matchId) return { committed: 0 };
     const db = serviceDb() as any;
     const { data, error } = await db.rpc('arena_vault_commit_match', {
         p_match_keys: params.matchKeys,
         p_match_id: params.matchId,
+        ...(params.expectedWager !== undefined ? { p_expected_wager: params.expectedWager } : {}),
     });
     if (error) {
         console.warn('[arenaVaultService:commitMatchStakes]', error.message);
@@ -294,13 +296,29 @@ export async function markVaultClaimsExecuted(params: {
 }): Promise<void> {
     const db = serviceDb() as any;
     const wallet = params.walletAddress.toLowerCase();
+    const cleanTxHash = params.txHash.trim().toLowerCase();
     if (!params.claimIds.length) return;
+
+    const vaultAddr = arenaVaultAddress();
+    if (!vaultAddr) {
+        throw new ArenaVaultError('ArenaVault contract address is not configured', 500);
+    }
+
+    const receipt = await waitForConfirmedReceipt(
+        cleanTxHash,
+        (msg, status = 400) => new ArenaVaultError(msg, status),
+    );
+    const vaultLower = vaultAddr.toLowerCase();
+    const hasVaultLog = receipt.logs.some((l) => l.address.toLowerCase() === vaultLower);
+    if (!hasVaultLog) {
+        throw new ArenaVaultError('Transaction receipt does not contain ArenaVault claim events', 400);
+    }
 
     await db
         .from('arena_vault_claims')
         .update({
             status: 'claimed',
-            tx_hash: params.txHash,
+            tx_hash: cleanTxHash,
             claimed_at: new Date().toISOString(),
         })
         .in('id', params.claimIds)

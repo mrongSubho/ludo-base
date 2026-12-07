@@ -30,6 +30,7 @@ contract ClanClaim is Ownable2StepPausable, ReentrancyGuard {
     bytes32 public constant CLAIM_TYPEHASH = keccak256(
         "ClaimVoucher(bytes32 claimId,bytes32 clanId,address recipient,uint256 amount,uint8 claimType,uint256 nonce,uint64 deadline)"
     );
+    uint256 public constant MAX_WAR_RAKE_BPS = 1000; // 10% hard cap on war escrow rake
 
     enum ClaimType {
         WarPrincipal,
@@ -154,6 +155,7 @@ contract ClanClaim is Ownable2StepPausable, ReentrancyGuard {
     ) external onlyOracle whenNotPaused nonReentrant {
         if (warSettled[warId]) revert AlreadySettled();
         uint256 totalEscrow = warEscrowBalance[warId];
+        if (protocolRake > (totalEscrow * MAX_WAR_RAKE_BPS) / 10_000) revert BadParam();
         if (totalEscrow < protocolRake + winningClanTreasuryCut) revert InsufficientEscrow();
 
         warSettled[warId] = true;
@@ -227,15 +229,24 @@ contract ClanClaim is Ownable2StepPausable, ReentrancyGuard {
         emit VaultReserveFunded(msg.sender, amount);
     }
 
+    /// @notice Recover unused protocol vault reserve without touching war escrow or clan treasuries.
+    function withdrawUnusedVaultReserve(uint256 amount, address to) external onlyOwner nonReentrant {
+        if (amount == 0 || to == address(0)) revert BadParam();
+        if (vaultReserveBalance < amount) revert InsufficientReserve();
+        vaultReserveBalance -= amount;
+        bool success = chips.transfer(to, amount);
+        if (!success) revert BadParam();
+    }
+
     // ── Pull-Based Claims (100% User Gas — D16) ────────────────────────────────
 
     /// @notice Claim an individual reward, principal return, or refund voucher.
-    function claimReward(ClaimVoucher calldata voucher, bytes calldata signature) external whenNotPaused nonReentrant {
+    function claimReward(ClaimVoucher calldata voucher, bytes calldata signature) external nonReentrant {
         _executeClaim(voucher, signature);
     }
 
     /// @notice Batch claim multiple rewards/refunds in a single gas-efficient transaction.
-    function claimBatch(ClaimVoucher[] calldata vouchers, bytes[] calldata signatures) external whenNotPaused nonReentrant {
+    function claimBatch(ClaimVoucher[] calldata vouchers, bytes[] calldata signatures) external nonReentrant {
         if (vouchers.length != signatures.length) revert ArrayLengthMismatch();
         for (uint256 i = 0; i < vouchers.length; i++) {
             _executeClaim(vouchers[i], signatures[i]);

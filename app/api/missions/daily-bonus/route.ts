@@ -8,6 +8,7 @@ import { isMissionSystemConfigured, missionSystemAddress, MISSION_SYSTEM_ABI } f
 import { issueMissionVoucher, type IssuedVoucher } from '@/lib/missionVoucherIssue';
 import { createPublicClient, http, keccak256, toBytes, type Address } from 'viem';
 import { ACTIVE_CHAIN } from '@/lib/chains';
+import { getActiveRpcUrl } from '@/lib/onchainReceipt';
 
 const dailyBonusSchema = z
     .object({
@@ -38,9 +39,27 @@ export async function POST(request: Request) {
 
         // ── 1. On-chain MissionSystem Path (Authority) ───────────────────────
         if (isMissionSystemConfigured()) {
+            // Prevent 2x payout if the player already claimed today via legacy voucher path.
+            const { data: dbExisting } = await db
+                .from('player_missions')
+                .select('is_claimed')
+                .eq('player_id', wallet)
+                .eq('mission_id', DAILY_BONUS_MISSION)
+                .eq('period_id', bucket)
+                .maybeSingle();
+            if (dbExisting?.is_claimed) {
+                return NextResponse.json({
+                    success: true,
+                    alreadyClaimed: true,
+                    delivered: 'onchain' as const,
+                    reward: def.rewardChips,
+                    rewardCurrency: 'CHIPS' as const,
+                });
+            }
+
             const sysAddr = missionSystemAddress()!;
-            const rpc = process.env.NEXT_PUBLIC_MISSION_RPC_URL?.trim();
-            const client = createPublicClient({ chain: ACTIVE_CHAIN, transport: http(rpc || undefined) });
+            const rpc = process.env.NEXT_PUBLIC_MISSION_RPC_URL?.trim() || getActiveRpcUrl();
+            const client = createPublicClient({ chain: ACTIVE_CHAIN, transport: http(rpc) });
             const mid = keccak256(toBytes(DAILY_BONUS_MISSION));
 
             const isClaimedOnChain = await client.readContract({

@@ -6,14 +6,13 @@ import { parseJsonBody } from '@/lib/apiValidation';
 import { checkRateLimit, rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import { complianceErrorResponse, requirePaidPlayCompliance } from '@/lib/compliance';
 import { issueVaultVoucher } from '@/lib/arenaVaultVoucher';
+import { ACTIVE_CHAIN_ID, parseChainId } from '@/lib/chains';
 import {
     ArenaVaultError,
     creditVaultDeposit,
     getVaultSummary,
     markVaultClaimsExecuted,
-    releaseMatchStake,
     requestVaultWithdrawal,
-    reserveMatchStake,
     rollPrizeToVault,
 } from '@/lib/arenaVaultService';
 
@@ -75,11 +74,18 @@ export async function POST(request: Request) {
 
         const { action } = body;
 
-        if (action === 'deposit' || action === 'reserve' || action === 'roll_prize') {
+        if (action === 'deposit' || action === 'roll_prize') {
             const compliance = await requirePaidPlayCompliance(request, authed, 'arenaVaultDeposits');
             if (!compliance.ok) {
                 return complianceErrorResponse(compliance);
             }
+        }
+
+        if (action === 'reserve' || action === 'release') {
+            return NextResponse.json(
+                { error: 'Direct vault stake reserve/release is restricted to server matchmaking/lobby routes' },
+                { status: 403 },
+            );
         }
 
         if (action === 'deposit') {
@@ -93,32 +99,16 @@ export async function POST(request: Request) {
             return NextResponse.json({ success: true, ...res });
         }
 
-        if (action === 'reserve') {
-            const { matchKey, amountChips } = body;
-            const res = await reserveMatchStake({
-                walletAddress: authed,
-                matchKey: String(matchKey || ''),
-                amountChips: Number(amountChips),
-            });
-            return NextResponse.json({ success: true, ...res });
-        }
-
-        if (action === 'release') {
-            const { matchKey } = body;
-            if (!matchKey) return NextResponse.json({ error: 'matchKey required' }, { status: 400 });
-            const res = await releaseMatchStake({
-                walletAddress: authed,
-                matchKey: String(matchKey),
-            });
-            return NextResponse.json({ success: true, ...res });
-        }
-
         if (action === 'withdraw') {
-            const { amountChips, chainId } = body;
+            const { amountChips, chainId: rawChainId } = body;
+            const resolvedChainId = rawChainId !== undefined ? parseChainId(rawChainId) : ACTIVE_CHAIN_ID;
+            if (!resolvedChainId) {
+                return NextResponse.json({ error: `Unsupported chainId (expected ${ACTIVE_CHAIN_ID})` }, { status: 400 });
+            }
             const res = await requestVaultWithdrawal({
                 walletAddress: authed,
                 amountChips: Number(amountChips),
-                chainId: chainId ? Number(chainId) : undefined,
+                chainId: resolvedChainId,
             });
             return NextResponse.json({ success: true, ...res });
         }
@@ -130,12 +120,16 @@ export async function POST(request: Request) {
                   ? [String(body.claimId)]
                   : [];
             if (!ids.length) return NextResponse.json({ error: 'claimId(s) required' }, { status: 400 });
+            const resolvedChainId = body.chainId !== undefined ? parseChainId(body.chainId) : ACTIVE_CHAIN_ID;
+            if (!resolvedChainId) {
+                return NextResponse.json({ error: `Unsupported chainId (expected ${ACTIVE_CHAIN_ID})` }, { status: 400 });
+            }
             const vouchers = await Promise.all(
                 ids.map((id) =>
                     issueVaultVoucher({
                         claimId: id,
                         walletAddress: authed,
-                        chainId: body.chainId ? Number(body.chainId) : undefined,
+                        chainId: resolvedChainId,
                     }),
                 ),
             );

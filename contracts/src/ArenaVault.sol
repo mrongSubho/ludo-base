@@ -99,9 +99,9 @@ contract ArenaVault is Ownable2StepPausable, ReentrancyGuard {
         emit ProtocolTreasuryUpdated(newTreasury);
     }
 
-    /// @notice Top up the caller's reusable Arena Match Vault.
+    /// @notice Top up the caller's reusable Arena Match Vault (whole CHIPS only to prevent truncation).
     function depositVault(uint256 amount) external whenNotPaused nonReentrant {
-        if (amount == 0) revert BadParam();
+        if (amount == 0 || amount % 1e18 != 0) revert BadParam();
         totalDeposited[msg.sender] += amount;
         totalVaultDeposits += amount;
 
@@ -111,14 +111,15 @@ contract ArenaVault is Ownable2StepPausable, ReentrancyGuard {
         emit VaultDeposited(msg.sender, amount);
     }
 
-    /// @notice Record protocol rake earned from a settled match (bounded by MAX_RAKE_BPS).
+    /// @notice Record protocol rake earned from a settled match (bounded by MAX_RAKE_BPS & live balance).
     function accrueRake(bytes32 matchId, uint256 amount) external onlyOracleOrOwner whenNotPaused {
         if (matchId == bytes32(0) || amount == 0) revert BadParam();
         if (matchRakeRecorded[matchId]) revert AlreadyRecorded();
 
+        uint256 bal = chips.balanceOf(address(this));
         uint256 maxAllowedTotalRake = (totalVaultDeposits * MAX_RAKE_BPS) / 10_000;
         if (totalRakeWithdrawn + accruedRake + amount > maxAllowedTotalRake) revert RakeCapExceeded();
-        if (accruedRake + amount > chips.balanceOf(address(this))) revert InsufficientBalance();
+        if (accruedRake + amount > bal) revert InsufficientBalance();
 
         matchRakeRecorded[matchId] = true;
         accruedRake += amount;
@@ -126,12 +127,13 @@ contract ArenaVault is Ownable2StepPausable, ReentrancyGuard {
     }
 
     /// @notice Pull-claim an individual match prize, match refund, or vault withdrawal voucher.
-    function claimReward(VaultVoucher calldata voucher, bytes calldata signature) external whenNotPaused nonReentrant {
+    /// @dev Intentionally remains callable while paused so users can always withdraw funds in an emergency.
+    function claimReward(VaultVoucher calldata voucher, bytes calldata signature) external nonReentrant {
         _executeClaim(voucher, signature);
     }
 
     /// @notice Batch pull-claim multiple match prizes / withdrawals in a single transaction.
-    function claimBatch(VaultVoucher[] calldata vouchers, bytes[] calldata signatures) external whenNotPaused nonReentrant {
+    function claimBatch(VaultVoucher[] calldata vouchers, bytes[] calldata signatures) external nonReentrant {
         if (vouchers.length != signatures.length) revert ArrayLengthMismatch();
         for (uint256 i = 0; i < vouchers.length; i++) {
             _executeClaim(vouchers[i], signatures[i]);
@@ -156,7 +158,11 @@ contract ArenaVault is Ownable2StepPausable, ReentrancyGuard {
         if (block.timestamp > voucher.deadline) revert Expired();
         if (claimExecuted[voucher.claimId]) revert AlreadyClaimed();
         if (msg.sender != voucher.recipient) revert Unauthorized();
-        if (voucher.amount == 0) revert BadParam();
+        if (voucher.amount == 0 || voucher.claimType > uint8(ClaimType.MatchRefund)) revert BadParam();
+
+        // Solvency isolation: player claims can never eat into accrued protocol rake.
+        uint256 bal = chips.balanceOf(address(this));
+        if (bal < accruedRake || bal - accruedRake < voucher.amount) revert InsufficientBalance();
 
         bytes32 structHash = keccak256(
             abi.encode(

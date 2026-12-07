@@ -5,30 +5,12 @@ import {IChips} from "./interfaces/IChips.sol";
 import {ECDSA} from "./lib/ECDSA.sol";
 import {EIP712} from "./lib/EIP712.sol";
 import {ReentrancyGuard} from "./lib/ReentrancyGuard.sol";
+import {Ownable2StepPausable} from "./lib/Ownable2StepPausable.sol";
 
 /// @title MissionClaim
 /// @notice Pull-based mission / social / onboarding vouchers (EIP-712 + op-key registry),
 ///         with on-chain eligibility, amount rules and a funded reward reserve.
-/// @dev Scorer progress stays off-chain (the server signs what the player earned); this
-///      contract is the enforcement + payout layer: it refuses anything the server's own
-///      database would also refuse, and it cannot pay out more than it holds.
-///
-///      Claim lifecycle — every gate below must pass before a single token moves:
-///        1. not paused, voucher not past its `deadline`, amount non-zero
-///        2. sender is the wallet (or an owner-allowlisted relayer — ECO-05)
-///        3. mission registered and `active`; amount matches the mission's fixed reward
-///           or falls inside the global claim bounds
-///        4. the mission's period window is open (if one is set)
-///        5. signature recovers to the current `opKey`
-///        6. this exact voucher (nonce) has not been spent
-///        7. this wallet has not already claimed this mission in this period
-///        8. the period's issuance ceiling has room
-///        9. the reserve can pay `amount` and still hold `minReserve`
-///
-///      Funding: the contract holds no privilege to mint. Rewards are `fund()`-ed in by
-///      the treasury via `transferFrom`; `withdrawSurplus()` lets the owner take back only
-///      what exceeds `minReserve`, so a claim can never be starved by an unrelated withdrawal.
-contract MissionClaim is ReentrancyGuard {
+contract MissionClaim is Ownable2StepPausable, ReentrancyGuard {
     using ECDSA for bytes32;
 
     bytes32 public constant VOUCHER_TYPEHASH = keccak256(
@@ -37,9 +19,7 @@ contract MissionClaim is ReentrancyGuard {
     bytes32 public constant MEMO_CLAIM = keccak256("mission:claim");
 
     IChips public immutable chips;
-    address public owner;
     address public opKey;
-    bool public paused;
 
     /// @notice Lifetime + per-period issuance ceilings (Strix / section 5.3).
     /// @dev Keyed by periodId (UTC day / ISO week), so the daily bucket and the weekly
@@ -107,7 +87,6 @@ contract MissionClaim is ReentrancyGuard {
     event OpKeyUpdated(address opKey);
     event MissionClaimed(address indexed wallet, bytes32 indexed missionId, bytes32 periodId, uint256 amount);
     event ClaimRelayerSet(address indexed relayer, bool allowed);
-    event PausedSet(bool paused);
     event CeilingSet(uint256 perPeriodCeiling);
     event MissionSet(bytes32 indexed missionId, uint256 reward, bool active);
     event PeriodSet(bytes32 indexed periodId, uint64 start, uint64 end);
@@ -116,8 +95,8 @@ contract MissionClaim is ReentrancyGuard {
     event Withdrawn(address indexed to, uint256 amount, uint256 contractBalance);
     event MinReserveSet(uint256 minReserve);
     event ReservesLow(uint256 balance, uint256 minReserve);
+    event VoucherRevoked(bytes32 indexed digest);
 
-    error OnlyOwner();
     error BadParam();
     error Used();
     error BadSig();
@@ -131,19 +110,13 @@ contract MissionClaim is ReentrancyGuard {
     error InsufficientReserves();
     error ReserveFloor();
 
-    modifier onlyOwner() {
-        if (msg.sender != owner) revert OnlyOwner();
-        _;
-    }
-
-    constructor(IChips chips_, address opKey_, address owner_) {
-        if (address(chips_) == address(0) || opKey_ == address(0) || owner_ == address(0)) {
+    constructor(IChips chips_, address opKey_, address owner_) Ownable2StepPausable(owner_) {
+        if (address(chips_) == address(0) || opKey_ == address(0)) {
             revert BadParam();
         }
         chips = chips_;
         opKey = opKey_;
-        owner = owner_;
-        perPeriodCeiling = 1_000_000e18; // placeholder; set from TOKEN_PARAMS season sub-budget
+        perPeriodCeiling = 1_000_000e18;
     }
 
     // ── Owner / ops configuration ──────────────────────────────────────────────
@@ -154,9 +127,9 @@ contract MissionClaim is ReentrancyGuard {
         emit OpKeyUpdated(opKey_);
     }
 
-    function setPaused(bool p) external onlyOwner {
-        paused = p;
-        emit PausedSet(p);
+    function revokeVoucherDigest(bytes32 digest) external onlyOwner {
+        opKeyRevoked[digest] = true;
+        emit VoucherRevoked(digest);
     }
 
     function setPerPeriodCeiling(uint256 c) external onlyOwner {
@@ -302,6 +275,7 @@ contract MissionClaim is ReentrancyGuard {
         if (p.end != 0 && block.timestamp > p.end) revert OutsideWindow();
 
         bytes32 d = voucherDigest(wallet, missionId, amount, periodId, deadline, nonce);
+        if (opKeyRevoked[d]) revert BadSig();
         if (ECDSA.recover(d, sig) != opKey) revert BadSig();
 
         bytes32 usedKey = keccak256(

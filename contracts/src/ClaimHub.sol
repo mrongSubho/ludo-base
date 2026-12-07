@@ -40,8 +40,10 @@ contract ClaimHub is Ownable2StepPausable, ReentrancyGuard {
 
     /// @notice Claim a single match prize via the router.
     function claimMatch(bytes32 poolId) external whenNotPaused nonReentrant {
+        uint256 totalBefore = chips.balanceOf(msg.sender);
         matchPool.claimFor(poolId, msg.sender);
-        emit ClaimBatch(msg.sender, 0, 1);
+        uint256 total = chips.balanceOf(msg.sender) - totalBefore;
+        emit ClaimBatch(msg.sender, total, 1);
     }
 
     /// @notice Bounded batch claim of match pool refs (paginated; HIGH-quality CEI lives in MatchPool).

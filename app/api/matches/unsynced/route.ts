@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireSessionWallet, serviceDb } from '@/lib/serverAuth';
 import { missionSystemAddress } from '@/lib/missionSystem';
-import { parseChainId, type SupportedChainId } from '@/lib/chains';
+import { ACTIVE_CHAIN_ID, parseChainId, type SupportedChainId } from '@/lib/chains';
 import {
     signFreeMatchAttestation,
     type FreeMatchAttestation,
@@ -19,7 +19,7 @@ export async function GET(request: Request) {
 
         if (!wallet) return NextResponse.json({ error: 'Invalid session' }, { status: 401 });
 
-        const chainId = (parseChainId(chainIdRaw) ?? 84532) as SupportedChainId;
+        const chainId = (parseChainId(chainIdRaw) ?? ACTIVE_CHAIN_ID) as SupportedChainId;
         const missionSystem = missionSystemAddress();
 
         const db = serviceDb();

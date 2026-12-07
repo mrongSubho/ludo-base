@@ -11,6 +11,7 @@ import {
 import { privateKeyToAccount } from 'viem/accounts';
 import { serviceDb } from '@/lib/serverAuth';
 import { arenaVaultAddress } from '@/lib/chips';
+import { ACTIVE_CHAIN_ID, parseChainId } from '@/lib/chains';
 
 export const VAULT_CLAIM_TYPES: Record<string, number> = {
     match_prize: 0,
@@ -35,7 +36,7 @@ export function vaultOraclePrivateKey(): Hex {
     return (pk.startsWith('0x') ? pk : `0x${pk}`) as Hex;
 }
 
-export function arenaVaultDomainSeparator(contractAddress: Address, chainId: number = 84532): Hex {
+export function arenaVaultDomainSeparator(contractAddress: Address, chainId: number = ACTIVE_CHAIN_ID): Hex {
     return keccak256(
         encodeAbiParameters(
             parseAbiParameters('bytes32, bytes32, bytes32, uint256, address'),
@@ -62,7 +63,7 @@ export function buildVaultClaimDigest(
         deadline: bigint;
     },
     contractAddress: Address,
-    chainId: number = 84532,
+    chainId: number = ACTIVE_CHAIN_ID,
 ): Hex {
     const structHash = keccak256(
         encodeAbiParameters(
@@ -105,29 +106,15 @@ export async function issueVaultVoucher(params: {
     walletAddress: string;
     chainId?: number;
 }): Promise<IssuedVaultVoucher> {
-    const db = serviceDb() as unknown as {
-        from: (t: string) => {
-            select: (cols: string) => {
-                eq: (c: string, v: string) => {
-                    eq: (c2: string, v2: string) => {
-                        maybeSingle: () => Promise<{
-                            data: {
-                                id: string;
-                                claim_type: string;
-                                amount: number | string;
-                                status: string;
-                                created_at: string;
-                            } | null;
-                            error: { message: string } | null;
-                        }>;
-                    };
-                };
-            };
-        };
-    };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const db = serviceDb() as any;
 
     const wallet = params.walletAddress.toLowerCase() as Address;
-    const chainId = params.chainId ?? 84532;
+    const resolvedChainId = params.chainId !== undefined ? parseChainId(params.chainId) : ACTIVE_CHAIN_ID;
+    if (!resolvedChainId) {
+        throw new Error(`Unsupported chainId: ${String(params.chainId)} (expected ${ACTIVE_CHAIN_ID})`);
+    }
+    const chainId = resolvedChainId;
 
     const { data: claim, error } = await db
         .from('arena_vault_claims')
@@ -151,6 +138,20 @@ export async function issueVaultVoucher(params: {
     const contractAddress = arenaVaultAddress();
     if (!contractAddress) {
         throw new Error('ArenaVault contract address is not configured');
+    }
+
+    // Stamp voucher_issued_at BEFORE returning a signed EIP-712 voucher so
+    // arena_vault_roll_prize can never roll this claim back into the vault.
+    if (!claim.voucher_issued_at) {
+        const { error: lockErr } = await db
+            .from('arena_vault_claims')
+            .update({ voucher_issued_at: new Date().toISOString() })
+            .eq('id', claim.id)
+            .eq('wallet_address', wallet)
+            .eq('status', 'claimable');
+        if (lockErr) {
+            throw new Error(`Failed to lock vault claim for voucher issuance: ${lockErr.message}`);
+        }
     }
 
     const claimIdBytes32 = keccak256(toBytes(claim.id));

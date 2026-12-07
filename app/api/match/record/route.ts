@@ -205,11 +205,13 @@ export async function POST(request: Request) {
             }
         }
 
-        // P1 & SA-2: Derive the authoritative winner & forfeited seats from match_states.state
+        // P1 & SA-2: Derive the authoritative winner, podium, captures & forfeited seats from match_states.state
         type AuthoritativeStateSnapshot = {
             winner?: unknown;
+            winners?: unknown;
             status?: unknown;
             forfeitedWallets?: unknown;
+            matchStats?: Record<string, { captures?: number }>;
             afkStats?: Record<string, Record<string, unknown>>;
             kickedSeats?: Record<string, { wallet?: string; reason?: string; at?: number }>;
         };
@@ -217,6 +219,7 @@ export async function POST(request: Request) {
         let authoritativeWinnerWallets: string[] = [];
         let authoritativeStateObj: AuthoritativeStateSnapshot | null = null;
         let authoritativeSeatsObj: Record<string, { kind?: string; wallet?: string }> | null = null;
+        let hasAuthoritativeStateRow = false;
         const forfeitedWalletsSet = new Set<string>();
         {
             const { data: stateRow, error: stateErr } = await supabase
@@ -228,11 +231,24 @@ export async function POST(request: Request) {
             if (stateErr) {
                 console.warn('[match/record] match_states read warning:', stateErr.message);
             } else if (stateRow && stateRow.state) {
+                hasAuthoritativeStateRow = true;
                 const stateObj = stateRow.state as unknown as AuthoritativeStateSnapshot;
                 authoritativeStateObj = stateObj;
                 authoritativeSeatsObj = (stateRow.player_seats || {}) as Record<string, { kind?: string; wallet?: string }>;
                 const stateWinner = stateObj?.winner ? String(stateObj.winner) : null;
                 const seats = authoritativeSeatsObj;
+
+                // Override caller-supplied captures with server-recorded matchStats when available.
+                if (stateObj?.matchStats && typeof stateObj.matchStats === 'object') {
+                    for (const k of Object.keys(captures)) delete captures[k];
+                    for (const [color, stat] of Object.entries(stateObj.matchStats)) {
+                        const seatWallet = seats[color]?.wallet?.toLowerCase();
+                        const count = Number(stat?.captures ?? 0);
+                        if (seatWallet && Number.isInteger(count) && count > 0) {
+                            captures[seatWallet] = Math.min(count, MAX_CAPTURES_PER_MATCH);
+                        }
+                    }
+                }
 
                 // Collect server-authoritative forfeited/kicked wallets
                 if (Array.isArray(stateObj?.forfeitedWallets)) {
@@ -256,7 +272,7 @@ export async function POST(request: Request) {
                     }
                 }
 
-                if (stateWinner) {
+                if (stateWinner && stateWinner !== 'aborted') {
                     if (stateWinner.startsWith('0x')) {
                         const lw = stateWinner.toLowerCase();
                         authoritativeWinnerWallets = [lw];
@@ -278,12 +294,19 @@ export async function POST(request: Request) {
                             if (allyWallet && allyWallet !== primary) {
                                 authoritativeWinnerWallets.push(allyWallet);
                             }
+                        } else if (canonicalMatchShape === '4P' && Array.isArray(stateObj.winners)) {
+                            for (const c of stateObj.winners) {
+                                const col = String(c);
+                                const w = seats[col]?.wallet?.toLowerCase();
+                                if (w && /^0x[a-f0-9]{40}$/.test(w) && !authoritativeWinnerWallets.includes(w) && authoritativeWinnerWallets.length < 2) {
+                                    authoritativeWinnerWallets.push(w);
+                                }
+                            }
                         }
                     }
                     authoritativeWinnerAddress = authoritativeWinnerWallets[0] ?? null;
                 }
 
-                // If server-recorded authoritative winner exists, client claimed winnerAddress MUST match one of its board winner wallets
                 if (authoritativeWinnerWallets.length > 0 && winnerAddress) {
                     if (!authoritativeWinnerWallets.includes(winnerAddress.toLowerCase())) {
                         return NextResponse.json(
@@ -308,12 +331,14 @@ export async function POST(request: Request) {
                 }
             }
 
-            // SA-2: Session-based settlement requires authoritative server winner recorded in match_states
-            if (!hasSignatureProof) {
+            // Never allow self-signed settlement to bypass DO-committed match_states.state.winner
+            // on any server-backed match, wagered match, or Clan War fixture.
+            const requiresServerWinner = !hasSignatureProof || hasAuthoritativeStateRow || wager > 0 || Boolean(body.fixtureId || body.fixture_id);
+            if (requiresServerWinner) {
                 if (!authoritativeWinnerAddress) {
                     return NextResponse.json(
                         {
-                            error: 'Match has no server-recorded winner; cannot record progression without host signature',
+                            error: 'Match has no server-recorded winner in match_states; cannot settle',
                             code: 'SERVER_WINNER_REQUIRED',
                         },
                         { status: 403 },

@@ -79,6 +79,7 @@ contract MissionSystem is Ownable2StepPausable, ReentrancyGuard {
     uint256 public totalDeposited;
     uint256 public totalClaimed;
     uint256 public totalWithdrawn;
+    uint256 public totalUnclaimedLiabilities;
     uint256 public minReserve;
 
     event MissionSet(
@@ -152,13 +153,14 @@ contract MissionSystem is Ownable2StepPausable, ReentrancyGuard {
     // ── Period math (the on-chain schedule) ────────────────────────────────────
 
     /// @notice Active period for a mission, derived from `block.timestamp`.
-    /// DAY resets at UTC midnight; WEEK resets on Sunday 00:00:00 UTC.
+    /// DAY resets at UTC midnight; WEEK resets on Monday 00:00:00 UTC (ISO-8601 week).
     function currentPeriod(bytes32 missionId) public view returns (bytes32) {
         MissionKind kind = missions[missionId].kind;
         if (kind == MissionKind.ONCE) return ONCE_PERIOD;
         if (kind == MissionKind.DAY) return bytes32(block.timestamp / 1 days);
-        // Epoch day 3 was Sunday, Jan 4 1970. (block.timestamp / 1 days + 4) / 7 rolls every Sunday 00:00 UTC.
-        return bytes32((block.timestamp + 4 days) / 7 days);
+        // Epoch day 0 (Jan 1 1970) was Thursday; Jan 5 1970 (day 4) was Monday.
+        // (block.timestamp + 3 days) / 7 days rolls every Monday 00:00:00 UTC.
+        return bytes32((block.timestamp + 3 days) / 7 days);
     }
 
     function periodKey(address wallet, bytes32 missionId, bytes32 period)
@@ -215,6 +217,7 @@ contract MissionSystem is Ownable2StepPausable, ReentrancyGuard {
 
         completed[wallet][missionId][period] = true;
         claimableReward[wallet][missionId][period] = reward;
+        totalUnclaimedLiabilities += reward;
         emit MissionCompleted(wallet, missionId, period, reward);
     }
 
@@ -254,18 +257,22 @@ contract MissionSystem is Ownable2StepPausable, ReentrancyGuard {
             address signer = ECDSA.recover(digest, sigs[i]);
             if (signer != progressOracle && signer != owner) revert OnlyOracle();
 
+            bool sameDay = (m.playedAt / 1 days == block.timestamp / 1 days);
+            bool sameWeek = ((m.playedAt + 3 days) / 7 days == (block.timestamp + 3 days) / 7 days);
+            if (!sameDay && !sameWeek) revert BadParam();
+
             matchSynced[m.matchId][msg.sender] = true;
             emit FreeMatchSynced(msg.sender, m.matchId, m.won, m.isPvp, m.captures, m.playedAt);
 
             // Daily missions: credited only if played in the current UTC day
-            if (m.playedAt / 1 days == block.timestamp / 1 days) {
+            if (sameDay) {
                 _recordProgressInternal(msg.sender, DAILY_PLAY_3, 1);
                 if (m.won > 0) _recordProgressInternal(msg.sender, DAILY_WIN_1, 1);
                 if (m.captures > 0) _recordProgressInternal(msg.sender, DAILY_CAPTURE_2, uint256(m.captures));
             }
 
-            // Weekly missions: credited only if played in the current Sunday-aligned week
-            if ((m.playedAt + 4 days) / 7 days == (block.timestamp + 4 days) / 7 days) {
+            // Weekly missions: credited only if played in the current Monday-aligned ISO week
+            if (sameWeek) {
                 _recordProgressInternal(msg.sender, WEEKLY_PLAY_10, 1);
                 if (m.won > 0) _recordProgressInternal(msg.sender, WEEKLY_WIN_3, 1);
                 if (m.captures > 0) _recordProgressInternal(msg.sender, WEEKLY_CAPTURE_10, uint256(m.captures));
@@ -293,6 +300,11 @@ contract MissionSystem is Ownable2StepPausable, ReentrancyGuard {
         if (bal < reward) revert InsufficientReserves();
 
         claimed[key] = true;
+        if (totalUnclaimedLiabilities >= reward) {
+            totalUnclaimedLiabilities -= reward;
+        } else {
+            totalUnclaimedLiabilities = 0;
+        }
         totalClaimed += reward;
 
         if (!chips.transferWithMemo(msg.sender, reward, MEMO)) revert BadParam();
@@ -350,13 +362,15 @@ contract MissionSystem is Ownable2StepPausable, ReentrancyGuard {
 
     function availableReserves() public view returns (uint256) {
         uint256 bal = chips.balanceOf(address(this));
-        return bal > minReserve ? bal - minReserve : 0;
+        uint256 floor = minReserve + totalUnclaimedLiabilities;
+        return bal > floor ? bal - floor : 0;
     }
 
     function withdrawSurplus(uint256 amount) external onlyOwner nonReentrant {
         if (amount == 0) revert BadParam();
         uint256 bal = chips.balanceOf(address(this));
-        if (bal < amount || bal - amount < minReserve) revert ReserveFloor();
+        uint256 floor = minReserve + totalUnclaimedLiabilities;
+        if (bal < amount || bal - amount < floor) revert ReserveFloor();
         totalWithdrawn += amount;
         bool ok = chips.transfer(owner, amount);
         if (!ok) revert BadParam();

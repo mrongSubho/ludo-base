@@ -1,4 +1,6 @@
 import type { Hex } from "viem";
+import { ACTIVE_CHAIN_ID } from "@/lib/chains";
+import { isMissionSystemConfigured } from "@/lib/missionSystem";
 import {
     missionClaimAddress,
     signMissionVoucher,
@@ -52,6 +54,13 @@ export async function issueMissionVoucher(
     missionId: string,
     chainIdRaw?: unknown,
 ): Promise<IssueResult> {
+    if (isMissionSystemConfigured()) {
+        return {
+            ok: false,
+            error: "Missions are claimed directly on-chain via MissionSystem",
+            status: 409,
+        };
+    }
     const def = await loadMissionDef(missionId);
     if (!def) {
         return { ok: false, error: "Unknown mission", status: 404 };
@@ -88,7 +97,7 @@ export async function issueMissionVoucher(
     if (!claim) {
         return { ok: false, error: "MissionClaim not configured", status: 503 };
     }
-    const chainId = parseChainForMission(chainIdRaw ?? 84532);
+    const chainId = parseChainForMission(chainIdRaw ?? ACTIVE_CHAIN_ID);
 
     const amount = chipsToBaseUnits(def.rewardChips);
     const deadline = BigInt(Math.floor(now.getTime() / 1000) + 30 * 24 * 3600);

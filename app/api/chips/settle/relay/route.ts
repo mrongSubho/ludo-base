@@ -38,7 +38,6 @@ export async function POST(request: Request) {
             nonce,
             hostSig,
             edgeSig,
-            winnerAddresses,
             participants,
         } = parsed.data;
 
@@ -48,10 +47,14 @@ export async function POST(request: Request) {
 
         if (!wallet) return NextResponse.json({ error: 'Invalid session' }, { status: 401 });
 
-        const payoutPlan = plan.map((p) => ({
+        const payoutPlan = plan.slice(0, 4).map((p) => ({
             addr: p.addr as Address,
             amount: BigInt(p.amount),
         }));
+
+        const boundedParticipants = Array.isArray(participants)
+            ? ([...new Set(participants.map((p) => p.toLowerCase()))].filter((a) => /^0x[a-f0-9]{40}$/.test(a)).slice(0, 4) as Address[])
+            : undefined;
 
         const tx = await relaySettlePool({
             poolId: poolId as Hex,
@@ -60,8 +63,7 @@ export async function POST(request: Request) {
             nonce: BigInt(nonce),
             hostSig: (hostSig || '0x') as Hex,
             edgeSig: edgeSig as Hex,
-            winnerAddresses: winnerAddresses as Address[],
-            participants: participants as Address[],
+            participants: boundedParticipants,
         });
 
         if (!tx) {

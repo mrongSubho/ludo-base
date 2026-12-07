@@ -65,7 +65,11 @@ test('compliance source invariants: entry actions gated, exit actions never bloc
     const vaultSrc = readFileSync(join(root, 'app/api/vault/route.ts'), 'utf8');
     assert.match(
         vaultSrc,
-        /action === 'deposit' \|\| action === 'reserve' \|\| action === 'roll_prize'[\s\S]*requirePaidPlayCompliance/,
+        /action === 'deposit' \|\| action === 'roll_prize'[\s\S]*requirePaidPlayCompliance/,
+    );
+    assert.match(
+        vaultSrc,
+        /action === 'reserve' \|\| action === 'release'[\s\S]*status:\s*403/,
     );
     const withdrawSection = vaultSrc.slice(vaultSrc.indexOf("action === 'withdraw'"), vaultSrc.indexOf("action === 'roll_prize'"));
     assert.doesNotMatch(withdrawSection, /requirePaidPlayCompliance/);

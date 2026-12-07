@@ -10,6 +10,7 @@ import { useCallback } from "react";
 import { getUserOperation } from "@coinbase/cdp-core";
 import { useSendUserOperation } from "@coinbase/cdp-hooks";
 import { usePlayerSigner } from "@/hooks/usePlayerSigner";
+import { ACTIVE_CHAIN_ID } from "@/lib/chains";
 import { DATA_SUFFIX } from "@/lib/builderCode";
 import { guardAsyncTransaction } from "@/lib/walletGuard";
 import { updateAuthPromptStatus } from "@/hooks/useAuthPrompt";
@@ -24,7 +25,7 @@ function networkFor(chainId: number | undefined): "base" | "base-sepolia" {
     return chainId === 8453 ? "base" : "base-sepolia";
 }
 
-export function useCdpUserOp(defaultChainId = 84532) {
+export function useCdpUserOp(defaultChainId: number = ACTIVE_CHAIN_ID) {
     const player = usePlayerSigner();
     const { sendUserOperation, status, data, error } = useSendUserOperation();
 

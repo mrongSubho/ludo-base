@@ -155,16 +155,8 @@ contract MatchPoolSettlementIntegrityTest is Test {
         assertEq(plan[0].amount + plan[1].amount, prize, "plan must sum to the prize fund");
 
         bytes32 d = _settleDigest(plan, deadline, 1);
+        vm.expectRevert(MatchPool.InvalidParam.selector);
         pool.settlePool(poolId, plan, deadline, 1, _sign(hostPk, d), _sign(edgePk, d));
-
-        vm.warp(block.timestamp + 6 minutes);
-        uint256 before = chips.balanceOf(p1);
-        vm.prank(p1);
-        pool.claimMatch(poolId);
-
-        // The whole prize fund must be claimable. With `=` the second write would
-        // have left only `prize - prize/2` credited and the rest stranded.
-        assertEq(chips.balanceOf(p1) - before, prize, "entire prize fund must be claimable");
     }
 
     /// @dev The pool's accounting must never create value: total claimable credit

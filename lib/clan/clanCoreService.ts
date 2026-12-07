@@ -6,12 +6,12 @@ import {
     type Address,
     type Hex,
 } from 'viem';
-import { ACTIVE_CHAIN } from '@/lib/chains';
+import { ACTIVE_CHAIN, ACTIVE_CHAIN_ID } from '@/lib/chains';
 import {
     CHIPS_ERC20_ABI,
     chipsAddress,
 } from '@/lib/chips';
-import { verifyErc20TransferLog, waitForConfirmedReceipt } from '@/lib/onchainReceipt';
+import { getActiveRpcUrl, verifyErc20TransferLog, waitForConfirmedReceipt } from '@/lib/onchainReceipt';
 import { recordSocialOnboarding } from '@/lib/onboardingProgressWriter';
 import { filterProfanity } from '@/lib/moderation';
 import type {
@@ -34,7 +34,7 @@ const CLAN_CREATION_FEE_RAW = BigInt(10_000) * (BigInt(10) ** BigInt(18)); // 10
 export async function getOnChainChipsBalance(walletAddress: string): Promise<bigint> {
     try {
         const tokenAddress = chipsAddress() || DEFAULT_CHIPS_CONTRACT;
-        const rpc = process.env.SEPOLIA_RPC || process.env.BASE_SEPOLIA_RPC_URL || 'https://sepolia.base.org';
+        const rpc = getActiveRpcUrl();
         const client = createPublicClient({ chain: ACTIVE_CHAIN, transport: http(rpc) });
         const bal = await client.readContract({
             address: tokenAddress,
@@ -327,8 +327,8 @@ export async function createClan(params: {
 
     // If an on-chain transaction hash is provided, verify the confirmed CHIPS transfer strictly.
     if (params.txHash) {
-        const txHash = params.txHash.trim();
-        if (!/^0x[0-9a-fA-F]{64}$/.test(txHash)) {
+        const txHash = params.txHash.trim().toLowerCase();
+        if (!/^0x[0-9a-f]{64}$/.test(txHash)) {
             throw new ClanServiceError('Invalid transaction hash format', 400);
         }
 
@@ -342,7 +342,7 @@ export async function createClan(params: {
             (db as any)
                 .from('chips_events')
                 .select('tx_hash')
-                .eq('chain_id', 84532)
+                .eq('chain_id', ACTIVE_CHAIN_ID)
                 .eq('tx_hash', txHash)
                 .eq('event_name', 'ClanCreatedOnChain')
                 .maybeSingle(),
@@ -411,7 +411,7 @@ export async function createClan(params: {
             await (db as any)
                 .from('chips_events')
                 .upsert({
-                    chain_id: 84532,
+                    chain_id: ACTIVE_CHAIN_ID,
                     tx_hash: txHash,
                     log_index: 0,
                     event_name: 'ClanCreatedOnChain',
@@ -684,8 +684,8 @@ export async function renameClan(params: {
     const requiredChips = getClanRenameFeeChips(currentRenameCount);
     const requiredWei = BigInt(requiredChips) * (BigInt(10) ** BigInt(18));
 
-    const txHash = params.txHash?.trim();
-    if (!txHash || !/^0x[0-9a-fA-F]{64}$/.test(txHash)) {
+    const txHash = params.txHash?.trim().toLowerCase();
+    if (!txHash || !/^0x[0-9a-f]{64}$/.test(txHash)) {
         throw new ClanServiceError(
             `Confirmed on-chain transaction (${requiredChips.toLocaleString()} CHIPS) is required`,
             400,
@@ -696,7 +696,7 @@ export async function renameClan(params: {
     const { data: priorEvent } = await (db as any)
         .from('chips_events')
         .select('tx_hash')
-        .eq('chain_id', 84532)
+        .eq('chain_id', ACTIVE_CHAIN_ID)
         .eq('tx_hash', txHash)
         .limit(1)
         .maybeSingle();
@@ -740,7 +740,7 @@ export async function renameClan(params: {
         await (db as any)
             .from('chips_events')
             .upsert({
-                chain_id: 84532,
+                chain_id: ACTIVE_CHAIN_ID,
                 tx_hash: txHash,
                 log_index: 0,
                 event_name: 'ClanRenamedOnChain',

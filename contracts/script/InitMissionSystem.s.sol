@@ -67,11 +67,11 @@ contract InitMissionSystem is Script {
         _reg(missions, "ai_power",   MissionSystem.MissionKind.ONCE, 1, 100);
         _reg(missions, "ai_snakes",  MissionSystem.MissionKind.ONCE, 1, 100);
         _reg(missions, "pvp",        MissionSystem.MissionKind.ONCE, 1, 150);
-        _reg(missions, "playtime",   MissionSystem.MissionKind.ONCE, 1, 150);
-        _reg(missions, "social",     MissionSystem.MissionKind.ONCE, 1, 300);
-        _reg(missions, "day2",       MissionSystem.MissionKind.ONCE, 1,  50);
-        _reg(missions, "day3",       MissionSystem.MissionKind.ONCE, 1, 100);
-        _reg(missions, "friend_dm",  MissionSystem.MissionKind.ONCE, 1, 100);
+        _reg(missions, "playtime",   MissionSystem.MissionKind.ONCE, 60, 150);
+        _reg(missions, "social",     MissionSystem.MissionKind.ONCE,  4, 300);
+        _reg(missions, "day2",       MissionSystem.MissionKind.ONCE,  1,  50);
+        _reg(missions, "day3",       MissionSystem.MissionKind.ONCE,  1, 100);
+        _reg(missions, "friend_dm",  MissionSystem.MissionKind.ONCE, 10, 100);
         _reg(missions, "clan",       MissionSystem.MissionKind.ONCE, 1, 100);
 
         vm.stopBroadcast();

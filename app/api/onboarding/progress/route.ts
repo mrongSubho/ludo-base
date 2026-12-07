@@ -145,20 +145,45 @@ export async function POST(request: Request) {
         // P7: Onboarding game-tracks derived from recorded matches, never blind client deltas
         const GAME_TRACKS: string[] = ['pvp', 'ai_classic', 'ai_power'];
         if (GAME_TRACKS.includes(track)) {
-            let matchQuery = db
-                .from('matches')
-                .select('id', { count: 'exact', head: true })
-                .contains('participants', [wallet.toLowerCase()])
-                .not('finished_at', 'is', null);
+            let totalMatches = 0;
+            if (track === 'pvp') {
+                const { data: pvpRows, error: pvpErr } = await db
+                    .from('matches')
+                    .select('participants, game_mode')
+                    .contains('participants', [wallet.toLowerCase()])
+                    .not('finished_at', 'is', null)
+                    .limit(target + 25);
+                if (pvpErr) {
+                    console.warn('[onboarding/progress] pvp match verification error:', pvpErr.message);
+                }
+                const evmRe = /^0x[a-f0-9]{40}$/i;
+                totalMatches = (pvpRows ?? []).filter((m: { participants?: unknown; game_mode?: string | null }) => {
+                    const mode = String(m.game_mode ?? '').toLowerCase();
+                    if (mode === 'ai' || mode === 'offline') return false;
+                    const parts = Array.isArray(m.participants) ? m.participants : [];
+                    const uniqueEvm = new Set(
+                        parts.map((p) => String(p).toLowerCase()).filter((p) => evmRe.test(p)),
+                    );
+                    return uniqueEvm.size >= 2;
+                }).length;
+            } else {
+                let matchQuery = db
+                    .from('matches')
+                    .select('id', { count: 'exact', head: true })
+                    .contains('participants', [wallet.toLowerCase()])
+                    .not('finished_at', 'is', null);
 
-            if (track === 'ai_power') {
-                matchQuery = matchQuery.eq('game_mode', 'power');
+                if (track === 'ai_power') {
+                    matchQuery = matchQuery.eq('game_mode', 'power');
+                } else if (track === 'ai_classic') {
+                    matchQuery = matchQuery.eq('game_mode', 'classic');
+                }
+                const { count: verifiedMatches, error: matchCountErr } = await matchQuery;
+                if (matchCountErr) {
+                    console.warn('[onboarding/progress] match verification error:', matchCountErr.message);
+                }
+                totalMatches = verifiedMatches ?? 0;
             }
-            const { count: verifiedMatches, error: matchCountErr } = await matchQuery;
-            if (matchCountErr) {
-                console.warn('[onboarding/progress] match verification error:', matchCountErr.message);
-            }
-            const totalMatches = verifiedMatches ?? 0;
             if (totalMatches <= prev) {
                 return NextResponse.json({
                     error: 'Game track progress requires completed matches recorded on server',

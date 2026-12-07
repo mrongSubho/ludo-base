@@ -7,12 +7,28 @@ import {
     type Log,
     type TransactionReceipt,
 } from 'viem';
-import { ACTIVE_CHAIN } from './chains';
+import { ACTIVE_CHAIN, ACTIVE_CHAIN_ID, IS_MAINNET, verifyRpcUrl } from './chains';
 import { CHIPS_ERC20_ABI } from '@/lib/chips';
 
 const TX_HASH_RE = /^0x[0-9a-fA-F]{64}$/;
 
-export function getBaseSepoliaRpcUrl(): string {
+export function getActiveRpcUrl(): string {
+    const configured = verifyRpcUrl(ACTIVE_CHAIN_ID);
+    if (configured) return configured;
+    if (IS_MAINNET) {
+        const mainnetRpc = (
+            process.env.BASE_MAINNET_RPC_URL ||
+            process.env.MAINNET_RPC ||
+            process.env.NEXT_PUBLIC_BASE_RPC_URL ||
+            ''
+        ).trim();
+        if (!mainnetRpc) {
+            throw new Error(
+                'Base Mainnet RPC URL is not configured (set SIWE_VERIFY_RPC_URL or BASE_MAINNET_RPC_URL)',
+            );
+        }
+        return mainnetRpc;
+    }
     return (
         process.env.SEPOLIA_RPC ||
         process.env.BASE_SEPOLIA_RPC_URL ||
@@ -20,11 +36,21 @@ export function getBaseSepoliaRpcUrl(): string {
     );
 }
 
-export function getBaseSepoliaPublicClient() {
+/** @deprecated Use `getActiveRpcUrl()` — preserved as alias for existing callers. */
+export function getBaseSepoliaRpcUrl(): string {
+    return getActiveRpcUrl();
+}
+
+export function getActivePublicClient() {
     return createPublicClient({
         chain: ACTIVE_CHAIN,
-        transport: http(getBaseSepoliaRpcUrl()),
+        transport: http(getActiveRpcUrl()),
     });
+}
+
+/** @deprecated Use `getActivePublicClient()` — preserved as alias for existing callers. */
+export function getBaseSepoliaPublicClient() {
+    return getActivePublicClient();
 }
 
 /**
@@ -99,6 +125,10 @@ export function verifyErc20TransferLog(params: {
         ) {
             totalMatched += args.value ?? BigInt(0);
         }
+    }
+
+    if (params.minAmountWei <= BigInt(0)) {
+        throw params.makeError('Expected transfer amount must be positive', 400);
     }
 
     if (totalMatched < params.minAmountWei) {
