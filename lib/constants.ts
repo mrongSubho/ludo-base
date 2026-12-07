@@ -34,6 +34,9 @@ export const TURN_TIMERS = {
     moveMs: 15_000,
     maxDullMs: 30_000,
     aiStepMs: 1_000,
+    bootGraceMs: 8_000,
+    moveAnimPaddingMs: 1_500,
+    rollAnimPaddingMs: 500,
 } as const;
 export const IDLE_WARNING_TIMER_SECS = 10;
 export const MAX_CONSECUTIVE_SIXES = 3;
@@ -55,6 +58,10 @@ export const POWER_EXPIRY_MS: Record<'boost' | 'shield' | 'teleport' | 'nuke', n
 export const NUKE_RADIUS = 3;
 export const AFK_MAX_TRIGGERS = 5;
 export const AFK_DISCONNECT_GRACE_MS = 5_000;
+export const AFK_TURN_RECONNECT_GRACE_FIRST_MS = 10_000;
+export const AFK_TURN_RECONNECT_GRACE_NEXT_MS = 5_000;
+export const AFK_CLEAN_TURNS_TO_FORGIVE = 6;
+export const AFK_MAX_FORGIVEN_STRIKES = 2;
 export const AFK_BOT_ROLL_DELAY_MS = { min: 2_000, max: 4_000 } as const;
 export const AFK_BOT_MOVE_DELAY_MS = { min: 3_000, max: 5_000 } as const;
 export const AFK_RECLAIM_WINDOWS_MS = {

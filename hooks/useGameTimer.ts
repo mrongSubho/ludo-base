@@ -30,6 +30,8 @@ interface UseGameTimerProps {
     hasAuthoritativeSnapshot?: boolean;
     getServerNow?: () => number;
     isOfflineSeatAi?: boolean;
+    /** Pillar 6: Solo offline bot matches never permanently kick or strike the human player. */
+    isSoloOffline?: boolean;
 }
 
 export function useGameTimer({
@@ -40,6 +42,7 @@ export function useGameTimer({
     hasAuthoritativeSnapshot = false,
     getServerNow,
     isOfflineSeatAi = false,
+    isSoloOffline = false,
 }: UseGameTimerProps) {
     const deadlineRef = useRef<{ key: string; at: number } | null>(null);
     const getServerNowRef = useRef<() => number>(getServerNow ?? Date.now);
@@ -91,8 +94,8 @@ export function useGameTimer({
                 if (at === undefined) return prev;
                 const left = Math.max(0, Math.ceil((at - nowMs) / 1000));
 
-                // Offline human turn timer expiration -> enter Tier-1 AFK (or immediate 5/5 kick)
-                if (!isNetworked && !isOfflineSeatAi && left <= 0) {
+                // Offline human turn timer expiration -> enter Tier-1 AFK (disabled in solo offline bot matches)
+                if (!isNetworked && !isOfflineSeatAi && !isSoloOffline && left <= 0) {
                     const color = prev.currentPlayer;
                     const seatMeta = prev.initialBoardConfig?.players?.find((p) => p.color === color);
                     const curAfk = normalizeSeatAfkStats(prev.afkStats?.[color]);
@@ -167,5 +170,5 @@ export function useGameTimer({
             clearInterval(interval);
             document.removeEventListener('visibilitychange', resync);
         };
-    }, [localGameState.winner, localGameState.abortReason, localGameState.currentPlayer, localGameState.gamePhase, localGameState.diceValue, localGameState.turnPhaseKind, localGameState.turnDurationMs, localGameState.deadlineAt, localGameState.afkStats, setLocalGameState, matchConnectionStatus, isNetworked, hasAuthoritativeSnapshot, isOfflineSeatAi]);
+    }, [localGameState.winner, localGameState.abortReason, localGameState.currentPlayer, localGameState.gamePhase, localGameState.diceValue, localGameState.turnPhaseKind, localGameState.turnDurationMs, localGameState.deadlineAt, localGameState.afkStats, setLocalGameState, matchConnectionStatus, isNetworked, hasAuthoritativeSnapshot, isOfflineSeatAi, isSoloOffline]);
 }

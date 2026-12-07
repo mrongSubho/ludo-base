@@ -238,7 +238,16 @@ describe('Phase S3 — Match Room Two-Client Synchronization & Self-Seeding', ()
 
       const rolledStateA = stateMsgA?.state as GameState;
       const rolledStateB = stateMsgB?.state as GameState;
-      assert.deepEqual(rolledStateA, rolledStateB, 'Both clients must receive identical roll state');
+      assert.deepEqual(
+        { ...rolledStateA, afkStats: undefined },
+        { ...rolledStateB, afkStats: undefined },
+        'Both clients must receive identical roll state (aside from stealth-masked own afkStats)',
+      );
+      assert.equal(
+        rolledStateA.afkStats.green.cleanTurnsSinceLastAfk,
+        rolledStateA.currentPlayer !== 'green' ? 1 : 0,
+      );
+      assert.equal(rolledStateB.afkStats.green.cleanTurnsSinceLastAfk, 0);
       // Two valid post-roll shapes:
       //  - legal moves (a six from yard, or tokens out): same player, phase
       //    'moving', the face still showing;

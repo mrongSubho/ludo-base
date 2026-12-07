@@ -32,8 +32,9 @@ import { INITIAL_GAME_STATE } from '../../lib/gameLogic';
 import { BOT_TEMPLATES, CORNER_TO_POSITION, assignCornersForShape } from '../../lib/boardLayout';
 import { BASE_INDEX, POWER_TILES_COUNT, TEAM_ID, TURN_TIMERS } from '../../lib/constants';
 import {
-  AFK_DISCONNECT_GRACE_MS,
   AFK_MAX_TRIGGERS,
+  AFK_TURN_RECONNECT_GRACE_FIRST_MS,
+  AFK_TURN_RECONNECT_GRACE_NEXT_MS,
   getAfkReclaimWindowMs,
   isSeatInTier1Afk,
   isSeatPermanentlyLocked,
@@ -109,6 +110,7 @@ import {
 import { emitOpsAlert } from '../opsAlert';
 import {
   clearAfkActiveStats,
+  recordCleanHumanTurn,
   buildPermanentlyKickedState,
   buildTimeoutEvents,
 } from './roomAfkPolicy';
@@ -145,6 +147,7 @@ export class MatchRoomCore {
   private socketMeta: Map<WebSocket, RoomSocketMeta> = new Map();
   private seatEpochCounters: Map<string, number> = new Map();
   private intentWindows: Map<WebSocket, number[]> = new Map();
+  private presenceCooldowns: Map<WebSocket, number> = new Map();
   private socialWindows: Map<WebSocket, number[]> = new Map();
   private socialCooldowns: Map<WebSocket, number> = new Map();
   private readonly bootId: string = crypto.randomUUID().replace(/-/g, '').slice(0, 8);
@@ -316,8 +319,15 @@ export class MatchRoomCore {
     }
 
     const nextTriggers = (cur.afkTriggers ?? cur.totalTriggers ?? 0) + 1;
+    const nextLifetime = (cur.lifetimeAfkEvents ?? cur.totalTriggers ?? 0) + 1;
     if (nextTriggers >= AFK_MAX_TRIGGERS) {
       const kickedState = await this.permanentlyKickSeatState(baseState, color, 'afk_limit_5', { nextTriggers });
+      kickedState.afkStats[color] = {
+        ...kickedState.afkStats[color],
+        lifetimeAfkEvents: nextLifetime,
+        cleanTurnsSinceLastAfk: 0,
+        warnedLastTurn: false,
+      };
       return { nextState: kickedState, promotedToKick: true, nextTriggers };
     }
 
@@ -343,6 +353,9 @@ export class MatchRoomCore {
           consecutiveTurns: 0,
           afkTriggers: nextTriggers,
           totalTriggers: nextTriggers,
+          lifetimeAfkEvents: nextLifetime,
+          cleanTurnsSinceLastAfk: 0,
+          warnedLastTurn: false,
           afkSinceAt: now,
           afkDeadlineAt: deadlineAt,
           afkWindowMs: windowMs,
@@ -403,10 +416,31 @@ export class MatchRoomCore {
     }
   }
 
-  private async scheduleTurnTimerForState(matchId: string): Promise<void> {
+  private async armTurnDisconnectGrace(matchId: string, color: PlayerColor): Promise<void> {
+    if (!this.state || !matchId) return;
+    const timerId = disconnectGraceTimerId(matchId, color);
+    if (this.timerHeap.some((t) => t.id === timerId)) return;
+    const curAfk = this.getSeatAfk(color);
+    const graceCount = curAfk.disconnectGraceCount ?? 0;
+    const graceMs = graceCount === 0 ? AFK_TURN_RECONNECT_GRACE_FIRST_MS : AFK_TURN_RECONNECT_GRACE_NEXT_MS;
+    this.state = {
+      ...this.state,
+      afkStats: {
+        ...this.state.afkStats,
+        [color]: { ...curAfk, disconnectGraceCount: graceCount + 1 },
+      },
+    };
+    await this.scheduleTimer(timerId, 'disconnect_grace', graceMs, color);
+  }
+
+  private async scheduleTurnTimerForState(
+    matchId: string,
+    opts?: { animPaddingMs?: number; skipBootGrace?: boolean },
+  ): Promise<void> {
     if (!this.state || this.isFinishedState(this.state) || !matchId) return;
     const curColor = this.state.currentPlayer as PlayerColor;
 
+    // Pillar 1: Turn-gated reconnect grace (never 0ms instant-strike on turn handover).
     if (
       !this.isBotOrAutoPlaying(curColor) &&
       !this.isOriginalAiSeat(curColor) &&
@@ -414,8 +448,7 @@ export class MatchRoomCore {
       !this.hasConnectedSocketForSeat(curColor) &&
       this.countConnectedSeats() > 0
     ) {
-      const transitioned = await this.enterTier1AfkState(this.state, curColor, 'disconnect');
-      this.state = transitioned.nextState;
+      await this.armTurnDisconnectGrace(matchId, curColor);
     }
 
     const isAiTurn = this.isBotOrAutoPlaying(curColor);
@@ -428,11 +461,21 @@ export class MatchRoomCore {
         ? 'move'
         : 'cast';
     const phaseKind: 'cast' | 'move' | 'ai_roll' | 'ai_move' = kind;
-    const delayMs = isAiTurn
+    let delayMs = isAiTurn
       ? sampleHumanizedBotDelayMs(phaseKind === 'ai_move' ? 'move' : 'roll')
       : phaseKind === 'move'
         ? TURN_TIMERS.moveMs
         : TURN_TIMERS.castMs;
+
+    // Pillar 1: Turn-1 boot grace while room is still in 'joining' at seq 0.
+    if (!isAiTurn && !opts?.skipBootGrace && this.roomPhase === 'joining' && this.seq === 0 && phaseKind === 'cast') {
+      delayMs += TURN_TIMERS.bootGraceMs;
+    }
+
+    // Pillar 2: Server-side animation padding so clients don't pay animation tax out of their turn clock.
+    if (!isAiTurn && opts?.animPaddingMs && opts.animPaddingMs > 0) {
+      delayMs += opts.animPaddingMs;
+    }
 
     await this.scheduleTimer(turnTimerId(matchId), kind, delayMs, curColor);
     this.state.deadlineAt = getTurnDeadline(this.timerHeap);
@@ -452,6 +495,7 @@ export class MatchRoomCore {
     const seatColor = meta?.color as PlayerColor | undefined;
     this.socketMeta.delete(ws);
     this.intentWindows.delete(ws);
+    this.presenceCooldowns.delete(ws);
     this.socialWindows.delete(ws);
     this.socialCooldowns.delete(ws);
 
@@ -478,18 +522,17 @@ export class MatchRoomCore {
       };
       await this.ctx.storage.put('state', this.state);
 
+      // Pillar 1: Only arm disconnect grace when it is actually this seat's turn.
+      // Off-turn disconnects incur 0 strikes and arm no strike timer.
       if (
         this.matchId &&
+        this.state.currentPlayer === seatColor &&
         this.countConnectedSeats(ws) > 0 &&
         !isSeatPermanentlyLocked(curAfk) &&
         !isSeatInTier1Afk(curAfk)
       ) {
-        await this.scheduleTimer(
-          disconnectGraceTimerId(this.matchId, seatColor),
-          'disconnect_grace',
-          AFK_DISCONNECT_GRACE_MS,
-          seatColor,
-        );
+        await this.armTurnDisconnectGrace(this.matchId, seatColor);
+        await this.ctx.storage.put('state', this.state);
       }
     }
 
@@ -512,6 +555,7 @@ export class MatchRoomCore {
   private async doHandleSeatConnect(seatColor?: string, seatWallet?: string): Promise<void> {
     if (!this.matchId) return;
     await this.cancelTimer(deadMatchTimerId(this.matchId));
+    const wasJoining = this.roomPhase === 'joining';
     if (seatWallet && this.roomPhase === 'joining') {
       const becameActive = await ackSeatJoiningInPostgres(this.env, this.matchId, seatWallet);
       if (becameActive) {
@@ -545,6 +589,27 @@ export class MatchRoomCore {
       return;
     }
 
+    // Pillar 5: Auto-reclaim Tier-1 AFK immediately when the human socket reconnects before afkDeadlineAt.
+    if (isSeatInTier1Afk(afk)) {
+      await this.cancelSeatAfkTimers(color);
+      const reclaimedState: GameState = {
+        ...this.state,
+        afkStats: {
+          ...this.state.afkStats,
+          [color]: clearAfkActiveStats(afk, now),
+        },
+        lastUpdate: now,
+      };
+      await this.applyNewState(
+        reclaimedState,
+        this.seq + 1,
+        'afk_reclaimed',
+        { seatColor: color, trust: false, autoReclaimed: true },
+        { preserveTimer: color !== this.state.currentPlayer },
+      );
+      return;
+    }
+
     if (afk.presence !== 'active') {
       this.state = {
         ...this.state,
@@ -553,6 +618,18 @@ export class MatchRoomCore {
           [color]: { ...afk, presence: 'active', presenceUpdatedAt: now },
         },
       };
+      await this.ctx.storage.put('state', this.state);
+    }
+
+    // Pillar 1: Refresh Seat 0's Turn-1 cast clock when they finish connecting during initial join.
+    if (
+      wasJoining &&
+      this.seq === 0 &&
+      this.state.currentPlayer === color &&
+      this.state.gamePhase === 'rolling' &&
+      !this.isBotOrAutoPlaying(color)
+    ) {
+      await this.scheduleTurnTimerForState(this.matchId, { skipBootGrace: true });
       await this.ctx.storage.put('state', this.state);
     }
   }
@@ -1355,19 +1432,35 @@ export class MatchRoomCore {
     const payload = (frame.payload || {}) as Record<string, unknown>;
 
     const nowMs = Date.now();
-    const prevTimestamps = this.intentWindows.get(ws) || [];
-    const recentTimestamps = prevTimestamps.filter((ts) => ts > nowMs - ROOM_INTENT_RATE_LIMIT.windowMs);
-    if (recentTimestamps.length >= ROOM_INTENT_RATE_LIMIT.maxIntents) {
-      this.intentWindows.set(ws, recentTimestamps);
-      this.sendRejected(ws, 'RATE_LIMITED', 'Too many intents — slow down', { intentId, seq: this.seq });
-      return;
-    }
-    recentTimestamps.push(nowMs);
-    this.intentWindows.set(ws, recentTimestamps);
-
     if (!meta || !meta.authenticated || meta.role !== 'seat') {
       this.sendRejected(ws, 'NOT_AUTHORIZED', 'Only authenticated seat holders may submit intents', { intentId });
       return;
+    }
+
+    // Pillar 5: Exempt CMD_PRESENCE from the 8/2s gameplay rate-limit bucket;
+    // apply a lightweight 400ms per-socket throttle returning silent noop ack.
+    if (kind === 'CMD_PRESENCE') {
+      const lastPresenceAt = this.presenceCooldowns.get(ws) ?? 0;
+      if (nowMs - lastPresenceAt < 400) {
+        this.sendFrame(ws, {
+          t: 'intent_ack',
+          intentId,
+          ok: true,
+          data: { seq: this.seq, roomInstance: this.getRoomInstance(), noop: true },
+        });
+        return;
+      }
+      this.presenceCooldowns.set(ws, nowMs);
+    } else {
+      const prevTimestamps = this.intentWindows.get(ws) || [];
+      const recentTimestamps = prevTimestamps.filter((ts) => ts > nowMs - ROOM_INTENT_RATE_LIMIT.windowMs);
+      if (recentTimestamps.length >= ROOM_INTENT_RATE_LIMIT.maxIntents) {
+        this.intentWindows.set(ws, recentTimestamps);
+        this.sendRejected(ws, 'RATE_LIMITED', 'Too many intents — slow down', { intentId, seq: this.seq });
+        return;
+      }
+      recentTimestamps.push(nowMs);
+      this.intentWindows.set(ws, recentTimestamps);
     }
 
     if (this.roomPhase === 'forming' && kind !== 'CMD_LEAVE_MATCH' && kind !== 'CMD_PRESENCE') {
@@ -1478,17 +1571,21 @@ export class MatchRoomCore {
     });
 
     await this.cancelSeatAfkTimers(curColor);
+    const now = Date.now();
     const curAfk = this.getSeatAfk(curColor);
     const nextAfk = { ...this.state.afkStats };
-    if (isSeatInTier1Afk(curAfk) || curAfk.presence !== 'active' || curAfk.consecutiveTurns > 0) {
-      nextAfk[curColor] = clearAfkActiveStats(curAfk, Date.now());
+    const turnEndedOnRoll = resolvedRoll.outcome === 'no_moves' || resolvedRoll.outcome === 'forfeit_three_sixes';
+    if (turnEndedOnRoll) {
+      nextAfk[curColor] = recordCleanHumanTurn(curAfk, now);
+    } else if (isSeatInTier1Afk(curAfk) || curAfk.presence !== 'active' || curAfk.consecutiveTurns > 0 || curAfk.warnedLastTurn) {
+      nextAfk[curColor] = clearAfkActiveStats(curAfk, now);
     }
 
     if (resolvedRoll.outcome === 'forfeit_three_sixes') {
       const nextState: GameState = {
         ...(resolvedRoll.state as unknown as GameState),
         afkStats: nextAfk,
-        lastUpdate: Date.now(),
+        lastUpdate: now,
       };
       await this.applyNewState(nextState, this.seq + 1, 'turn_passed', rollEventMeta, {
         lastIntentId: intentId,
@@ -1499,7 +1596,7 @@ export class MatchRoomCore {
         ...(resolvedRoll.state as unknown as GameState),
         strikes: { ...this.state.strikes, [curColor]: 0 },
         afkStats: nextAfk,
-        lastUpdate: Date.now(),
+        lastUpdate: now,
       };
       const eventType = resolvedRoll.outcome === 'no_moves' ? 'turn_passed' : 'roll_minted';
       await this.applyNewState(nextState, this.seq + 1, eventType, rollEventMeta, {
@@ -1597,9 +1694,9 @@ export class MatchRoomCore {
     await this.cancelSeatAfkTimers(curColor);
     const curAfk = this.getSeatAfk(curColor);
     const nextAfk = { ...this.state.afkStats };
-    if (isSeatInTier1Afk(curAfk) || curAfk.presence !== 'active' || curAfk.consecutiveTurns > 0) {
-      nextAfk[curColor] = clearAfkActiveStats(curAfk, Date.now());
-    }
+    nextAfk[curColor] = resolved.splitStepRemaining == null
+      ? recordCleanHumanTurn(curAfk, Date.now())
+      : clearAfkActiveStats(curAfk, Date.now());
 
     let nextState: GameState = {
       ...(resolved.state as unknown as GameState),
@@ -1687,7 +1784,7 @@ export class MatchRoomCore {
     await this.cancelSeatAfkTimers(curColor);
     const curAfk = this.getSeatAfk(curColor);
     const nextAfk = { ...this.state.afkStats };
-    if (isSeatInTier1Afk(curAfk) || curAfk.presence !== 'active' || curAfk.consecutiveTurns > 0) {
+    if (isSeatInTier1Afk(curAfk) || curAfk.presence !== 'active' || curAfk.consecutiveTurns > 0 || curAfk.warnedLastTurn) {
       nextAfk[curColor] = clearAfkActiveStats(curAfk, Date.now());
     }
     const nextState: GameState = {
@@ -2034,7 +2131,13 @@ export class MatchRoomCore {
       this.state.turnDurationMs = null;
       this.state.turnPhaseKind = null;
     } else if (!opts?.preserveTimer) {
-      await this.scheduleTurnTimerForState(this.matchId);
+      const animPaddingMs =
+        eventType === 'move_committed' || eventType === 'power_committed'
+          ? TURN_TIMERS.moveAnimPaddingMs
+          : eventType === 'roll_minted'
+            ? TURN_TIMERS.rollAnimPaddingMs
+            : 0;
+      await this.scheduleTurnTimerForState(this.matchId, { animPaddingMs });
     } else {
       this.state.deadlineAt = getTurnDeadline(this.timerHeap);
       this.state.turnDurationMs = this.state.turnDurationMs ?? prevDurationMs;
@@ -2531,6 +2634,67 @@ export class MatchRoomCore {
         this.state
       ) {
         const cur = this.state.currentPlayer as PlayerColor;
+        const curAfk = this.getSeatAfk(cur);
+        const inMovingPhase = this.state.gamePhase === 'moving' && typeof this.state.diceValue === 'number';
+
+        // Pillar 2: Forced single-legal-move auto-resolution (0 strikes, stay human).
+        if (inMovingPhase && !this.isOriginalAiSeat(cur) && !this.isBotOrAutoPlaying(cur)) {
+          const cc = this.state.initialBoardConfig?.colorCorner || { green: 'BL', yellow: 'BR', blue: 'TR', red: 'TL' };
+          const targetColor = resolveControllableColor(this.state.positions, cur, this.state.playerCount, this.state.boardVariant);
+          const gateLocked = isHomeGateLocked(this.state as unknown as EngineGameState, targetColor);
+          const legalMoves = getLegalTokenIndices(
+            this.state.positions,
+            targetColor,
+            this.state.diceValue as number,
+            cc,
+            this.state.boardVariant,
+            gateLocked,
+          );
+          if (legalMoves.length === 1) {
+            await this.executeServerBotMove(cur, 'tier1_random', {
+              stateOverride: this.state,
+              eventTypeOverride: 'move_committed',
+              eventExtra: { forcedAutoMove: true, seatColor: cur },
+            });
+            continue;
+          }
+        }
+
+        // Pillar 3: Presence-aware Soft Nudge for active/blurred connected humans on first miss.
+        const eligibleForSoftNudge =
+          !this.isOriginalAiSeat(cur) &&
+          curAfk.mode === 'human' &&
+          !isSeatPermanentlyLocked(curAfk) &&
+          !curAfk.warnedLastTurn &&
+          this.hasConnectedSocketForSeat(cur) &&
+          (curAfk.presence === 'active' || curAfk.presence === 'window_blurred');
+
+        if (eligibleForSoftNudge) {
+          const nudgedState: GameState = {
+            ...this.state,
+            captureMessage: 'Turn auto-played — stay active to avoid AFK strikes',
+            afkStats: {
+              ...this.state.afkStats,
+              [cur]: { ...curAfk, warnedLastTurn: true },
+            },
+            lastUpdate: Date.now(),
+          };
+          if (inMovingPhase) {
+            await this.executeServerBotMove(cur, 'tier1_random', {
+              stateOverride: nudgedState,
+              eventTypeOverride: 'move_committed',
+              eventExtra: { softNudge: true, seatColor: cur },
+            });
+          } else {
+            await this.executeServerBotRoll(cur, 'tier1_random', {
+              stateOverride: nudgedState,
+              skipPowers: true,
+              eventExtra: { softNudge: true, seatColor: cur },
+            });
+          }
+          continue;
+        }
+
         const res = await this.enterTier1AfkState(this.state, cur, 'turn_timeout');
         const tier: 'tier1_random' | 'tier2_smart' =
           this.isOriginalAiSeat(cur) || res.promotedToKick ? 'tier2_smart' : 'tier1_random';

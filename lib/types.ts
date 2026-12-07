@@ -169,6 +169,16 @@ export interface AfkPlayerStats {
     presenceUpdatedAt?: number | null;
     kickReason?: KickReason | null;
     kickedAt?: number | null;
+    /** Soft-nudge warning flag: 1 free auto-played turn for active connected players before Strike 1. */
+    warnedLastTurn?: boolean;
+    /** Consecutive clean human turns since last timeout/strike (used for bounded strike forgiveness). */
+    cleanTurnsSinceLastAfk?: number;
+    /** Total strikes forgiven this match via clean play (capped at AFK_MAX_FORGIVEN_STRIKES). */
+    forgivenStrikes?: number;
+    /** Monotonic lifetime AFK trigger count for audit/anti-abuse (never decays). */
+    lifetimeAfkEvents?: number;
+    /** Number of turn-arrival disconnect graces consumed (1st gets 10s, subsequent get 5s). */
+    disconnectGraceCount?: number;
 }
 
 export interface BoardPlayer {

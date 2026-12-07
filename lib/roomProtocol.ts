@@ -14,7 +14,7 @@ export const ROOM_INTENT_RATE_LIMIT = {
 } as const;
 
 export const ROOM_RECONNECT_CONFIG = {
-  baseDelayMs: 3_000,
+  baseDelayMs: 750,
   maxAttempts: 10,
   maxDelayMs: 12_000,
   pingIntervalMs: 25_000,

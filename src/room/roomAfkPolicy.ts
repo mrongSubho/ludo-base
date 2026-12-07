@@ -3,7 +3,12 @@
  */
 
 import type { AfkPlayerStats, GameState, KickReason, SeatPresenceState } from '../../lib/types';
-import { isSeatPermanentlyLocked, normalizeSeatAfkStats } from '../../lib/afkPolicy';
+import {
+  AFK_CLEAN_TURNS_TO_FORGIVE,
+  AFK_MAX_FORGIVEN_STRIKES,
+  isSeatPermanentlyLocked,
+  normalizeSeatAfkStats,
+} from '../../lib/afkPolicy';
 import type { MatchEvent } from '../../lib/matchEvents';
 import type { PlayerColor } from '../../lib/engine/core';
 
@@ -18,6 +23,43 @@ export function clearAfkActiveStats(cur: AfkPlayerStats, now: number): AfkPlayer
     afkWindowMs: null,
     presence: 'active',
     presenceUpdatedAt: now,
+    warnedLastTurn: false,
+  };
+}
+
+/**
+ * Record a completed clean human turn (human rolled/moved without timing out).
+ * Clears `warnedLastTurn`, increments `cleanTurnsSinceLastAfk`, and forgives
+ * 1 strike every `AFK_CLEAN_TURNS_TO_FORGIVE` (6) clean turns, capped at
+ * `AFK_MAX_FORGIVEN_STRIKES` (2) and never forgiving at 4+ strikes or after kick.
+ */
+export function recordCleanHumanTurn(cur: AfkPlayerStats, now: number): AfkPlayerStats {
+  const base = clearAfkActiveStats(cur, now);
+  if (isSeatPermanentlyLocked(base)) return base;
+
+  const nextClean = (base.cleanTurnsSinceLastAfk ?? 0) + 1;
+  const triggers = base.afkTriggers ?? base.totalTriggers ?? 0;
+  const forgiven = base.forgivenStrikes ?? 0;
+
+  if (
+    nextClean >= AFK_CLEAN_TURNS_TO_FORGIVE &&
+    triggers > 0 &&
+    triggers < 4 &&
+    forgiven < AFK_MAX_FORGIVEN_STRIKES
+  ) {
+    const nextTriggers = Math.max(0, triggers - 1);
+    return {
+      ...base,
+      afkTriggers: nextTriggers,
+      totalTriggers: nextTriggers,
+      cleanTurnsSinceLastAfk: 0,
+      forgivenStrikes: forgiven + 1,
+    };
+  }
+
+  return {
+    ...base,
+    cleanTurnsSinceLastAfk: nextClean,
   };
 }
 

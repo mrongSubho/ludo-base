@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { PlayerColor, PowerType, GameState, GameStateSetter } from '@/lib/types';
 import { Player } from './useGameEngine';
-import { clearShieldsOnTurnChange } from '@/lib/engine/core';
+import { clearShieldsOnTurnChange, isHomeGateLocked, type EngineGameState } from '@/lib/engine/core';
 import { ColorCorner } from '@/lib/boardLayout';
 import type { MatchConnectionStatus } from '@/lib/matchProtocol';
 import type { MatchAuthorityMode } from '@/lib/netcode/authorityGate';
@@ -213,7 +213,8 @@ export function useAFKManager({
                     return;
                 }
 
-                const pick = pickTier1RandomMove(latest.positions, color, latest.diceValue, colorCorner, playerCount, Math.random, latest.boardVariant);
+                const gateLocked = isHomeGateLocked(latest as unknown as EngineGameState, color);
+                const pick = pickTier1RandomMove(latest.positions, color, latest.diceValue, colorCorner, playerCount, Math.random, latest.boardVariant, gateLocked);
                 if (pick) {
                     const rolled = latest.diceValue;
                     void (async () => {

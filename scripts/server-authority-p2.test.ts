@@ -81,7 +81,7 @@ test('Wave 0: feedback refuses unverified wallet fallback and edge routes read c
     assert.match(chat, /cf-ipcountry/);
 
     const timer = read('hooks/useGameTimer.ts');
-    assert.match(timer, /if \(!isNetworked && !isOfflineSeatAi && left <= 0\)/);
+    assert.match(timer, /if \(!isNetworked && !isOfflineSeatAi && !isSoloOffline && left <= 0\)/);
     assert.match(timer, /getAfkReclaimWindowMs\(nowMs - startedAt\)/);
 });
 

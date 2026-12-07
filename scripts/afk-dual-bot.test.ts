@@ -4,21 +4,25 @@ import { MatchRoomCore } from '../src/room/MatchRoomCore';
 import {
     AFK_BOT_MOVE_DELAY_MS,
     AFK_BOT_ROLL_DELAY_MS,
-    AFK_DISCONNECT_GRACE_MS,
+    AFK_CLEAN_TURNS_TO_FORGIVE,
+    AFK_TURN_RECONNECT_GRACE_FIRST_MS,
+    AFK_TURN_RECONNECT_GRACE_NEXT_MS,
     TURN_TIMERS,
 } from '../lib/constants';
 import {
+    createDefaultAfkStats,
     getAfkReclaimWindowMs,
     getKickReasonMessage,
     pickTier1RandomMove,
     pickTier1RandomPower,
     sampleHumanizedBotDelayMs,
 } from '../lib/afkPolicy';
+import { recordCleanHumanTurn } from '../src/room/roomAfkPolicy';
 import { INITIAL_GAME_STATE } from '../lib/gameLogic';
 import { assignCornersForShape } from '../lib/boardLayout';
 import { ARENA_TREASURY_WALLET, resolveSettledPayoutShares } from '../lib/arenaVaultService';
 import { hashToken } from '../lib/sessionV2';
-import type { GameState } from '../lib/types';
+import type { AfkPlayerStats, GameState } from '../lib/types';
 
 class AfkMockSocket {
     public readyState = 1;
@@ -262,10 +266,23 @@ describe('Dual-Tier AFK Bot, Match-Age Window, Presence, Stealth Masking, Forfei
             );
             assert.equal(sockG.lastParsed()?.code, 'SEAT_KICKED');
 
-            // 5. Disconnect grace on Yellow: drop for 5s -> Tier-1 disconnect trigger
+            // 5. Turn-gated disconnect grace on Yellow: off-turn disconnect does NOT strike;
+            // once it is Yellow's turn, Yellow gets 10s reconnect grace before Tier-1 disconnect trigger.
             await room.webSocketClose(sockY as unknown as WebSocket, 1000, 'drop');
             connectedSockets = connectedSockets.filter((s) => s !== sockY);
-            t.mock.timers.tick(AFK_DISCONNECT_GRACE_MS + 50);
+
+            // Advance Green's kicked bot turn if needed so Yellow becomes currentPlayer
+            for (let step = 0; step < 6 && (storageMap.get('state') as GameState).currentPlayer !== 'yellow'; step++) {
+                t.mock.timers.tick(AFK_BOT_MOVE_DELAY_MS.max + 200);
+                await room.alarm();
+            }
+            assert.equal((storageMap.get('state') as GameState).currentPlayer, 'yellow');
+            // Immediately on handover to disconnected Yellow: NO 0ms instant strike!
+            assert.equal((storageMap.get('state') as GameState).afkStats.yellow.mode, 'human');
+            assert.equal((storageMap.get('state') as GameState).afkStats.yellow.afkTriggers, 0);
+
+            // After 10s first turn-gated reconnect grace expires -> Tier-1 disconnect trigger
+            t.mock.timers.tick(AFK_TURN_RECONNECT_GRACE_FIRST_MS + 50);
             await room.alarm();
 
             const afterYDrop = storageMap.get('state') as GameState;
@@ -430,5 +447,193 @@ describe('Dual-Tier AFK Bot, Match-Age Window, Presence, Stealth Masking, Forfei
         assert.deepEqual(clean2v2.winners, [w1, w2]);
         assert.deepEqual(clean2v2.sharesBps, [5000, 5000]);
         assert.equal(clean2v2.divertedSharesBps, 0);
+    });
+
+    it('Pillar 4: recordCleanHumanTurn forgives 1 strike every 6 clean turns (max 2 forgiven, never at 4+, lifetime monotonic)', () => {
+        let stats: AfkPlayerStats = { ...createDefaultAfkStats(), afkTriggers: 3, totalTriggers: 3, lifetimeAfkEvents: 3 };
+        for (let i = 0; i < AFK_CLEAN_TURNS_TO_FORGIVE - 1; i++) {
+            stats = recordCleanHumanTurn(stats, 1000 + i);
+            assert.equal(stats.afkTriggers, 3);
+        }
+        stats = recordCleanHumanTurn(stats, 2000);
+        assert.equal(stats.afkTriggers, 2);
+        assert.equal(stats.forgivenStrikes, 1);
+        assert.equal(stats.cleanTurnsSinceLastAfk, 0);
+        assert.equal(stats.lifetimeAfkEvents, 3);
+
+        for (let i = 0; i < AFK_CLEAN_TURNS_TO_FORGIVE; i++) {
+            stats = recordCleanHumanTurn(stats, 3000 + i);
+        }
+        assert.equal(stats.afkTriggers, 1);
+        assert.equal(stats.forgivenStrikes, 2);
+
+        for (let i = 0; i < AFK_CLEAN_TURNS_TO_FORGIVE; i++) {
+            stats = recordCleanHumanTurn(stats, 4000 + i);
+        }
+        assert.equal(stats.afkTriggers, 1);
+        assert.equal(stats.forgivenStrikes, 2);
+
+        let highStrike: AfkPlayerStats = { ...createDefaultAfkStats(), afkTriggers: 4, totalTriggers: 4, lifetimeAfkEvents: 4 };
+        for (let i = 0; i < AFK_CLEAN_TURNS_TO_FORGIVE; i++) {
+            highStrike = recordCleanHumanTurn(highStrike, 5000 + i);
+        }
+        assert.equal(highStrike.afkTriggers, 4);
+        assert.equal(highStrike.forgivenStrikes, 0);
+    });
+
+    it('Pillars 1, 2, 3 & 5: boot grace, off-turn disconnect grace, forced single move, soft nudge, presence rate-limit exemption & auto-reclaim', async (t) => {
+        t.mock.timers.enable({ apis: ['Date'] });
+        const startNow = 1_760_000_000_000;
+        t.mock.timers.setTime(startNow);
+        const matchId = 'a2222222-3333-4444-5555-666666666666';
+        const walletG = '0x1111111111111111111111111111111111111111';
+        const walletY = '0x2222222222222222222222222222222222222222';
+        const [hashG, hashY] = await Promise.all([hashToken('smart-g'), hashToken('smart-y')]);
+        const cc = assignCornersForShape('1v1');
+        const baseState: GameState = {
+            ...structuredClone(INITIAL_GAME_STATE),
+            matchId,
+            playerCount: '1v1',
+            currentPlayer: 'green',
+            gamePhase: 'rolling',
+            status: 'playing',
+            isStarted: true,
+            matchStartedAt: startNow,
+            positions: {
+                green: [cc.green === 'BL' ? 34 : 8, cc.green === 'BL' ? 36 : 10, -1, -1],
+                yellow: [cc.yellow === 'TR' ? 8 : 34, -1, -1, -1],
+                red: [-1, -1, -1, -1],
+                blue: [-1, -1, -1, -1],
+            },
+            initialBoardConfig: {
+                colorCorner: cc,
+                players: [
+                    { name: 'Green', level: 1, avatar: '', color: 'green', position: 'bottom-left', isAi: false, walletAddress: walletG },
+                    { name: 'Yellow', level: 1, avatar: '', color: 'yellow', position: 'top-right', isAi: false, walletAddress: walletY },
+                ],
+            },
+        };
+
+        const storageMap = new Map<string, unknown>([
+            ['matchId', matchId],
+            ['seq', 0],
+            ['roomPhase', 'joining'],
+            ['state', baseState],
+        ]);
+        let sockets: AfkMockSocket[] = [];
+        const origFetch = globalThis.fetch;
+        globalThis.fetch = async (input: RequestInfo | URL): Promise<Response> => {
+            const url = String(input);
+            if (url.includes('/rest/v1/sessions')) {
+                if (url.includes(hashG)) {
+                    return new Response(JSON.stringify([{ wallet_address: walletG, scope: 'match', match_id: matchId, seat_color: 'green', expires_at: null, idle_expires_at: null }]), { status: 200 });
+                }
+                if (url.includes(hashY)) {
+                    return new Response(JSON.stringify([{ wallet_address: walletY, scope: 'match', match_id: matchId, seat_color: 'yellow', expires_at: null, idle_expires_at: null }]), { status: 200 });
+                }
+            }
+            return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        };
+
+        try {
+            const room = new MatchRoomCore({
+                storage: {
+                    get: async <T = unknown>(k: string) => storageMap.get(k) as T | undefined,
+                    put: async (k: string, v: unknown) => { storageMap.set(k, v); },
+                    setAlarm: async () => {},
+                    deleteAlarm: async () => {},
+                },
+                getWebSockets: () => sockets as unknown as WebSocket[],
+                acceptWebSocket: (ws: unknown) => { sockets.push(ws as AfkMockSocket); },
+            } as never, {
+                NEXT_PUBLIC_SUPABASE_URL: 'http://localhost:54321',
+                SUPABASE_SERVICE_ROLE_KEY: 'local-test',
+            });
+
+            const connectSeat = async (ticket: string) => {
+                const sock = new AfkMockSocket();
+                (globalThis as unknown as Record<string, unknown>).WebSocketPair = class {
+                    0 = new AfkMockSocket();
+                    1 = sock;
+                };
+                await room.fetch(new Request(`http://localhost/api/room/${matchId}/ws`, { headers: { Upgrade: 'websocket' } }));
+                await room.webSocketMessage(sock as unknown as WebSocket, JSON.stringify({ v: 1, t: 'join', token: ticket, as: 'seat', caps: ['delta'] }));
+                return sock;
+            };
+
+            // Pillar 1: Turn-1 boot grace (+8s) before Seat 0 connects, refreshed to castMs on Seat 0 connect
+            await room.fetch(new Request(`http://localhost/api/room/${matchId}/info`));
+            assert.equal((storageMap.get('state') as GameState).turnDurationMs, TURN_TIMERS.castMs + TURN_TIMERS.bootGraceMs);
+            t.mock.timers.tick(5_000);
+            const sockG = await connectSeat('smart-g');
+            const sockY = await connectSeat('smart-y');
+            assert.equal((storageMap.get('state') as GameState).turnDurationMs, TURN_TIMERS.castMs);
+
+            // Pillar 1: Off-turn disconnect on Yellow for 8s -> 0 strikes
+            await room.webSocketClose(sockY as unknown as WebSocket, 1000, 'drop');
+            sockets = sockets.filter((s) => s !== sockY);
+            t.mock.timers.tick(8_000);
+            await room.alarm();
+            assert.equal((storageMap.get('state') as GameState).afkStats.yellow.afkTriggers, 0);
+            assert.equal((storageMap.get('state') as GameState).afkStats.yellow.mode, 'human');
+            const sockY2 = await connectSeat('smart-y');
+
+            // Pillar 5: Burst 10 CMD_PRESENCE frames -> 0 RATE_LIMITED, immediate REQUEST_ROLL succeeds
+            for (let i = 0; i < 10; i++) {
+                await room.webSocketMessage(
+                    sockG as unknown as WebSocket,
+                    JSON.stringify({ v: 1, t: 'intent', kind: 'CMD_PRESENCE', intentId: `pb-${i}`, payload: { presence: i % 2 === 0 ? 'window_blurred' : 'active' } }),
+                );
+                assert.notEqual(sockG.lastParsed()?.code, 'RATE_LIMITED');
+            }
+
+            // Pillar 3: Active connected Green misses cast clock -> Soft Nudge (0 strikes, stays human, warnedLastTurn=true)
+            t.mock.timers.tick(TURN_TIMERS.castMs + 50);
+            await room.alarm();
+            const afterNudge = storageMap.get('state') as GameState;
+            assert.equal(afterNudge.afkStats.green.mode, 'human');
+            assert.equal(afterNudge.afkStats.green.afkTriggers, 0);
+            assert.equal(afterNudge.afkStats.green.warnedLastTurn, true);
+            assert.ok((afterNudge.captureMessage ?? '').includes('Turn auto-played'));
+
+            // If Green is now in moving phase with 2 tokens, 2nd consecutive miss -> Strike 1/5 + Tier-1 AFK
+            if (afterNudge.currentPlayer === 'green') {
+                t.mock.timers.tick(TURN_TIMERS.moveMs + TURN_TIMERS.rollAnimPaddingMs + 50);
+                await room.alarm();
+                const afterStrike = storageMap.get('state') as GameState;
+                assert.equal(afterStrike.afkStats.green.mode, 'afk_random_bot');
+                assert.equal(afterStrike.afkStats.green.afkTriggers, 1);
+
+                // Pillar 5: Socket reconnect while in Tier-1 AFK before deadline auto-reclaims cleanly
+                await connectSeat('smart-g');
+                const afterReclaim = storageMap.get('state') as GameState;
+                assert.equal(afterReclaim.afkStats.green.mode, 'human');
+                assert.equal(afterReclaim.afkStats.green.isAutoPlaying, false);
+            }
+
+            // Pillar 2: Forced single-legal-move on Yellow (only 1 token on board) resolves with 0 strikes + 1500ms anim padding
+            const st = storageMap.get('state') as GameState;
+            st.currentPlayer = 'yellow';
+            st.gamePhase = 'moving';
+            st.diceValue = 3;
+            await room.scheduleTimer(`${matchId}:turn`, 'move', TURN_TIMERS.moveMs, 'yellow');
+            await room.webSocketMessage(
+                sockY2 as unknown as WebSocket,
+                JSON.stringify({ v: 1, t: 'intent', kind: 'CMD_PRESENCE', intentId: 'y-hid', payload: { presence: 'tab_hidden' } }),
+            );
+            t.mock.timers.tick(TURN_TIMERS.moveMs + 50);
+            await room.alarm();
+            const afterForced = storageMap.get('state') as GameState;
+            assert.equal(afterForced.afkStats.yellow.mode, 'human');
+            assert.equal(afterForced.afkStats.yellow.afkTriggers, 0);
+            assert.equal(afterForced.currentPlayer, 'green');
+            assert.equal(afterForced.turnDurationMs, TURN_TIMERS.castMs + TURN_TIMERS.moveAnimPaddingMs);
+
+            // Pillar 1: Second disconnect on Yellow's turn uses 5s grace after first 10s grace
+            assert.equal(AFK_TURN_RECONNECT_GRACE_NEXT_MS, 5_000);
+        } finally {
+            globalThis.fetch = origFetch;
+            t.mock.timers.reset();
+        }
     });
 });

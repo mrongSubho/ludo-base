@@ -11,9 +11,13 @@ import type {
 import {
     AFK_BOT_MOVE_DELAY_MS,
     AFK_BOT_ROLL_DELAY_MS,
+    AFK_CLEAN_TURNS_TO_FORGIVE,
     AFK_DISCONNECT_GRACE_MS,
+    AFK_MAX_FORGIVEN_STRIKES,
     AFK_MAX_TRIGGERS,
     AFK_RECLAIM_WINDOWS_MS,
+    AFK_TURN_RECONNECT_GRACE_FIRST_MS,
+    AFK_TURN_RECONNECT_GRACE_NEXT_MS,
     TEAM_PAIRINGS,
 } from './constants';
 import {
@@ -27,9 +31,13 @@ import {
 export {
     AFK_BOT_MOVE_DELAY_MS,
     AFK_BOT_ROLL_DELAY_MS,
+    AFK_CLEAN_TURNS_TO_FORGIVE,
     AFK_DISCONNECT_GRACE_MS,
+    AFK_MAX_FORGIVEN_STRIKES,
     AFK_MAX_TRIGGERS,
     AFK_RECLAIM_WINDOWS_MS,
+    AFK_TURN_RECONNECT_GRACE_FIRST_MS,
+    AFK_TURN_RECONNECT_GRACE_NEXT_MS,
 };
 
 const ALL_COLORS: readonly PlayerColor[] = ['green', 'red', 'yellow', 'blue'];
@@ -79,6 +87,11 @@ export function createDefaultAfkStats(): AfkPlayerStats {
         presenceUpdatedAt: null,
         kickReason: null,
         kickedAt: null,
+        warnedLastTurn: false,
+        cleanTurnsSinceLastAfk: 0,
+        forgivenStrikes: 0,
+        lifetimeAfkEvents: 0,
+        disconnectGraceCount: 0,
     };
 }
 

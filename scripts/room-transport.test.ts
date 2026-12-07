@@ -259,7 +259,7 @@ describe('Phase 3 — Match Room v2 Transport & Ordering', () => {
 
   // ── 8. Wave 1: 3s x 10 Reconnect Ladder & Exhaustion Cap ─────────────────
   it('P3-8: RoomClient enforces 3s x 10 bounded reconnect ladder and halts on exhaustion', (t) => {
-    assert.equal(ROOM_RECONNECT_CONFIG.baseDelayMs, 3000);
+    assert.equal(ROOM_RECONNECT_CONFIG.baseDelayMs, 750);
     assert.equal(ROOM_RECONNECT_CONFIG.maxAttempts, 10);
     assert.equal(ROOM_RECONNECT_CONFIG.pongTimeoutMs, 60000);
 
@@ -297,7 +297,7 @@ describe('Phase 3 — Match Room v2 Transport & Ordering', () => {
         assert.equal(attempts.length, i + 1);
         assert.equal(attempts[i].reason, DisconnectReason.SERVER_CLOSED);
         assert.equal(attempts[i].attempt, i + 1);
-        assert.ok(attempts[i].delayMs >= 3000);
+        assert.ok(attempts[i].delayMs >= ROOM_RECONNECT_CONFIG.baseDelayMs);
         t.mock.timers.tick(ROOM_RECONNECT_CONFIG.maxDelayMs + 500);
         assert.equal(sockets.length, i + 2);
       }

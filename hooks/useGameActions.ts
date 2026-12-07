@@ -457,13 +457,14 @@ export function useGameActions({
         void matchId;
         const color = guardState.currentPlayer;
         const currentPlayerInfo = initialPlayers.find(p => p.color === color);
-        const isCurrentlyBot =
+        const isHardBot =
             Boolean(currentPlayerInfo?.isAi) ||
-            isSeatPermanentlyLocked(guardState.afkStats?.[color]) ||
-            isSeatInTier1Afk(guardState.afkStats?.[color]);
+            isSeatPermanentlyLocked(guardState.afkStats?.[color]);
+        const isCurrentlyBot = isHardBot || isSeatInTier1Afk(guardState.afkStats?.[color]);
         
-        // In a networked match, bots and autopiloting seats are rolled by the server room DO.
-        if (!isRemote && (isLobbyConnected || matchAuthorityMode === 'room') && isCurrentlyBot) {
+        // Pillar 5: In room mode, allow a Tier-1 AFK human to tap Roll directly (server auto-reclaims
+        // atomically inside handleRollIntent). Only hard bots & permanently kicked seats are blocked.
+        if (!isRemote && (isLobbyConnected || matchAuthorityMode === 'room') && isHardBot) {
             rollingRef.current = false;
             return 'failed';
         }
@@ -487,7 +488,8 @@ export function useGameActions({
         // is the authority — it waits for the fan-out, which is what makes the roll
         // the same fact on every socket.
         if (roomAuthority) {
-            await new Promise(r => setTimeout(r, 320));
+            // Pillar 2: Fire REQUEST_ROLL immediately at t=0ms (zero 320ms pre-send delay)
+            // so last-second clicks reach the server before the turn alarm.
             const res = await sendRoomIntent('REQUEST_ROLL', { seatColor: color });
             rollingRef.current = false;
             if (!res.ok) {
@@ -834,10 +836,11 @@ export function useGameActions({
         const myColor = myPlayer?.color;
         const isMyTurn = actingPlayerColor === myColor;
         const afkStat = current.afkStats?.[actingPlayerColor];
+        // Pillar 5: Allow Tier-1 AFK human to tap a token directly in room mode (server auto-reclaims).
         const isCurrentlyBot =
             Boolean(initialPlayers.find(p => p.color === actingPlayerColor)?.isAi) ||
-            isSeatInTier1Afk(afkStat) ||
-            isSeatPermanentlyLocked(afkStat);
+            isSeatPermanentlyLocked(afkStat) ||
+            (matchAuthorityMode !== 'room' && isSeatInTier1Afk(afkStat));
 
         const clickProfile = getBoardProfile(current.boardVariant);
         const teammateColor = getTeammateColor(myColor as PlayerColor, playerCount);

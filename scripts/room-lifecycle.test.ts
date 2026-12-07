@@ -319,8 +319,8 @@ describe('Phase 4 — Match Room Clock, Lifecycle, and Relocation', () => {
       state = storageMap.get('state') as GameState;
       assert.equal(state.gamePhase, 'moving');
       assert.equal(state.turnPhaseKind, 'move');
-      assert.equal(state.turnDurationMs, TURN_TIMERS.moveMs);
-      assert.equal(state.deadlineAt, Date.now() + TURN_TIMERS.moveMs);
+      assert.equal(state.turnDurationMs, TURN_TIMERS.moveMs + TURN_TIMERS.rollAnimPaddingMs);
+      assert.equal(state.deadlineAt, Date.now() + TURN_TIMERS.moveMs + TURN_TIMERS.rollAnimPaddingMs);
 
       // 3. Manual autopilot toggle (CMD_REQUEST_TRUST { trust: true }) is disabled
       await room.webSocketMessage(
@@ -360,7 +360,13 @@ describe('Phase 4 — Match Room Clock, Lifecycle, and Relocation', () => {
         // Ensure it is Yellow's human turn cleanly
         await playGreenUntilYellow(`cyc-${triggerNum}`);
         if ((storageMap.get('state') as GameState).currentPlayer === 'yellow') {
-          t.mock.timers.tick(TURN_TIMERS.castMs + 50);
+          // Mark Yellow tab_hidden so Pillar 3 Soft Nudge does not absorb the strike in this escalation test
+          await room.webSocketMessage(
+            sockY as unknown as WebSocket,
+            JSON.stringify({ v: 1, t: 'intent', kind: 'CMD_PRESENCE', intentId: `y-tab-hidden-${triggerNum}`, payload: { presence: 'tab_hidden' } }),
+          );
+          const yDeadline = (storageMap.get('state') as GameState).deadlineAt ?? Date.now() + TURN_TIMERS.castMs;
+          t.mock.timers.tick(Math.max(TURN_TIMERS.castMs, yDeadline - Date.now()) + 50);
           await room.alarm();
 
           // Complete Yellow's two-phase bot move if Yellow rolled a valid move

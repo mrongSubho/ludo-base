@@ -355,6 +355,7 @@ export function useGameEngine({
         hasAuthoritativeSnapshot,
         getServerNow: getRoomServerNow,
         isOfflineSeatAi: Boolean(initialPlayers.find((p) => p.color === localGameState.currentPlayer)?.isAi),
+        isSoloOffline: matchAuthorityMode === 'offline' && isBotMatch,
     });
 
     useAFKManager({

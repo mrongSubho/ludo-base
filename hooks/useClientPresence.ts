@@ -50,6 +50,10 @@ export function useClientPresence({
             return;
         }
 
+        // Pillar 5: Always reset lastSentRef when roomAuthority/effect re-runs so presence
+        // changes during a disconnect are immediately re-reported upon reconnect.
+        lastSentRef.current = null;
+
         const report = () => {
             const next = readWindowPresence();
             if (lastSentRef.current === next) return;

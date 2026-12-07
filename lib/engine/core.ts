@@ -1169,6 +1169,11 @@ const NEUTRAL_WIRE_AFK_MASK = {
     presenceUpdatedAt: null,
     kickReason: null,
     kickedAt: null,
+    warnedLastTurn: false,
+    cleanTurnsSinceLastAfk: 0,
+    forgivenStrikes: 0,
+    lifetimeAfkEvents: 0,
+    disconnectGraceCount: 0,
 } as const;
 
 /**
