@@ -1030,6 +1030,113 @@ export const SFX_CATALOG: Record<SoundId, SfxRecipe> = {
             });
         },
     },
+    snakes_snake_gulp: {
+        category: 'sfx',
+        cooldownMs: 120,
+        haptic: [25],
+        render: (ctx, dest) => {
+            // Wet bite/gulp: low sub-thump + quick downward jaw-snap + crisp predator hiss
+            playTone(ctx, dest, {
+                type: 'sine',
+                freq: 165,
+                freqEnd: 46,
+                duration: 0.18,
+                attack: 0.004,
+                gain: 0.22,
+            });
+            playTone(ctx, dest, {
+                type: 'triangle',
+                freq: 540,
+                freqEnd: 135,
+                duration: 0.14,
+                attack: 0.004,
+                gain: 0.12,
+                filterType: 'lowpass',
+                filterFreq: 1900,
+                filterFreqEnd: 420,
+            });
+            playNoiseBurst(ctx, dest, {
+                duration: 0.11,
+                attack: 0.005,
+                gain: 0.075,
+                filterType: 'bandpass',
+                filterFreq: 3200,
+                filterFreqEnd: 1300,
+                filterQ: 2.6,
+            });
+        },
+    },
+    snakes_snake_digest: {
+        category: 'sfx',
+        cooldownMs: 120,
+        render: (ctx, dest) => {
+            // Internal spine bulge travel: filtered slither sweep + descending resonant wobble
+            playNoiseBurst(ctx, dest, {
+                pink: true,
+                duration: 0.56,
+                attack: 0.025,
+                gain: 0.065,
+                filterType: 'bandpass',
+                filterFreq: 1650,
+                filterFreqEnd: 460,
+                filterQ: 2.8,
+            });
+            playTone(ctx, dest, {
+                type: 'sine',
+                freq: 320,
+                freqEnd: 135,
+                duration: 0.52,
+                attack: 0.02,
+                gain: 0.085,
+                filterType: 'lowpass',
+                filterFreq: 900,
+                filterFreqEnd: 260,
+            });
+            playTone(ctx, dest, {
+                type: 'triangle',
+                freq: 210,
+                freqEnd: 92,
+                startOffset: 0.14,
+                duration: 0.36,
+                attack: 0.015,
+                gain: 0.06,
+                filterType: 'lowpass',
+                filterFreq: 640,
+            });
+        },
+    },
+    snakes_snake_spit: {
+        category: 'sfx',
+        cooldownMs: 120,
+        haptic: [18],
+        render: (ctx, dest) => {
+            // Tail pop-out: elastic cork-pop upward chirp + tail flick + soft landing thud
+            playTone(ctx, dest, {
+                type: 'sine',
+                freq: 220,
+                freqEnd: 780,
+                duration: 0.095,
+                attack: 0.003,
+                gain: 0.15,
+            });
+            playNoiseBurst(ctx, dest, {
+                duration: 0.045,
+                attack: 0.002,
+                gain: 0.065,
+                filterType: 'highpass',
+                filterFreq: 2100,
+            });
+            playTone(ctx, dest, {
+                type: 'sine',
+                freq: 150,
+                freqEnd: 54,
+                startOffset: 0.095,
+                duration: 0.11,
+                attack: 0.004,
+                gain: 0.16,
+            });
+        },
+    },
     ctf_flag_pickup: {
         category: 'sfx',
         cooldownMs: 160,

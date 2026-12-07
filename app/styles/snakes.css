@@ -171,6 +171,17 @@
   pointer-events: none;
 }
 
+.snakes-serpents-3d-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 5;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
 .snakes-ladder-group.is-active,
 .snakes-serpent-group.is-active {
   animation: snakesLinkPulse 0.65s ease-in-out infinite alternate;
@@ -190,6 +201,82 @@
   inset: 0;
   z-index: 6;
   pointer-events: none;
+}
+
+/* ── Mouth-to-Tail Snake Consumption VFX (Compositor-Only) ─────────────── */
+
+.snakes-consume-mouth {
+  position: absolute;
+  width: clamp(24px, 6.8%, 38px);
+  height: clamp(20px, 5.4%, 30px);
+  border-radius: 50%;
+  opacity: 0;
+  z-index: 7;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at 55% 50%,
+    rgba(10, 12, 16, 0.92) 0%,
+    rgba(127, 29, 29, 0.78) 54%,
+    var(--vfx-glow, rgba(16, 185, 129, 0.55)) 100%
+  );
+  box-shadow:
+    0 0 14px var(--vfx-glow, rgba(16, 185, 129, 0.55)),
+    inset 0 0 8px rgba(0, 0, 0, 0.85);
+  transform: translate3d(-50%, -50%, 0);
+}
+
+.snakes-consume-fang {
+  position: absolute;
+  right: 16%;
+  width: 0;
+  height: 0;
+  border-left: 5px solid #f8fafc;
+  border-top: 2.5px solid transparent;
+  border-bottom: 2.5px solid transparent;
+}
+
+.snakes-consume-fang-l {
+  top: 22%;
+  transform: rotate(18deg);
+}
+
+.snakes-consume-fang-r {
+  bottom: 22%;
+  transform: rotate(-18deg);
+}
+
+.snakes-consume-bulge {
+  position: absolute;
+  width: clamp(18px, 4.6%, 26px);
+  height: clamp(14px, 3.6%, 20px);
+  border-radius: 9999px;
+  opacity: 0;
+  z-index: 7;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at 38% 34%,
+    rgba(255, 255, 255, 0.72) 0%,
+    var(--vfx-rim, #6ee7b7) 32%,
+    var(--vfx-fill, #10b981) 70%,
+    rgba(0, 0, 0, 0.25) 100%
+  );
+  box-shadow:
+    0 0 14px var(--vfx-glow, rgba(16, 185, 129, 0.65)),
+    0 2px 6px rgba(0, 0, 0, 0.55);
+  transform: translate3d(-50%, -50%, 0);
+}
+
+.snakes-consume-spit-ring {
+  position: absolute;
+  width: clamp(24px, 6.4%, 36px);
+  height: clamp(24px, 6.4%, 36px);
+  border-radius: 9999px;
+  opacity: 0;
+  z-index: 7;
+  pointer-events: none;
+  border: 2.5px solid var(--vfx-rim, #6ee7b7);
+  box-shadow: 0 0 14px var(--vfx-glow, rgba(16, 185, 129, 0.6));
+  transform: translate3d(-50%, -50%, 0);
 }
 
 .snakes-token {

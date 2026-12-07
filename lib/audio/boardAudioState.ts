@@ -393,7 +393,9 @@ export function diffGameStateForAudio(
                     : Math.max(1, jump.landedTile - jump.fromPos) * 145;
             if (jump.kind === 'ladder') {
                 events.push({ id: 'snakes_ladder_climb', ...withDelay(walkMs) });
-            } else if (jump.kind === 'snake') {
+            } else if (jump.kind === 'snake' && ctx.reducedMotion) {
+                // Full-motion GSAP timeline in SnakesTokenLayer triggers the 3-beat
+                // mouth-to-tail SFX (gulp -> digest -> spit) frame-locked to the visual.
                 events.push({ id: 'snakes_snake_slide', ...withDelay(walkMs) });
             }
         }

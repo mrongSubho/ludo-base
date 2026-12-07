@@ -10,6 +10,8 @@ import {
     SNAKES_SVG_SIZE,
     computeSnakesCubicBezier,
     evalCubicBezier,
+    evalCubicBezierTangent,
+    snakeHalfWidthFactor,
     tileToSvgCenter,
 } from '@/lib/engine/snakes';
 import { prefersReducedMotion } from '@/lib/motion';
@@ -71,6 +73,11 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
     animationBarrier,
 }) => {
     const tokenElsRef = useRef<Partial<Record<PlayerColor, HTMLButtonElement | null>>>({});
+    // Compositor-only consumption VFX refs (zero React re-renders per frame)
+    const mouthElRef = useRef<HTMLDivElement | null>(null);
+    const bulgeElRef = useRef<HTMLDivElement | null>(null);
+    const spitRingElRef = useRef<HTMLDivElement | null>(null);
+
     // Track each seat's last committed tile so animations ONLY fire on actual tile changes
     // (immune to timer ticks, dice rolls, turn passes, or stale lastSnakesJump).
     const prevPositionsRef = useRef<Partial<Record<PlayerColor, number>>>({});
@@ -82,6 +89,12 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
     const positionsKey = seatedColors
         .map((c) => `${c}:${Number(gameState.positions?.[c]?.[0] ?? 0)}`)
         .join('|');
+
+    const resetConsumeVfx = () => {
+        if (mouthElRef.current) mouthElRef.current.style.opacity = '0';
+        if (bulgeElRef.current) bulgeElRef.current.style.opacity = '0';
+        if (spitRingElRef.current) spitRingElRef.current.style.opacity = '0';
+    };
 
     // Compute static resting SVG positions for all on-board seated players
     const restingCoords = (() => {
@@ -117,6 +130,7 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
             const yPct = (coord.y / SNAKES_SVG_SIZE) * 100;
             el.style.left = `${xPct.toFixed(3)}%`;
             el.style.top = `${yPct.toFixed(3)}%`;
+            el.style.opacity = '1';
             el.style.transform = 'translate3d(-50%, -50%, 0) scale(1)';
         }
     }, [positionsKey, animatingColor]);
@@ -150,6 +164,7 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
 
         const el = tokenElsRef.current[movedColor];
         if (!el || prefersReducedMotion()) {
+            resetConsumeVfx();
             onActiveLinkChange?.(null);
             return;
         }
@@ -157,6 +172,7 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
         if (activeTlRef.current) {
             activeTlRef.current.kill();
             activeTlRef.current = null;
+            resetConsumeVfx();
         }
 
         // Check if authoritative lastSnakesJump matches this exact transition
@@ -174,20 +190,23 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
 
         const lockName = `snakes-move-${movedColor}`;
         const stepCount = fromPos <= 0 ? 1 : Math.max(1, landedTile - fromPos);
-        const glideMs = jumpKind === 'ladder' ? 660 : jumpKind === 'snake' ? 740 : 0;
-        const totalEstMs = (fromPos <= 0 ? 300 : stepCount * 145) + glideMs + 80;
+        const glideMs = jumpKind === 'ladder' ? 660 : jumpKind === 'snake' ? 1100 : 0;
+        const totalEstMs = (fromPos <= 0 ? 300 : stepCount * 145) + glideMs + 90;
         animationBarrier?.acquireLock(lockName, totalEstMs);
 
         setAnimatingColor(movedColor);
 
-        const setElPos = (x: number, y: number, liftPx = 0, scale = 1) => {
+        const setElPos = (x: number, y: number, liftPx = 0, scale = 1, opacity = 1) => {
             el.style.left = `${((x / SNAKES_SVG_SIZE) * 100).toFixed(3)}%`;
             el.style.top = `${((y / SNAKES_SVG_SIZE) * 100).toFixed(3)}%`;
+            el.style.opacity = opacity.toFixed(3);
             el.style.transform = `translate3d(-50%, calc(-50% - ${liftPx.toFixed(1)}px), 0) scale(${scale.toFixed(3)})`;
         };
 
         const tl = gsap.timeline({
             onComplete: () => {
+                resetConsumeVfx();
+                el.style.opacity = '1';
                 setAnimatingColor(null);
                 onActiveLinkChange?.(null);
                 animationBarrier?.releaseLock(lockName);
@@ -198,7 +217,7 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
 
         // Phase 1: Step-by-step arc hops from fromPos -> landedTile
         const startPt = fromPos <= 0 ? launchOriginPoint() : tileToSvgCenter(fromPos);
-        setElPos(startPt.x, startPt.y, 0, 1);
+        setElPos(startPt.x, startPt.y, 0, 1, 1);
 
         const waypoints: Array<{ x: number; y: number }> = [];
         if (fromPos <= 0) {
@@ -229,31 +248,150 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
                     const y = fromP.y + (wp.y - fromP.y) * p;
                     const arc = Math.sin(p * Math.PI) * 13;
                     const sc = 1 + Math.sin(p * Math.PI) * 0.14;
-                    setElPos(x, y, arc, sc);
+                    setElPos(x, y, arc, sc, 1);
                 },
             });
             prevPt = wp;
         });
 
-        // Phase 2: Parametric cubic Bézier climb (ladder) or slide (snake)
+        // Phase 2: Ladder climb OR 3-Stage Mouth-to-Tail Snake Consumption
         const link = jumpKind !== 'walk' ? SNAKES_JUMP_MAP.get(landedTile) ?? null : null;
-        if (link) {
+        if (link && jumpKind === 'ladder') {
             const segments = computeSnakesCubicBezier(link);
             const glideProxy = { t: 0 };
-            const glideSec = jumpKind === 'ladder' ? 0.64 : 0.72;
-            const glideEase = jumpKind === 'ladder' ? 'power2.inOut' : 'sine.inOut';
             tl.to(glideProxy, {
                 t: 1,
-                duration: glideSec,
-                ease: glideEase,
+                duration: 0.64,
+                ease: 'power2.inOut',
                 onStart: () => {
                     onActiveLinkChange?.(link.id);
                 },
                 onUpdate: () => {
                     const pt = evalCubicBezier(segments, glideProxy.t);
-                    const lift = jumpKind === 'ladder' ? 8 + Math.sin(glideProxy.t * Math.PI) * 10 : 4;
-                    const sc = jumpKind === 'ladder' ? 1.12 : 0.96 + Math.sin(glideProxy.t * Math.PI) * 0.08;
-                    setElPos(pt.x, pt.y, lift, sc);
+                    const lift = 8 + Math.sin(glideProxy.t * Math.PI) * 10;
+                    const sc = 1.12;
+                    setElPos(pt.x, pt.y, lift, sc, 1);
+                },
+            });
+        } else if (link && jumpKind === 'snake') {
+            const segments = computeSnakesCubicBezier(link);
+            const palette = COLOR_RING[movedColor];
+            const headPt = evalCubicBezier(segments, 0);
+            const headTan = evalCubicBezierTangent(segments, 0);
+            const headFaceDeg = (Math.atan2(-headTan.y, -headTan.x) * 180) / Math.PI;
+            const tailPt = evalCubicBezier(segments, 1);
+            const isBoss = link.id === 'S5';
+
+            // Stage 1 (0 -> 220ms): Strike & Gulp — open jaws flash, token shrinks into mouth & vanishes
+            const gulpProxy = { p: 0 };
+            tl.to(gulpProxy, {
+                p: 1,
+                duration: 0.22,
+                ease: 'power2.in',
+                onStart: () => {
+                    onActiveLinkChange?.(link.id);
+                    getSoundEngine().play('snakes_snake_gulp');
+                    if (mouthElRef.current) {
+                        mouthElRef.current.style.left = `${((headPt.x / SNAKES_SVG_SIZE) * 100).toFixed(3)}%`;
+                        mouthElRef.current.style.top = `${((headPt.y / SNAKES_SVG_SIZE) * 100).toFixed(3)}%`;
+                        mouthElRef.current.style.setProperty('--vfx-fill', palette.fill);
+                        mouthElRef.current.style.setProperty('--vfx-glow', palette.glow);
+                    }
+                    if (bulgeElRef.current) {
+                        bulgeElRef.current.style.setProperty('--vfx-fill', palette.fill);
+                        bulgeElRef.current.style.setProperty('--vfx-rim', palette.rim);
+                        bulgeElRef.current.style.setProperty('--vfx-glow', palette.glow);
+                    }
+                    if (spitRingElRef.current) {
+                        spitRingElRef.current.style.left = `${((tailPt.x / SNAKES_SVG_SIZE) * 100).toFixed(3)}%`;
+                        spitRingElRef.current.style.top = `${((tailPt.y / SNAKES_SVG_SIZE) * 100).toFixed(3)}%`;
+                        spitRingElRef.current.style.setProperty('--vfx-rim', palette.rim);
+                        spitRingElRef.current.style.setProperty('--vfx-glow', palette.glow);
+                    }
+                },
+                onUpdate: () => {
+                    const p = gulpProxy.p;
+                    const pt = evalCubicBezier(segments, p * 0.05);
+                    const sc = 1 - p * 0.78;
+                    const op = Math.max(0, 1 - p * 1.15);
+                    setElPos(pt.x, pt.y, (1 - p) * 4, sc, op);
+
+                    if (mouthElRef.current) {
+                        const jawScale = (isBoss ? 1.24 : 1.0) * (0.55 + Math.sin(p * Math.PI) * 0.72);
+                        const jawOp = Math.sin(p * Math.PI);
+                        mouthElRef.current.style.opacity = jawOp.toFixed(3);
+                        mouthElRef.current.style.transform = `translate3d(-50%, -50%, 0) rotate(${headFaceDeg.toFixed(1)}deg) scale(${jawScale.toFixed(3)})`;
+                    }
+                },
+                onComplete: () => {
+                    el.style.opacity = '0';
+                    if (mouthElRef.current) mouthElRef.current.style.opacity = '0';
+                },
+            });
+
+            // Stage 2 (220 -> 860ms): Internal Digestive Bulge travels down the 3D snake's spine
+            const digestProxy = { t: 0.07 };
+            tl.to(digestProxy, {
+                t: 0.93,
+                duration: 0.64,
+                ease: 'sine.inOut',
+                onStart: () => {
+                    getSoundEngine().play('snakes_snake_digest');
+                },
+                onUpdate: () => {
+                    const t = digestProxy.t;
+                    const pt = evalCubicBezier(segments, t);
+                    const tan = evalCubicBezierTangent(segments, t);
+                    const angleDeg = (Math.atan2(tan.y, tan.x) * 180) / Math.PI;
+                    const widthFactor = snakeHalfWidthFactor(t);
+                    // Smooth entry/exit fade and muscular stretch along the spine
+                    const progress = (t - 0.07) / 0.86;
+                    const env = Math.sin(Math.max(0, Math.min(1, progress)) * Math.PI);
+                    const op = Math.min(0.96, 0.25 + env * 0.85);
+                    const bossMult = isBoss ? 1.22 : 1.0;
+                    const sx = bossMult * (0.95 + widthFactor * 0.65);
+                    const sy = bossMult * (0.72 + widthFactor * 0.52);
+
+                    if (bulgeElRef.current) {
+                        bulgeElRef.current.style.left = `${((pt.x / SNAKES_SVG_SIZE) * 100).toFixed(3)}%`;
+                        bulgeElRef.current.style.top = `${((pt.y / SNAKES_SVG_SIZE) * 100).toFixed(3)}%`;
+                        bulgeElRef.current.style.opacity = op.toFixed(3);
+                        bulgeElRef.current.style.transform = `translate3d(-50%, -50%, 0) rotate(${angleDeg.toFixed(1)}deg) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
+                    }
+                },
+                onComplete: () => {
+                    if (bulgeElRef.current) bulgeElRef.current.style.opacity = '0';
+                },
+            });
+
+            // Stage 3 (860 -> 1080ms): Tail Ejection — token pops out of tail with impact shockwave
+            const spitProxy = { p: 0 };
+            tl.to(spitProxy, {
+                p: 1,
+                duration: 0.22,
+                ease: 'back.out(1.7)',
+                onStart: () => {
+                    getSoundEngine().play('snakes_snake_spit');
+                },
+                onUpdate: () => {
+                    const p = spitProxy.p;
+                    const clampedP = Math.max(0, Math.min(1, p));
+                    // Pop out from tail tip (t=0.96 -> 1.0) with crisp recoil arc
+                    const pt = evalCubicBezier(segments, 0.96 + clampedP * 0.04);
+                    const lift = Math.sin(clampedP * Math.PI) * 14;
+                    const sc = 0.28 + p * 0.72;
+                    const op = Math.min(1, clampedP * 2.4);
+                    setElPos(pt.x, pt.y, lift, sc, op);
+
+                    if (spitRingElRef.current) {
+                        const ringSc = 0.35 + clampedP * 1.25;
+                        const ringOp = Math.max(0, 1 - clampedP);
+                        spitRingElRef.current.style.opacity = ringOp.toFixed(3);
+                        spitRingElRef.current.style.transform = `translate3d(-50%, -50%, 0) scale(${ringSc.toFixed(3)})`;
+                    }
+                },
+                onComplete: () => {
+                    if (spitRingElRef.current) spitRingElRef.current.style.opacity = '0';
                 },
             });
         }
@@ -274,6 +412,7 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
                         fromFinal.y + (finalRest.y - fromFinal.y) * p,
                         0,
                         1,
+                        1,
                     );
                 },
             });
@@ -281,12 +420,21 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
 
         return () => {
             tl.kill();
+            resetConsumeVfx();
             animationBarrier?.releaseLock(lockName);
         };
     }, [positionsKey]);
 
     return (
         <div className="snakes-token-layer" aria-label="Snakes & Ladders tokens">
+            {/* Compositor-only Mouth-to-Tail Snake Consumption VFX */}
+            <div ref={mouthElRef} className="snakes-consume-mouth" aria-hidden="true">
+                <span className="snakes-consume-fang snakes-consume-fang-l" />
+                <span className="snakes-consume-fang snakes-consume-fang-r" />
+            </div>
+            <div ref={bulgeElRef} className="snakes-consume-bulge" aria-hidden="true" />
+            <div ref={spitRingElRef} className="snakes-consume-spit-ring" aria-hidden="true" />
+
             {players.map((p) => {
                 const color = p.color;
                 const tile = Number(gameState.positions?.[color]?.[0] ?? 0);

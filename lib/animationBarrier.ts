@@ -122,7 +122,7 @@ export function estimateTransitionDurationMs(
         if (jump && jumpChanged) {
             const stepCount = jump.fromPos <= 0 ? 1 : Math.max(1, jump.landedTile - jump.fromPos);
             const walkMs = jump.fromPos <= 0 ? 320 : stepCount * 145;
-            const glideMs = jump.kind === 'ladder' ? 680 : jump.kind === 'snake' ? 760 : 0;
+            const glideMs = jump.kind === 'ladder' ? 680 : jump.kind === 'snake' ? 1100 : 0;
             const padMs = jump.finalTile === 100 ? 280 : 90;
             return Math.min(MAX_BARRIER_WATCHDOG_MS, walkMs + glideMs + padMs);
         }
