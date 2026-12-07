@@ -6,7 +6,7 @@ import Leaderboard from './Leaderboard';
 import PlayerProfileSheet from './PlayerProfileSheet';
 import { PlayerColor, PowerType, PowerItem, type GameState } from '@/lib/types';
 import { getTeammateColor } from '@/lib/gameLogic';
-import { getBoardProfile, resolveBoardVariant } from '@/lib/engine/core';
+import { getBoardProfile, isTop2PodiumMode, resolveBoardVariant } from '@/lib/engine/core';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import {
     assignCornersForShape,
@@ -30,6 +30,7 @@ import { SnakesBoard } from './snakes/SnakesBoard';
 import type { SnakesVisualTheme } from './snakes/SnakesOverlaySvg';
 import {
     AfkReclaimBar,
+    FirstPlacePodiumBanner,
     KickedAlertModal,
     NameOverlay,
 } from './BoardOverlays';
@@ -183,6 +184,7 @@ export default function Board({
 
     const { players, colorCorner } = boardConfig;
     const [selectedPlayer, setSelectedPlayer] = useState<Player | null>(null);
+    const [watchingAfterFirstPlace, setWatchingAfterFirstPlace] = useState(false);
     const [isShaking, setIsShaking] = useState(false);
     const [nukeShaking, setNukeShaking] = useState(false);
     const [feedEvent, setFeedEvent] = useState<CombatFeedLine | null>(null);
@@ -826,6 +828,18 @@ export default function Board({
                     onReturnToLobby={() => onExitMatch?.()}
                 />
             )}
+
+            {!spectatorMode &&
+                !localGameState.winner &&
+                !watchingAfterFirstPlace &&
+                isTop2PodiumMode(playerCount, gameMode, liveBoardVariant) &&
+                Boolean(ownColor && localGameState.winners?.includes(ownColor)) && (
+                    <FirstPlacePodiumBanner
+                        gameMode={gameMode}
+                        onWatchRest={() => setWatchingAfterFirstPlace(true)}
+                        onLeaveBoard={() => onExitMatch?.()}
+                    />
+                )}
 
             <MatchStatsOverlay
                 open={!!localGameState.winner && !spectatorMode}

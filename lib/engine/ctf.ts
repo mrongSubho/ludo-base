@@ -175,8 +175,20 @@ export function resolveCtfStepOutcome(params: {
 
     // Case 1: Neutral flag on the ground — pass-over OR exact landing picks it up
     if (ctfState.status === 'ground' || !ctfState.carrier) {
-        const traversed = collectOuterTrackTraversedIndices(fromPos, steps, profile);
-        if (traversed.includes(ctfState.tileIndex)) {
+        const rawFlagIdx = Number(ctfState.tileIndex);
+        const flagTile = Number.isFinite(rawFlagIdx)
+            ? ((Math.trunc(rawFlagIdx) % profile.pathLen) + profile.pathLen) % profile.pathLen
+            : 0;
+        const traversed =
+            fromPos >= 0 && fromPos < profile.homeLaneStart
+                ? collectOuterTrackTraversedIndices(fromPos, steps, profile)
+                : nextPos >= 0 && nextPos < profile.homeLaneStart
+                    ? [nextPos]
+                    : [];
+        const capturedGroundFlag =
+            traversed.includes(flagTile) ||
+            (nextPos >= 0 && nextPos < profile.homeLaneStart && nextPos === flagTile);
+        if (capturedGroundFlag) {
             return {
                 nextCtfState: {
                     tileIndex: nextPos,
@@ -188,7 +200,7 @@ export function resolveCtfStepOutcome(params: {
                         kind: 'pickup',
                         actor: tokenColor,
                         victim: null,
-                        tileIndex: ctfState.tileIndex,
+                        tileIndex: flagTile,
                         seq: prevSeq + 1,
                     },
                 },
@@ -201,7 +213,7 @@ export function resolveCtfStepOutcome(params: {
             };
         }
         return {
-            nextCtfState: { ...ctfState, stealsByColor },
+            nextCtfState: { ...ctfState, tileIndex: flagTile, stealsByColor },
             stoleFlag: false,
             pickedUpFlag: false,
             handedOffFlag: false,
@@ -242,14 +254,16 @@ export function resolveCtfStepOutcome(params: {
         };
     }
 
-    // Case 3: Mover is NOT the carrier — check exact landing on carrier's outer-track tile
-    const carrierPos = Number(positions[carrier]?.[0] ?? -1);
+    // Case 3: Mover is NOT the carrier — requires exact landing on carrier's outer-track tile
+    const carrierTokens = (positions[carrier] || []).map(Number);
+    const matchedCarrierPos = carrierTokens.find(
+        (p) => p >= 0 && p < profile.homeLaneStart && p === nextPos,
+    );
+    const carrierPos = matchedCarrierPos ?? Number(carrierTokens[0] ?? -1);
     const landedOnCarrier =
         nextPos >= 0 &&
         nextPos < profile.homeLaneStart &&
-        carrierPos >= 0 &&
-        carrierPos < profile.homeLaneStart &&
-        nextPos === carrierPos;
+        matchedCarrierPos !== undefined;
 
     if (!landedOnCarrier) {
         return {

@@ -21,7 +21,7 @@ import {
     POWER_TILES_COUNT 
 } from '@/lib/constants';
 import { activeColorsForTurns } from '@/lib/engine';
-import { clearShieldsOnTurnChange, createInitialCtfState, createInitialPositions, getBoardProfile, resolveBoardVariant } from '@/lib/engine/core';
+import { clearShieldsOnTurnChange, createInitialCtfState, createInitialPositions, getBoardProfile, resolveBoardVariant, seatedColorsFor } from '@/lib/engine/core';
 import {
     createInitialAfkStatsMap,
     isSeatInTier1Afk,
@@ -143,13 +143,14 @@ export function useGameEngine({
         }
         const boardVariant = resolveBoardVariant(gameMode, playerCount);
         const seed = (Math.random() * 0x100000000) >>> 0;
-        const seatedColors = Object.keys(colorCorner) as PlayerColor[];
+        const seatedColors = seatedColorsFor(playerCount);
         return {
             ...INITIAL_GAME_STATE,
             matchId: offlineMatchIdRef.current,
             isStarted: true,
             afkStats: createInitialAfkStatsMap(),
             positions: createInitialPositions(colorCorner, gameMode, boardVariant),
+            playerCount,
             gameMode,
             boardVariant,
             botDifficulty,
@@ -642,11 +643,12 @@ export function useGameEngine({
         });
         resetNetCounters();
         const resetSeed = (Math.random() * 0x100000000) >>> 0;
-        const resetSeated = Object.keys(newCC) as PlayerColor[];
+        const resetSeated = seatedColorsFor(playerCount);
         setLocalGameState({
             ...INITIAL_GAME_STATE,
             afkStats: createInitialAfkStatsMap(),
             positions: createInitialPositions(newCC, gameMode, boardVariant),
+            playerCount,
             gameMode,
             boardVariant,
             botDifficulty,

@@ -1,6 +1,6 @@
 import type { ColorCorner, GameState, PlayerColor } from './types';
 import { getBoardCoordinate } from './boardLayout';
-import { getBoardProfile, isHomeGateLocked, type EngineGameState } from './engine/core';
+import { collectOuterTrackTraversedIndices, getBoardProfile, isHomeGateLocked, type EngineGameState } from './engine/core';
 import { BASE_INDEX } from './constants';
 import { calculateNextPosition, checkMultiCapture, getTeammateColor } from './gameLogic';
 
@@ -57,8 +57,11 @@ export function computeMovePreview(params: {
                     return { r: destPt.r, c: destPt.c, kind: 'capture', color, steps: effectiveSteps };
                 }
             }
-            if (ctf.carrier === null && ctf.tileIndex !== null && nextPos === ctf.tileIndex) {
-                return { r: destPt.r, c: destPt.c, kind: 'power', color, steps: effectiveSteps };
+            if ((ctf.status === 'ground' || !ctf.carrier) && ctf.tileIndex !== null) {
+                const traversed = collectOuterTrackTraversedIndices(pos, effectiveSteps, profile);
+                if (nextPos === ctf.tileIndex || traversed.includes(ctf.tileIndex)) {
+                    return { r: destPt.r, c: destPt.c, kind: 'power', color, steps: effectiveSteps };
+                }
             }
         }
         return { r: destPt.r, c: destPt.c, kind: isSafeCell ? 'safe' : 'move', color, steps: effectiveSteps };

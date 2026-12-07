@@ -703,6 +703,56 @@ export interface MoveResult {
 }
 
 /**
+ * 4P Snakes & Ladders and 4P Quicky play out top-2 podium positions:
+ * 1st finisher locks 1st place and leaves the turn cycle (may leave or watch),
+ * while remaining players continue playing to decide 2nd place.
+ */
+export function isTop2PodiumMode(
+    playerCount: string,
+    gameMode?: EngineGameMode,
+    boardVariant?: BoardVariant,
+): boolean {
+    return (
+        playerCount === '4P' &&
+        (gameMode === 'snakes' || boardVariant === 'snakes10' || gameMode === 'quicky')
+    );
+}
+
+function resolveTop2PodiumOutcome(params: {
+    prevWinners: string[];
+    newlyFinished: PlayerColor[];
+    playerCount: string;
+    prevWinner: string | null;
+    prevStatus: 'waiting' | 'playing' | 'finished';
+}): {
+    winners: string[];
+    winner: string | null;
+    status: 'waiting' | 'playing' | 'finished';
+} {
+    const winners = [...params.prevWinners];
+    for (const c of params.newlyFinished) {
+        if (!winners.includes(c)) winners.push(c);
+    }
+    const seats = seatedColorsFor(params.playerCount);
+    const remaining = seats.filter((c) => !winners.includes(c));
+    if (winners.length >= 2 || (winners.length >= 1 && remaining.length <= 1)) {
+        if (winners.length < 2 && remaining.length === 1) {
+            winners.push(remaining[0]);
+        }
+        return {
+            winners,
+            winner: winners[0] ?? params.prevWinner,
+            status: 'finished',
+        };
+    }
+    return {
+        winners,
+        winner: null,
+        status: 'playing',
+    };
+}
+
+/**
  * ENG-03: the single victory rule, extracted from `processMove`.
  * Quicky mode uses the 0/3 scoring target (home tokens + kicks >= 3 per seat,
  * or >= 6 combined team points in 2v2). Classic/Power require all tokens home.
@@ -857,6 +907,10 @@ export function processMove(
 ): MoveResult {
     const actingColor = actingPlayer || tokenColor;
     if (state.winner) return { newState: state, captured: false, finishedToken: false, bonusRoll: false, applied: false };
+    const top2Podium = isTop2PodiumMode(playerCount, state.gameMode, state.boardVariant);
+    if (top2Podium && (state.winners.includes(tokenColor) || state.winners.includes(actingColor))) {
+        return { newState: state, captured: false, finishedToken: false, bonusRoll: false, applied: false };
+    }
 
     // ENG-13: `steps` is caller-supplied on the Edge path and must be a whole
     // number of cells. Note this is NOT isValidDice — a legitimate step count runs 1..6.
@@ -880,16 +934,37 @@ export function processMove(
             ...state.positions,
             [tokenColor]: [outcome.finalTile],
         };
-        const victory = outcome.won
-            ? { winner: tokenColor, status: 'finished' as const }
-            : { winner: state.winner, status: state.status };
         const newlyFinished = outcome.won && !state.winners.includes(tokenColor) ? [tokenColor] : [];
-        const nextPlayer = outcome.bonusRoll && !outcome.won
+        const podium = top2Podium
+            ? resolveTop2PodiumOutcome({
+                  prevWinners: state.winners,
+                  newlyFinished,
+                  playerCount,
+                  prevWinner: state.winner,
+                  prevStatus: state.status,
+              })
+            : {
+                  winners: newlyFinished.length ? [...state.winners, ...newlyFinished] : state.winners,
+                  winner: outcome.won ? tokenColor : state.winner,
+                  status: outcome.won ? ('finished' as const) : state.status,
+              };
+        const nextActiveColors = top2Podium
+            ? activeColorsForTurns({
+                  ...state,
+                  positions: newPositions,
+                  winners: podium.winners,
+                  playerCount: playerCount as EngineGameState['playerCount'],
+              })
+            : activeColors;
+        const effectiveBonusRoll = outcome.bonusRoll && !outcome.won;
+        const nextPlayer = effectiveBonusRoll
             ? actingColor
-            : getNextPlayer(actingColor, playerCount, activeColors, cc);
+            : getNextPlayer(actingColor, playerCount, nextActiveColors, cc);
         const captureMessage =
             outcome.won
-                ? `${tokenColor.toUpperCase()} reached 100!`
+                ? podium.status === 'finished'
+                    ? `${podium.winners[0]?.toUpperCase() ?? tokenColor.toUpperCase()} 1st · ${tokenColor.toUpperCase()} 2nd!`
+                    : `${tokenColor.toUpperCase()} took 1st place! Playing for 2nd...`
                 : outcome.jump?.kind === 'ladder'
                     ? `Ladder! ${outcome.landedTile} → ${outcome.finalTile}`
                     : outcome.jump?.kind === 'snake'
@@ -902,16 +977,16 @@ export function processMove(
                 currentPlayer: nextPlayer,
                 diceValue: null,
                 gamePhase: 'rolling',
-                winner: victory.winner,
-                status: victory.status,
-                winners: newlyFinished.length ? [...state.winners, ...newlyFinished] : state.winners,
+                winner: podium.winner,
+                status: podium.status,
+                winners: podium.winners,
                 lastSnakesJump: outcome.jump,
                 captureMessage,
                 lastUpdate: Date.now(),
             },
             captured: false,
             finishedToken: outcome.won,
-            bonusRoll: outcome.bonusRoll,
+            bonusRoll: effectiveBonusRoll,
             applied: true,
         };
     }
@@ -933,7 +1008,11 @@ export function processMove(
             ...state.positions,
             [tokenColor]: [...state.positions[tokenColor]].map((p, i) => (i === tokenIndex ? nextPos : p)),
         };
-        const baseCtf = state.ctfState ?? createInitialCtfState(cc, seatedColorsFor(playerCount), profile, state.powerTileSeed ?? 1);
+        const validExistingCtf =
+            state.ctfState && Number.isFinite(Number(state.ctfState.tileIndex))
+                ? state.ctfState
+                : null;
+        const baseCtf = validExistingCtf ?? createInitialCtfState(cc, seatedColorsFor(playerCount), profile, state.powerTileSeed ?? 1);
         const ctfRes = resolveCtfStepOutcome({
             ctfState: baseCtf,
             tokenColor,
@@ -1020,23 +1099,46 @@ export function processMove(
                 ? computeQuickyTeamScore(newPositions, matchStats, TEAM_ID[c] as 1 | 2, profile.variant).total >= QUICKY_2V2_WIN_TARGET
                 : computeQuickyScore(newPositions, matchStats, c, profile.variant).total >= QUICKY_WIN_TARGET)
             : (newPositions[c].length > 0 && newPositions[c].every(p => p === profile.finishIndex));
-    const victory = evaluateVictory(
-        newPositions,
-        playerCount,
-        state.winner,
-        state.status,
-        profile.variant,
-        state.gameMode,
-        matchStats,
-    );
     const newlyFinished = (['green', 'red', 'yellow', 'blue'] as PlayerColor[])
         .filter(c => hasCompletedSeat(c) && !state.winners.includes(c));
+    const podium = top2Podium
+        ? resolveTop2PodiumOutcome({
+              prevWinners: state.winners,
+              newlyFinished,
+              playerCount,
+              prevWinner: state.winner,
+              prevStatus: state.status,
+          })
+        : null;
+    const victory = podium
+        ? { winner: podium.winner, status: podium.status }
+        : evaluateVictory(
+              newPositions,
+              playerCount,
+              state.winner,
+              state.status,
+              profile.variant,
+              state.gameMode,
+              matchStats,
+          );
+    const nextWinners = podium
+        ? podium.winners
+        : (newlyFinished.length ? [...state.winners, ...newlyFinished] : state.winners);
 
     const finishedToken = nextPos === profile.finishIndex;
-    const bonusRoll = captured || finishedToken || steps === DICE_ROLL_SIX;
+    const actingClinchedTop2 = Boolean(top2Podium && newlyFinished.includes(actingColor));
+    const bonusRoll = actingClinchedTop2 ? false : (captured || finishedToken || steps === DICE_ROLL_SIX);
+    const nextActiveColors = top2Podium
+        ? activeColorsForTurns({
+              ...state,
+              positions: newPositions,
+              winners: nextWinners,
+              playerCount: playerCount as EngineGameState['playerCount'],
+          })
+        : activeColors;
     const nextPlayer = bonusRoll && victory.status !== 'finished'
         ? actingColor
-        : getNextPlayer(actingColor, playerCount, activeColors, cc);
+        : getNextPlayer(actingColor, playerCount, nextActiveColors, cc);
 
     const shieldsAfterMove =
         nextPos >= profile.homeLaneStart
@@ -1052,7 +1154,10 @@ export function processMove(
             gamePhase: 'rolling',
             winner: victory.winner,
             status: victory.status,
-            winners: newlyFinished.length ? [...state.winners, ...newlyFinished] : state.winners,
+            winners: nextWinners,
+            ...(actingClinchedTop2 && victory.status !== 'finished'
+                ? { captureMessage: `${actingColor.toUpperCase()} took 1st place! Playing for 2nd...` }
+                : {}),
             activeShields: deferShieldClear
                 ? shieldsAfterMove
                 : clearShieldsOnTurnChange(shieldsAfterMove, actingColor, nextPlayer),
@@ -1121,8 +1226,11 @@ export function activeColorsForTurns(state: EngineGameState): PlayerColor[] {
         (state.positions[c] || []).some(p => p !== finishIndex);
     const mode = state.playerCount || '4P';
     const seats = seatedColorsFor(mode);
+    const top2Podium = isTop2PodiumMode(mode, state.gameMode, state.boardVariant);
+    const placedWinners = Array.isArray(state.winners) ? state.winners : [];
     const colors = all.filter(c => {
         if (!seats.includes(c)) return false;
+        if (top2Podium && placedWinners.includes(c)) return false;
         if (hasTokens(c)) return true;
         if (mode !== '2v2') return false;
         const mate = getTeammateColor(c, mode);
@@ -1968,13 +2076,18 @@ export function resolveNetworkedMove(params: {
     if (!result.applied) return { ok: false, error: 'Move rejected by engine' };
 
     const isCtf = state.gameMode === 'ctf';
+    const top2Podium = isTop2PodiumMode(playerCount, state.gameMode, state.boardVariant);
+    const actingClinchedTop2 =
+        top2Podium &&
+        result.newState.winners.includes(color) &&
+        !state.winners.includes(color);
     const toPos = result.newState.positions[targetColor][tokenIndex];
     const finishedToken = isSnakes ? toPos === SNAKES_FINISH_TILE : toPos === profile.finishIndex;
     const ladderClimbed = isSnakes && result.newState.lastSnakesJump?.kind === 'ladder';
     const ctfPickup = isCtf && result.newState.ctfState?.lastEvent?.kind === 'pickup' && result.newState.ctfState.lastEvent.seq !== state.ctfState?.lastEvent?.seq;
     // Hitting a trap on Boost Step 2 ends the turn and cancels any Step 1 bonus.
     const streakBreaker = !result.trapped && (result.captured || finishedToken || ladderClimbed || ctfPickup || Boolean(state.boostSubMoveBonus));
-    const bonusRoll = result.trapped
+    const bonusRoll = result.trapped || actingClinchedTop2
         ? false
         : isSnakes || isCtf
             ? (result.bonusRoll || Boolean(result.newState.winner))
@@ -1982,9 +2095,15 @@ export function resolveNetworkedMove(params: {
 
     // Capturing, stealing, picking up flag, finishing, or climbing a ladder breaks the consecutive-sixes streak!
     const nextSixes = streakBreaker ? 0 : (bonusRoll ? sixes.nextSixes : 0);
+    const nextActiveColors = top2Podium
+        ? activeColorsForTurns({
+              ...result.newState,
+              playerCount: playerCount as EngineGameState['playerCount'],
+          })
+        : activeColors;
     const finalNextPlayer = bonusRoll && !result.newState.winner
         ? color
-        : getNextPlayer(color, playerCount, activeColors, cc);
+        : getNextPlayer(color, playerCount, nextActiveColors, cc);
 
     let next: EngineGameState = {
         ...result.newState,

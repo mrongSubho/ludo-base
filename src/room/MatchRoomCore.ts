@@ -49,6 +49,7 @@ import {
   getTeammateColor,
   getLegalTokenIndices,
   isHomeGateLocked,
+  isTop2PodiumMode,
   resolveNetworkedMove,
   resolveRollWithBoost,
   resolveControllableColor,
@@ -528,9 +529,15 @@ export class MatchRoomCore {
       return;
     }
 
+    const seatAlreadyPlaced =
+      Boolean(seatColor && this.state) &&
+      isTop2PodiumMode(this.state!.playerCount, this.state!.gameMode, this.state!.boardVariant) &&
+      Array.isArray(this.state!.winners) &&
+      this.state!.winners.includes(seatColor!);
     if (
       wasSeat &&
       seatColor &&
+      !seatAlreadyPlaced &&
       this.state &&
       !this.isFinishedState(this.state) &&
       !this.isOriginalAiSeat(seatColor) &&
@@ -2068,6 +2075,41 @@ export class MatchRoomCore {
     }
 
     const seatColor = meta.color as PlayerColor;
+    const alreadyPlacedWinner =
+      isTop2PodiumMode(this.state.playerCount, this.state.gameMode, this.state.boardVariant) &&
+      Array.isArray(this.state.winners) &&
+      this.state.winners.includes(seatColor);
+    if (alreadyPlacedWinner) {
+      await this.cancelSeatAfkTimers(seatColor);
+      const cur = this.getSeatAfk(seatColor);
+      const nextState: GameState = {
+        ...this.state,
+        afkStats: {
+          ...this.state.afkStats,
+          [seatColor]: {
+            ...cur,
+            isAutoPlaying: false,
+            presence: 'disconnected',
+            presenceUpdatedAt: Date.now(),
+          },
+        },
+        lastUpdate: Date.now(),
+      };
+      await this.applyNewState(
+        nextState,
+        this.seq + 1,
+        'podium_winner_left',
+        { seatColor },
+        { preserveTimer: nextState.currentPlayer !== seatColor, lastIntentId: intentId },
+      );
+      this.sendFrame(ws, {
+        t: 'intent_ack',
+        intentId,
+        ok: true,
+        data: { seq: this.seq, roomInstance: this.getRoomInstance(), podiumPlaced: true },
+      });
+      return;
+    }
     const curAfk = this.getSeatAfk(seatColor);
     if (isSeatPermanentlyLocked(curAfk)) {
       this.sendFrame(ws, {

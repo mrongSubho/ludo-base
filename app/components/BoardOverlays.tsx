@@ -219,6 +219,67 @@ export function KickedAlertModal({
     );
 }
 
+interface FirstPlacePodiumBannerProps {
+    gameMode: string;
+    onLeaveBoard: () => void;
+    onWatchRest: () => void;
+}
+
+export function FirstPlacePodiumBanner({
+    gameMode,
+    onLeaveBoard,
+    onWatchRest,
+}: FirstPlacePodiumBannerProps) {
+    return (
+        <div
+            data-testid="first-place-podium-modal"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[85] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4"
+        >
+            <motion.div
+                initial={{ scale: 0.94, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                className="panel-shell-3077 relative overflow-hidden w-full max-w-sm rounded-2xl border border-warn/60 bg-surface-panel/95 p-6 text-center shadow-[0_0_36px_rgba(234,179,8,0.24)] flex flex-col items-center gap-4"
+            >
+                <HudCornerTicks />
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-warn/15 border border-warn/40 text-ludo-xs font-mono font-black uppercase tracking-[0.18em] text-warn">
+                    1st Place Locked
+                </span>
+                <div className="space-y-1.5">
+                    <h2 className="text-lg font-extrabold text-ink-strong tracking-tight">
+                        You Won 1st Place
+                    </h2>
+                    <p className="text-ludo-sm text-ink-muted leading-relaxed">
+                        {gameMode.toUpperCase()} 4P continues until 2nd place is decided. Leave now with your 1st-place result or stay seated to watch.
+                    </p>
+                </div>
+                <div className="w-full flex flex-col gap-2 pt-1">
+                    <Button
+                        variant="primary"
+                        size="lg"
+                        fullWidth
+                        onClick={onWatchRest}
+                        className="uppercase tracking-[0.14em]"
+                    >
+                        Watch Rest of Match
+                    </Button>
+                    <Button
+                        variant="secondary"
+                        size="lg"
+                        fullWidth
+                        onClick={onLeaveBoard}
+                        className="uppercase tracking-[0.14em]"
+                    >
+                        Leave Board
+                    </Button>
+                </div>
+            </motion.div>
+        </div>
+    );
+}
+
 interface CelebrationOverlayProps {
     winner: string | null;
     onReset: () => void;

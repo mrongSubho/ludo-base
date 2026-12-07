@@ -194,6 +194,13 @@ export function MatchStatsOverlay({
             })
             .sort((a, b) => {
                 if (a.won !== b.won) return a.won ? -1 : 1;
+                const aRank = gameState.winners?.indexOf(a.player.color) ?? -1;
+                const bRank = gameState.winners?.indexOf(b.player.color) ?? -1;
+                if (aRank !== -1 || bRank !== -1) {
+                    if (aRank === -1) return 1;
+                    if (bRank === -1) return -1;
+                    if (aRank !== bRank) return aRank - bRank;
+                }
                 if (isCtf && b.steals !== a.steals) return b.steals - a.steals;
                 if (a.quickyScore && b.quickyScore && b.quickyScore.total !== a.quickyScore.total) {
                     return b.quickyScore.total - a.quickyScore.total;

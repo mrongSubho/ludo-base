@@ -76,6 +76,7 @@ import { getDemoExhibitionByRoomCode } from '@/lib/arena/demoArenas';
 import type { ArenaDirectoryRoom } from '@/lib/arena/types';
 import { buildStreamMessage } from '@/lib/matchProof';
 import { isSeatPermanentlyLocked } from '@/lib/afkPolicy';
+import { isTop2PodiumMode } from '@/lib/engine/core';
 import { clearActiveOnlineMatch, clearOfflineMatchSnapshot } from '@/lib/activeMatchStorage';
 import { RejoinMatchModal } from './components/RejoinMatchModal';
 import { useToast } from './components/Toast';
@@ -538,6 +539,12 @@ function ArenaPageContent() {
   const mySeatAlreadyLocked = Boolean(
     myColorForExit && isSeatPermanentlyLocked(gameState?.afkStats?.[myColorForExit]),
   );
+  const mySeatAlreadyPlacedTop2 = Boolean(
+    myColorForExit &&
+      isTop2PodiumMode(playerCount, selectedMode, gameState?.boardVariant) &&
+      Array.isArray(gameState?.winners) &&
+      gameState.winners.includes(myColorForExit),
+  );
 
   const handleInspectKickedMatchInLiveArena = useCallback(() => {
     const targetRoom = lobbyState?.roomCode || roomId || gameState?.matchId;
@@ -569,7 +576,7 @@ function ArenaPageContent() {
     }
 
     // Host leaving a live stream should drop the Live Arena row when not already replaced by stealth AI.
-    if (isHost && !mySeatAlreadyLocked && gameState?.matchId && lobbyState?.roomCode) {
+    if (isHost && !mySeatAlreadyLocked && !mySeatAlreadyPlacedTop2 && gameState?.matchId && lobbyState?.roomCode) {
       try {
         const issuedAt = new Date().toISOString();
         const hostAddress = String(address || '').toLowerCase();
@@ -618,7 +625,7 @@ function ArenaPageContent() {
     setResumedOfflineState(null);
     setBoardSeed(null);
     setAppState('dashboard');
-  }, [isHost, mySeatAlreadyLocked, roomAuthority, sendRoomIntent, gameState, lobbyState, address, signMessageAsync, leaveGame]);
+  }, [isHost, mySeatAlreadyLocked, mySeatAlreadyPlacedTop2, roomAuthority, sendRoomIntent, gameState, lobbyState, address, signMessageAsync, leaveGame]);
 
   const handleBoardRematchResolved = useCallback(async (plan: RematchResolutionPlan) => {
     const myWallet = address?.toLowerCase() || '';
@@ -1190,7 +1197,19 @@ function ArenaPageContent() {
                 />
               )}
               {activeTab === 'settings' && (
-                <SettingsPanel key="settings-game" onClose={closeTab} onLeaveMatch={() => setShowQuitWarning(true)} onOpenWallet={() => toggle('wallet')} />
+                <SettingsPanel
+                  key="settings-game"
+                  onClose={closeTab}
+                  onLeaveMatch={() => {
+                    if (mySeatAlreadyPlacedTop2) {
+                      closeTab();
+                      void handleBackToSubMenu();
+                    } else {
+                      setShowQuitWarning(true);
+                    }
+                  }}
+                  onOpenWallet={() => toggle('wallet')}
+                />
               )}
               {activeTab === 'wallet' && (
                 <WalletPanel key="wallet-game" onClose={closeTab} />

@@ -2,7 +2,7 @@ import { useCallback, useRef, useEffect } from 'react';
 import { PlayerColor, PowerType, PowerItem, GameState, GameStateSetter, BetType, GameActionType, GameIntentType, GameIntentPayloads, GameActionPayload } from '@/lib/types';
 import { processMove, getTeammateColor, handleThreeSixes, getNextPlayer as getNextPlayerCore, getLegalTokenIndices, getIntermediatePathCoords } from '@/lib/gameLogic';
 import { activeColorsForTurns } from '@/lib/engine';
-import { applyPower, applyPowerPickup, clearShieldsOnTurnChange, getBoardProfile, isHomeGateLocked, liveInventory, resolveControllableColor, sweepExpiredPowers, type EngineGameState } from '@/lib/engine/core';
+import { applyPower, applyPowerPickup, clearShieldsOnTurnChange, getBoardProfile, isHomeGateLocked, isTop2PodiumMode, liveInventory, resolveControllableColor, sweepExpiredPowers, type EngineGameState } from '@/lib/engine/core';
 import { countNukeVictims } from '@/lib/aiEngine';
 import { Player } from './useGameEngine';
 import { ColorCorner } from '@/lib/boardLayout';
@@ -225,28 +225,37 @@ export function useGameActions({
         if (!applied) return 'failed';
 
         const actingSeat = currentState.currentPlayer;
+        const top2Podium = isTop2PodiumMode(playerCount, currentState.gameMode, currentState.boardVariant);
+        const actingClinchedTop2 =
+            top2Podium &&
+            newState.winners.includes(actingSeat) &&
+            !currentState.winners.includes(actingSeat);
         const ladderClimbed = isSnakes && newState.lastSnakesJump?.kind === 'ladder';
         const ctfPickup = isCtf && newState.ctfState?.lastEvent?.kind === 'pickup' && newState.ctfState.lastEvent.seq !== currentState.ctfState?.lastEvent?.seq;
         const stepStreakBreak = captured || finishedToken || ladderClimbed || ctfPickup;
         const streakBreaker = stepStreakBreak || isStep2;
-        const isBonusTurn = isSnakes || isCtf
-            ? (engineBonusRoll || Boolean(newState.winner))
-            : pendingBoostDice === null
-                ? (streakBreaker || steps === DICE_ROLL_SIX || Boolean(newState.winner))
-                : Boolean(newState.winner);
+        const isBonusTurn = actingClinchedTop2
+            ? false
+            : isSnakes || isCtf
+                ? (engineBonusRoll || Boolean(newState.winner))
+                : pendingBoostDice === null
+                    ? (streakBreaker || steps === DICE_ROLL_SIX || Boolean(newState.winner))
+                    : Boolean(newState.winner);
 
         let pTurnSwitchPending = false;
         let pNextPlayer: PlayerColor | null = null;
         const actingPlayerInfo = initialPlayers.find((p) => p.color === actingSeat);
         const isActingBot = Boolean(actingPlayerInfo?.isAi || isSeatPermanentlyLocked(currentState.afkStats?.[actingSeat]));
 
-        const captureNotice = isSnakes || isCtf
-            ? (newState.captureMessage ?? null)
-            : captured
-                ? `Captured! Bonus roll for ${actingSeat}!`
-                : finishedToken && !newState.winner
-                  ? `Token home! Bonus roll for ${actingSeat}!`
-                  : null;
+        const captureNotice = actingClinchedTop2
+            ? (newState.captureMessage ?? `${actingSeat.toUpperCase()} took 1st place! Playing for 2nd...`)
+            : isSnakes || isCtf
+                ? (newState.captureMessage ?? null)
+                : captured
+                    ? `Captured! Bonus roll for ${actingSeat}!`
+                    : finishedToken && !newState.winner
+                      ? `Token home! Bonus roll for ${actingSeat}!`
+                      : null;
 
         const finalState: GameState = {
             ...currentState,
