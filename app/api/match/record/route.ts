@@ -160,10 +160,11 @@ export async function POST(request: Request) {
         // agree with its stored identity.
         let matchCreatedAtIso: string | null = null;
         let canonicalMatchShape: string | null = null;
+        let isBotBackfillOrUnranked = false;
         {
             const { data: existing, error: fetchMatchErr } = await supabase
                 .from('matches')
-                .select('id, winner_address, finished_at, created_at, room_code, game_mode, match_shape, participants, host_proven, room_owner')
+                .select('id, winner_address, finished_at, created_at, room_code, game_mode, match_shape, participants, host_proven, room_owner, origin, ranked, metadata')
                 .eq('id', matchId)
                 .maybeSingle();
             if (fetchMatchErr) {
@@ -172,8 +173,19 @@ export async function POST(request: Request) {
             if (!existing) {
                 return NextResponse.json({ error: 'Match not found' }, { status: 404 });
             }
-            matchCreatedAtIso = (existing as { created_at?: string | null }).created_at ?? null;
-            canonicalMatchShape = (existing as { match_shape?: string | null }).match_shape ?? null;
+            const exRecord = existing as {
+                created_at?: string | null;
+                match_shape?: string | null;
+                origin?: string | null;
+                ranked?: boolean | null;
+                metadata?: Record<string, unknown> | null;
+            };
+            matchCreatedAtIso = exRecord.created_at ?? null;
+            canonicalMatchShape = exRecord.match_shape ?? null;
+            isBotBackfillOrUnranked =
+                exRecord.origin === 'bot_backfill' ||
+                Boolean(exRecord.metadata?.botBackfill) ||
+                exRecord.metadata?.unranked === true;
             const storedParts = (existing.participants || []).map((p: string) => p.toLowerCase()).sort();
             if (existing.room_code !== roomCode || existing.game_mode !== (gameMode || 'classic') ||
                 JSON.stringify(storedParts) !== JSON.stringify([...lowerParts].sort())) {
@@ -209,6 +221,7 @@ export async function POST(request: Request) {
         type AuthoritativeStateSnapshot = {
             winner?: unknown;
             winners?: unknown;
+            abortReason?: unknown;
             status?: unknown;
             forfeitedWallets?: unknown;
             matchStats?: Record<string, { captures?: number }>;
@@ -236,6 +249,13 @@ export async function POST(request: Request) {
                 authoritativeStateObj = stateObj;
                 authoritativeSeatsObj = (stateRow.player_seats || {}) as Record<string, { kind?: string; wallet?: string }>;
                 const stateWinner = stateObj?.winner ? String(stateObj.winner) : null;
+                // T2-A9: Never allow recording wins/progression on an aborted match.
+                if (stateWinner === 'aborted' || Boolean(stateObj?.abortReason)) {
+                    return NextResponse.json(
+                        { error: 'Match was aborted and cannot be recorded', code: 'MATCH_ABORTED' },
+                        { status: 409 },
+                    );
+                }
                 const seats = authoritativeSeatsObj;
 
                 // Override caller-supplied captures with server-recorded matchStats when available.
@@ -482,9 +502,12 @@ export async function POST(request: Request) {
                     // Stored casing, so the conflict target matches exactly.
                     wallet_address: row.wallet_address,
                     ...playedCounter,
-                    total_wins: isWinner ? (row.total_wins || 0) + 1 : (row.total_wins || 0),
+                    total_wins: isWinner && !isBotBackfillOrUnranked ? (row.total_wins || 0) + 1 : (row.total_wins || 0),
                     lxp: Number(row.lxp || 0) + lxpAward,
-                    rxp: isWinner ? currentRxp + winRxpGain : Math.max(0, currentRxp - lossRxpPenalty),
+                    // T2-B8: Never award or deduct ranked RXP on unranked bot-backfill matches.
+                    rxp: isBotBackfillOrUnranked
+                        ? currentRxp
+                        : (isWinner ? currentRxp + winRxpGain : Math.max(0, currentRxp - lossRxpPenalty)),
                     season_id: currentSeasonId,
                     last_played_at: lastPlayedAt,
                 };
@@ -498,7 +521,8 @@ export async function POST(request: Request) {
             }
         }
 
-        const isPvpMatch = lowerParts.length >= 2; // versus match (not the solo/AI path)
+        // T2-B8: Compute PvP eligibility strictly from real human wallets, never bot_backfill.
+        const isPvpMatch = !isBotBackfillOrUnranked && seatWallets.length >= 2;
 
         // 3. Mission progress — one catalog read, one progress read, one upsert.
         //
@@ -525,16 +549,18 @@ export async function POST(request: Request) {
                 wanted.set(w, perMission);
             };
 
-            for (const bw of effectiveBoardWinnerSet) {
-                if (!forfeitedWalletsSet.has(bw)) addBump(bw, 'daily_win_1', 1);
+            if (!isBotBackfillOrUnranked) {
+                for (const bw of effectiveBoardWinnerSet) {
+                    if (!forfeitedWalletsSet.has(bw)) addBump(bw, 'daily_win_1', 1);
+                }
+                for (const [addr, count] of Object.entries(captures)) {
+                    if (!forfeitedWalletsSet.has(String(addr).toLowerCase())) {
+                        addBump(addr, 'daily_capture_2', count);
+                    }
+                }
             }
             for (const addr of seatWallets) {
                 if (!forfeitedWalletsSet.has(addr)) addBump(addr, 'daily_play_3', 1);
-            }
-            for (const [addr, count] of Object.entries(captures)) {
-                if (!forfeitedWalletsSet.has(String(addr).toLowerCase())) {
-                    addBump(addr, 'daily_capture_2', count);
-                }
             }
 
             const bumps = [...wanted.entries()].flatMap(([wallet, perMission]) =>
@@ -640,7 +666,8 @@ export async function POST(request: Request) {
 
         // Clan Progression Bridge:
         // Awards CXP using paid/free rates with opposing-clanmate anti-farm & atomic RPCs.
-        try {
+        // T2-B8: Never award Clan CXP on unranked bot_backfill matches.
+        if (!isBotBackfillOrUnranked) try {
             const db = supabase as any;
             const { data: clanMemberships } = await db
                 .from('clan_members')

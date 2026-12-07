@@ -145,23 +145,27 @@ function decodeCalldata(to: `0x${string}`, data: `0x${string}`, value?: bigint):
         }
     } catch { /* try next */ }
 
-    // 3. Try ERC-20 ABI (CHIPS / USDC)
+    // 3. Try ERC-20 ABI (CHIPS / USDC / unknown ERC-20 — never mislabel arbitrary tokens as CHIPS)
     try {
         const decoded = decodeFunctionData({ abi: CHIPS_ERC20_ABI, data });
-        const isUsdc = to.toLowerCase() === usdcAddress().toLowerCase();
+        const lowerTo = to.toLowerCase();
+        const isUsdc = lowerTo === usdcAddress().toLowerCase();
+        const isChips = Boolean(chipsAddress() && lowerTo === chipsAddress()?.toLowerCase());
         const decimals = isUsdc ? 6 : 18;
-        const symbol = isUsdc ? 'USDC' : 'CHIPS';
+        const symbol = isUsdc ? 'USDC' : isChips ? 'CHIPS' : 'ERC-20';
+        const ethExtra: AssetMovement[] = value && value > BigInt(0) ? [{ label: 'ETH Attached', amount: `${formatEther(value)} ETH` }] : [];
         if (decoded.functionName === 'approve') {
             const spenderAddr = decoded.args?.[0] as string | undefined;
             const rawAmount = decoded.args?.[1] as bigint | undefined;
             const spenderInfo = resolveCoreContract(spenderAddr);
-            const amount = rawAmount != null ? formatUnits(rawAmount, decimals) : '0';
+            const amount = rawAmount != null ? (isUsdc || isChips ? formatUnits(rawAmount, decimals) : `${rawAmount.toString()} raw`) : '0';
             const isRevoke = rawAmount === BigInt(0);
             const isUnlimited = rawAmount != null && rawAmount >= (BigInt(1) << BigInt(250));
-            const displayAmount = isUnlimited ? `Unlimited ${symbol}` : isUsdc ? `$${amount} USDC` : `${amount} CHIPS`;
+            const displayAmount = isUnlimited ? `Unlimited ${symbol}` : isUsdc ? `$${amount} USDC` : isChips ? `${amount} CHIPS` : `${amount} (${symbol})`;
             return {
                 methodName: 'Token Allowance Approval',
                 sending: [
+                    ...ethExtra,
                     {
                         label: 'Allowance Limit',
                         amount: displayAmount,
@@ -178,10 +182,13 @@ function decodeCalldata(to: `0x${string}`, data: `0x${string}`, value?: bigint):
         }
         if (decoded.functionName === 'transfer') {
             const rawAmount = decoded.args?.[1] as bigint | undefined;
-            const amount = rawAmount != null ? formatUnits(rawAmount, decimals) : '0';
+            const amount = rawAmount != null ? (isUsdc || isChips ? formatUnits(rawAmount, decimals) : `${rawAmount.toString()} raw`) : '0';
             return {
                 methodName: `Transfer ${symbol}`,
-                sending: [{ label: 'Token Amount', amount: isUsdc ? `$${amount} USDC` : `${amount} CHIPS` }],
+                sending: [
+                    ...ethExtra,
+                    { label: 'Token Amount', amount: isUsdc ? `$${amount} USDC` : isChips ? `${amount} CHIPS` : `${amount} (${symbol})` },
+                ],
                 receiving: [{ label: 'Recipient Delivery', amount: 'Transfer Receipt' }],
             };
         }
@@ -400,6 +407,17 @@ export async function simulatePreflight(req: {
             },
         };
     } catch (err: unknown) {
+        // T3-B6: Only hard-block on genuine contract execution reverts; transient RPC 429s,
+        // timeouts, and open circuit breakers must degrade gracefully rather than blocking real txs.
+        const rawMsg = err instanceof Error ? `${err.name} ${err.message}` : String(err);
+        const isRpcOrNetworkFailure =
+            /CircuitOpenError|429|timeout|timed out|Failed to fetch|ECONNREFUSED|ENOTFOUND|HTTP 5\d\d|network error/i.test(rawMsg);
+        if (isRpcOrNetworkFailure) {
+            return {
+                ...baseTelemetry,
+                status: 'idle',
+            };
+        }
         const revertReason = formatWeb3Error(err);
         return {
             ...baseTelemetry,

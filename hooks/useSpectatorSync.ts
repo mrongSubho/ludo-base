@@ -3,11 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { GameState, BetWindowPayload, BetWindowClosedPayload } from '@/lib/types';
-import { parseSpectatorBroadcast, parseBetWindowOpen, parseBetWindowClosed } from '@/lib/protocol';
 import { resyncMatch } from '@/lib/netcode/resync';
 import { RoomClient } from '@/lib/netcode/roomClient';
-import { bumpNet } from '@/lib/netcode/counters';
-import { track } from '@/lib/telemetry';
 
 // ═══════════════════════════════════════════════════════════════════════
 // useSpectatorSync — Spectator-side state synchronization (Wave 2 DO WS)
@@ -57,10 +54,8 @@ export function useSpectatorSync(roomCode: string | null) {
         setState(next);
     }, []);
 
-    const dropSchema = useCallback((reason: string) => {
-        bumpNet('net_schema_drop');
-        track('schema_drop', { via: 'spectator', reason });
-    }, []);
+    // S5: Spectators never apply state or betting mutations from the untrusted
+    // public Supabase Realtime broadcast relay (DO WS + /api/match/state only).
 
     useEffect(() => {
         if (!roomCode) return;
@@ -173,138 +168,9 @@ export function useSpectatorSync(roomCode: string | null) {
         };
         void bootstrap();
 
-        const channel = supabase
-            .channel(`game-room-${roomCode}`)
-            .on('broadcast', { event: 'game-action' }, ({ payload }) => {
-                const parsed = parseSpectatorBroadcast(payload);
-                if (!parsed.ok) {
-                    dropSchema(parsed.reason);
-                    return;
-                }
-                const { type, gameState, actionId } = parsed.value;
-                const rest = (payload as Record<string, unknown>) || {};
-                void actionId;
-
-                if (type === 'BET_WINDOW_OPEN') {
-                    const p = parseBetWindowOpen(rest);
-                    if (!p.ok) {
-                        dropSchema(p.reason);
-                        return;
-                    }
-                    updateState({
-                        activeBetWindow: {
-                            windowId: p.value.windowId,
-                            betType: p.value.betType,
-                            expiresAt: p.value.expiresAt,
-                            openedAt: Date.now(),
-                            windowClosedAt: null,
-                        },
-                    });
-                    console.log(`🎰 [Spectator] Bet window OPEN: ${p.value.betType} (${p.value.windowId})`);
-                    return;
-                }
-
-                if (type === 'BET_WINDOW_CLOSED') {
-                    const p = parseBetWindowClosed(rest);
-                    if (!p.ok) {
-                        dropSchema(p.reason);
-                        return;
-                    }
-                    if (stateRef.current.activeBetWindow?.windowId === p.value.windowId) {
-                        updateState({
-                            activeBetWindow: {
-                                ...stateRef.current.activeBetWindow!,
-                                windowClosedAt: p.value.windowClosedAt,
-                            },
-                        });
-                    }
-                    console.log(`🔒 [Spectator] Bet window CLOSED at ${p.value.windowClosedAt}`);
-                    return;
-                }
-
-                // When DO WebSocket is live, never let legacy room broadcasts overwrite seq-ordered board state.
-                if (roomWsConnectedRef.current) return;
-
-                switch (type) {
-                    case 'SYNC_STATE':
-                        if (gameState) {
-                            updateState({ gameState: gameState as unknown as GameState, isConnected: true });
-                            bumpNet('net_intent_ok');
-                        }
-                        break;
-
-                    case 'ROLL_DICE':
-                    case 'DICE_REVEAL': {
-                        if (stateRef.current.gameState) {
-                            const diceValue = (rest.diceValue ?? rest.value ?? null) as number | null;
-                            updateState({
-                                gameState: {
-                                    ...stateRef.current.gameState,
-                                    diceValue,
-                                    lastAction: { type, payload: rest },
-                                },
-                            });
-                            bumpNet('net_intent_ok');
-                        }
-                        break;
-                    }
-
-                    case 'MOVE_TOKEN': {
-                        if (stateRef.current.gameState && rest.positions) {
-                            updateState({
-                                gameState: {
-                                    ...stateRef.current.gameState,
-                                    positions: rest.positions as GameState['positions'],
-                                    captureMessage: (rest.captureMessage as string | null) ?? null,
-                                    lastAction: { type, payload: rest },
-                                },
-                            });
-                            bumpNet('net_intent_ok');
-                        }
-                        break;
-                    }
-
-                    case 'TURN_SWITCH': {
-                        if (stateRef.current.gameState) {
-                            updateState({
-                                gameState: {
-                                    ...stateRef.current.gameState,
-                                    currentPlayer: (rest.currentPlayer as GameState['currentPlayer']) ?? stateRef.current.gameState.currentPlayer,
-                                    gamePhase: 'rolling',
-                                    diceValue: null,
-                                    lastAction: { type, payload: rest },
-                                },
-                            });
-                            bumpNet('net_intent_ok');
-                        }
-                        break;
-                    }
-
-                    case 'START_GAME':
-                        if (stateRef.current.gameState) {
-                            updateState({
-                                gameState: {
-                                    ...stateRef.current.gameState,
-                                    isStarted: true,
-                                    status: 'playing',
-                                    lastAction: { type, payload: rest },
-                                },
-                            });
-                            bumpNet('net_intent_ok');
-                        }
-                        break;
-
-                    default:
-                        dropSchema('unhandled');
-                        break;
-                }
-            })
-            .subscribe((status) => {
-                if (status === 'SUBSCRIBED') {
-                    console.log(`✅ [Spectator] Connected to game-room-${roomCode}`);
-                    updateState({ isConnected: true });
-                }
-            });
+        // S5: Do not subscribe to untrusted public Supabase Broadcast `game-action`
+        // frames for board state or betting windows; authoritative state flows strictly
+        // from MatchRoom DO WebSocket (`as: 'spectator'`) and `/api/match/state` polling.
 
         // HTTP polling fallback only runs when DO WebSocket is disconnected.
         const poll = setInterval(() => {
@@ -336,11 +202,10 @@ export function useSpectatorSync(roomCode: string | null) {
             roomClientRef.current?.disconnect();
             roomClientRef.current = null;
             console.log(`🚪 [Spectator] Leaving game-room-${roomCode}`);
-            supabase.removeChannel(channel);
             setState(EMPTY_STATE);
             stateRef.current = EMPTY_STATE;
         };
-    }, [roomCode, updateState, dropSchema]);
+    }, [roomCode, updateState]);
 
     return state;
 }

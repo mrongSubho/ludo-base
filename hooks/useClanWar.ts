@@ -16,7 +16,9 @@ import {
     chipsAddress,
     clanClaimAddress,
 } from "@/lib/chips";
-import { DEFAULT_CHAIN_ID } from "@/lib/chains";
+import { ACTIVE_CHAIN_ID, IS_MAINNET } from "@/lib/chains";
+import { DATA_SUFFIX } from "@/lib/builderCode";
+import { ensureActiveChain } from "@/lib/ensureActiveChain";
 import { createPrivateChannel, supabase } from "@/lib/supabase";
 import type {
     ClanWarCall,
@@ -28,12 +30,13 @@ import type {
 const DEFAULT_CHIPS_ADDRESS: Address = "0xB200000000000000000000821408122b9Ed3d05B";
 
 export function useClanWar(clanId: string | null | undefined) {
-    const { address, chainId } = useAccount();
+    const { address: wagmiAddress, chainId } = useAccount();
     const { switchChainAsync } = useSwitchChain();
     const { writeContractAsync } = useWriteContract();
     const publicClient = usePublicClient();
     const player = usePlayerSigner();
     const cdpUserOp = useCdpUserOp();
+    const address = (player.address ?? wagmiAddress) as Address | undefined;
     const { sessionId, ensureAppSession, peekAppSession, clearAppSession } = useAppSession();
 
     const [warCall, setWarCall] = useState<ClanWarCall | null>(null);
@@ -209,8 +212,11 @@ export function useClanWar(clanId: string | null | undefined) {
         const sessionId = await ensureAppSession();
         if (!sessionId) throw new Error("Session required");
 
-        const chipsToken = chipsAddress() || DEFAULT_CHIPS_ADDRESS;
-        const claimContract = clanClaimAddress() || DEFAULT_CLAN_CLAIM_ADDRESS;
+        const chipsToken = chipsAddress() || (IS_MAINNET ? undefined : DEFAULT_CHIPS_ADDRESS);
+        const claimContract = clanClaimAddress() || (IS_MAINNET ? undefined : DEFAULT_CLAN_CLAIM_ADDRESS);
+        if (!chipsToken || !claimContract) {
+            throw new Error("Clan war contracts are not configured for this network");
+        }
         const warIdBytes32 = keccak256(toBytes(warCall.id));
         const clanIdBytes32 = keccak256(toBytes(clanId));
         const stakeBaseUnits = parseUnits(String(stakeAmount), 18);
@@ -229,7 +235,7 @@ export function useClanWar(clanId: string | null | undefined) {
                     ? `Approve the ${stakeAmount.toLocaleString()} CHIPS war stake deposit in your wallet.`
                     : `Approve CHIPS allowance and deposit your ${stakeAmount.toLocaleString()} CHIPS war stake.`,
                 explanationText:
-                    "Stakes are locked non-custodially inside ClanClaim on Base Sepolia and returned/rewarded via pull-claim.",
+                    "Stakes are locked non-custodially inside ClanClaim on Base and returned/rewarded via pull-claim.",
             });
 
             const depositData = encodeFunctionData({
@@ -254,9 +260,7 @@ export function useClanWar(clanId: string | null | undefined) {
                       ];
                 txHash = await cdpUserOp.sendCallsAndWait(calls);
             } else {
-                if (chainId && chainId !== DEFAULT_CHAIN_ID) {
-                    await switchChainAsync({ chainId: DEFAULT_CHAIN_ID });
-                }
+                await ensureActiveChain(chainId, switchChainAsync);
 
                 if (!hasAllowance) {
                     updateAuthPromptStatus(
@@ -268,13 +272,18 @@ export function useClanWar(clanId: string | null | undefined) {
                         abi: CHIPS_ERC20_ABI,
                         functionName: "approve",
                         args: [claimContract, stakeBaseUnits],
+                        chainId: ACTIVE_CHAIN_ID,
+                        dataSuffix: DATA_SUFFIX,
                     });
                     if (publicClient && approveHash) {
                         updateAuthPromptStatus(
-                            "Allowance submitted! Confirming on Base Sepolia...",
+                            "Allowance submitted! Confirming on-chain...",
                             "Confirming Approval",
                         );
-                        await publicClient.waitForTransactionReceipt({ hash: approveHash });
+                        const approveReceipt = await publicClient.waitForTransactionReceipt({ hash: approveHash });
+                        if (approveReceipt.status !== "success") {
+                            throw new Error("CHIPS approval transaction reverted on-chain");
+                        }
                     }
                 }
 
@@ -287,15 +296,20 @@ export function useClanWar(clanId: string | null | undefined) {
                     abi: CLAN_CLAIM_DEPOSIT_ABI,
                     functionName: "depositWarStake",
                     args: [warIdBytes32, clanIdBytes32, stakeBaseUnits],
+                    chainId: ACTIVE_CHAIN_ID,
+                    dataSuffix: DATA_SUFFIX,
                 });
                 txHash = depositHash;
 
                 if (publicClient && depositHash) {
                     updateAuthPromptStatus(
-                        "War stake broadcast! Confirming on Base Sepolia...",
+                        "War stake broadcast! Confirming on-chain...",
                         "Confirming On-Chain",
                     );
-                    await publicClient.waitForTransactionReceipt({ hash: depositHash });
+                    const depositReceipt = await publicClient.waitForTransactionReceipt({ hash: depositHash });
+                    if (depositReceipt.status !== "success") {
+                        throw new Error("War stake deposit transaction reverted on-chain");
+                    }
                 }
             }
         } finally {

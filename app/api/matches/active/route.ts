@@ -140,11 +140,14 @@ export async function GET(request: Request) {
             if (lifecycleStatus === 'finished' || lifecycleStatus === 'aborted' || lifecycleStatus === 'expired') continue;
             if (seat.seat_status === 'left' || seat.seat_status === 'completed' || seat.seat_status === 'expired') continue;
 
-            const isPreStartLifecycle =
-                lifecycleStatus === 'forming' || lifecycleStatus === 'reserved' || lifecycleStatus === 'joining';
+            const isPreStartOrEarlyActive =
+                lifecycleStatus === 'forming' ||
+                lifecycleStatus === 'reserved' ||
+                lifecycleStatus === 'joining' ||
+                lifecycleStatus === 'active';
 
             if (!st) {
-                if (!isPreStartLifecycle) continue;
+                if (!isPreStartOrEarlyActive) continue;
                 const deadlineIso = matchRow?.join_deadline_at || matchRow?.expires_at || null;
                 const deadlineMs = deadlineIso ? Date.parse(deadlineIso) : NaN;
                 if (Number.isFinite(deadlineMs) && deadlineMs <= now) continue;

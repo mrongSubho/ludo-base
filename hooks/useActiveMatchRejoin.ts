@@ -190,6 +190,55 @@ export function useActiveMatchRejoin({
         try {
             const sid = peekAppSession();
             if (sid) {
+                // T2-B11: For joining/active matches, authenticate and send CMD_LEAVE_MATCH
+                // to MatchRoom DO BEFORE calling /api/lobby/leave so /api/auth/match still sees
+                // an active seat and does not 403.
+                if (match.lifecycleStatus !== 'forming') {
+                    const authRes = await fetch('/api/auth/match', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            Authorization: `Bearer ${sid}`,
+                            'x-session-id': sid,
+                        },
+                        body: JSON.stringify({ matchId: match.matchId, as: 'match' }),
+                    });
+                    if (authRes.ok) {
+                        const authData = (await authRes.json().catch(() => ({}))) as { token?: string; ticket?: string };
+                        await new Promise<void>((resolve) => {
+                            const client = new RoomClient({
+                                matchId: match.matchId,
+                                ticket: authData.ticket,
+                                inBandToken: authData.token,
+                                onState: () => {},
+                                onStatusChange: (st) => {
+                                    if (st === 'connected') {
+                                        void Promise.race([
+                                            client.sendIntent('CMD_LEAVE_MATCH', {}),
+                                            new Promise((r) => setTimeout(r, 1500)),
+                                        ]).finally(() => {
+                                            client.disconnect();
+                                            resolve();
+                                        });
+                                    }
+                                },
+                                onError: () => {
+                                    client.disconnect();
+                                    resolve();
+                                },
+                                onReconnectExhausted: () => {
+                                    client.disconnect();
+                                    resolve();
+                                },
+                            });
+                            client.connect();
+                            setTimeout(() => {
+                                client.disconnect();
+                                resolve();
+                            }, 3000);
+                        });
+                    }
+                }
                 await fetch('/api/lobby/leave', {
                     method: 'POST',
                     headers: {
@@ -199,50 +248,6 @@ export function useActiveMatchRejoin({
                     },
                     body: JSON.stringify({ matchId: match.matchId }),
                 }).catch(() => null);
-                const authRes = await fetch('/api/auth/match', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        Authorization: `Bearer ${sid}`,
-                        'x-session-id': sid,
-                    },
-                    body: JSON.stringify({ matchId: match.matchId, as: 'match' }),
-                });
-                if (authRes.ok) {
-                    const authData = (await authRes.json().catch(() => ({}))) as { token?: string; ticket?: string };
-                    await new Promise<void>((resolve) => {
-                        const client = new RoomClient({
-                            matchId: match.matchId,
-                            ticket: authData.ticket,
-                            inBandToken: authData.token,
-                            onState: () => {},
-                            onStatusChange: (st) => {
-                                if (st === 'connected') {
-                                    void Promise.race([
-                                        client.sendIntent('CMD_LEAVE_MATCH', {}),
-                                        new Promise((r) => setTimeout(r, 1500)),
-                                    ]).finally(() => {
-                                        client.disconnect();
-                                        resolve();
-                                    });
-                                }
-                            },
-                            onError: () => {
-                                client.disconnect();
-                                resolve();
-                            },
-                            onReconnectExhausted: () => {
-                                client.disconnect();
-                                resolve();
-                            },
-                        });
-                        client.connect();
-                        setTimeout(() => {
-                            client.disconnect();
-                            resolve();
-                        }, 3000);
-                    });
-                }
             }
         } catch {
             // Best-effort server leave; local dismissal already completed.

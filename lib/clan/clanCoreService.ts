@@ -6,7 +6,7 @@ import {
     type Address,
     type Hex,
 } from 'viem';
-import { ACTIVE_CHAIN, ACTIVE_CHAIN_ID } from '@/lib/chains';
+import { ACTIVE_CHAIN, ACTIVE_CHAIN_ID, IS_MAINNET } from '@/lib/chains';
 import {
     CHIPS_ERC20_ABI,
     chipsAddress,
@@ -22,7 +22,13 @@ import type {
     ClanLevelConfig,
 } from './types';
 
-const DEFAULT_CHIPS_CONTRACT: Address = '0xB200000000000000000000821408122b9Ed3d05B';
+const SEPOLIA_CHIPS_FALLBACK: Address = '0xB200000000000000000000821408122b9Ed3d05B';
+function resolveChipsContract(): Address {
+    const configured = chipsAddress();
+    if (configured) return configured;
+    if (IS_MAINNET) throw new ClanServiceError('CHIPS contract is not configured for Base Mainnet', 503);
+    return SEPOLIA_CHIPS_FALLBACK;
+}
 export const PROTOCOL_TREASURY_WALLET: Address =
     (process.env.NEXT_PUBLIC_TREASURY_WALLET as Address) ||
     '0xbcCa5DcBF293D98A627fD3814D5AE8249bB1DFaF';
@@ -33,7 +39,7 @@ const CLAN_CREATION_FEE_RAW = BigInt(10_000) * (BigInt(10) ** BigInt(18)); // 10
  */
 export async function getOnChainChipsBalance(walletAddress: string): Promise<bigint> {
     try {
-        const tokenAddress = chipsAddress() || DEFAULT_CHIPS_CONTRACT;
+        const tokenAddress = resolveChipsContract();
         const rpc = getActiveRpcUrl();
         const client = createPublicClient({ chain: ACTIVE_CHAIN, transport: http(rpc) });
         const bal = await client.readContract({
@@ -332,7 +338,7 @@ export async function createClan(params: {
             throw new ClanServiceError('Invalid transaction hash format', 400);
         }
 
-        // Replay prevention across both clans.crest and chips_events
+        // T3-C2: Cross-endpoint replay prevention across clans.crest and ALL chips_events
         const [{ data: existingTx }, { data: existingEvent }] = await Promise.all([
             (db as any)
                 .from('clans')
@@ -344,15 +350,15 @@ export async function createClan(params: {
                 .select('tx_hash')
                 .eq('chain_id', ACTIVE_CHAIN_ID)
                 .eq('tx_hash', txHash)
-                .eq('event_name', 'ClanCreatedOnChain')
+                .limit(1)
                 .maybeSingle(),
         ]);
 
         if (existingTx || existingEvent) {
-            throw new ClanServiceError('This transaction hash has already been used to create a clan', 409, 'TRANSACTION_ALREADY_USED');
+            throw new ClanServiceError('This transaction hash has already been used', 409, 'TRANSACTION_ALREADY_USED');
         }
 
-        const tokenContract = chipsAddress() || DEFAULT_CHIPS_CONTRACT;
+        const tokenContract = resolveChipsContract();
         const receipt = await waitForConfirmedReceipt(
             txHash,
             (msg, status = 400) => new ClanServiceError(msg, status),
@@ -365,6 +371,29 @@ export async function createClan(params: {
             minAmountWei: CLAN_CREATION_FEE_RAW,
             makeError: (msg, status = 400) => new ClanServiceError(msg, status),
         });
+
+        // Atomic claim in chips_events BEFORE creating the clan (prevents concurrent & cross-endpoint replay).
+        const { error: claimTxErr } = await (db as any)
+            .from('chips_events')
+            .insert({
+                chain_id: ACTIVE_CHAIN_ID,
+                tx_hash: txHash,
+                log_index: 0,
+                event_name: 'ClanCreatedOnChain',
+                wallet_address: leader,
+                amount: CLAN_CREATION_FEE_RAW.toString(),
+                payload: {
+                    name,
+                    tag,
+                    treasury: PROTOCOL_TREASURY_WALLET,
+                },
+            });
+        if (claimTxErr) {
+            if (claimTxErr.code === '23505') {
+                throw new ClanServiceError('This transaction hash has already been used', 409, 'TRANSACTION_ALREADY_USED');
+            }
+            throw new ClanServiceError(claimTxErr.message, 500);
+        }
 
         const crestWithTx = {
             ...crestJson,
@@ -404,26 +433,6 @@ export async function createClan(params: {
 
         if (memberErr) {
             throw new ClanServiceError(memberErr.message, 500);
-        }
-
-        // Record on-chain fee in chips_events for auditability
-        try {
-            await (db as any)
-                .from('chips_events')
-                .upsert({
-                    chain_id: ACTIVE_CHAIN_ID,
-                    tx_hash: txHash,
-                    log_index: 0,
-                    event_name: 'ClanCreatedOnChain',
-                    wallet_address: leader,
-                    amount: CLAN_CREATION_FEE_RAW.toString(),
-                    payload: {
-                        clanId,
-                        treasury: PROTOCOL_TREASURY_WALLET,
-                    },
-                }, { onConflict: 'chain_id,tx_hash,log_index' });
-        } catch {
-            // Best-effort audit insert
         }
 
         // Complete 'clan' onboarding track
@@ -705,7 +714,7 @@ export async function renameClan(params: {
         throw new ClanServiceError('This transaction hash has already been used', 409, 'TX_ALREADY_USED');
     }
 
-    const tokenAddress = (chipsAddress() || DEFAULT_CHIPS_CONTRACT) as Address;
+    const tokenAddress = resolveChipsContract();
     const receipt = await waitForConfirmedReceipt(
         txHash as Hex,
         (msg, status = 400) => new ClanServiceError(msg, status),
@@ -720,6 +729,33 @@ export async function renameClan(params: {
     });
 
     const nextCount = currentRenameCount + 1;
+    // T3-C2: Atomic insert into chips_events BEFORE mutating clan identity.
+    const { error: claimTxErr } = await (db as any)
+        .from('chips_events')
+        .insert({
+            chain_id: ACTIVE_CHAIN_ID,
+            tx_hash: txHash,
+            log_index: 0,
+            event_name: 'ClanRenamedOnChain',
+            wallet_address: actor,
+            amount: requiredWei.toString(),
+            payload: {
+                clanId: params.clanId,
+                previousName: clan.name,
+                previousTag: clan.tag,
+                newName: nextName,
+                newTag: nextTag,
+                renameCount: nextCount,
+                treasury: PROTOCOL_TREASURY_WALLET,
+            },
+        });
+    if (claimTxErr) {
+        if (claimTxErr.code === '23505') {
+            throw new ClanServiceError('This transaction hash has already been used', 409, 'TX_ALREADY_USED');
+        }
+        throw new ClanServiceError(claimTxErr.message, 500);
+    }
+
     const { error: updErr } = await (db as any)
         .from('clans')
         .update({
@@ -734,30 +770,6 @@ export async function renameClan(params: {
             throw new ClanServiceError('A clan with this name or tag already exists', 409, 'NAME_OR_TAG_TAKEN');
         }
         throw new ClanServiceError(updErr.message, 500);
-    }
-
-    try {
-        await (db as any)
-            .from('chips_events')
-            .upsert({
-                chain_id: ACTIVE_CHAIN_ID,
-                tx_hash: txHash,
-                log_index: 0,
-                event_name: 'ClanRenamedOnChain',
-                wallet_address: actor,
-                amount: requiredWei.toString(),
-                payload: {
-                    clanId: params.clanId,
-                    previousName: clan.name,
-                    previousTag: clan.tag,
-                    newName: nextName,
-                    newTag: nextTag,
-                    renameCount: nextCount,
-                    treasury: PROTOCOL_TREASURY_WALLET,
-                },
-            }, { onConflict: 'chain_id,tx_hash,log_index' });
-    } catch {
-        // Best-effort audit insert
     }
 
     return {

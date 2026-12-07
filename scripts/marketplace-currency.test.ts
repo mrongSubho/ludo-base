@@ -56,7 +56,7 @@ test('wallet asset & token send hooks pin Base Sepolia instead of Base Mainnet U
     assert.equal(assetsSrc.includes(MAINNET_USDC), false);
     assert.equal(sendTokenSrc.includes(MAINNET_USDC), false);
     assert.match(assetsSrc, /usePublicClient\(\{\s*chainId:\s*DEFAULT_CHAIN_ID\s*\}\)/);
-    assert.match(sendTokenSrc, /Base Sepolia/);
+    assert.match(sendTokenSrc, /ACTIVE_CHAIN_NAME|ACTIVE_CHAIN_ID/);
 });
 
 test('MarketplacePanel fixes inspect scroll-lock, pins Base Sepolia, and removes coins UI copy', () => {

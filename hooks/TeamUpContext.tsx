@@ -115,7 +115,7 @@ export interface TeamUpContextType {
      */
     serverSeqRef: React.MutableRefObject<number>;
     /** Apply a server-authoritative state (Edge / match_states). */
-    applyServerState: (state: GameState, seq: number, allowEqual?: boolean) => void;
+    applyServerState: (state: GameState, seq: number, allowEqual?: boolean, allowRewind?: boolean) => void;
     /** True after a snapshot has been applied since the latest reconnect. */
     hasAuthoritativeSnapshot: boolean;
     matchConnectionStatus: MatchConnectionStatus;
@@ -257,7 +257,7 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
         dispatchInboundSocialEvent(socialType, rawPayload, meta);
     }, []);
 
-    const applyServerState = useCallback((state: GameState, seq: number, allowEqual = false) => {
+    const applyServerState = useCallback((state: GameState, seq: number, allowEqual = false, allowRewind = false) => {
         if (!Number.isFinite(seq)) return;
         // A seq-0 frame IS the room's seed — `MatchRoomCore` self-seeds a fresh
         // room at `this.seq = 0`. `serverSeqRef` also starts at 0, so the old
@@ -267,10 +267,10 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
         // players…" forever with a healthy room on the other end.
         //
         // The first frame through the door is authoritative whatever its seq;
-        // only later frames are gated, so a late snapshot still cannot rewind.
+        // explicit resync frames may rewind if Postgres rolled back or resynced.
         const isFirstSnapshot = !hasAuthoritativeSnapshotRef.current;
-        if (!isFirstSnapshot && (allowEqual ? seq < serverSeqRef.current : seq <= serverSeqRef.current)) return;
-        serverSeqRef.current = Math.max(serverSeqRef.current, seq);
+        if (!isFirstSnapshot && !allowRewind && (allowEqual ? seq < serverSeqRef.current : seq <= serverSeqRef.current)) return;
+        serverSeqRef.current = allowRewind ? seq : Math.max(serverSeqRef.current, seq);
         setServerSeq(seq);
         setHasAuthoritativeSnapshot(true);
         if (state.roomId && typeof state.roomId === 'string') {
@@ -309,7 +309,7 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
             }
 
             return {
-                ...prev,
+                ...INITIAL_GAME_STATE,
                 ...state,
                 powerTiles: powerTiles as GameState['powerTiles'],
                 playerPowers: playerPowers as GameState['playerPowers'],
@@ -474,9 +474,9 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
                         if (resync) {
                             setRoomResyncCount((n) => n + 1);
                         }
-                        // The room's fan-out is the authority stream; seq-gate it like any
-                        // other snapshot so a late frame cannot rewind the board.
-                        applyServerState(state, seq, Boolean(resync));
+                        // The room's fan-out is the authority stream; explicit resync frames
+                        // may rewind local seq if the room recovered from Postgres.
+                        applyServerState(state, seq, Boolean(resync), Boolean(resync));
                     },
                     onLobby: (lobbyObj, phase) => {
                         applyServerLobbyStateRef.current(lobbyObj, phase);
@@ -819,13 +819,14 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
                 stamped.customText = filterProfanity(stamped.customText);
             }
 
-            // Dual-path ephemeral social delivery:
-            // 1. Primary authenticated seat channel over MatchRoom DO WebSocket.
-            // 2. Ephemeral Supabase Broadcast channel (`game-room-${roomCode}`) so
-            //    forming-room peers, reconnecting sockets, and spectators never miss
-            //    a reaction, deduplicated via `socialId` on receive.
+            // Primary authenticated seat channel over MatchRoom DO WebSocket.
+            // REMATCH and private 2v2 team chat are NEVER echoed onto the public
+            // Supabase Broadcast relay (prevents spoofing & team chat eavesdropping).
             roomClientRef.current?.sendSocial(type, stamped);
-            relayViaSupabase('game-action', { type, ...stamped }, lobbyStateRef);
+            const isPrivateTeamChat = type === 'CHAT' && stamped.audience === 'team';
+            if (type !== 'REMATCH' && !isPrivateTeamChat) {
+                relayViaSupabase('game-action', { type, ...stamped }, lobbyStateRef);
+            }
             return true;
         },
         [myAddress, myProfile?.username, relayViaSupabase],
@@ -867,7 +868,8 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
             return;
         }
 
-        if (type === 'EMOTE' || type === 'CHAT' || type === 'REMATCH' || type === 'PROJECTILE') {
+        // REMATCH is accepted strictly over authenticated MatchRoom DO onSocial.
+        if (type === 'EMOTE' || type === 'CHAT' || type === 'PROJECTILE') {
             const payload = { ...((data.payload ?? data.action ?? data) as Record<string, unknown>) };
             dispatchInboundSocial(type, payload);
         }

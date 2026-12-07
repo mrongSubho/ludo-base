@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { handleOutboxBatch, retryDelayForAttempt, type QueueMessageLike } from '../src/outboxQueue';
+import { handleOutboxBatch, type QueueMessageLike } from '../src/outboxQueue';
 import type { OutboxQueueMessage } from '../lib/outboxEnqueue';
 import { resetOpsAlertCooldownsForTest } from '../src/opsAlert';
 import { stripJsonc } from './lib-wrangler-guard.mjs';
@@ -175,9 +175,9 @@ test('handleOutboxBatch: retries with exponential backoff on transient error and
         },
     );
 
-    assert.equal(summary.retried, 1);
-    assert.equal(state.retried, true);
-    assert.equal(state.delaySeconds, retryDelayForAttempt(5));
+    assert.equal(summary.acked, 1);
+    assert.equal(summary.retried, 0);
+    assert.equal(state.acked, true);
     assert.equal(lastStatus, 'dead_letter');
 });
 

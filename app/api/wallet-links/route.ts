@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { createClient } from "@supabase/supabase-js";
 import { parseJsonBody } from "@/lib/apiValidation";
 
 const walletLinkPostSchema = z
@@ -15,13 +14,14 @@ const walletLinkPostSchema = z
 import { verifyPersonalSign } from "@/lib/walletVerify";
 import { buildWalletLinkMessage } from "@/lib/walletLink";
 import { isFreshIssuedAt } from "@/lib/matchProof";
-import { requireSessionWallet } from "@/lib/serverAuth";
+import { requireSessionWallet, serviceDb } from "@/lib/serverAuth";
 
 function serviceClient() {
-    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-    if (!url || !key) return null;
-    return createClient(url, key, { auth: { persistSession: false } });
+    try {
+        return serviceDb();
+    } catch {
+        return null;
+    }
 }
 
 /**
@@ -78,6 +78,11 @@ export async function GET(req: NextRequest) {
  * Both wallets sign the same link message. No progression merge.
  */
 export async function POST(req: NextRequest) {
+    // T3-A8: Require authenticated app session before verifying signatures or hitting RPC/DB.
+    const session = await requireSessionWallet(req, { scope: "app" });
+    if (!session) {
+        return NextResponse.json({ error: "Session required" }, { status: 401 });
+    }
     const parsed = await parseJsonBody(req, walletLinkPostSchema);
     if (!parsed.ok) return parsed.response;
     const body = parsed.data;
@@ -89,6 +94,9 @@ export async function POST(req: NextRequest) {
 
     if (!/^0x[a-f0-9]{40}$/.test(primary) || !/^0x[a-f0-9]{40}$/.test(linked)) {
         return NextResponse.json({ error: "primary and linked required" }, { status: 400 });
+    }
+    if (session !== primary && session !== linked) {
+        return NextResponse.json({ error: "Session wallet must be one of the linked wallets" }, { status: 403 });
     }
     if (primary === linked) {
         return NextResponse.json({ error: "same wallet" }, { status: 400 });

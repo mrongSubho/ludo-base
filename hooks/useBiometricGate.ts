@@ -6,54 +6,51 @@
  */
 
 import { useCallback, useState } from "react";
+import { useCurrentUser, useListPasskeys, useVerifyPasskey } from "@coinbase/cdp-hooks";
 
-const CHALLENGE_KEY = "ludo-bio-challenge";
-
+/**
+ * T3-A6: Server-verified passkey MFA gate (never accepts bare unverified
+ * `navigator.credentials.get()` without server signature verification).
+ */
 export function useBiometricGate() {
+    const { currentUser } = useCurrentUser();
+    const { data: passkeys } = useListPasskeys();
+    const { verifyPasskeyAsync } = useVerifyPasskey();
     const [unlocked, setUnlocked] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [supported, setSupported] = useState<boolean | null>(null);
 
+    const hasEnrolledPasskey = Boolean(
+        (passkeys && passkeys.length > 0) ||
+            (currentUser?.mfaMethods?.passkey && currentUser.mfaMethods.passkey.length > 0),
+    );
+
     const checkSupport = useCallback(() => {
-        const ok = typeof window !== "undefined" && !!window.PublicKeyCredential;
+        const ok = typeof window !== "undefined" && !!window.PublicKeyCredential && hasEnrolledPasskey;
         setSupported(ok);
         return ok;
-    }, []);
+    }, [hasEnrolledPasskey]);
 
     const unlock = useCallback(async () => {
-        if (typeof window === "undefined" || !window.PublicKeyCredential) {
-            setError("Biometrics not available in this browser");
+        if (!hasEnrolledPasskey) {
+            setError("No enrolled passkey found. Enroll a passkey in Security settings first.");
             setSupported(false);
             return false;
         }
         setBusy(true);
         setError(null);
         try {
-            const challenge = crypto.getRandomValues(new Uint8Array(32));
-            try {
-                sessionStorage.setItem(CHALLENGE_KEY, btoa(String.fromCharCode(...challenge)));
-            } catch {
-                /* ignore */
-            }
-            await navigator.credentials.get({
-                publicKey: {
-                    challenge,
-                    // Empty allowCredentials → discoverable / platform authenticator
-                    rpId: window.location.hostname,
-                    userVerification: "required",
-                    timeout: 60_000,
-                },
-            });
+            await verifyPasskeyAsync();
             setUnlocked(true);
             return true;
         } catch (e) {
-            setError(e instanceof Error ? e.message : "Biometric unlock failed");
+            setError(e instanceof Error ? e.message : "Passkey verification failed");
             return false;
         } finally {
             setBusy(false);
         }
-    }, []);
+    }, [hasEnrolledPasskey, verifyPasskeyAsync]);
 
     const lock = useCallback(() => setUnlocked(false), []);
 

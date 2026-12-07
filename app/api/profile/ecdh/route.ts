@@ -39,11 +39,19 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
     try {
+        // T3-A8: Require authenticated app session matching walletAddress before RPC/DB work.
+        const sessionWallet = await requireSessionWallet(request, { scope: 'app' });
+        if (!sessionWallet) {
+            return NextResponse.json({ error: 'Session required' }, { status: 401 });
+        }
         const parsed = await parseJsonBody(request, ecdhPostSchema);
         if (!parsed.ok) return parsed.response;
         const { walletAddress, publicKey, issuedAt, message, signature } = parsed.data;
         if (!walletAddress || !publicKey || !issuedAt || !message || !signature || !isFreshIssuedAt(issuedAt)) {
             return NextResponse.json({ error: 'Missing or expired key proof' }, { status: 401 });
+        }
+        if (String(walletAddress).toLowerCase() !== sessionWallet) {
+            return NextResponse.json({ error: 'Session wallet mismatch' }, { status: 403 });
         }
         // Recompute the fingerprint server-side: the signed text binds the
         // key without ever displaying the raw blob in the wallet popup.
@@ -67,6 +75,18 @@ export async function POST(request: Request) {
         const canonical = canonicalizeP256Jwk(publicKey);
         if (!canonical.ok) {
             return NextResponse.json({ error: canonical.error }, { status: 400 });
+        }
+        // T3-C11: Verify the JWK point actually lies on the P-256 curve before storing.
+        try {
+            await crypto.subtle.importKey(
+                'jwk',
+                canonical.key,
+                { name: 'ECDH', namedCurve: 'P-256' },
+                true,
+                [],
+            );
+        } catch {
+            return NextResponse.json({ error: 'Invalid P-256 public key point' }, { status: 400 });
         }
 
         const provErr = await ensurePlayerRow(recovered);

@@ -88,6 +88,11 @@ export const QuickMatchPanel = ({
     const vault = useArenaVault();
     const toast = useToast();
 
+    /** Fee the ticket is actually searching on (snapped; changes on expand). */
+    const [activeWager, setActiveWager] = useState(() => snapFee(wager));
+    const activeWagerRef = useRef(activeWager);
+    useEffect(() => { activeWagerRef.current = activeWager; }, [activeWager]);
+
     const {
         status,
         searchTime,
@@ -104,7 +109,7 @@ export const QuickMatchPanel = ({
         playerId: normalizedAddress,
         gameMode,
         matchType,
-        wager: snapFee(wager),
+        wager: activeWager,
         onMatchFound: (matchId: string, foundRoomCode: string) => {
             console.log(`🎲 [Matchmaking] Match Found! MatchId: ${matchId}, Room: ${foundRoomCode}`);
             connectRoom(matchId);
@@ -124,10 +129,6 @@ export const QuickMatchPanel = ({
     const [tipIndex, setTipIndex] = useState(0);
     const [_hasExpanded, setHasExpanded] = useState(false);
     const [showExpansionOptions, setShowExpansionOptions] = useState(false);
-    /** Fee the ticket is actually searching on (snapped; changes on expand). */
-    const [activeWager, setActiveWager] = useState(() => snapFee(wager));
-    const activeWagerRef = useRef(activeWager);
-    useEffect(() => { activeWagerRef.current = activeWager; }, [activeWager]);
     const [wagerRange, setWagerRange] = useState<{ min: number; max?: number } | null>(null);
     const [opponentProfile, setOpponentProfile] = useState<{
         username: string;
@@ -258,24 +259,12 @@ export const QuickMatchPanel = ({
         }
     }, [status, activeRoomCode, normalizedAddress, hookRoomCode, roomCode]);
 
-    const releaseVaultIfSearching = useCallback(() => {
-        if (normalizedAddress && activeWager > 0 && status !== 'matched') {
-            void vault.releaseMatchStake(`qm:${normalizedAddress}`).then((released) => {
-                if (released > 0) {
-                    toast(
-                        `${released.toLocaleString()} CHIPS kept in Match Vault for your next match (0 gas).`,
-                        'info',
-                    );
-                }
-            });
-        }
-    }, [normalizedAddress, activeWager, status, vault, toast]);
-
+    // T2-B6: Never race a client-side /api/vault release alongside /api/matchmaking/cancel;
+    // the server cancel endpoint releases any un-committed qm:<wallet> reservation atomically.
     const handleBackToLobby = useCallback(() => {
-        releaseVaultIfSearching();
         cancelSearch();
         onCancel();
-    }, [releaseVaultIfSearching, cancelSearch, onCancel]);
+    }, [cancelSearch, onCancel]);
 
     useEffect(() => {
         if (!normalizedAddress) return;
@@ -289,7 +278,6 @@ export const QuickMatchPanel = ({
     }, [normalizedAddress, isHybrid, roomCode, slotsNeeded, partyWallets, matchType, gameMode, startSearch, startHybridSearch]);
 
     const handleForceBotMatch = () => {
-        releaseVaultIfSearching();
         leaveGame();
         cancelSearch();
         onStartGame(true);
@@ -342,7 +330,6 @@ export const QuickMatchPanel = ({
         if (status === 'matched' && activeWager > 0 && !isStalled) {
             return;
         }
-        releaseVaultIfSearching();
         cancelSearch();
         onCancel();
     };

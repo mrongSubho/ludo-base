@@ -34,7 +34,7 @@ export async function POST(request: Request) {
         const { matchId, as } = parsed.data;
         const asRole = as === 'spectator' ? 'spectator' : 'match';
 
-        const { token, session, ticket, cookieHeader } = await issueMatchSession({
+        const { token, session, ticket } = await issueMatchSession({
             appSessionToken: appToken,
             matchId,
             scope: asRole,
@@ -42,7 +42,9 @@ export async function POST(request: Request) {
 
         const capabilities = getCapabilitiesForScope(session.scope as SessionScope);
 
-        const response = NextResponse.json({
+        // T3-A4: Never overwrite `__Host-ludo_session` (the 7-day app cookie) with a match/spectator cookie.
+        // Deliver match/spectator credentials strictly in the JSON response body.
+        return NextResponse.json({
             matchId: session.match_id,
             scope: session.scope,
             seatColor: session.seat_color,
@@ -52,12 +54,16 @@ export async function POST(request: Request) {
             idleExpiresAt: session.idle_expires_at,
             capabilities,
         });
-
-        response.headers.append('Set-Cookie', cookieHeader);
-        return response;
     } catch (error) {
         const msg = (error as Error).message;
-        const status = msg.includes('not a participant') ? 403 : msg.includes('not found') ? 404 : 401;
+        const status =
+            msg.includes('not a participant') || msg.includes('Spectating is disabled')
+                ? 403
+                : msg.includes('not found')
+                  ? 404
+                  : msg.includes('Invalid match ID')
+                    ? 400
+                    : 401;
         return NextResponse.json({ error: msg }, { status });
     }
 }

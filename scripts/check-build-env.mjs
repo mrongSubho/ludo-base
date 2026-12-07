@@ -69,6 +69,7 @@ function stripJsonc(raw) {
 const KNOWN_OPTIONAL = {
   NEXT_PUBLIC_BUILD_NUMBER: 'injected by CI when present',
   NEXT_PUBLIC_GIT_HASH: 'injected by CI when present',
+  NEXT_PUBLIC_BASE_RPC_URL: 'falls back to public Base RPC endpoints',
   NEXT_PUBLIC_MISSION_RPC_URL: 'falls back to the default Base RPC',
   NEXT_PUBLIC_PAYMASTER_URL: 'paymaster is off by default',
   NEXT_PUBLIC_ROOM_WS_URL: 'unset means same-origin /api/room/:id/ws',

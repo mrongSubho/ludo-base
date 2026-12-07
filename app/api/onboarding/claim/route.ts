@@ -4,6 +4,7 @@ import type { Address, Hex } from 'viem';
 import { keccak256, toBytes } from 'viem';
 import { requireAppSession, serviceDb } from '@/lib/serverAuth';
 import { parseJsonBody } from '@/lib/apiValidation';
+import { complianceErrorResponse, requirePaidPlayCompliance } from '@/lib/compliance';
 import { ACTIVE_CHAIN_ID } from '@/lib/chains';
 import {
     missionClaimAddress,
@@ -41,6 +42,10 @@ export async function POST(request: Request) {
         const body = parsed.data;
         const wallet = await requireAppSession(body.walletAddress, body.sessionId);
         if (!wallet) return NextResponse.json({ error: 'Invalid session' }, { status: 401 });
+
+        // T3-C6: Enforce geo/sanctions & age/ToS compliance before issuing on-chain CHIPS vouchers.
+        const compliance = await requirePaidPlayCompliance(request, wallet);
+        if (!compliance.ok) return complianceErrorResponse(compliance);
 
         const rawTrack = String(body?.track ?? body?.missionId ?? '');
         const db = serviceDb();

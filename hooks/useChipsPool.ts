@@ -23,6 +23,8 @@ import { readAllowanceDirect, DEFAULT_TACTICAL_ALLOWANCE, CHIPS_CHAIN_ID } from 
 import { usePlayerSigner } from "@/hooks/usePlayerSigner";
 import { useCdpUserOp } from "@/hooks/useCdpUserOp";
 import { showTxPrompt, updateAuthPromptStatus } from "@/hooks/useAuthPrompt";
+import { DATA_SUFFIX } from "@/lib/builderCode";
+import { ensureActiveChain } from "@/lib/ensureActiveChain";
 
 function useClaimClock(claimUnlockAt: bigint | undefined) {
     const [now, setNow] = useState(() => BigInt(Math.floor(Date.now() / 1000)));
@@ -49,6 +51,7 @@ function formatMmSs(s: number) {
 export function usePoolJoin(poolId: `0x${string}` | null | undefined, entryFeeHuman: string) {
     const { address: wagmiAddress, chainId } = useAccount();
     const { switchChainAsync } = useSwitchChain();
+    const publicClient = usePublicClient();
     const player = usePlayerSigner();
     const cdpUserOp = useCdpUserOp();
     const address = player.address ?? wagmiAddress;
@@ -102,37 +105,36 @@ export function usePoolJoin(poolId: `0x${string}` | null | undefined, entryFeeHu
                           { to: pool, data: joinData },
                       ];
                 setStep(hasAllowance ? "join" : "approve");
-                await cdpUserOp.sendCalls(calls);
+                await cdpUserOp.sendCallsAndWait(calls);
                 setBatched(true);
                 setStep("done");
                 return;
             }
 
-            // External: Ensure connected wallet is switched to Base Sepolia (84532) before executing transactions
-            if (chainId && chainId !== CHIPS_CHAIN_ID) {
-                try {
-                    await switchChainAsync({ chainId: CHIPS_CHAIN_ID });
-                } catch (err) {
-                    console.warn("[useChipsPool] Network switch before join failed:", err);
-                }
-            }
+            // T3-B3: Fail-closed ChainGate before executing transactions.
+            await ensureActiveChain(chainId, switchChainAsync);
 
             // External: If allowance is already sufficient, SKIP approve entirely! (1 popup only)
             if (hasAllowance) {
                 setStep("join");
-                await writeContractAsync({
+                const joinHash = await writeContractAsync({
                     address: pool,
                     abi: MATCH_POOL_ABI,
                     functionName: "joinPool",
                     args: [poolId],
+                    chainId: CHIPS_CHAIN_ID,
+                    dataSuffix: DATA_SUFFIX,
                 });
                 updateAuthPromptStatus("Transaction submitted! Confirming entry on-chain...", "Confirming On-Chain");
+                if (publicClient && joinHash) {
+                    const receipt = await publicClient.waitForTransactionReceipt({ hash: joinHash });
+                    if (receipt.status !== "success") throw new Error("Pool join reverted on-chain");
+                }
                 setStep("done");
                 return;
             }
 
             // External without allowance: EIP-5792 batch when available, else two txs.
-            // Option A: tactical budget allowance (500 CHIPS) so subsequent matches need 0 approvals!
             const tacticalApproveAmount = DEFAULT_TACTICAL_ALLOWANCE > amount ? DEFAULT_TACTICAL_ALLOWANCE : amount;
             const tacticalApproveData = encodeFunctionData({
                 abi: CHIPS_ERC20_ABI,
@@ -143,10 +145,12 @@ export function usePoolJoin(poolId: `0x${string}` | null | undefined, entryFeeHu
             try {
                 setStep("approve");
                 await sendCallsAsync({
+                    chainId: CHIPS_CHAIN_ID,
                     calls: [
                         { to: chips, data: tacticalApproveData },
                         { to: pool, data: joinData },
                     ],
+                    capabilities: { dataSuffix: { value: DATA_SUFFIX, optional: true } },
                 });
                 setBatched(true);
                 setStep("done");
@@ -157,21 +161,34 @@ export function usePoolJoin(poolId: `0x${string}` | null | undefined, entryFeeHu
 
             setStep("approve");
             updateAuthPromptStatus("Please approve token allowance in your wallet...", "Awaiting Approval");
-            await writeContractAsync({
+            const approveHash = await writeContractAsync({
                 address: chips,
                 abi: CHIPS_ERC20_ABI,
                 functionName: "approve",
                 args: [pool, tacticalApproveAmount],
+                chainId: CHIPS_CHAIN_ID,
+                dataSuffix: DATA_SUFFIX,
             });
+            if (publicClient && approveHash) {
+                updateAuthPromptStatus("Allowance submitted! Waiting for confirmation...", "Confirming Approval");
+                const approveReceipt = await publicClient.waitForTransactionReceipt({ hash: approveHash });
+                if (approveReceipt.status !== "success") throw new Error("Token approval reverted on-chain");
+            }
             setStep("join");
             updateAuthPromptStatus("Approval confirmed! Please approve pool entry in your wallet...", "Awaiting Entry");
-            await writeContractAsync({
+            const joinHash = await writeContractAsync({
                 address: pool,
                 abi: MATCH_POOL_ABI,
                 functionName: "joinPool",
                 args: [poolId],
+                chainId: CHIPS_CHAIN_ID,
+                dataSuffix: DATA_SUFFIX,
             });
             updateAuthPromptStatus("Transaction submitted! Confirming entry on-chain...", "Confirming On-Chain");
+            if (publicClient && joinHash) {
+                const joinReceipt = await publicClient.waitForTransactionReceipt({ hash: joinHash });
+                if (joinReceipt.status !== "success") throw new Error("Pool join reverted on-chain");
+            }
             setStep("done");
         } catch (e) {
             setError(e instanceof Error ? e.message : "Join failed");
@@ -179,7 +196,7 @@ export function usePoolJoin(poolId: `0x${string}` | null | undefined, entryFeeHu
         } finally {
             hidePrompt?.();
         }
-    }, [address, chips, pool, poolId, entryFeeHuman, writeContractAsync, sendCallsAsync, player.mode, cdpUserOp, chainId, switchChainAsync]);
+    }, [address, chips, pool, poolId, entryFeeHuman, writeContractAsync, sendCallsAsync, player.mode, cdpUserOp, chainId, switchChainAsync, publicClient]);
 
     return { join, step, isPending: isPending || batchPending, error, configured, batched };
 }
@@ -327,30 +344,30 @@ export function usePoolClaim(poolId: `0x${string}` | null | undefined) {
                 args: [poolId],
             });
             if (player.mode === "ingame" && cdpUserOp.isInGame) {
-                await cdpUserOp.sendCalls([{ to: pool, data: claimData }]);
+                await cdpUserOp.sendCallsAndWait([{ to: pool, data: claimData }]);
             } else {
-                if (chainId && chainId !== CHIPS_CHAIN_ID) {
-                    try {
-                        await switchChainAsync({ chainId: CHIPS_CHAIN_ID });
-                    } catch (err) {
-                        console.warn("[useChipsPool] Network switch before claim failed:", err);
-                    }
-                }
-                await writeContractAsync({
+                await ensureActiveChain(chainId, switchChainAsync);
+                const claimHash = await writeContractAsync({
                     address: pool,
                     abi: MATCH_POOL_ABI,
                     functionName: "claimMatch",
                     args: [poolId],
+                    chainId: CHIPS_CHAIN_ID,
+                    dataSuffix: DATA_SUFFIX,
                 });
+                updateAuthPromptStatus("Claim submitted! Confirming on-chain...", "Confirming On-Chain");
+                if (client && claimHash) {
+                    const receipt = await client.waitForTransactionReceipt({ hash: claimHash });
+                    if (receipt.status !== "success") throw new Error("Claim reverted on-chain");
+                }
             }
-            updateAuthPromptStatus("Claim submitted! Confirming on-chain...", "Confirming On-Chain");
             void refetchClaimable();
         } catch (e) {
             setError(e instanceof Error ? e.message : "Claim failed");
         } finally {
             hidePrompt?.();
         }
-    }, [pool, poolId, writeContractAsync, refetchClaimable, player.mode, cdpUserOp, chainId, switchChainAsync]);
+    }, [pool, poolId, writeContractAsync, refetchClaimable, player.mode, cdpUserOp, chainId, switchChainAsync, client]);
 
     return {
         claim,
@@ -370,8 +387,12 @@ export function usePoolClaim(poolId: `0x${string}` | null | undefined) {
 
 /** Paginated claimAll via ClaimHub (MAX_CLAIM_REFS=25). */
 export function useClaimAll() {
-    const { address, chainId } = useAccount();
+    const { address: wagmiAddress, chainId } = useAccount();
     const { switchChainAsync } = useSwitchChain();
+    const publicClient = usePublicClient();
+    const player = usePlayerSigner();
+    const cdpUserOp = useCdpUserOp();
+    const address = player.address ?? wagmiAddress;
     const hub = claimHubAddress();
     const configured = isChipsConfigured() && Boolean(hub);
     const { writeContractAsync, isPending } = useWriteContract();
@@ -383,14 +404,6 @@ export function useClaimAll() {
             setError(null);
             let hidePrompt: (() => void) | undefined;
             try {
-                if (chainId && chainId !== CHIPS_CHAIN_ID) {
-                    try {
-                        await switchChainAsync({ chainId: CHIPS_CHAIN_ID });
-                    } catch (err) {
-                        console.warn("[useClaimAll] Network switch before batch claim failed:", err);
-                    }
-                }
-
                 hidePrompt = showTxPrompt({
                     context: "pool-claim",
                     title: "CLAIM ALL POOL REWARDS",
@@ -398,14 +411,33 @@ export function useClaimAll() {
                 });
                 // Chunk to MAX_CLAIM_REFS
                 const chunkSize = 25;
-                for (let i = 0; i < poolIds.length; i += chunkSize) {
-                    const chunk = poolIds.slice(i, i + chunkSize);
-                    await writeContractAsync({
-                        address: hub,
-                        abi: CLAIM_HUB_ABI,
-                        functionName: "claimMany",
-                        args: [chunk],
-                    });
+                if (player.mode === "ingame" && cdpUserOp.isInGame) {
+                    for (let i = 0; i < poolIds.length; i += chunkSize) {
+                        const chunk = poolIds.slice(i, i + chunkSize);
+                        const data = encodeFunctionData({
+                            abi: CLAIM_HUB_ABI,
+                            functionName: "claimMany",
+                            args: [chunk],
+                        });
+                        await cdpUserOp.sendCallsAndWait([{ to: hub, data }]);
+                    }
+                } else {
+                    await ensureActiveChain(chainId, switchChainAsync);
+                    for (let i = 0; i < poolIds.length; i += chunkSize) {
+                        const chunk = poolIds.slice(i, i + chunkSize);
+                        const hash = await writeContractAsync({
+                            address: hub,
+                            abi: CLAIM_HUB_ABI,
+                            functionName: "claimMany",
+                            args: [chunk],
+                            chainId: CHIPS_CHAIN_ID,
+                            dataSuffix: DATA_SUFFIX,
+                        });
+                        if (publicClient && hash) {
+                            const receipt = await publicClient.waitForTransactionReceipt({ hash });
+                            if (receipt.status !== "success") throw new Error("Batch claim reverted on-chain");
+                        }
+                    }
                 }
                 updateAuthPromptStatus("Claim submitted! Confirming batch on-chain...", "Confirming On-Chain");
             } catch (e) {
@@ -414,7 +446,7 @@ export function useClaimAll() {
                 hidePrompt?.();
             }
         },
-        [hub, writeContractAsync, chainId, switchChainAsync],
+        [hub, writeContractAsync, chainId, switchChainAsync, player.mode, cdpUserOp, publicClient],
     );
 
     return { claimMany, isPending, error, configured, address };
@@ -422,6 +454,11 @@ export function useClaimAll() {
 
 /** Cancel/timeout refund pull. */
 export function usePoolRefund(poolId: `0x${string}` | null | undefined) {
+    const { chainId } = useAccount();
+    const { switchChainAsync } = useSwitchChain();
+    const publicClient = usePublicClient();
+    const player = usePlayerSigner();
+    const cdpUserOp = useCdpUserOp();
     const pool = matchPoolAddress();
     const configured = isChipsConfigured() && Boolean(poolId);
     const { writeContractAsync, isPending } = useWriteContract();
@@ -436,19 +473,35 @@ export function usePoolRefund(poolId: `0x${string}` | null | undefined) {
                 title: "REFUND POOL ENTRY",
                 statusText: "Please approve the refund transaction in your wallet.",
             });
-            await writeContractAsync({
-                address: pool,
-                abi: MATCH_POOL_ABI,
-                functionName: "refundJoin",
-                args: [poolId],
-            });
+            if (player.mode === "ingame" && cdpUserOp.isInGame) {
+                const data = encodeFunctionData({
+                    abi: MATCH_POOL_ABI,
+                    functionName: "refundJoin",
+                    args: [poolId],
+                });
+                await cdpUserOp.sendCallsAndWait([{ to: pool, data }]);
+            } else {
+                await ensureActiveChain(chainId, switchChainAsync);
+                const hash = await writeContractAsync({
+                    address: pool,
+                    abi: MATCH_POOL_ABI,
+                    functionName: "refundJoin",
+                    args: [poolId],
+                    chainId: CHIPS_CHAIN_ID,
+                    dataSuffix: DATA_SUFFIX,
+                });
+                if (publicClient && hash) {
+                    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+                    if (receipt.status !== "success") throw new Error("Pool refund reverted on-chain");
+                }
+            }
             updateAuthPromptStatus("Refund submitted! Confirming on-chain...", "Confirming On-Chain");
         } catch (e) {
             setError(e instanceof Error ? e.message : "Refund failed");
         } finally {
             hidePrompt?.();
         }
-    }, [pool, poolId, writeContractAsync]);
+    }, [pool, poolId, writeContractAsync, chainId, switchChainAsync, player.mode, cdpUserOp, publicClient]);
     return { refund, isPending, error, configured };
 }
 

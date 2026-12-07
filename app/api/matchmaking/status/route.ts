@@ -113,7 +113,11 @@ export async function GET(request: Request) {
         if (!ticket) return NextResponse.json({ status: 'searching' });
         if (ticket.status === 'searching') {
             const expiresMs = ticket.expires_at ? Date.parse(ticket.expires_at) : NaN;
-            if (!Number.isFinite(expiresMs) || expiresMs - Date.now() < 15 * 1000) {
+            // T2-B21: Never resurrect an already-expired ticket; only renew active tickets.
+            if (Number.isFinite(expiresMs) && expiresMs <= Date.now()) {
+                return NextResponse.json({ status: 'expired' });
+            }
+            if (Number.isFinite(expiresMs) && expiresMs - Date.now() < 15 * 1000) {
                 await db
                     .from('matchmaking_queue')
                     .update({ expires_at: new Date(Date.now() + 30 * 1000).toISOString() })

@@ -89,10 +89,11 @@ test('AI engine: checkShieldNeed wraps perimeter 51->0 using calculateNextPositi
     };
     assert.equal(calculateNextPosition(50, 6, 'red', CC), 4);
 
+    const futureExp = Date.now() + 300_000;
     const stateNeedShield = baseState({
         positions: pos,
         playerPowers: {
-            green: [{ type: 'shield', expiresAt: 9_999_999 }],
+            green: [{ type: 'shield', expiresAt: futureExp }],
             red: [],
             yellow: [],
             blue: [],
@@ -111,9 +112,10 @@ test('AI engine: checkShieldNeed wraps perimeter 51->0 using calculateNextPositi
 });
 
 test('AI engine: Teleport returns null when all tokens are in yard and picks valid tokenIdx when on track', () => {
+    const futureExp = Date.now() + 300_000;
     const allInYard = baseState({
         playerPowers: {
-            green: [{ type: 'teleport', expiresAt: 9_999_999 }],
+            green: [{ type: 'teleport', expiresAt: futureExp }],
             red: [],
             yellow: [],
             blue: [],
@@ -129,7 +131,7 @@ test('AI engine: Teleport returns null when all tokens are in yard and picks val
             blue: [-1, -1, -1, -1],
         },
         playerPowers: {
-            green: [{ type: 'teleport', expiresAt: 9_999_999 }],
+            green: [{ type: 'teleport', expiresAt: futureExp }],
             red: [],
             yellow: [],
             blue: [],
@@ -143,7 +145,7 @@ test('AI engine: Teleport returns null when all tokens are in yard and picks val
 test('AI engine: Boost activates when stuck in yard, and calculateMoveScore penalizes enemy traps & breaking protective stack', () => {
     const stuckWithBoost = baseState({
         playerPowers: {
-            green: [{ type: 'boost', expiresAt: 9_999_999 }],
+            green: [{ type: 'boost', expiresAt: Date.now() + 300_000 }],
             red: [],
             yellow: [],
             blue: [],

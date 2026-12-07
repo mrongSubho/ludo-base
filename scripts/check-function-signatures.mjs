@@ -29,15 +29,28 @@ const DIR = join(ROOT, 'supabase', 'migrations');
 
 const files = readdirSync(DIR).filter((f) => /^\d{6,}\d*_.*\.sql$/.test(f)).sort();
 
-/** Split a parameter list on top-level commas. */
+/** Split a parameter list on top-level commas (respecting parens & single-quoted strings). */
 function splitParams(s) {
   const out = [];
   let depth = 0;
+  let inQuote = false;
   let cur = '';
-  for (const ch of s) {
-    if (ch === '(') depth++;
-    else if (ch === ')') depth--;
-    if (ch === ',' && depth === 0) {
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === "'" && !inQuote) {
+      inQuote = true;
+    } else if (ch === "'" && inQuote) {
+      if (s[i + 1] === "'") {
+        cur += "''";
+        i++;
+        continue;
+      }
+      inQuote = false;
+    } else if (!inQuote) {
+      if (ch === '(') depth++;
+      else if (ch === ')') depth--;
+    }
+    if (ch === ',' && depth === 0 && !inQuote) {
       out.push(cur);
       cur = '';
     } else {

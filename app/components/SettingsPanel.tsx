@@ -441,6 +441,7 @@ export function SettingsPanel({
     const { disconnect } = useDisconnect();
     const { signOut: cdpSignOut } = useSignOut();
     const { isGuest } = useCurrentUser();
+    const { clearAppSession, peekAppSession } = useAppSession();
     // In-game (Leave Match is offered) the panel is scoped: Preferences,
     // Appearance, Leave Match only. No Support/About, and no Sign Out —
     // signing out mid-match is forbidden; leave the match first.
@@ -892,7 +893,18 @@ export function SettingsPanel({
                         {!inGame && (
                             <button
                                 className="w-full flex flex-col items-center justify-center gap-1 py-3.5 rounded-2xl bg-negative/10 border border-negative/25 hover:bg-negative/20 active:scale-[0.99] transition-all text-negative disabled:opacity-45 disabled:cursor-not-allowed"
-                                onClick={() => {
+                                onClick={async () => {
+                                    // T3-A5: Revoke server session & clear local SIWE token before signing out.
+                                    try {
+                                        const sid = peekAppSession();
+                                        await fetch('/api/auth/logout', {
+                                            method: 'POST',
+                                            headers: sid ? { Authorization: `Bearer ${sid}` } : undefined,
+                                        });
+                                    } catch {
+                                        /* best-effort server revocation */
+                                    }
+                                    clearAppSession();
                                     if (isGuest) exitGuest();
                                     void cdpSignOut().catch(() => undefined);
                                     try {

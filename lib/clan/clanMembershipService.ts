@@ -186,6 +186,20 @@ export async function reviewJoinRequest(
         throw new ClanServiceError('User is already a member of another clan', 409);
     }
 
+    // T3-C7: Atomically consume a real pending join request BEFORE enrolling target.
+    const { data: consumedReq, error: reqConsumeErr } = await (db as any)
+        .from('clan_join_requests')
+        .update({ status: 'accepted' })
+        .eq('clan_id', clanId)
+        .eq('wallet_address', target)
+        .eq('status', 'pending')
+        .select('id')
+        .maybeSingle();
+    if (reqConsumeErr) throw new ClanServiceError(reqConsumeErr.message, 500);
+    if (!consumedReq) {
+        throw new ClanServiceError('No pending join request found for this player', 404);
+    }
+
     // Insert into clan_members
     const { error: addErr } = await (db as any).from('clan_members').insert({
         clan_id: clanId,
@@ -195,12 +209,6 @@ export async function reviewJoinRequest(
     if (addErr) throw new ClanServiceError(addErr.message, 500);
 
     await (db as any).rpc('clan_adjust_member_count', { p_clan_id: clanId, p_delta: 1 });
-
-    await (db as any)
-        .from('clan_join_requests')
-        .update({ status: 'accepted' })
-        .eq('clan_id', clanId)
-        .eq('wallet_address', target);
 
     try {
         await recordSocialOnboarding(db, target, 'clan', 1);
@@ -331,20 +339,39 @@ export async function updateMemberRole(
     if (clan.leader_wallet.toLowerCase() !== commander) {
         throw new ClanServiceError('Only the commander can change member roles', 403);
     }
+    if (target === commander) {
+        throw new ClanServiceError('Commander cannot self-demote; transfer leadership to another member first', 400);
+    }
+
+    // T3-C7: Verify target is an active member of this clan before role changes or leadership transfer.
+    const { data: targetMember } = await (db as any)
+        .from('clan_members')
+        .select('id, role')
+        .eq('clan_id', clanId)
+        .eq('wallet_address', target)
+        .maybeSingle();
+    if (!targetMember) {
+        throw new ClanServiceError('Target player is not a member of this clan', 404);
+    }
 
     if (newRole === 'commander') {
-        // Transfer leadership
+        // Transfer leadership to verified member
+        const { data: promoted, error: promoteErr } = await (db as any)
+            .from('clan_members')
+            .update({ role: 'commander' })
+            .eq('clan_id', clanId)
+            .eq('wallet_address', target)
+            .select('id')
+            .maybeSingle();
+        if (promoteErr || !promoted) {
+            throw new ClanServiceError('Failed to promote target member to commander', 500);
+        }
+
         await (db as any)
             .from('clan_members')
             .update({ role: 'officer' })
             .eq('clan_id', clanId)
             .eq('wallet_address', commander);
-
-        await (db as any)
-            .from('clan_members')
-            .update({ role: 'commander' })
-            .eq('clan_id', clanId)
-            .eq('wallet_address', target);
 
         await (db as any)
             .from('clans')

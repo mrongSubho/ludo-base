@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- lint burn-down quarantine 2026-09-23 */
 import type { PlayerColor, PowerType, GameState, BoardVariant } from './types';
 import { checkMultiCapture, getTeamForceAtPoint, getTeam, getTeammateColor, calculateNextPosition, getLegalTokenIndices } from './gameLogic';
-import { computeQuickyScore, computeQuickyTeamScore, countNukeVictims as countNukeVictimsCore, getBoardProfile, isHomeGateLocked, nearestStarAhead, QUICKY_2V2_WIN_TARGET, QUICKY_WIN_TARGET, resolveControllableColor, type EngineGameState } from './engine/core';
+import { computeQuickyScore, computeQuickyTeamScore, countNukeVictims as countNukeVictimsCore, getBoardProfile, getStarIndices, isHomeGateLocked, liveInventory, nearestStarAhead, QUICKY_2V2_WIN_TARGET, QUICKY_WIN_TARGET, resolveControllableColor, type EngineGameState } from './engine/core';
 import { Point, ColorCorner, getBoardCoordinate } from './boardLayout';
 import {
     BASE_INDEX,
@@ -129,12 +129,13 @@ export function isThreatenedAtPosition(
 
     for (const oppColor of oppColors) {
         const oppTeam = getTeam(oppColor, playerCount);
+        const oppGateLocked = state ? isHomeGateLocked({ ...state, positions } as unknown as EngineGameState, oppColor) : false;
         const oppTokens = positions[oppColor] || [];
         for (let oppIdx = 0; oppIdx < oppTokens.length; oppIdx++) {
             const oppPos = oppTokens[oppIdx];
             if (oppPos < 0 || oppPos >= profile.homeLaneStart) continue;
             for (let roll = 1; roll <= DICE_MAX; roll++) {
-                const nextOppPos = calculateNextPosition(oppPos, roll, oppColor, colorCorner, boardVariant);
+                const nextOppPos = calculateNextPosition(oppPos, roll, oppColor, colorCorner, boardVariant, oppGateLocked);
                 if (nextOppPos === oppPos || nextOppPos >= profile.homeLaneStart) continue;
                 const oppPt = getBoardCoordinate(nextOppPos, oppColor, colorCorner, boardVariant);
                 if (oppPt && oppPt.r === myPoint.r && oppPt.c === myPoint.c) {
@@ -172,8 +173,9 @@ export function isPursuitPosition(
         c => c !== color && (playerCount !== '2v2' || c !== getTeammateColor(color, playerCount))
     );
 
+    const myGateLocked = state ? isHomeGateLocked({ ...state, positions } as unknown as EngineGameState, color) : false;
     for (let futureRoll = 1; futureRoll <= DICE_MAX; futureRoll++) {
-        const futurePos = calculateNextPosition(targetPos, futureRoll, color, colorCorner, boardVariant);
+        const futurePos = calculateNextPosition(targetPos, futureRoll, color, colorCorner, boardVariant, myGateLocked);
         if (futurePos === targetPos || futurePos >= profile.homeLaneStart) continue;
         const futurePt = getBoardCoordinate(futurePos, color, colorCorner, boardVariant);
         if (!futurePt) continue;
@@ -434,8 +436,15 @@ function bestTeleportTarget(
         if (from >= profile.homeLaneStart && from < profile.finishIndex) {
             dest = profile.finishIndex;
         } else {
+            const corner = colorCorner[color];
+            const startIdx = corner ? profile.cornerSlots[corner].startIdx : 0;
             const dist = travelDistance(from, color, colorCorner, boardVariant);
-            dest = dist >= profile.turnInDist - 2 ? profile.finishIndex : nearestStarAhead(from, color, colorCorner, boardVariant);
+            const stars = getStarIndices(color, colorCorner, boardVariant);
+            const hasStarBeforeGate = stars.some(s => {
+                const starDist = (s - startIdx + profile.pathLen) % profile.pathLen;
+                return starDist > dist && starDist <= profile.turnInDist;
+            });
+            dest = hasStarBeforeGate ? nearestStarAhead(from, color, colorCorner, boardVariant) : profile.finishIndex;
         }
         if (dest < 0) continue;
 
@@ -470,7 +479,8 @@ export function getBestPowerUsage(
     // Rookie sits on powers, never spending them.
     if (!DIFFICULTY_PARAMS[difficulty].usesPowers) return null;
     const targetColor = resolveControllableColor(state.positions, color, playerCount, state.boardVariant);
-    const held = (t: PowerType) => (state.playerPowers[color] || []).some(p => p.type === t);
+    const liveInv = liveInventory(state as unknown as EngineGameState, color, Date.now());
+    const held = (t: PowerType) => liveInv.some(p => p.type === t);
     if (!held('nuke') && !held('shield') && !held('boost') && !held('teleport')) return null;
 
     // Nuke targets the caster's own on-board tokens (applyPower enforces state.positions[color]).
@@ -540,10 +550,11 @@ function checkShieldNeed(state: GameState, color: PlayerColor, colorCorner: Colo
             if (oppColor === color) continue;
             if (playerCount === '2v2' && oppColor === getTeammateColor(color, playerCount)) continue;
             const oppTeam = getTeam(oppColor, playerCount);
+            const oppGateLocked = isHomeGateLocked(state as unknown as EngineGameState, oppColor);
             for (const oppPos of state.positions[oppColor] || []) {
                 if (oppPos < 0 || oppPos >= profile.homeLaneStart) continue;
                 for (let s = 1; s <= DICE_MAX; s++) {
-                    const checkPos = calculateNextPosition(oppPos, s, oppColor, colorCorner, boardVariant);
+                    const checkPos = calculateNextPosition(oppPos, s, oppColor, colorCorner, boardVariant, oppGateLocked);
                     if (checkPos === oppPos || checkPos >= profile.homeLaneStart) continue;
                     const checkPt = getBoardCoordinate(checkPos, oppColor, colorCorner, boardVariant);
                     if (checkPt && checkPt.r === myPoint.r && checkPt.c === myPoint.c) {

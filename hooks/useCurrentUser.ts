@@ -4,6 +4,7 @@ import { useCurrentUser as useCdpSignedInUser, useIsInitialized } from '@coinbas
 import { supabase } from '@/lib/supabase';
 import { GUEST_EVENT, getGuestId, isGuestActive, migrateGuestStash } from '@/lib/guest';
 import { useAppSession } from './useAppSession';
+import { useWalletMode } from './useWalletMode';
 
 export function useCurrentUser() {
     const { address: wagmiAddress, isConnected: isWalletConnected, status: wagmiStatus } = useAccount();
@@ -16,6 +17,7 @@ export function useCurrentUser() {
     const { currentUser: cdpUser } = useCdpSignedInUser();
     const { isInitialized: isCdpInitialized } = useIsInitialized();
     const { sessionId: appSessionId, ready: isAppSessionReady } = useAppSession();
+    const walletMode = useWalletMode();
     const [guestTick, setGuestTick] = useState(0);
     const [profile, setProfile] = useState<{
         username: string | null;
@@ -43,11 +45,15 @@ export function useCurrentUser() {
     }, []);
 
     // Active guest only counts while no wallet is connected — a wallet always wins.
-    const guestId = !wagmiAddress && isGuestActive() ? getGuestId() : null;
-    void guestTick;
     const cdpAddress = cdpUser?.evmSmartAccountObjects?.[0]?.address as string | undefined;
-    const address = wagmiAddress ?? cdpAddress ?? guestId ?? undefined;
-    const isGuest = !wagmiAddress && !cdpAddress && !!guestId;
+    const activeWallet =
+        walletMode === 'ingame'
+            ? (cdpAddress ?? wagmiAddress)
+            : (wagmiAddress ?? cdpAddress);
+    const guestId = !activeWallet && isGuestActive() ? getGuestId() : null;
+    void guestTick;
+    const address = activeWallet ?? guestId ?? undefined;
+    const isGuest = !activeWallet && !!guestId;
     const isConnected = isWalletConnected || Boolean(cdpAddress) || isGuest;
 
     // Session checking is in flight if no active session is found yet AND
@@ -61,12 +67,12 @@ export function useCurrentUser() {
 
     useEffect(() => {
         async function fetchProfile() {
-            const walletForProfile = wagmiAddress ?? cdpAddress;
+            const walletForProfile = activeWallet;
             if (walletForProfile) {
                 // Stash migration: a previous guest session's local finds move
                 // to the wallet once, then guest state is dropped.
                 const pendingGuest = getGuestId();
-                if (pendingGuest && wagmiAddress) migrateGuestStash(pendingGuest, wagmiAddress);
+                if (pendingGuest && walletForProfile) migrateGuestStash(pendingGuest, walletForProfile);
 
                 const { data, error } = await supabase
                     .from('players')
@@ -118,7 +124,7 @@ export function useCurrentUser() {
                         event: 'UPDATE',
                         schema: 'public',
                         table: 'players',
-                        filter: `wallet_address=eq.${(wagmiAddress ?? cdpAddress ?? '').toLowerCase()}`
+                        filter: `wallet_address=eq.${(activeWallet ?? '').toLowerCase()}`
                     },
                     (payload) => {
                         setProfile(prev => ({
@@ -132,7 +138,7 @@ export function useCurrentUser() {
                             coins: typeof payload.new.coins === 'number' ? payload.new.coins : prev?.coins,
                             total_wins: payload.new.total_wins,
                             total_games: payload.new.total_games,
-                            displayName: (payload.new.username && !payload.new.username.startsWith('0x')) ? payload.new.username : "User " + (wagmiAddress ?? cdpAddress ?? "").slice(-4).toUpperCase()
+                            displayName: (payload.new.username && !payload.new.username.startsWith('0x')) ? payload.new.username : "User " + (activeWallet ?? "").slice(-4).toUpperCase()
                         }));
                     }
                 )
@@ -142,13 +148,12 @@ export function useCurrentUser() {
                 supabase.removeChannel(channel);
             };
         }
-    }, [wagmiAddress, cdpAddress, isWalletConnected, isGuest, guestId]);
+    }, [activeWallet, wagmiAddress, cdpAddress, isWalletConnected, isGuest, guestId]);
 
     // Coins & privacy preferences path: the baseline players grant excludes
     // `coins` (and `clan_tag` lives on clan tables). Merge from GET /api/profile
     // whenever the app session lands or `ludo-profile-refresh` fires.
     useEffect(() => {
-        const activeWallet = wagmiAddress ?? cdpAddress;
         if (!activeWallet || !appSessionId) return;
         let cancelled = false;
         const refreshServiceProfile = async () => {
@@ -197,9 +202,9 @@ export function useCurrentUser() {
             cancelled = true;
             window.removeEventListener('ludo-profile-refresh', onRefresh);
         };
-    }, [wagmiAddress, cdpAddress, appSessionId]);
+    }, [activeWallet, appSessionId]);
 
-    const walletLabel = wagmiAddress ?? cdpAddress;
+    const walletLabel = activeWallet;
     const displayName = (profile?.username && !profile.username.startsWith('0x'))
         ? profile.username
         : isGuest && guestId

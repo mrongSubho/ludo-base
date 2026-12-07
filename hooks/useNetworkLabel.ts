@@ -5,8 +5,8 @@
  * App is **Base Sepolia only** until mainnet launch.
  */
 
-import { useChainId } from "wagmi";
-import { parseChainId } from "@/lib/chains";
+import { useAccount } from "wagmi";
+import { ACTIVE_CHAIN_ID, parseChainId } from "@/lib/chains";
 
 export type NetworkLabel = {
     chainId: number;
@@ -18,7 +18,9 @@ export type NetworkLabel = {
 };
 
 export function useNetworkLabel(): NetworkLabel {
-    const raw = useChainId();
+    // T3-B3: Read live wallet chain from useAccount().chainId (useChainId() returns the static config chain).
+    const { chainId: walletChainId } = useAccount();
+    const raw = walletChainId ?? ACTIVE_CHAIN_ID;
     const chainId = parseChainId(raw) ?? raw;
 
     if (chainId === 84532) {

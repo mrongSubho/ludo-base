@@ -226,10 +226,12 @@ export async function handleOutboxBatch(
           message: `${body.dedupKey} failed after ${msg.attempts} attempts: ${errMsg}`,
           metadata: { dedupKey: body.dedupKey, matchId: body.matchId ?? null, attempts: msg.attempts },
         });
+        msg.ack();
+        acked += 1;
+      } else {
+        msg.retry({ delaySeconds: retryDelayForAttempt(msg.attempts) });
+        retried += 1;
       }
-
-      msg.retry({ delaySeconds: retryDelayForAttempt(msg.attempts) });
-      retried += 1;
     }
   }
 

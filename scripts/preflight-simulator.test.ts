@@ -43,52 +43,72 @@ test('preflight: decodes mission claim call correctly', async () => {
     assert.equal(res.assetFlow.receiving[0].amount, '+Reward CHIPS');
 });
 
-test('preflight: flags unlimited ERC-20 approval with caution warning', async () => {
-    const maxUint256 = (BigInt(1) << BigInt(256)) - BigInt(1);
-    const data = encodeFunctionData({
-        abi: CHIPS_ERC20_ABI,
-        functionName: 'approve',
-        args: ['0x2222222222222222222222222222222222222222', maxUint256],
-    });
+test('preflight: flags unlimited ERC-20 approval with caution warning and avoids CHIPS mislabeling on unknown tokens', async () => {
+    const prevChips = process.env.NEXT_PUBLIC_CHIPS_ADDRESS;
+    const chipsToken = (prevChips || '0xB200000000000000000000821408122b9Ed3d05B') as `0x${string}`;
+    process.env.NEXT_PUBLIC_CHIPS_ADDRESS = chipsToken;
+    try {
+        const maxUint256 = (BigInt(1) << BigInt(256)) - BigInt(1);
+        const data = encodeFunctionData({
+            abi: CHIPS_ERC20_ABI,
+            functionName: 'approve',
+            args: ['0x2222222222222222222222222222222222222222', maxUint256],
+        });
 
-    const res = await simulatePreflight({
-        to: '0x1111111111111111111111111111111111111111',
-        data,
-    });
+        const chipsRes = await simulatePreflight({ to: chipsToken, data });
+        assert.equal(chipsRes.methodName, 'Token Allowance Approval');
+        assert.equal(chipsRes.approvalSafety, 'warning');
+        assert.equal(chipsRes.assetFlow.sending[0].amount, 'Unlimited CHIPS');
 
-    assert.equal(res.methodName, 'Token Allowance Approval');
-    assert.equal(res.approvalSafety, 'warning');
-    assert.equal(res.assetFlow.sending[0].amount, 'Unlimited CHIPS');
+        // T3-B7: Unknown ERC-20 must NOT be mislabeled as CHIPS.
+        const unknownRes = await simulatePreflight({
+            to: '0x1111111111111111111111111111111111111111',
+            data,
+        });
+        assert.equal(unknownRes.approvalSafety, 'warning');
+        assert.equal(unknownRes.assetFlow.sending[0].amount, 'Unlimited ERC-20');
+    } finally {
+        if (prevChips === undefined) delete process.env.NEXT_PUBLIC_CHIPS_ADDRESS;
+        else process.env.NEXT_PUBLIC_CHIPS_ADDRESS = prevChips;
+    }
 });
 
 test('preflight: marks exact ERC-20 approval to verified core spender as safe and warns on unknown spender', async () => {
-    const exactAmount = parseUnits('100', 18);
-    const coreSpender = usdcAddress();
-    const safeData = encodeFunctionData({
-        abi: CHIPS_ERC20_ABI,
-        functionName: 'approve',
-        args: [coreSpender, exactAmount],
-    });
+    const prevChips = process.env.NEXT_PUBLIC_CHIPS_ADDRESS;
+    const chipsToken = (prevChips || '0xB200000000000000000000821408122b9Ed3d05B') as `0x${string}`;
+    process.env.NEXT_PUBLIC_CHIPS_ADDRESS = chipsToken;
+    try {
+        const exactAmount = parseUnits('100', 18);
+        const coreSpender = usdcAddress();
+        const safeData = encodeFunctionData({
+            abi: CHIPS_ERC20_ABI,
+            functionName: 'approve',
+            args: [coreSpender, exactAmount],
+        });
 
-    const safeRes = await simulatePreflight({
-        to: '0x1111111111111111111111111111111111111111',
-        data: safeData,
-    });
+        const safeRes = await simulatePreflight({
+            to: chipsToken,
+            data: safeData,
+        });
 
-    assert.equal(safeRes.methodName, 'Token Allowance Approval');
-    assert.equal(safeRes.approvalSafety, 'safe');
-    assert.equal(safeRes.assetFlow.sending[0].amount, '100 CHIPS');
+        assert.equal(safeRes.methodName, 'Token Allowance Approval');
+        assert.equal(safeRes.approvalSafety, 'safe');
+        assert.equal(safeRes.assetFlow.sending[0].amount, '100 CHIPS');
 
-    const unknownData = encodeFunctionData({
-        abi: CHIPS_ERC20_ABI,
-        functionName: 'approve',
-        args: ['0x2222222222222222222222222222222222222222', exactAmount],
-    });
-    const warnRes = await simulatePreflight({
-        to: '0x1111111111111111111111111111111111111111',
-        data: unknownData,
-    });
-    assert.equal(warnRes.approvalSafety, 'warning');
+        const unknownData = encodeFunctionData({
+            abi: CHIPS_ERC20_ABI,
+            functionName: 'approve',
+            args: ['0x2222222222222222222222222222222222222222', exactAmount],
+        });
+        const warnRes = await simulatePreflight({
+            to: chipsToken,
+            data: unknownData,
+        });
+        assert.equal(warnRes.approvalSafety, 'warning');
+    } finally {
+        if (prevChips === undefined) delete process.env.NEXT_PUBLIC_CHIPS_ADDRESS;
+        else process.env.NEXT_PUBLIC_CHIPS_ADDRESS = prevChips;
+    }
 });
 
 test('preflight: decodes match pool entry fee and state change', async () => {

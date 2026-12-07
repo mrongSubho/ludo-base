@@ -11,7 +11,7 @@ const power4pPatchSchema = z
         sessionId: z.string().optional(),
     })
     .passthrough();
-import { applyPower, clearShieldsOnTurnChange, lcg32, rollPowerTypeLcg, rollUnbiasedDie, resolveControllableColor, resolveNetworkedMove, seatedColorsFor, type EngineGameState } from '@/lib/engine/core';
+import { applyPower, clearShieldsOnTurnChange, isHomeGateLocked, lcg32, rollPowerTypeLcg, rollUnbiasedDie, resolveControllableColor, resolveNetworkedMove, resolveRollWithBoost, seatedColorsFor, type EngineGameState } from '@/lib/engine/core';
 import { assignCornersForShape, BOT_TEMPLATES, CORNER_TO_POSITION, getBoardCoordinate } from '@/lib/boardLayout';
 import { POWER_TILES_COUNT } from '@/lib/constants';
 import { calculateLevel } from '@/lib/progression';
@@ -340,44 +340,84 @@ export async function PATCH(request: Request) {
       }
     }
 
+    const buildCleanPass = (base: GameState): GameState => {
+      const passNext = activeColors[(activeColors.indexOf(color) + 1) % activeColors.length];
+      return {
+        ...base,
+        currentPlayer: passNext,
+        activeShields: clearShieldsOnTurnChange(base.activeShields, color, passNext),
+        diceValue: null,
+        isRolling: false,
+        gamePhase: 'rolling',
+        consecutiveSixes: 0,
+        activeBoost: null,
+        boostPendingDice: null,
+        boostSubMoveBonus: false,
+        powerSpentThisTurn: false,
+        lastUpdate: Date.now(),
+      };
+    };
+
     let next: GameState;
     if (workingState.winner) {
       next = workingState;
     } else {
-      const roll = rollUnbiasedDie();
-      const targetColor = resolveControllableColor(workingState.positions, color, ex.matchShape);
-      const legal = getLegalTokenIndices(workingState.positions, targetColor, roll, cc);
-      if (legal.length) {
-        const picked = getBestMove(
-          workingState.positions,
-          color,
-          roll,
-          cc,
-          ex.matchShape,
-          workingState.powerTiles as { r: number; c: number }[],
-          workingState,
-          'pro',
-        );
-        const choice = picked && picked.color === targetColor && legal.includes(picked.tokenIndex)
-          ? picked.tokenIndex
-          : legal[0];
-        const resolved = resolveNetworkedMove({
+      let moveDice: number | null = null;
+      if (workingState.gamePhase === 'moving' && typeof workingState.diceValue === 'number') {
+        moveDice = workingState.diceValue;
+      } else {
+        const roll = rollUnbiasedDie();
+        const resolvedRoll = resolveRollWithBoost({
           state: workingState as unknown as EngineGameState,
           color,
-          tokenIndex: choice,
-          dice: roll,
+          rollValue: roll,
           cc,
           playerCount: ex.matchShape,
           activeColors,
           now: Date.now(),
         });
-        const fallbackNext = activeColors[(activeColors.indexOf(color) + 1) % activeColors.length];
-        next = resolved.ok && resolved.state
-          ? (resolved.state as unknown as GameState)
-          : { ...workingState, currentPlayer: fallbackNext, activeShields: clearShieldsOnTurnChange(workingState.activeShields, color, fallbackNext), diceValue: null, gamePhase: 'rolling', lastUpdate: Date.now() };
+        workingState = resolvedRoll.state as unknown as GameState;
+        if (resolvedRoll.outcome === 'moving' && resolvedRoll.activeDice != null && resolvedRoll.legalMoves.length > 0) {
+          moveDice = resolvedRoll.activeDice;
+        }
+      }
+
+      if (moveDice !== null) {
+        const targetColor = resolveControllableColor(workingState.positions, color, ex.matchShape, workingState.boardVariant);
+        const gateLocked = isHomeGateLocked(workingState as unknown as EngineGameState, targetColor);
+        const legal = getLegalTokenIndices(workingState.positions, targetColor, moveDice, cc, workingState.boardVariant, gateLocked);
+        if (legal.length > 0) {
+          const picked = getBestMove(
+            workingState.positions,
+            color,
+            moveDice,
+            cc,
+            ex.matchShape,
+            workingState.powerTiles as { r: number; c: number }[],
+            workingState,
+            'pro',
+          );
+          const choice = picked && picked.color === targetColor && legal.includes(picked.tokenIndex)
+            ? picked.tokenIndex
+            : legal[0];
+          const resolved = resolveNetworkedMove({
+            state: workingState as unknown as EngineGameState,
+            color,
+            tokenIndex: choice,
+            dice: moveDice,
+            cc,
+            playerCount: ex.matchShape,
+            activeColors,
+            now: Date.now(),
+          });
+          next = resolved.ok && resolved.state
+            ? (resolved.state as unknown as GameState)
+            : buildCleanPass(workingState);
+        } else {
+          next = buildCleanPass(workingState);
+        }
       } else {
-        const passNext = activeColors[(activeColors.indexOf(color) + 1) % activeColors.length];
-        next = { ...workingState, currentPlayer: passNext, activeShields: clearShieldsOnTurnChange(workingState.activeShields, color, passNext), diceValue: null, gamePhase: 'rolling', lastUpdate: Date.now() };
+        next = workingState;
       }
     }
 

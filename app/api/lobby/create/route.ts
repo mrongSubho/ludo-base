@@ -7,6 +7,8 @@ import { rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import { lobbyRpcResponse, notifyRoomLobbySync, runLobbyRpc } from '@/lib/lobby/lobbyServer';
 import { broadcastArenaDirectoryDelta } from '@/lib/realtime/serverBroadcast';
 import { extractTraceId } from '@/lib/latencyTrace';
+import { complianceErrorResponse, requirePaidPlayCompliance } from '@/lib/compliance';
+import { ENTRY_FEE_TIERS } from '@/lib/entryFeeDial';
 
 const lobbyCreateSchema = z
     .object({
@@ -65,7 +67,17 @@ export async function POST(request: Request) {
         if (gameMode === 'snakes' && matchShape === '2v2') {
             return NextResponse.json({ error: 'Snakes & Ladders supports 1v1 and 4P only' }, { status: 400 });
         }
-        const entryFee = Number.isFinite(Number(body.entryFee)) ? Math.max(0, Number(body.entryFee)) : 0;
+        const rawFee = body.entryFee === undefined || body.entryFee === null || body.entryFee === '' ? 0 : Number(body.entryFee);
+        if (!Number.isSafeInteger(rawFee) || rawFee < 0 || !(ENTRY_FEE_TIERS as readonly number[]).includes(rawFee)) {
+            return NextResponse.json({ error: 'entryFee must be a supported integer tier' }, { status: 400 });
+        }
+        const entryFee = rawFee;
+        if (entryFee > 0) {
+            const compliance = await requirePaidPlayCompliance(request, actorWallet, 'paidPools');
+            if (!compliance.ok) {
+                return complianceErrorResponse(compliance);
+            }
+        }
         const joinPolicy = body.joinPolicy === 'open' ? 'open' : 'invite';
         const idempotencyKey =
             typeof body.idempotencyKey === 'string' && body.idempotencyKey.trim()

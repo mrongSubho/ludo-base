@@ -35,8 +35,8 @@ test('PW-1/PW-2: sanitizeGameStateForWire strips board power tiles, powerTileSee
     assert.equal(sanitizedForGreen.playerPowers.yellow[0].type, undefined, 'opponent yellow power type must be redacted');
     assert.equal(sanitizedForGreen.playerPowers.blue[0].type, undefined, 'opponent blue power type must be redacted');
 
-    // Expiries remain for countdown timers
-    assert.equal(sanitizedForGreen.playerPowers.red[0].expiresAt, 1700002000);
+    // Opponent power expiries are also stripped to prevent TTL fingerprinting
+    assert.equal(sanitizedForGreen.playerPowers.red[0].expiresAt, undefined);
 
     // 2. Spectator (no viewerColor): all power types must be masked
     const sanitizedForSpectator = sanitizeGameStateForWire(rawState);

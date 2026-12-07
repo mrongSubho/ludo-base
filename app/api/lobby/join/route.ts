@@ -1,12 +1,13 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { requireAppSession, requireSession } from '@/lib/serverAuth';
+import { requireAppSession, requireSession, serviceDb } from '@/lib/serverAuth';
 import { parseJsonBody } from '@/lib/apiValidation';
 import { checkRateLimitShared } from '@/lib/rateLimitShared';
 import { rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import { lobbyRpcResponse, notifyRoomLobbySync, runLobbyRpc } from '@/lib/lobby/lobbyServer';
 import { broadcastArenaDirectoryDelta } from '@/lib/realtime/serverBroadcast';
 import { extractTraceId } from '@/lib/latencyTrace';
+import { complianceErrorResponse, requirePaidPlayCompliance } from '@/lib/compliance';
 
 const lobbyJoinSchema = z
     .object({
@@ -52,9 +53,29 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'matchId or roomCode required' }, { status: 400 });
         }
 
+        // T2-B14: Enforce paid-play compliance if the target lobby has entry_fee > 0
+        {
+            const db = serviceDb();
+            const q = matchId
+                ? db.from('matches').select('entry_fee').eq('id', matchId).maybeSingle()
+                : db.from('matches').select('entry_fee').eq('room_code', roomCode!).order('created_at', { ascending: false }).limit(1).maybeSingle();
+            const { data: targetLobby } = await q;
+            if (targetLobby && Number(targetLobby.entry_fee ?? 0) > 0) {
+                const compliance = await requirePaidPlayCompliance(request, actorWallet, 'paidPools');
+                if (!compliance.ok) {
+                    return complianceErrorResponse(compliance);
+                }
+            }
+        }
+
         const secret = typeof body.secret === 'string' && body.secret.trim() ? body.secret.trim() : null;
         const inviteId = typeof body.inviteId === 'string' && body.inviteId.trim() ? body.inviteId.trim() : null;
-        const desiredSlot = Number.isInteger(Number(body.desiredSeat)) ? Number(body.desiredSeat) : null;
+        // T2-B18: Guard against Number(null) === 0 and Number('') === 0 coercion
+        const rawDesiredSeat = body.desiredSeat;
+        const desiredSlot =
+            rawDesiredSeat !== undefined && rawDesiredSeat !== null && String(rawDesiredSeat).trim() !== '' && Number.isInteger(Number(rawDesiredSeat))
+                ? Number(rawDesiredSeat)
+                : null;
         const idempotencyKey =
             typeof body.idempotencyKey === 'string' && body.idempotencyKey.trim()
                 ? body.idempotencyKey.trim()

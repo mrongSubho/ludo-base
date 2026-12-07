@@ -114,8 +114,10 @@ export function wrapEip1193Provider<T extends Eip1193Provider>(provider: T | nul
 
         if (isTx) {
             const txList = extractTxList(args);
+            const isBatchCalls = method === 'wallet_sendCalls' && txList.length > 1;
             const runPreflightCheck = async () => {
-                for (const txInfo of txList) {
+                for (let idx = 0; idx < txList.length; idx++) {
+                    const txInfo = txList[idx];
                     if (!txInfo.to) continue;
                     const initial = getInitialTelemetry({
                         to: txInfo.to,
@@ -123,6 +125,9 @@ export function wrapEip1193Provider<T extends Eip1193Provider>(provider: T | nul
                         value: txInfo.value,
                     });
                     updateAuthPromptTelemetry(initial);
+                    // T3-B6: In EIP-5792 atomic batches (e.g., [approve, joinPool]), call 2+
+                    // depends on state mutations from call 1; do not revert-block call 2+ against pre-call-1 state.
+                    if (isBatchCalls && idx > 0) continue;
                     try {
                         const telemetry = await Promise.race([
                             simulatePreflight({
@@ -161,40 +166,75 @@ export function wrapEip1193Provider<T extends Eip1193Provider>(provider: T | nul
                 explanationText: 'Standard network gas fee applies on Base. Transaction will be verified on-chain.',
                 networkText: ACTIVE_NETWORK_TEXT,
             });
+            let preflightReverted = false;
             try {
-                await runPreflightCheck();
+                try {
+                    await runPreflightCheck();
+                } catch (err) {
+                    preflightReverted = true;
+                    throw err;
+                }
                 const res = await originalRequest(args);
                 updateAuthPromptStatus('Transaction submitted! Confirming on-chain...', 'Confirming On-Chain');
                 return res;
             } finally {
-                hide();
+                if (!preflightReverted) hide();
             }
         }
 
         return originalRequest(args);
     };
 
-    provider.request = guardedRequest as typeof provider.request;
-    (provider as unknown as { __isLudoGuarded: boolean }).__isLudoGuarded = true;
-    return provider;
+    try {
+        provider.request = guardedRequest as typeof provider.request;
+        (provider as unknown as { __isLudoGuarded: boolean }).__isLudoGuarded = true;
+        return provider;
+    } catch {
+        // T3-B4: Frozen/read-only EIP-1193 provider fallback via Proxy.
+        return new Proxy(provider, {
+            get(target, prop, receiver) {
+                if (prop === 'request') return guardedRequest;
+                if (prop === '__isLudoGuarded') return true;
+                const value = Reflect.get(target, prop, receiver);
+                return typeof value === 'function' ? value.bind(target) : value;
+            },
+        });
+    }
 }
 
-export function installWagmiConnectorGuards(config: { connectors?: readonly unknown[] }) {
-    if (!config?.connectors) return;
-    for (const rawConnector of config.connectors) {
-        const connector = rawConnector as {
-            __isLudoGuarded?: boolean;
-            getProvider?: (params?: unknown) => Promise<unknown>;
-        };
-        if (!connector || typeof connector.getProvider !== 'function') continue;
-        if (connector.__isLudoGuarded) continue;
-        connector.__isLudoGuarded = true;
+function wrapSingleConnector(rawConnector: unknown) {
+    const connector = rawConnector as {
+        __isLudoGuarded?: boolean;
+        getProvider?: (params?: unknown) => Promise<unknown>;
+    };
+    if (!connector || typeof connector.getProvider !== 'function') return;
+    if (connector.__isLudoGuarded) return;
+    connector.__isLudoGuarded = true;
 
-        const originalGetProvider = connector.getProvider.bind(connector);
-        connector.getProvider = async function (params?: unknown) {
-            const provider = await originalGetProvider(params);
-            return wrapEip1193Provider(provider as Eip1193Provider);
-        };
+    const originalGetProvider = connector.getProvider.bind(connector);
+    connector.getProvider = async function (params?: unknown) {
+        const provider = await originalGetProvider(params);
+        return wrapEip1193Provider(provider as Eip1193Provider);
+    };
+}
+
+export function installWagmiConnectorGuards(config: {
+    connectors?: readonly unknown[];
+    _internal?: { connectors?: { subscribe?: (fn: (connectors: readonly unknown[]) => void) => unknown } };
+}) {
+    if (config?.connectors) {
+        for (const rawConnector of config.connectors) {
+            wrapSingleConnector(rawConnector);
+        }
+    }
+    // T3-B4: Subscribe to dynamically hydrated EIP-6963 MIPD connectors (io.metamask, phantom, rabby).
+    const sub = config?._internal?.connectors?.subscribe;
+    if (typeof sub === 'function') {
+        sub((nextConnectors) => {
+            if (Array.isArray(nextConnectors)) {
+                for (const c of nextConnectors) wrapSingleConnector(c);
+            }
+        });
     }
 }
 
@@ -205,12 +245,13 @@ export function installBrowserWindowGuard() {
         wrapEip1193Provider(win.ethereum);
     }
 
-    // Modern multi-wallet discovery (EIP-6963)
+    // Modern multi-wallet discovery (EIP-6963): attach listener then request already-announced providers.
     window.addEventListener('eip6963:announceProvider', ((event: CustomEvent<{ provider: Eip1193Provider }>) => {
         if (event?.detail?.provider) {
             wrapEip1193Provider(event.detail.provider);
         }
     }) as EventListener);
+    window.dispatchEvent(new Event('eip6963:requestProvider'));
 }
 
 export async function guardAsyncSignature<T>(

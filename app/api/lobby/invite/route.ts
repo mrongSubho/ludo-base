@@ -61,10 +61,10 @@ export async function POST(request: Request) {
 
         const db = serviceDb();
 
-        // Bind invite strictly to an active 'forming' match where sender holds an active seat
+        // Bind invite strictly to an active 'forming' match where sender is the lobby host
         let matchQuery = db
             .from('matches')
-            .select('id, room_code, match_shape, game_mode, entry_fee, lifecycle_status, metadata, expires_at')
+            .select('id, room_code, match_shape, game_mode, entry_fee, lifecycle_status, metadata, expires_at, participants')
             .eq('lifecycle_status', 'forming');
 
         if (matchIdInput) {
@@ -76,6 +76,17 @@ export async function POST(request: Request) {
         const { data: matchRow } = await matchQuery.maybeSingle();
         if (!matchRow) {
             return NextResponse.json({ error: 'Forming lobby not found' }, { status: 404 });
+        }
+
+        const metadata = (matchRow.metadata || {}) as Record<string, unknown>;
+        const hostWallet =
+            typeof metadata.hostWallet === 'string' && metadata.hostWallet.trim()
+                ? metadata.hostWallet.trim().toLowerCase()
+                : Array.isArray(matchRow.participants) && matchRow.participants[0]
+                    ? String(matchRow.participants[0]).toLowerCase()
+                    : null;
+        if (!hostWallet || hostWallet !== wallet.toLowerCase()) {
+            return NextResponse.json({ error: 'Only the lobby host can send invites' }, { status: 403 });
         }
 
         const { data: senderSeat } = await db
@@ -94,7 +105,6 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Cannot invite a blocked player' }, { status: 403 });
         }
 
-        const metadata = (matchRow.metadata || {}) as Record<string, unknown>;
         const roomSecret = typeof metadata.roomSecret === 'string' ? metadata.roomSecret : null;
         const requestedColor =
             body.seatColor === 'green' || body.seatColor === 'red' || body.seatColor === 'yellow' || body.seatColor === 'blue'

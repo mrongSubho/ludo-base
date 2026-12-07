@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireSessionWallet } from '@/lib/serverAuth';
+import { requireSessionWallet, serviceDb } from '@/lib/serverAuth';
 import {
     MAX_MEDIA_UPLOAD_BYTES,
     buildAvatarMediaKey,
@@ -30,6 +30,15 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
 
+    // T3-C12: Reject oversized payloads BEFORE buffering multipart formData.
+    const contentLength = Number(request.headers.get('content-length') || '0');
+    if (Number.isFinite(contentLength) && contentLength > 614_400) {
+        return NextResponse.json(
+            { error: 'Upload exceeds 600 KB multipart limit', code: 'FILE_TOO_LARGE' },
+            { status: 413 },
+        );
+    }
+
     const bucket = await resolveR2Bucket();
     if (!bucket) {
         return NextResponse.json(
@@ -51,8 +60,21 @@ export async function POST(request: Request) {
     }
 
     const clanId = String(formData.get('clanId') || '').trim();
-    if (kind === 'clan_banner' && !UUID_RE.test(clanId)) {
-        return NextResponse.json({ error: 'Valid clanId UUID required for clan_banner' }, { status: 400 });
+    if (kind === 'clan_banner') {
+        if (!UUID_RE.test(clanId)) {
+            return NextResponse.json({ error: 'Valid clanId UUID required for clan_banner' }, { status: 400 });
+        }
+        // T3-C12: Verify commander/officer role in clan_members to close clan_banner IDOR.
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- clan_members role check
+        const { data: member } = await (serviceDb() as any)
+            .from('clan_members')
+            .select('role')
+            .eq('clan_id', clanId)
+            .eq('wallet_address', wallet)
+            .maybeSingle();
+        if (!member || !['commander', 'officer'].includes(member.role)) {
+            return NextResponse.json({ error: 'Only clan commanders or officers may upload banners' }, { status: 403 });
+        }
     }
 
     const file = formData.get('file');

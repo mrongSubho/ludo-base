@@ -5,7 +5,6 @@
 
 import type { GameState } from '../types';
 import type { MatchConnectionStatus } from '../matchProtocol';
-import { stripPowerTypesForWire } from '../engine/core';
 import { bumpNet } from './counters';
 import { track } from '../telemetry';
 
@@ -81,7 +80,10 @@ export async function resyncMatch(params: ResyncParams): Promise<ResyncResult> {
         return { status: 'error', code: 'BAD_SNAPSHOT' };
     }
 
-    const state = stripPowerTypesForWire(raw) as GameState;
+    // T2-A13: `/api/match/state` already runs `stripPowerTypesForWire(state, viewerColor)`
+    // server-side. Calling `stripPowerTypesForWire(raw)` without a viewerColor here would
+    // wipe the seated viewer's own `playerPowers` hand on every reconnect/resync.
+    const state = raw as GameState;
     const higher = seq > currentSeq;
     const equalOk = allowEqual && seq >= currentSeq;
 

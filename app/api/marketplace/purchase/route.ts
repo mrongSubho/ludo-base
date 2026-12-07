@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Address } from 'viem';
 import { requireAppSession, requireSessionWallet, serviceDb } from '@/lib/serverAuth';
 import { parseJsonBody } from '@/lib/apiValidation';
+import { complianceErrorResponse, requirePaidPlayCompliance } from '@/lib/compliance';
 import { checkRateLimit, rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import { buildPurchaseIntentMessage } from '@/lib/purchaseIntent';
 import {
@@ -65,6 +66,10 @@ export async function POST(request: Request) {
             (await requireSessionWallet(request, { scope: 'app', expectedWallet: walletAddress })) ||
             (await requireAppSession(walletAddress, sessionId));
         if (!wallet) return NextResponse.json({ error: 'Invalid session' }, { status: 401 });
+
+        // T3-C6: Enforce geo/sanctions & age/ToS compliance on real-money marketplace purchases.
+        const compliance = await requirePaidPlayCompliance(request, wallet);
+        if (!compliance.ok) return complianceErrorResponse(compliance);
 
         // A session is not a rate limit. `requestId` here is a genuine
         // idempotency key for a debit, so it stays client-supplied; what is

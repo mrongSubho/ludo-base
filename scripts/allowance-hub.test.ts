@@ -84,8 +84,11 @@ test('allowance: readAllowanceDirect fails closed on invalid addresses', async (
 
 test('allowance: preflight simulator handles tactical 500 CHIPS approval', async () => {
     const prevPool = process.env.NEXT_PUBLIC_MATCH_POOL_ADDRESS;
+    const prevChips = process.env.NEXT_PUBLIC_CHIPS_ADDRESS;
     const coreSpender = prevPool || '0x4f681140FfCe778295f066f0a48C29ECE3bE3921';
+    const chipsToken = (prevChips || '0xB200000000000000000000821408122b9Ed3d05B') as `0x${string}`;
     process.env.NEXT_PUBLIC_MATCH_POOL_ADDRESS = coreSpender;
+    process.env.NEXT_PUBLIC_CHIPS_ADDRESS = chipsToken;
     try {
         const calldata = encodeFunctionData({
             abi: CHIPS_ERC20_ABI,
@@ -94,7 +97,7 @@ test('allowance: preflight simulator handles tactical 500 CHIPS approval', async
         });
 
         const res = await simulatePreflight({
-            to: '0x1111111111111111111111111111111111111111',
+            to: chipsToken,
             data: calldata,
         });
 
@@ -104,44 +107,62 @@ test('allowance: preflight simulator handles tactical 500 CHIPS approval', async
     } finally {
         if (prevPool === undefined) delete process.env.NEXT_PUBLIC_MATCH_POOL_ADDRESS;
         else process.env.NEXT_PUBLIC_MATCH_POOL_ADDRESS = prevPool;
+        if (prevChips === undefined) delete process.env.NEXT_PUBLIC_CHIPS_ADDRESS;
+        else process.env.NEXT_PUBLIC_CHIPS_ADDRESS = prevChips;
     }
 });
 
 test('allowance: preflight simulator handles 0 CHIPS revoke', async () => {
-    const fakeSpender = '0x2222222222222222222222222222222222222222';
-    const calldata = encodeFunctionData({
-        abi: CHIPS_ERC20_ABI,
-        functionName: 'approve',
-        args: [fakeSpender, BigInt(0)],
-    });
+    const prevChips = process.env.NEXT_PUBLIC_CHIPS_ADDRESS;
+    const chipsToken = (prevChips || '0xB200000000000000000000821408122b9Ed3d05B') as `0x${string}`;
+    process.env.NEXT_PUBLIC_CHIPS_ADDRESS = chipsToken;
+    try {
+        const fakeSpender = '0x2222222222222222222222222222222222222222';
+        const calldata = encodeFunctionData({
+            abi: CHIPS_ERC20_ABI,
+            functionName: 'approve',
+            args: [fakeSpender, BigInt(0)],
+        });
 
-    const res = await simulatePreflight({
-        to: '0x1111111111111111111111111111111111111111',
-        data: calldata,
-    });
+        const res = await simulatePreflight({
+            to: chipsToken,
+            data: calldata,
+        });
 
-    assert.equal(res.methodName, 'Token Allowance Approval');
-    assert.equal(res.approvalSafety, 'safe');
-    assert.equal(res.assetFlow.sending[0].amount, '0 CHIPS');
+        assert.equal(res.methodName, 'Token Allowance Approval');
+        assert.equal(res.approvalSafety, 'safe');
+        assert.equal(res.assetFlow.sending[0].amount, '0 CHIPS');
+    } finally {
+        if (prevChips === undefined) delete process.env.NEXT_PUBLIC_CHIPS_ADDRESS;
+        else process.env.NEXT_PUBLIC_CHIPS_ADDRESS = prevChips;
+    }
 });
 
 test('allowance: preflight simulator flags unlimited approval', async () => {
-    const fakeSpender = '0x2222222222222222222222222222222222222222';
-    const maxUint256 = (BigInt(1) << BigInt(256)) - BigInt(1);
-    const calldata = encodeFunctionData({
-        abi: CHIPS_ERC20_ABI,
-        functionName: 'approve',
-        args: [fakeSpender, maxUint256],
-    });
+    const prevChips = process.env.NEXT_PUBLIC_CHIPS_ADDRESS;
+    const chipsToken = (prevChips || '0xB200000000000000000000821408122b9Ed3d05B') as `0x${string}`;
+    process.env.NEXT_PUBLIC_CHIPS_ADDRESS = chipsToken;
+    try {
+        const fakeSpender = '0x2222222222222222222222222222222222222222';
+        const maxUint256 = (BigInt(1) << BigInt(256)) - BigInt(1);
+        const calldata = encodeFunctionData({
+            abi: CHIPS_ERC20_ABI,
+            functionName: 'approve',
+            args: [fakeSpender, maxUint256],
+        });
 
-    const res = await simulatePreflight({
-        to: '0x1111111111111111111111111111111111111111',
-        data: calldata,
-    });
+        const res = await simulatePreflight({
+            to: chipsToken,
+            data: calldata,
+        });
 
-    assert.equal(res.methodName, 'Token Allowance Approval');
-    assert.equal(res.approvalSafety, 'warning');
-    assert.equal(res.assetFlow.sending[0].amount, 'Unlimited CHIPS');
+        assert.equal(res.methodName, 'Token Allowance Approval');
+        assert.equal(res.approvalSafety, 'warning');
+        assert.equal(res.assetFlow.sending[0].amount, 'Unlimited CHIPS');
+    } finally {
+        if (prevChips === undefined) delete process.env.NEXT_PUBLIC_CHIPS_ADDRESS;
+        else process.env.NEXT_PUBLIC_CHIPS_ADDRESS = prevChips;
+    }
 });
 
 test('allowance: skip-approval check avoids redundant approval popups', () => {

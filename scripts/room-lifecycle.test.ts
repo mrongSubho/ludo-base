@@ -248,14 +248,14 @@ describe('Phase 4 — Match Room Clock, Lifecycle, and Relocation', () => {
     try {
       const storageMap = new Map<string, unknown>();
       let connectedSockets: LifecycleMockWebSocket[] = [];
-      let scheduledAlarmAt: number | null = null;
+      let _scheduledAlarmAt: number | null = null;
 
       const mockCtx = {
         storage: {
           get: async <T = unknown>(k: string) => storageMap.get(k) as T | undefined,
           put: async (k: string, v: unknown) => { storageMap.set(k, v); },
-          setAlarm: async (ts: number) => { scheduledAlarmAt = ts; },
-          deleteAlarm: async () => { scheduledAlarmAt = null; },
+          setAlarm: async (ts: number) => { _scheduledAlarmAt = ts; },
+          deleteAlarm: async () => { _scheduledAlarmAt = null; },
         },
         getWebSockets: () => connectedSockets as unknown as WebSocket[],
         acceptWebSocket: (ws: unknown) => {
@@ -419,46 +419,80 @@ describe('Phase 4 — Match Room Clock, Lifecycle, and Relocation', () => {
       );
       assert.equal(sockY.getLastMessage()?.code, 'SEAT_KICKED', 'kicked seat hard-locked on wire');
 
-      // 5. 30s dead-match abort SLO + ArenaVault refund RPC
+      // 5. T2-A9: Mid-game disconnects (seq > 0) MUST NOT arm dead_match or refund vault
       await room.webSocketClose(sockY as unknown as WebSocket, 1000, 'bye');
       connectedSockets = connectedSockets.filter((s) => s !== sockY);
-      // One seat (sockG) remains -> dead_match MUST NOT be armed yet
-      let timers = (storageMap.get('timerHeap') as Array<{ kind: string; deadlineAt: number }>) || [];
-      assert.equal(timers.some((tm) => tm.kind === 'dead_match'), false);
-
       await room.webSocketClose(sockG as unknown as WebSocket, 1000, 'bye');
       connectedSockets = connectedSockets.filter((s) => s !== sockG);
-      timers = (storageMap.get('timerHeap') as Array<{ kind: string; deadlineAt: number }>) || [];
+      let timers = (storageMap.get('timerHeap') as Array<{ kind: string; deadlineAt: number }>) || [];
+      assert.equal(timers.some((tm) => tm.kind === 'dead_match'), false, 'mid-game disconnect must not arm dead_match refund');
+
+      // 6. Pre-play (seq === 0) 30s dead-match abort SLO + ArenaVault refund RPC
+      const preStorageMap = new Map<string, unknown>();
+      let preSockets: LifecycleMockWebSocket[] = [];
+      let preScheduledAlarmAt: number | null = null;
+      const preMockCtx = {
+        storage: {
+          get: async <T = unknown>(k: string) => preStorageMap.get(k) as T | undefined,
+          put: async (k: string, v: unknown) => { preStorageMap.set(k, v); },
+          setAlarm: async (ts: number) => { preScheduledAlarmAt = ts; },
+          deleteAlarm: async () => { preScheduledAlarmAt = null; },
+        },
+        getWebSockets: () => preSockets as unknown as WebSocket[],
+        acceptWebSocket: (ws: unknown) => { preSockets.push(ws as LifecycleMockWebSocket); },
+      };
+      const preRoom = new MatchRoomCore(preMockCtx as never, mockEnv);
+      const connectPreSock = async (ticket: string) => {
+        const ws = new LifecycleMockWebSocket();
+        (globalThis as unknown as Record<string, unknown>).WebSocketPair = class {
+          0 = new LifecycleMockWebSocket();
+          1 = ws;
+        };
+        await preRoom.fetch(new Request(`https://ludobase.com/api/room/${matchId}/ws?ticket=${ticket}`, { headers: { Upgrade: 'websocket' } }));
+        return ws;
+      };
+      const preSockG = await connectPreSock(ticketG);
+      const preSockY = await connectPreSock(ticketY);
+
+      await preRoom.webSocketClose(preSockY as unknown as WebSocket, 1000, 'bye');
+      preSockets = preSockets.filter((s) => s !== preSockY);
+      // One seat (preSockG) remains -> dead_match MUST NOT be armed yet
+      timers = (preStorageMap.get('timerHeap') as Array<{ kind: string; deadlineAt: number }>) || [];
+      assert.equal(timers.some((tm) => tm.kind === 'dead_match'), false);
+
+      await preRoom.webSocketClose(preSockG as unknown as WebSocket, 1000, 'bye');
+      preSockets = preSockets.filter((s) => s !== preSockG);
+      timers = (preStorageMap.get('timerHeap') as Array<{ kind: string; deadlineAt: number }>) || [];
       const deadTimer = timers.find((tm) => tm.kind === 'dead_match');
-      assert.ok(deadTimer, 'last seat close arms 30s dead_match timer');
+      assert.ok(deadTimer, 'pre-play last seat close arms 30s dead_match timer');
       assert.notEqual(
-        (storageMap.get('state') as GameState).deadlineAt,
+        (preStorageMap.get('state') as GameState).deadlineAt,
         deadTimer.deadlineAt,
         'dead_match timer never leaks into UI turn deadlineAt',
       );
 
       // Seat reconnects -> cancels dead_match
-      const sockG2 = await connectSock(ticketG);
-      timers = (storageMap.get('timerHeap') as Array<{ kind: string; deadlineAt: number }>) || [];
+      const preSockG2 = await connectPreSock(ticketG);
+      timers = (preStorageMap.get('timerHeap') as Array<{ kind: string; deadlineAt: number }>) || [];
       assert.equal(timers.some((tm) => tm.kind === 'dead_match'), false, 'seat reconnect cancels dead_match');
 
       // Disconnect last seat again and expire 30s dead_match SLO
-      await room.webSocketClose(sockG2 as unknown as WebSocket, 1000, 'drop');
-      connectedSockets = connectedSockets.filter((s) => s !== sockG2);
+      await preRoom.webSocketClose(preSockG2 as unknown as WebSocket, 1000, 'drop');
+      preSockets = preSockets.filter((s) => s !== preSockG2);
       t.mock.timers.tick(TURN_TIMERS.maxDullMs + 50);
-      await room.alarm();
+      await preRoom.alarm();
 
-      const finalState = storageMap.get('state') as GameState;
+      const finalState = preStorageMap.get('state') as GameState;
       assert.equal(finalState.winner, 'aborted');
       assert.equal(finalState.abortReason, 'no_connected_seats_30s');
-      assert.equal(scheduledAlarmAt, null);
-      assert.deepEqual((storageMap.get('timerHeap') as unknown[]) || [], []);
-      assert.deepEqual(refundCalls, [matchId], 'dead_match abort invokes arena_vault_refund_match RPC');
+      assert.equal(preScheduledAlarmAt, null);
+      assert.deepEqual((preStorageMap.get('timerHeap') as unknown[]) || [], []);
+      assert.deepEqual(refundCalls, [matchId], 'pre-play dead_match abort invokes arena_vault_refund_match RPC');
       assert.ok(commitEvents.some((e) => e.eventType === 'match_aborted'));
 
       // Reconnecting after abort rejects any mutation with MATCH_FINISHED
-      const sockLate = await connectSock(ticketG);
-      await room.webSocketMessage(
+      const sockLate = await connectPreSock(ticketG);
+      await preRoom.webSocketMessage(
         sockLate as unknown as WebSocket,
         JSON.stringify({ v: 1, t: 'intent', kind: 'REQUEST_ROLL', intentId: 'post-abort-roll' }),
       );

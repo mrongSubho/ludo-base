@@ -126,17 +126,25 @@ export function buildMoveEvents(params: {
         },
     ];
 
+    const isSnakes =
+        params.nextState.gameMode === 'snakes' ||
+        params.nextState.boardVariant === 'snakes10' ||
+        params.prevState.gameMode === 'snakes' ||
+        params.prevState.boardVariant === 'snakes10';
     const profile = getBoardProfile(params.nextState.boardVariant ?? params.prevState.boardVariant);
+    const finishTarget = isSnakes ? 100 : profile.finishIndex;
     const seats = seatedColorsFor(params.nextState.playerCount);
     const victims: { color: PlayerColor; tokenIndex: number; fromPos: number }[] = [];
-    for (const c of seats) {
-        const pArr = params.prevState.positions?.[c] ?? [];
-        const nArr = params.nextState.positions?.[c] ?? [];
-        for (let i = 0; i < Math.min(pArr.length, nArr.length); i++) {
-            const p = Number(pArr[i]);
-            const n = Number(nArr[i]);
-            if (p >= 0 && p < profile.finishIndex && n === BASE_INDEX) {
-                victims.push({ color: c, tokenIndex: i, fromPos: p });
+    if (!isSnakes) {
+        for (const c of seats) {
+            const pArr = params.prevState.positions?.[c] ?? [];
+            const nArr = params.nextState.positions?.[c] ?? [];
+            for (let i = 0; i < Math.min(pArr.length, nArr.length); i++) {
+                const p = Number(pArr[i]);
+                const n = Number(nArr[i]);
+                if (p >= 0 && p < finishTarget && n === BASE_INDEX) {
+                    victims.push({ color: c, tokenIndex: i, fromPos: p });
+                }
             }
         }
     }
@@ -149,9 +157,9 @@ export function buildMoveEvents(params: {
         });
     }
 
-    if (params.finishedToken || params.toPos === profile.finishIndex) {
+    if (params.finishedToken || params.toPos === finishTarget) {
         const finishedTotal = (params.nextState.positions?.[params.targetColor] ?? []).filter(
-            (v) => Number(v) === profile.finishIndex,
+            (v) => Number(v) === finishTarget,
         ).length;
         events.push({
             type: 'FINISH',
@@ -160,7 +168,7 @@ export function buildMoveEvents(params: {
             finishedTotal,
             via: 'move',
         });
-    } else if (params.fromPos >= 0 && params.toPos >= 0 && params.toPos < profile.homeLaneStart) {
+    } else if (!isSnakes && params.fromPos >= 0 && params.toPos >= 0 && params.toPos < profile.homeLaneStart) {
         const pt = getBoardCoordinate(params.toPos, params.targetColor, params.cc, profile.variant);
         if (pt && profile.safePositions.some((s) => s.r === pt.r && s.c === pt.c)) {
             events.push({

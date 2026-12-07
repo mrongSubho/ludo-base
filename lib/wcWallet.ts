@@ -10,6 +10,7 @@
 import { WalletKit } from "@reown/walletkit";
 import { Core } from "@walletconnect/core";
 import { CANONICAL_APP_URL } from "@/lib/appUrl";
+import { ACTIVE_CHAIN_ID } from "@/lib/chains";
 
 export const WC_WALLET_METADATA = {
     name: "Ludo 3077",
@@ -18,8 +19,8 @@ export const WC_WALLET_METADATA = {
     icons: [typeof window !== "undefined" ? `${window.location.origin}/ludo-base-logo.svg` : ""],
 };
 
-/** Base / Base Sepolia only for v1 */
-export const WC_ALLOWED_CHAINS = ["eip155:84532"];
+/** Active Base network only (Mainnet 8453 or Sepolia 84532 per build config). */
+export const WC_ALLOWED_CHAINS = [`eip155:${ACTIVE_CHAIN_ID}`];
 
 let kitPromise: Promise<any> | null = null;
 
@@ -185,21 +186,39 @@ export function decodeSignMessage(messageArg: string): string {
     }
 }
 
-/** ERC-20 approve / increaseAllowance selector risk (drain pattern). */
+const HIGH_RISK_AMOUNT_THRESHOLD = BigInt("1000000") * BigInt(10) ** BigInt(6);
+
+/** ERC-20 approve / increaseAllowance / setApprovalForAll / permit risk check. */
 export function isUnlimitedOrHighRiskCalldata(data: string | undefined): {
     unlimitedApprove: boolean;
     selector?: string;
 } {
     if (!data || data === "0x" || data.length < 10) return { unlimitedApprove: false };
     const selector = data.slice(0, 10).toLowerCase();
-    // approve(address,uint256) = 0x095ea7b3
-    if (selector === "0x095ea7b3") {
+    // approve(address,uint256) = 0x095ea7b3 | increaseAllowance(address,uint256) = 0x39509351
+    if (selector === "0x095ea7b3" || selector === "0x39509351") {
         const amountHex = data.slice(10 + 64, 10 + 128);
-        const unlimited =
-            !amountHex ||
-            /^0{48}f{16}$/i.test(amountHex) ||
-            BigInt(`0x${amountHex}`) > BigInt("1000000") * BigInt(10) ** BigInt(18);
-        return { unlimitedApprove: unlimited, selector };
+        if (!amountHex || amountHex.length < 64) return { unlimitedApprove: true, selector };
+        try {
+            const amt = BigInt(`0x${amountHex}`);
+            return { unlimitedApprove: amt >= HIGH_RISK_AMOUNT_THRESHOLD, selector };
+        } catch {
+            return { unlimitedApprove: true, selector };
+        }
+    }
+    // setApprovalForAll(address,bool) = 0xa22cb465
+    if (selector === "0xa22cb465") {
+        const flagHex = data.slice(10 + 64, 10 + 128);
+        if (!flagHex || flagHex.length < 64) return { unlimitedApprove: true, selector };
+        try {
+            return { unlimitedApprove: BigInt(`0x${flagHex}`) !== BigInt(0), selector };
+        } catch {
+            return { unlimitedApprove: true, selector };
+        }
+    }
+    // permit(address,address,uint256,uint256,uint8,bytes32,bytes32) = 0xd505accf
+    if (selector === "0xd505accf") {
+        return { unlimitedApprove: true, selector };
     }
     return { unlimitedApprove: false, selector };
 }

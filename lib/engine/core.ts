@@ -435,12 +435,15 @@ export function isHomeGateLocked(
     if (state.gameMode !== 'quicky') return false;
     const mate = state.playerCount === '2v2' ? getTeammateColor(color, '2v2') : null;
     const kicks = (state.matchStats?.[color]?.kicks ?? 0) + (mate ? (state.matchStats?.[mate]?.kicks ?? 0) : 0);
-    if (kicks >= 1) return false;
-    const { finishIndex } = getBoardProfile(state.boardVariant);
+    const requiredKicks = state.playerCount === '2v2' ? 2 : 1;
+    if (kicks >= requiredKicks) return false;
+    const profile = getBoardProfile(state.boardVariant);
     const arr = state.positions[color] || [];
     if (arr.length === 0) return false;
-    const finishedCount = arr.filter((p) => p === finishIndex).length;
-    return finishedCount >= arr.length - 1;
+    // Count all tokens already committed to Home Lane or finished so players cannot park
+    // both tokens in Home Lane with 0 kicks and deadlock the board.
+    const committedCount = arr.filter((p) => p >= profile.homeLaneStart).length;
+    return committedCount >= arr.length - 1;
 }
 
 /**
@@ -695,6 +698,8 @@ export interface MoveResult {
     bonusRoll: boolean;
     /** False when processMove refused (illegal / overshoot / no delta). */
     applied: boolean;
+    /** True when the move landed on an enemy trap and sent the token to base. */
+    trapped?: boolean;
 }
 
 /**
@@ -814,6 +819,7 @@ function finishTrappedMove(
     playerCount: string,
     activeColors: PlayerColor[] | undefined,
     cc: ColorCorner,
+    deferShieldClear: boolean = false,
 ): EngineGameState {
     const nextPlayer = getNextPlayer(actingColor, playerCount, activeColors, cc);
     const withoutTrapped = (state.activeShields || []).filter(
@@ -823,7 +829,9 @@ function finishTrappedMove(
         ...state,
         positions: newPositions,
         activeTraps: newTraps,
-        activeShields: clearShieldsOnTurnChange(withoutTrapped, actingColor, nextPlayer),
+        activeShields: deferShieldClear
+            ? withoutTrapped
+            : clearShieldsOnTurnChange(withoutTrapped, actingColor, nextPlayer),
         lastUpdate: Date.now(),
         currentPlayer: nextPlayer,
         gamePhase: 'rolling',
@@ -844,7 +852,8 @@ export function processMove(
     playerCount: string,
     cc: ColorCorner,
     actingPlayer?: PlayerColor,
-    activeColors?: PlayerColor[]
+    activeColors?: PlayerColor[],
+    deferShieldClear: boolean = false,
 ): MoveResult {
     const actingColor = actingPlayer || tokenColor;
     if (state.winner) return { newState: state, captured: false, finishedToken: false, bonusRoll: false, applied: false };
@@ -981,11 +990,12 @@ export function processMove(
         const newTraps = [...(state.activeTraps || [])];
         newTraps.splice(trapIdx, 1);
         return {
-            newState: finishTrappedMove(state, newPositions, newTraps, tokenColor, tokenIndex, actingColor, playerCount, activeColors, cc),
+            newState: finishTrappedMove(state, newPositions, newTraps, tokenColor, tokenIndex, actingColor, playerCount, activeColors, cc, deferShieldClear),
             captured: false,
             finishedToken: false,
             bonusRoll: false,
             applied: true,
+            trapped: true,
         };
     }
 
@@ -1006,7 +1016,9 @@ export function processMove(
 
     const hasCompletedSeat = (c: PlayerColor) =>
         state.gameMode === 'quicky'
-            ? computeQuickyScore(newPositions, matchStats, c, profile.variant).total >= QUICKY_WIN_TARGET
+            ? (playerCount === '2v2'
+                ? computeQuickyTeamScore(newPositions, matchStats, TEAM_ID[c] as 1 | 2, profile.variant).total >= QUICKY_2V2_WIN_TARGET
+                : computeQuickyScore(newPositions, matchStats, c, profile.variant).total >= QUICKY_WIN_TARGET)
             : (newPositions[c].length > 0 && newPositions[c].every(p => p === profile.finishIndex));
     const victory = evaluateVictory(
         newPositions,
@@ -1041,7 +1053,9 @@ export function processMove(
             winner: victory.winner,
             status: victory.status,
             winners: newlyFinished.length ? [...state.winners, ...newlyFinished] : state.winners,
-            activeShields: clearShieldsOnTurnChange(shieldsAfterMove, actingColor, nextPlayer),
+            activeShields: deferShieldClear
+                ? shieldsAfterMove
+                : clearShieldsOnTurnChange(shieldsAfterMove, actingColor, nextPlayer),
             matchStats,
             lastUpdate: Date.now(),
         },
@@ -1190,6 +1204,7 @@ export function stripPowerTypesForWire<T extends {
     kickedSeats?: unknown;
     turnPhaseKind?: string | null;
     currentPlayer?: string;
+    captureMessage?: string | null;
 }>(state: T, viewerColor?: string, actingColorHint?: string): T {
     if (!state) return state;
     let res = state;
@@ -1213,7 +1228,8 @@ export function stripPowerTypesForWire<T extends {
             if (viewerColor && color === viewerColor) {
                 maskedPowers[color] = items || [];
             } else {
-                maskedPowers[color] = (items || []).map(p => ({ ...p, type: undefined }));
+                // Strip both type and expiresAt on non-viewer hands to prevent TTL fingerprinting.
+                maskedPowers[color] = (items || []).map(() => ({ type: undefined }));
             }
         }
         res = { ...res, playerPowers: maskedPowers };
@@ -1232,12 +1248,19 @@ export function stripPowerTypesForWire<T extends {
         }
         res = { ...res, afkStats: maskedAfk };
     }
+    const acting = actingColorHint ?? res.currentPlayer;
+    if (typeof res.captureMessage === 'string' && (!viewerColor || !acting || acting !== viewerColor)) {
+        if (/^(NUKE|SHIELD|BOOST|TELEPORT) discovered!$/i.test(res.captureMessage)) {
+            res = { ...res, captureMessage: 'Power discovered!' };
+        } else if (res.captureMessage.startsWith('Turn auto-played')) {
+            res = { ...res, captureMessage: null };
+        }
+    }
     if (
         res.turnPhaseKind === 'ai_roll' ||
         res.turnPhaseKind === 'ai_move' ||
         res.turnPhaseKind === 'ai_turn'
     ) {
-        const acting = actingColorHint ?? res.currentPlayer;
         if (!viewerColor || !acting || acting !== viewerColor) {
             res = {
                 ...res,
@@ -1341,8 +1364,13 @@ export function countNukeVictims(
     const victims: { color: PlayerColor; idx: number }[] = [];
     const cellKeys = new Set<string>();
     const cells: Point[] = [];
+    if (!Number.isInteger(tokenIdx) || tokenIdx < 0 || tokenIdx >= (state.positions[color]?.length ?? 0)) {
+        return { victims, cells };
+    }
     const myPos = state.positions[color][tokenIdx];
-    if (myPos < 0 || myPos >= profile.homeLaneStart) return { victims, cells };
+    if (typeof myPos !== 'number' || !Number.isInteger(myPos) || myPos < 0 || myPos >= profile.homeLaneStart) {
+        return { victims, cells };
+    }
     const pushCell = (r: number, c: number) => {
         const k = `${r},${c}`;
         if (!cellKeys.has(k)) {
@@ -1453,6 +1481,9 @@ export function applyPower(
         const tokensOnBoard = state.positions[color]
             .map((pos, idx) => (pos >= 0 && pos < profile.homeLaneStart ? idx : -1))
             .filter(idx => idx !== -1);
+        if (tokensOnBoard.length === 0) {
+            return { ok: false, error: 'No tokens on track to shield — shield kept.', kept: true };
+        }
         const newShields = [...(state.activeShields || [])];
         tokensOnBoard.forEach(idx => {
             if (!newShields.some(s => s.color === color && s.tokenIdx === idx)) {
@@ -1481,7 +1512,9 @@ export function applyPower(
         if (idx === undefined) {
             return { ok: false, error: 'Nuke needs a target token', armed: 'nuke' };
         }
-        if (idx < 0 || idx >= state.positions[color].length) return { ok: false, error: 'Bad token index' };
+        if (typeof idx !== 'number' || !Number.isInteger(idx) || idx < 0 || idx >= state.positions[color].length) {
+            return { ok: false, error: 'Bad token index' };
+        }
         const { victims, cells } = countNukeVictims(state, color, idx, cc, playerCount);
         if (victims.length === 0) {
             return { ok: false, error: 'No targets in blast range — nuke kept.', kept: true };
@@ -1505,7 +1538,9 @@ export function applyPower(
     if (idx === undefined) {
         return { ok: false, error: 'Teleport needs a target token', armed: 'teleport' };
     }
-    if (idx < 0 || idx >= state.positions[color].length) return { ok: false, error: 'Bad token index' };
+    if (typeof idx !== 'number' || !Number.isInteger(idx) || idx < 0 || idx >= state.positions[color].length) {
+        return { ok: false, error: 'Bad token index' };
+    }
     const from = state.positions[color][idx];
     let dest = -1;
     if (from >= profile.homeLaneStart && from < profile.finishIndex) {
@@ -1816,12 +1851,13 @@ export function resolveNetworkedMove(params: {
             return { ok: false, error: 'Illegal token for Boost 6' };
         }
         const fromPos = state.positions[targetColor][tokenIndex];
-        const result = processMove(state, targetColor, tokenIndex, DICE_ROLL_SIX, playerCount, cc, color, activeColors);
+        // Defer shield clearing until the final post-Boost turn owner is known.
+        const result = processMove(state, targetColor, tokenIndex, DICE_ROLL_SIX, playerCount, cc, color, activeColors, true);
         if (!result.applied) return { ok: false, error: 'Move rejected by engine' };
 
         const toPos = result.newState.positions[targetColor][tokenIndex];
         const step1Finished = toPos === profile.finishIndex;
-        const step1StreakBreak = result.captured || step1Finished;
+        const step1StreakBreak = !result.trapped && (result.captured || step1Finished);
 
         let next: EngineGameState = {
             ...result.newState,
@@ -1927,7 +1963,8 @@ export function resolveNetworkedMove(params: {
         return { ok: false, error: 'Illegal token for this roll' };
     }
     const fromPos = state.positions[targetColor][tokenIndex];
-    const result = processMove(state, targetColor, tokenIndex, dice, playerCount, cc, color, activeColors);
+    // Defer shield clearing so Boost Step 2 bonus turns never wipe the next player's shields.
+    const result = processMove(state, targetColor, tokenIndex, dice, playerCount, cc, color, activeColors, true);
     if (!result.applied) return { ok: false, error: 'Move rejected by engine' };
 
     const isCtf = state.gameMode === 'ctf';
@@ -1935,19 +1972,24 @@ export function resolveNetworkedMove(params: {
     const finishedToken = isSnakes ? toPos === SNAKES_FINISH_TILE : toPos === profile.finishIndex;
     const ladderClimbed = isSnakes && result.newState.lastSnakesJump?.kind === 'ladder';
     const ctfPickup = isCtf && result.newState.ctfState?.lastEvent?.kind === 'pickup' && result.newState.ctfState.lastEvent.seq !== state.ctfState?.lastEvent?.seq;
-    const streakBreaker = result.captured || finishedToken || ladderClimbed || ctfPickup || Boolean(state.boostSubMoveBonus);
-    const bonusRoll = isSnakes || isCtf
-        ? (result.bonusRoll || Boolean(result.newState.winner))
-        : (streakBreaker || dice === DICE_ROLL_SIX || Boolean(result.newState.winner));
+    // Hitting a trap on Boost Step 2 ends the turn and cancels any Step 1 bonus.
+    const streakBreaker = !result.trapped && (result.captured || finishedToken || ladderClimbed || ctfPickup || Boolean(state.boostSubMoveBonus));
+    const bonusRoll = result.trapped
+        ? false
+        : isSnakes || isCtf
+            ? (result.bonusRoll || Boolean(result.newState.winner))
+            : (streakBreaker || dice === DICE_ROLL_SIX || Boolean(result.newState.winner));
 
     // Capturing, stealing, picking up flag, finishing, or climbing a ladder breaks the consecutive-sixes streak!
     const nextSixes = streakBreaker ? 0 : (bonusRoll ? sixes.nextSixes : 0);
+    const finalNextPlayer = bonusRoll && !result.newState.winner
+        ? color
+        : getNextPlayer(color, playerCount, activeColors, cc);
 
     let next: EngineGameState = {
         ...result.newState,
-        currentPlayer: bonusRoll && !result.newState.winner
-            ? color
-            : getNextPlayer(color, playerCount, activeColors, cc),
+        currentPlayer: finalNextPlayer,
+        activeShields: clearShieldsOnTurnChange(result.newState.activeShields, color, finalNextPlayer),
         consecutiveSixes: nextSixes,
         activeBoost: null,
         boostPendingDice: null,

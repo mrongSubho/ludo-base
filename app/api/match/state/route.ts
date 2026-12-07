@@ -17,11 +17,29 @@ export async function GET(request: Request) {
         const matchId = searchParams.get('matchId');
         if (!matchId) return NextResponse.json({ error: 'matchId is required' }, { status: 400 });
 
-        // Wave 8.2: Read live un-flushed state from MatchRoom DO first when running in
+        const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+        if (!UUID_RE.test(matchId)) {
+            return NextResponse.json({ error: 'Invalid matchId' }, { status: 400 });
+        }
+
+        // T2-A11: Verify the match actually exists in Postgres BEFORE touching the DO
+        // so random UUID probes cannot spin up unbounded Durable Objects.
+        const db = serviceDb();
+        const [{ data: matchRow, error: matchErr }, { data, error }] = await Promise.all([
+            db.from('matches').select('id, metadata').eq('id', matchId).maybeSingle(),
+            db.from('match_states').select('seq, state, color_corner, player_seats').eq('match_id', matchId).maybeSingle(),
+        ]);
+        if (matchErr) throw matchErr;
+        if (error) throw error;
+        if (!matchRow && !data) {
+            return NextResponse.json({ error: 'Match not found', code: 'MATCH_NOT_FOUND' }, { status: 404 });
+        }
+
+        // Wave 8.2: Read live un-flushed state from MatchRoom DO when running in
         // Cloudflare Workers so spectators & hard reloads see zero checkpoint lag.
         let doSnapshot: { seq: number; state: GameState } | null = null;
         const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-        if (serviceKey && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(matchId)) {
+        if (serviceKey) {
             try {
                 const { getCloudflareContext } = await import('@opennextjs/cloudflare');
                 const cfEnv = (await getCloudflareContext({ async: true })).env as unknown as {
@@ -49,12 +67,6 @@ export async function GET(request: Request) {
             }
         }
 
-        const { data, error } = await serviceDb()
-            .from('match_states')
-            .select('seq, state, color_corner, player_seats')
-            .eq('match_id', matchId)
-            .maybeSingle();
-        if (error) throw error;
         if (!data && !doSnapshot) return NextResponse.json({ error: 'Match not found', code: 'MATCH_NOT_FOUND' }, { status: 404 });
 
         const effectiveSeq = doSnapshot && (!data || doSnapshot.seq >= (data.seq ?? 0)) ? doSnapshot.seq : data!.seq;
@@ -64,9 +76,6 @@ export async function GET(request: Request) {
 
         // PW-1: Resolve viewer session if provided to allow player to see their own hand,
         // while masking all other players' power types (and masking all for spectators).
-        // A match-scoped session is preferred; an app-scoped session is accepted too,
-        // because a player who reloads mid-match may hold only the app grant — and
-        // without it their own hand would come back typeless (see PW-2 cold start).
         let viewerColor: string | undefined = undefined;
         try {
             const session =
@@ -98,6 +107,12 @@ export async function GET(request: Request) {
             }
         } catch {
             // Unauthenticated spectator: viewerColor remains undefined, all hands masked
+        }
+
+        // T2-A19: Enforce allowInspect: false for non-seated spectators.
+        const meta = (matchRow?.metadata && typeof matchRow.metadata === 'object' ? matchRow.metadata : {}) as Record<string, unknown>;
+        if (meta.allowInspect === false && !viewerColor) {
+            return NextResponse.json({ error: 'Spectating is disabled for this match', code: 'SPECTATING_DISABLED' }, { status: 403 });
         }
 
         // ENG-07 & PW-1: power-tile types are authority-only; opponent hands are redacted.

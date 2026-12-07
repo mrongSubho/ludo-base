@@ -103,12 +103,13 @@ export async function fundClanTreasuryWithTx(params: {
         throw new ClanServiceError('Only clan members can fund this clan treasury', 403);
     }
 
+    // T3-C2: Cross-endpoint replay check (no event_name filter)
     const { data: usedTx } = await (db as any)
         .from('chips_events')
         .select('tx_hash')
         .eq('chain_id', ACTIVE_CHAIN_ID)
         .eq('tx_hash', txHash)
-        .eq('event_name', 'ClanTreasuryFunded')
+        .limit(1)
         .maybeSingle();
 
     if (usedTx) {
@@ -132,19 +133,22 @@ export async function fundClanTreasuryWithTx(params: {
         minAmountWei: expectedWei,
     });
 
-    try {
-        await (db as any).from('chips_events').upsert({
-            chain_id: ACTIVE_CHAIN_ID,
-            tx_hash: txHash,
-            log_index: 0,
-            event_name: 'ClanTreasuryFunded',
-            wallet_address: wallet,
-            amount: expectedWei.toString(),
-            memo_bytes32: clanIdBytes32,
-            payload: { clanId: params.clanId, amountChips: params.amountChips },
-        }, { onConflict: 'chain_id,tx_hash,log_index' });
-    } catch {
-        // Best-effort audit insert
+    // Atomic insert (never upsert) before crediting treasury to prevent N-times concurrent inflation.
+    const { error: claimTxErr } = await (db as any).from('chips_events').insert({
+        chain_id: ACTIVE_CHAIN_ID,
+        tx_hash: txHash,
+        log_index: 0,
+        event_name: 'ClanTreasuryFunded',
+        wallet_address: wallet,
+        amount: expectedWei.toString(),
+        memo_bytes32: clanIdBytes32,
+        payload: { clanId: params.clanId, amountChips: params.amountChips },
+    });
+    if (claimTxErr) {
+        if (claimTxErr.code === '23505') {
+            throw new ClanServiceError('This transaction has already been credited', 409, 'TRANSACTION_ALREADY_USED');
+        }
+        throw new ClanServiceError(claimTxErr.message, 500);
     }
 
     const { data: newBal, error } = await (db as any).rpc('clan_credit_treasury_donation', {

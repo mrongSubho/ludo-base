@@ -1,4 +1,4 @@
-import { BASE_MAINNET_RPC_FALLBACKS, BASE_SEPOLIA_RPC_FALLBACKS } from './rpcTransport';
+import { PUBLIC_BASE_MAINNET_RPC_FALLBACKS, PUBLIC_BASE_SEPOLIA_RPC_FALLBACKS } from './rpcTransport';
 
 export type FeatureFlagKey =
     | 'paidPools'
@@ -84,8 +84,8 @@ export const DEFAULT_CONFIG_BUCKETS: ConfigBuckets = {
     },
     1005: {
         rpcUrls: {
-            baseSepolia: [...BASE_SEPOLIA_RPC_FALLBACKS],
-            baseMainnet: [...BASE_MAINNET_RPC_FALLBACKS],
+            baseSepolia: [...PUBLIC_BASE_SEPOLIA_RPC_FALLBACKS],
+            baseMainnet: [...PUBLIC_BASE_MAINNET_RPC_FALLBACKS],
         },
         blockedCountries: [...BLOCKED_COUNTRIES_DEFAULT],
         euDmaCountries: [...EU_DMA_COUNTRIES],
@@ -243,6 +243,20 @@ export async function getServerConfigEnvelope(opts?: {
         return cachedEnvelope;
     }
 
+    const failClosedPaidEnvelope = (): SignedConfigEnvelope => ({
+        ...fallbackEnvelope(),
+        buckets: {
+            ...DEFAULT_CONFIG_BUCKETS,
+            1004: {
+                ...DEFAULT_CONFIG_BUCKETS[1004],
+                paidPools: false,
+                spectatorBetting: false,
+                clanWars: false,
+                arenaVaultDeposits: false,
+            },
+        },
+    });
+
     let result: SignedConfigEnvelope = fallbackEnvelope();
     try {
         const kv = opts?.kv !== undefined ? opts.kv : await resolveCloudflareKv();
@@ -255,12 +269,14 @@ export async function getServerConfigEnvelope(opts?: {
                 if (valid && parsed.buckets?.[1004] && parsed.buckets?.[1005]) {
                     result = parsed;
                 } else {
-                    console.warn('[configRegistry] Config KV signature invalid or pubkey missing; using safe defaults');
+                    console.error('[configRegistry] CRITICAL: Config KV signature invalid or pubkey missing; failing paid rails closed');
+                    result = failClosedPaidEnvelope();
                 }
             }
         }
     } catch (err) {
-        console.warn('[configRegistry] Failed to load CONFIG_KV; using defaults:', (err as Error).message);
+        console.error('[configRegistry] CRITICAL: Failed to load CONFIG_KV; failing paid rails closed:', (err as Error).message);
+        result = failClosedPaidEnvelope();
     }
 
     if (!custom) {

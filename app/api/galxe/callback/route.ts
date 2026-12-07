@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { serviceDb, ensurePlayerRow } from '@/lib/serverAuth';
 import {
@@ -33,7 +34,22 @@ export async function POST(request: Request) {
             );
         }
 
+        const contentLength = Number(request.headers.get('content-length') || '0');
+        if (Number.isFinite(contentLength) && contentLength > 65_536) {
+            return NextResponse.json({ error: 'Payload too large' }, { status: 413 });
+        }
         const rawBody = await request.text();
+        if (rawBody.length > 65_536) {
+            return NextResponse.json({ error: 'Payload too large' }, { status: 413 });
+        }
+        const tsHeader = request.headers.get('x-galxe-timestamp') ?? request.headers.get('x-timestamp');
+        if (tsHeader) {
+            const tsNum = Number(tsHeader);
+            const tsMs = Number.isFinite(tsNum) ? (tsNum < 1e12 ? tsNum * 1000 : tsNum) : Date.parse(tsHeader);
+            if (!Number.isFinite(tsMs) || Math.abs(Date.now() - tsMs) > 5 * 60_000) {
+                return NextResponse.json({ error: 'Webhook timestamp expired' }, { status: 401 });
+            }
+        }
         const signature =
             request.headers.get('x-galxe-signature') ??
             request.headers.get('x-signature') ??
@@ -46,6 +62,9 @@ export async function POST(request: Request) {
         }
 
         let payload: {
+            id?: string;
+            deliveryId?: string;
+            eventId?: string;
             event?: string;
             walletAddress?: string;
             track?: string;
@@ -61,6 +80,28 @@ export async function POST(request: Request) {
         }
 
         const db = serviceDb();
+        // T3-A7: Atomic webhook replay deduplication before any progress or referral mutation.
+        const deliveryId =
+            request.headers.get('x-galxe-delivery-id') ||
+            request.headers.get('x-delivery-id') ||
+            payload.deliveryId ||
+            payload.eventId ||
+            payload.id ||
+            '';
+        const eventKey = deliveryId
+            ? `id:${String(deliveryId).slice(0, 128)}`
+            : `sha256:${crypto.createHash('sha256').update(rawBody).digest('hex')}`;
+        const eventWallet = String(payload.refereeAddress ?? payload.walletAddress ?? 'unknown').toLowerCase().slice(0, 64);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- galxe_processed_events added in Tier 3 migration
+        const { error: dedupErr } = await (db as any)
+            .from('galxe_processed_events')
+            .insert({ event_key: eventKey, wallet_address: eventWallet });
+        if (dedupErr) {
+            if (dedupErr.code === '23505') {
+                return NextResponse.json({ error: 'Duplicate webhook event' }, { status: 409 });
+            }
+            return NextResponse.json({ error: 'Failed to record webhook event' }, { status: 500 });
+        }
         const event = String(payload.event ?? '').toLowerCase();
         const trackRaw = payload.track;
         const isReferralEvent =
@@ -187,7 +228,7 @@ async function resolveReferralSuccess(
     if (countError) return NextResponse.json({ error: countError.message }, { status: 500 });
     const tier = referralTierForSuccessOrder(successRows?.length ?? 0);
 
-    const { error: updateError } = await db
+    const { data: updatedLink, error: updateError } = await db
         .from('referral_links')
         .update({
             status: 'successful',
@@ -196,8 +237,13 @@ async function resolveReferralSuccess(
         })
         .eq('referrer_wallet', referrer)
         .eq('referee_wallet', referee)
-        .eq('status', 'pending');
+        .eq('status', 'pending')
+        .select('tier_paid')
+        .maybeSingle();
     if (updateError) return NextResponse.json({ error: updateError.message }, { status: 500 });
+    if (!updatedLink) {
+        return NextResponse.json({ error: 'Referral already resolved' }, { status: 409 });
+    }
 
-    return NextResponse.json({ success: true, status: 'successful', tier_paid: tier });
+    return NextResponse.json({ success: true, status: 'successful', tier_paid: updatedLink.tier_paid });
 }

@@ -19,7 +19,8 @@ export function useChipsBalance() {
     const { address: wagmiAddress, isConnected: isWalletConnected, chainId } = useAccount();
     // Active wallet = external (wagmi) or in-game CDP smart (same as wallet assets).
     const player = usePlayerSigner();
-    const address = wagmiAddress ?? (player.address as `0x${string}` | undefined);
+    // T3-B9: Prefer active player signer address over ambient wagmi connection.
+    const address = (player.address ?? wagmiAddress) as `0x${string}` | undefined;
     const isConnected = isWalletConnected || Boolean(player.address);
     const token = chipsAddress();
     const enabled = Boolean(address) && Boolean(token);

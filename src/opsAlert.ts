@@ -29,10 +29,15 @@ function isOnCooldown(key: string, nowMs: number): boolean {
     return true;
   }
   recentAlerts.set(key, nowMs);
-  // Prune stale entries occasionally so the isolate map stays bounded
+  // Prune stale entries and cap hard size so isolate map stays bounded under storms
   if (recentAlerts.size > 200) {
     for (const [k, ts] of recentAlerts.entries()) {
       if (nowMs - ts >= ALERT_COOLDOWN_MS) recentAlerts.delete(k);
+    }
+    while (recentAlerts.size > 200) {
+      const oldest = recentAlerts.keys().next().value;
+      if (!oldest) break;
+      recentAlerts.delete(oldest);
     }
   }
   return false;
@@ -80,14 +85,22 @@ async function sendToSentry(
     },
     extra: alert.metadata ?? {},
   });
-  await fetchFn(parsed.endpoint, {
+  const res = await fetchFn(parsed.endpoint, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-sentry-envelope',
       'X-Sentry-Auth': `Sentry sentry_version=7, sentry_key=${parsed.publicKey}, sentry_client=ludo-ops/1.0`,
     },
     body: `${envelopeHeader}\n${itemHeader}\n${eventBody}`,
+    signal: AbortSignal.timeout(8_000),
   });
+  if (!res.ok) {
+    console.warn('[opsAlert] Sentry envelope HTTP failure:', res.status);
+  }
+}
+
+function sanitizeMentions(text: string): string {
+  return text.replace(/@(everyone|here)/gi, '@\u200b$1');
 }
 
 async function sendToWebhook(
@@ -102,17 +115,24 @@ async function sendToWebhook(
         .map(([k, v]) => `• **${k}**: \`${typeof v === 'string' ? v : JSON.stringify(v)}\``)
         .join('\n')
     : '';
-  const summary = `${emoji} **[${alert.severity.toUpperCase()}] ${alert.title}** (\`${alert.scope}\`)\n${alert.message}${metaLines ? `\n${metaLines}` : ''}`;
+  const summary = sanitizeMentions(
+    `${emoji} **[${alert.severity.toUpperCase()}] ${alert.title}** (\`${alert.scope}\`)\n${alert.message}${metaLines ? `\n${metaLines}` : ''}`,
+  );
 
   // Payload carries both `content` (Discord) and `text` (Slack) for universal compatibility.
-  await fetchFn(webhookUrl, {
+  const res = await fetchFn(webhookUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       content: summary,
       text: summary,
+      allowed_mentions: { parse: [] },
     }),
+    signal: AbortSignal.timeout(8_000),
   });
+  if (!res.ok) {
+    console.warn('[opsAlert] Webhook HTTP failure:', res.status);
+  }
 }
 
 export async function emitOpsAlert(

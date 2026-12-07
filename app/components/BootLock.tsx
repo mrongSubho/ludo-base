@@ -19,6 +19,7 @@ import { resolvePlayerIdentity } from "@/lib/playerIdentity";
 import Button from "./Button";
 import { useSecurityPrefs } from "@/hooks/useSecurityPrefs";
 import { useWalletMode } from "@/hooks/useWalletMode";
+import { useAppSession } from "@/hooks/useAppSession";
 import { getSoundEngine } from "@/lib/audio/SoundEngine";
 
 /** Reset on every full navigation / refresh — one unlock per boot. */
@@ -69,6 +70,7 @@ export default function BootLock() {
     const { signOut } = useSignOut();
     const walletMode = useWalletMode();
     const { bootLock } = useSecurityPrefs();
+    const { clearAppSession, peekAppSession } = useAppSession();
     const [unlocked, setUnlocked] = useState(unlockedThisLoad);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -91,6 +93,17 @@ export default function BootLock() {
         !unlocked;
 
     const signOutNow = useCallback(async () => {
+        // T3-A5: Revoke server session & clear local SIWE token on sign-out / 5-failure lockout.
+        try {
+            const sid = peekAppSession();
+            await fetch("/api/auth/logout", {
+                method: "POST",
+                headers: sid ? { Authorization: `Bearer ${sid}` } : undefined,
+            });
+        } catch {
+            /* best-effort server revocation */
+        }
+        clearAppSession();
         try {
             await signOut();
         } catch {
@@ -98,7 +111,7 @@ export default function BootLock() {
         }
         unlockedThisLoad = false;
         setUnlocked(true); // drop the overlay — page shows sign-in gate
-    }, [signOut]);
+    }, [signOut, clearAppSession, peekAppSession]);
 
     const fail = useCallback(
         (e: unknown) => {
@@ -125,43 +138,12 @@ export default function BootLock() {
         setBusy(true);
         setError(null);
         try {
-            let ok = false;
-
-            if (hasPasskey) {
-                try {
-                    await verifyPasskeyAsync();
-                    ok = true;
-                } catch {
-                    ok = false;
-                }
+            // T3-A6: Rely strictly on CDP server-verified passkey MFA (never unverified navigator.credentials.get fallback).
+            if (!hasPasskey) {
+                fail(new Error("Passkey verification unavailable"));
+                return;
             }
-
-            if (!ok) {
-                // localhost cannot use a passkey registered on ludobase.live (different RP id).
-                if (isLocalhost) {
-                    fail(new Error("Passkey verification failed"));
-                    return;
-                }
-                // Device fallback (platform authenticator on this origin).
-                if (typeof window === "undefined" || !window.PublicKeyCredential || !navigator.credentials) {
-                    fail(new Error("Passkey verification unavailable"));
-                    return;
-                }
-                const challenge = crypto.getRandomValues(new Uint8Array(32));
-                const cred = await navigator.credentials.get({
-                    publicKey: {
-                        challenge,
-                        rpId: window.location.hostname,
-                        userVerification: "required",
-                        timeout: 60_000,
-                    },
-                });
-                if (!cred) {
-                    fail(new Error("Passkey verification failed"));
-                    return;
-                }
-            }
-
+            await verifyPasskeyAsync();
             unlockedThisLoad = true;
             getSoundEngine().play("biometric_unlock");
             setUnlocked(true);

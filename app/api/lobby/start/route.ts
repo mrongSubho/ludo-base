@@ -1,12 +1,13 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { requireAppSession, requireSession } from '@/lib/serverAuth';
+import { requireAppSession, requireSession, serviceDb } from '@/lib/serverAuth';
 import { parseJsonBody } from '@/lib/apiValidation';
 import { checkRateLimitShared } from '@/lib/rateLimitShared';
 import { rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import { lobbyRpcResponse, notifyRoomLobbySync, runLobbyRpc } from '@/lib/lobby/lobbyServer';
 import { broadcastArenaDirectoryDelta } from '@/lib/realtime/serverBroadcast';
 import { extractTraceId } from '@/lib/latencyTrace';
+import { complianceErrorResponse, requirePaidPlayCompliance } from '@/lib/compliance';
 
 const lobbyStartSchema = z
     .object({
@@ -45,6 +46,20 @@ export async function POST(request: Request) {
         const matchId = typeof body.matchId === 'string' ? body.matchId.trim() : '';
         if (!matchId) {
             return NextResponse.json({ error: 'matchId is required' }, { status: 400 });
+        }
+        // T2-B14: Enforce paid-play compliance before starting a paid lobby
+        {
+            const { data: targetLobby } = await serviceDb()
+                .from('matches')
+                .select('entry_fee')
+                .eq('id', matchId)
+                .maybeSingle();
+            if (targetLobby && Number(targetLobby.entry_fee ?? 0) > 0) {
+                const compliance = await requirePaidPlayCompliance(request, actorWallet, 'paidPools');
+                if (!compliance.ok) {
+                    return complianceErrorResponse(compliance);
+                }
+            }
         }
         const idempotencyKey =
             typeof body.idempotencyKey === 'string' && body.idempotencyKey.trim()

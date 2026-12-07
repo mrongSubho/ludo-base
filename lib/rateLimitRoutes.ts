@@ -62,14 +62,22 @@ export const RATE_LIMITS: Record<string, LimitRule> = {
     // ── Strict DO consistency: auth & onchain/escrow mutations ─────────────
     'auth/challenge': { limit: 30, windowMs: 60_000, tier: 'strict_do', methods: ['POST'] },
     'auth/verify': { limit: 20, windowMs: 60_000, tier: 'strict_do', methods: ['POST'] },
+    'auth/match': { limit: 30, windowMs: 60_000, tier: 'strict_do', methods: ['POST'] },
     'siwe/verify': { limit: 10, windowMs: 60_000, tier: 'strict_do', methods: ['POST'] },
     'chips/settle/propose': { limit: 20, windowMs: 60_000, tier: 'strict_do', methods: ['POST', 'PUT'] },
     'chips/settle/relay': { limit: 10, windowMs: 60_000, tier: 'strict_do', methods: ['POST'] },
     'vault': { limit: 30, windowMs: 60_000, tier: 'strict_do', methods: ['POST'] },
     'missions/daily-bonus': { limit: 10, windowMs: 60_000, tier: 'strict_do', methods: ['POST'] },
+    'missions/claim': { limit: 20, windowMs: 60_000, tier: 'strict_do', methods: ['POST'] },
+    'missions/voucher': { limit: 20, windowMs: 60_000, tier: 'strict_do', methods: ['POST'] },
+    'onboarding/claim': { limit: 10, windowMs: 60_000, tier: 'strict_do', methods: ['POST'] },
+    'onboarding/referral': { limit: 20, windowMs: 60_000, tier: 'strict_do', methods: ['POST'] },
+    'marketplace/purchase': { limit: 20, windowMs: 60_000, tier: 'strict_do', methods: ['POST'] },
+    'galxe/callback': { limit: 60, windowMs: 60_000, tier: 'strict_do', methods: ['POST'] },
     'clans/claims': { limit: 20, windowMs: 60_000, tier: 'strict_do', methods: ['POST'] },
     'clans/war/buyin': { limit: 20, windowMs: 60_000, tier: 'strict_do', methods: ['POST'] },
     'match/start': { limit: 20, windowMs: 60_000, tier: 'strict_do', methods: ['POST'] },
+    'match/record': { limit: 20, windowMs: 60_000, tier: 'strict_do', methods: ['POST'] },
 
     // ── Public reads & native-throttled mutations ──────────────────────────
     geo: { limit: 60, windowMs: 60_000, tier: 'memory', methods: ['GET'] },
@@ -101,12 +109,19 @@ export const RATE_LIMITS: Record<string, LimitRule> = {
     'clans/war/fixture': { limit: 30, windowMs: 60_000, tier: 'native', methods: ['POST'] },
     'clans/war/notice': { limit: 20, windowMs: 60_000, tier: 'native', methods: ['POST'] },
     'media/upload': { limit: 10, windowMs: 60_000, tier: 'native', methods: ['POST'] },
+    'profile': { limit: 30, windowMs: 60_000, tier: 'native', methods: ['POST', 'PATCH', 'PUT'] },
+    'profile/ecdh': { limit: 20, windowMs: 60_000, tier: 'native', methods: ['POST'] },
+    'wallet-links': { limit: 10, windowMs: 60_000, tier: 'native', methods: ['POST', 'DELETE'] },
+    'push/subscribe': { limit: 20, windowMs: 60_000, tier: 'native', methods: ['POST', 'DELETE'] },
+    'push/test': { limit: 10, windowMs: 60_000, tier: 'native', methods: ['POST'] },
+    'friendships': { limit: 30, windowMs: 60_000, tier: 'native', methods: ['POST', 'PATCH', 'DELETE'] },
+    'social/poke': { limit: 30, windowMs: 60_000, tier: 'native', methods: ['POST'] },
+    'feedback': { limit: 10, windowMs: 60_000, tier: 'native', methods: ['POST'] },
 };
 
 export const NEVER_LIMIT = new Set([
     'match/state',
     'match/stream',
-    'profile',
     'media/[...key]',
 ]);
 

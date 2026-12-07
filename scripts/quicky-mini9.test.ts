@@ -236,9 +236,11 @@ test('Quicky 0/3 scoring and 2nd-token kick gate (Option A2) enforce combat-to-w
         };
     };
 
-    // 1st token can finish freely with 0 kicks for 1/3
+    // 1st token can enter Home Lane and finish freely with 0 kicks for 1/3
+    assert.equal(isHomeGateLocked(baseState([34, 0], [18, -1], 0), 'green'), false);
     const firstFinishState = baseState([38, 0], [18, -1], 0);
-    assert.equal(isHomeGateLocked(firstFinishState, 'green'), false);
+    // Once 1st token is committed inside Home Lane, 2nd token's gate is locked until 1 kick
+    assert.equal(isHomeGateLocked(firstFinishState, 'green'), true);
     const r1 = processMove(firstFinishState, 'green', 0, 1, '1v1', MINI11_CC);
     assert.equal(r1.applied, true);
     assert.equal(r1.newState.positions.green[0], 39);
@@ -323,12 +325,16 @@ test('Quicky 2v2 uses Team-6 victory target and team-shared Home Gate unlock (Op
     // Team 1 has 0 kicks → green's 2nd token is gate-locked
     assert.equal(isHomeGateLocked(state2v2, 'green'), true);
 
-    // Teammate blue scores 1 kick → unlocks green's Home Gate too!
+    // T2-C1: In 2v2 Quicky (target 6), 1 kick stays locked (4 home + 1 kick = 5 < 6 deadlock guard)
     stats.blue.kicks = 1;
+    assert.equal(isHomeGateLocked(state2v2, 'green'), true);
+
+    // Teammate blue scores 2nd team kick → unlocks green's Home Gate too!
+    stats.blue.kicks = 2;
     assert.equal(isHomeGateLocked(state2v2, 'green'), false);
 
-    // Team 1 combined score 5 (green 1 home + 2 kicks, blue 1 home + 1 kick) does NOT win
-    stats.green.kicks = 2;
+    // Team 1 combined score 5 (green 1 home + 1 kick, blue 1 home + 2 kicks) does NOT win
+    stats.green.kicks = 1;
     const pos5 = { green: [57, 34], blue: [57, 21], red: [47, -1], yellow: [8, -1] };
     assert.equal(computeQuickyTeamScore(pos5, stats, 1, 'standard').total, 5);
     assert.equal(
@@ -337,7 +343,7 @@ test('Quicky 2v2 uses Team-6 victory target and team-shared Home Gate unlock (Op
     );
 
     // Team 1 reaches combined 6 points → Team 1 wins
-    stats.blue.kicks = 2;
+    stats.green.kicks = 2;
     assert.equal(computeQuickyTeamScore(pos5, stats, 1, 'standard').total, QUICKY_2V2_WIN_TARGET);
     const v6 = evaluateVictory(pos5, '2v2', null, 'playing', 'standard', 'quicky', stats);
     assert.equal(v6.winner, 'Team 1');

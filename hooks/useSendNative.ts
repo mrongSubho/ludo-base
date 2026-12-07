@@ -12,7 +12,9 @@ import { parseEther, isAddress, type Address } from "viem";
 import { usePlayerSigner } from "@/hooks/usePlayerSigner";
 import { useCdpUserOp } from "@/hooks/useCdpUserOp";
 import { showTxPrompt, updateAuthPromptStatus } from "@/hooks/useAuthPrompt";
-import { DEFAULT_CHAIN_ID } from "@/lib/chains";
+import { ACTIVE_CHAIN_ID, ACTIVE_CHAIN_NAME } from "@/lib/chains";
+import { DATA_SUFFIX } from "@/lib/builderCode";
+import { ensureActiveChain } from "@/lib/ensureActiveChain";
 
 export function useSendNative() {
     const { chainId } = useAccount();
@@ -53,29 +55,25 @@ export function useSendNative() {
                     context: "contract-call",
                     title: "SEND ETH",
                     statusText: `Please approve the transfer in your wallet to send ${params.amountEth} ETH to ${to.slice(0, 6)}...${to.slice(-4)}.`,
-                    explanationText: `Native ETH transfer of ${params.amountEth} ETH on Base.`,
+                    explanationText: `Native ETH transfer of ${params.amountEth} ETH on ${ACTIVE_CHAIN_NAME}.`,
                 });
+                let resolvedHash: string;
                 if (player.mode === "ingame" && cdpUserOp.isInGame) {
-                    const res = await cdpUserOp.sendCalls([{ to: to as Address, value }]);
-                    setTxHash(res.userOperationHash);
+                    resolvedHash = await cdpUserOp.sendCallsAndWait([{ to: to as Address, value }]);
                 } else {
-                    if (chainId && chainId !== DEFAULT_CHAIN_ID) {
-                        try {
-                            await switchChainAsync({ chainId: DEFAULT_CHAIN_ID });
-                        } catch (err) {
-                            console.warn("[useSendNative] Network switch failed:", err);
-                        }
-                    }
-                    const hash = await sendTransactionAsync({
+                    await ensureActiveChain(chainId, switchChainAsync);
+                    resolvedHash = await sendTransactionAsync({
                         account: player.address as `0x${string}`,
+                        chainId: ACTIVE_CHAIN_ID,
                         to: to as Address,
                         value,
+                        dataSuffix: DATA_SUFFIX,
                     });
-                    setTxHash(hash);
                 }
+                setTxHash(resolvedHash);
                 updateAuthPromptStatus("Transfer broadcast! Confirming on-chain...", "Confirming On-Chain");
                 setStatus("success");
-                return txHash;
+                return resolvedHash;
             } catch (e) {
                 setError(e instanceof Error ? e.message : String(e));
                 setStatus("error");
@@ -84,7 +82,7 @@ export function useSendNative() {
                 hidePrompt?.();
             }
         },
-        [player.address, player.mode, cdpUserOp, sendTransactionAsync, txHash, chainId, switchChainAsync],
+        [player.address, player.mode, cdpUserOp, sendTransactionAsync, chainId, switchChainAsync],
     );
 
     /** Self-pay max for external EOA: leave ~0.0001 ETH gas buffer. */

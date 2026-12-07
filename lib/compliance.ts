@@ -43,21 +43,28 @@ export type PaidPlayComplianceVerdict =
       };
 
 export function extractCountryCode(request: Request): string {
-    const raw =
-        request.headers.get('cf-ipcountry') ||
-        request.headers.get('x-vercel-ip-country') ||
-        request.headers.get('x-country-code') ||
-        'XX';
+    const isProd = process.env.NODE_ENV === 'production';
+    // T3-C6: In production, trust ONLY Cloudflare's cf-ipcountry (never spoofable client headers).
+    const raw = isProd
+        ? request.headers.get('cf-ipcountry') || 'XX'
+        : request.headers.get('cf-ipcountry') ||
+          request.headers.get('x-vercel-ip-country') ||
+          request.headers.get('x-country-code') ||
+          'XX';
     const upper = raw.trim().toUpperCase();
+    // Preserve Cloudflare Tor exit-node code 'T1' so it can be explicitly blocked.
+    if (upper === 'T1') return 'T1';
     return /^[A-Z]{2}$/.test(upper) ? upper : 'XX';
 }
 
 export async function hashClientIp(request: Request): Promise<string | null> {
-    const raw =
-        request.headers.get('cf-connecting-ip') ||
-        request.headers.get('x-forwarded-for')?.split(',')[0] ||
-        request.headers.get('x-real-ip') ||
-        '';
+    const isProd = process.env.NODE_ENV === 'production';
+    const raw = isProd
+        ? request.headers.get('cf-connecting-ip') || ''
+        : request.headers.get('cf-connecting-ip') ||
+          request.headers.get('x-forwarded-for')?.split(',')[0] ||
+          request.headers.get('x-real-ip') ||
+          '';
     const ip = raw.trim();
     if (!ip) return null;
 
@@ -71,6 +78,7 @@ export async function hashClientIp(request: Request): Promise<string | null> {
 
 export function isBlockedCountry(country: string, cfg: ConfigBuckets): boolean {
     const normalized = country.trim().toUpperCase();
+    if (normalized === 'T1') return true;
     return cfg[1005].blockedCountries.some((c) => c.toUpperCase() === normalized);
 }
 

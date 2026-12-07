@@ -71,6 +71,16 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // T3-C13: Default no-store on API responses; public cacheable routes set explicit Cache-Control.
+        source: '/api/:path*',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'no-store, no-cache, must-revalidate',
+          },
+        ],
+      },
+      {
         source: '/(.*)',
         headers: [
           {
@@ -94,7 +104,8 @@ const nextConfig: NextConfig = {
             value: 'csp-endpoint="/api/csp-report"',
           },
           {
-            key: 'Content-Security-Policy-Report-Only',
+            // T3-C13: Enforcing CSP so frame-ancestors clickjacking & script-src protections are active.
+            key: 'Content-Security-Policy',
             value: [
               "default-src 'self'",
               "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://keys.coinbase.com",

@@ -73,6 +73,9 @@ export async function POST(request: Request) {
         if (matchShape !== undefined && matchShape !== '1v1' && matchShape !== '2v2' && matchShape !== '4P') {
             return NextResponse.json({ error: 'matchShape must be 1v1, 2v2 or 4P' }, { status: 400 });
         }
+        if (String(gameMode ?? 'classic') === 'snakes' && matchShape === '2v2') {
+            return NextResponse.json({ error: 'Snakes & Ladders does not support 2v2' }, { status: 400 });
+        }
         // Seat-count agreement is NOT enforced here: page.tsx posts only the
         // human roster (AI seats are filtered out), so a bot 4P match legitimately
         // arrives with fewer entries than the shape implies. The check belongs on
@@ -156,7 +159,7 @@ export async function POST(request: Request) {
         // Enrich the existing row instead of adding another.
         const { data: existingRow, error: lookupError } = await supabase
             .from('matches')
-            .select('id, participants')
+            .select('id, participants, lifecycle_status, room_owner, match_shape, host_proven, origin')
             .eq('room_code', roomCode)
             .order('created_at', { ascending: true })
             .limit(1)
@@ -167,20 +170,53 @@ export async function POST(request: Request) {
         }
 
         if (existingRow) {
-            // Keep the stored roster when the caller's roster is a subset (bot seats
-            // are filtered out client-side); never let a start call silently shrink
-            // the canonical participant list.
+            const lifecycle = String(existingRow.lifecycle_status || '');
+            if (lifecycle === 'finished' || lifecycle === 'cancelled' || lifecycle === 'expired') {
+                return NextResponse.json(
+                    { error: 'Match with this roomCode is already terminal', code: 'MATCH_ALREADY_TERMINAL' },
+                    { status: 409 },
+                );
+            }
             const storedParts = ((existingRow.participants || []) as string[]).map(p => String(p).toLowerCase());
+            const storedOwner = existingRow.room_owner ? String(existingRow.room_owner).toLowerCase() : null;
+            const storedHasWallets = storedParts.some(p => ADDRESS_RE.test(p)) || Boolean(storedOwner && ADDRESS_RE.test(storedOwner));
+            if (storedHasWallets) {
+                const callerWallet = roomOwner ? roomOwner.toLowerCase() : null;
+                const isAuthorized = Boolean(
+                    callerWallet && (
+                        callerWallet === storedOwner ||
+                        storedParts.includes(callerWallet)
+                    )
+                );
+                if (!isAuthorized) {
+                    return NextResponse.json(
+                        { error: 'Not authorized to access or update this match', code: 'NOT_A_PARTICIPANT' },
+                        { status: 403 },
+                    );
+                }
+            }
+            // Once a match is already joining/active (created by matchmaking or lobby_start_match),
+            // treat /api/match/start as a read-only idempotent acknowledgement — never overwrite
+            // room_owner, match_shape, participants, or host_proven.
+            if (lifecycle === 'joining' || lifecycle === 'active' || existingRow.origin === 'bot_backfill') {
+                return NextResponse.json({
+                    success: true,
+                    matchId: existingRow.id,
+                    roomVersion: resolveRoomVersion(),
+                    settleable: Boolean(existingRow.host_proven) && existingRow.origin !== 'bot_backfill',
+                    reused: true,
+                });
+            }
             const mergedRoster = storedParts.length >= roster.length ? storedParts : roster;
             const { data, error } = await supabase
                 .from('matches')
                 .update({
                     game_mode: gameMode || 'classic',
                     game_mode_code: gameModeCode,
-                    match_shape: matchShape ?? null,
+                    match_shape: existingRow.match_shape ?? matchShape ?? null,
                     participants: mergedRoster,
-                    host_proven: hostProven,
-                    room_owner: roomOwner,
+                    host_proven: Boolean(existingRow.host_proven) || hostProven,
+                    room_owner: existingRow.room_owner ?? roomOwner,
                 })
                 .eq('id', existingRow.id)
                 .select('id, host_proven, room_owner')
@@ -190,16 +226,13 @@ export async function POST(request: Request) {
                 return NextResponse.json({ error: error?.message || 'Failed to start match' }, { status: 500 });
             }
 
-            if (data.id && matchShape && mergedRoster.length > 0) {
+            if (data.id && (existingRow.match_shape || matchShape) && mergedRoster.length > 0) {
                 try {
-                    await assignAndPersistSeats(data.id, matchShape, mergedRoster);
+                    await assignAndPersistSeats(data.id, (existingRow.match_shape || matchShape) as '1v1' | '2v2' | '4P', mergedRoster);
                 } catch (e) {
                     console.warn('⚠️ [API] Seat assignment on update warning:', e);
                 }
             }
-
-            // Vault stakes are committed strictly by server matchmaking/lobby RPCs
-            // (mm_join_hybrid / lobby_start_match), never from caller-supplied participants here.
 
             return NextResponse.json({
                 success: true,

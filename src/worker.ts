@@ -15,6 +15,19 @@ export { RateLimitDO } from "./rateLimit/RateLimitDO";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** T3-C10: Normalize IPv4 (/24) and IPv6 (/64) prefixes so IPv6 callers cannot rotate low bits. */
+function normalizeClientIpKey(ip: string): { shardPrefix: string; rateKeyIp: string } {
+  const trimmed = ip.trim().toLowerCase();
+  if (trimmed.includes(':')) {
+    const hextets = trimmed.split(':').filter((h) => h.length > 0).slice(0, 4).join(':');
+    const prefix64 = hextets || trimmed.slice(0, 16);
+    return { shardPrefix: prefix64, rateKeyIp: prefix64 };
+  }
+  const octets = trimmed.split('.');
+  const prefix24 = octets.length === 4 ? octets.slice(0, 3).join('.') : trimmed.slice(0, 12);
+  return { shardPrefix: prefix24, rateKeyIp: trimmed };
+}
+
 export default {
   async fetch(request: Request, env: CloudflareEnv, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
@@ -32,6 +45,36 @@ export default {
         return new Response("MATCH_ROOM binding not configured", { status: 500 });
       }
 
+      // Edge IP rate limit on /api/room/* to block unbounded DO instantiation DoS
+      if (env.RATE_LIMITER) {
+        try {
+          const cf = (request as unknown as { cf?: { colo?: string } }).cf;
+          const colo = cf?.colo || 'def';
+          const clientIp =
+            request.headers.get('cf-connecting-ip') ||
+            request.headers.get('x-real-ip') ||
+            '127.0.0.1';
+          const { shardPrefix, rateKeyIp } = normalizeClientIpKey(clientIp);
+          const limiterId = env.RATE_LIMITER.idFromName(`${colo}_room_${shardPrefix}`);
+          const limiter = env.RATE_LIMITER.get(limiterId);
+          const checkResult = await limiter.check(`${rateKeyIp}:/api/room`, 60, 60_000);
+          if (!checkResult.allowed) {
+            return new Response(
+              JSON.stringify({ error: 'Too Many Requests', code: 'RATE_LIMITED' }),
+              {
+                status: 429,
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Retry-After': String(Math.max(1, Math.ceil((checkResult.resetAt - Date.now()) / 1000))),
+                },
+              },
+            );
+          }
+        } catch (err) {
+          console.warn('[worker] Room RateLimitDO check failed:', err);
+        }
+      }
+
       const id = env.MATCH_ROOM.idFromName(matchId);
       return env.MATCH_ROOM.get(id).fetch(request);
     }
@@ -40,8 +83,9 @@ export default {
     // Enforces `strict_do` tier routes using exact per-route budgets from
     // `lib/rateLimitRoutes.ts` (security-critical auth & onchain/escrow mutations).
     // Fails open to Next.js middleware in-process limiter on DO error (M4).
+    const normalizedPath = url.pathname.replace(/\/+$/, '') || '/';
     const strictRule = env.RATE_LIMITER
-      ? edgeRateLimitRuleFor(request.method, url.pathname)
+      ? edgeRateLimitRuleFor(request.method, normalizedPath)
       : null;
     if (env.RATE_LIMITER && strictRule) {
       try {
@@ -51,13 +95,13 @@ export default {
           request.headers.get('cf-connecting-ip') ||
           request.headers.get('x-real-ip') ||
           '127.0.0.1';
-        const ipPrefix = clientIp.split('.').slice(0, 3).join('.') || clientIp.slice(0, 8);
-        const routeClass = url.pathname.split('/')[2] || 'mut';
-        const shardKey = `${colo}_${routeClass}_${ipPrefix}`;
+        const { shardPrefix, rateKeyIp } = normalizeClientIpKey(clientIp);
+        const routeClass = normalizedPath.split('/')[2] || 'mut';
+        const shardKey = `${colo}_${routeClass}_${shardPrefix}`;
 
         const limiterId = env.RATE_LIMITER.idFromName(shardKey);
         const limiter = env.RATE_LIMITER.get(limiterId);
-        const limitKey = `${clientIp}:${url.pathname}`;
+        const limitKey = `${rateKeyIp}:${normalizedPath}`;
         const checkResult = await limiter.check(limitKey, strictRule.limit, strictRule.windowMs);
 
         if (!checkResult.allowed) {

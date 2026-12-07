@@ -78,6 +78,10 @@ export function useBoardRematch(params: {
     const [rematchStatusUI, setRematchStatusUI] = useState<'idle' | 'searching' | 'starting' | 'declined'>('idle');
     const [rematchStatusMsg, setRematchStatusMsg] = useState<string | null>(null);
     const rematchResolvedIdRef = useRef<string | null>(null);
+    const rematchVotesRef = useRef<Partial<Record<PlayerColor, RematchVote>>>({});
+    rematchVotesRef.current = rematchVotes;
+    const rematchProposalIdRef = useRef<string | null>(null);
+    rematchProposalIdRef.current = rematchProposalId;
 
     useEffect(() => {
         if (!winner) {
@@ -100,6 +104,9 @@ export function useBoardRematch(params: {
             if (matchId && sig.matchId && sig.matchId !== matchId) return;
 
             if (sig.kind === 'started' && sig.newMatchId) {
+                // Never redirect or launch a rematch unless the local player explicitly accepted.
+                if (!ownColor || rematchVotesRef.current[ownColor] !== 'accepted') return;
+                if (rematchProposalIdRef.current && sig.proposalId !== rematchProposalIdRef.current) return;
                 const startKey = `${sig.proposalId}:started`;
                 if (rematchResolvedIdRef.current === startKey) return;
                 rematchResolvedIdRef.current = startKey;
@@ -117,6 +124,9 @@ export function useBoardRematch(params: {
                 });
                 return;
             }
+
+            // Never allow any remote signal to spoof the local player's own vote.
+            if (ownColor && sig.color === ownColor) return;
 
             if (sig.kind === 'propose') {
                 setRematchProposalId((cur) => {
@@ -148,7 +158,7 @@ export function useBoardRematch(params: {
 
         window.addEventListener('ludo-rematch', onRematchSignal);
         return () => window.removeEventListener('ludo-rematch', onRematchSignal);
-    }, [isOnlineMultiplayer, winner, matchId, players, gameMode, playerCount, wager, onRematchResolved]);
+    }, [isOnlineMultiplayer, winner, matchId, ownColor, players, gameMode, playerCount, wager, onRematchResolved]);
 
     const rematchExpired = rematchDeadlineAt !== null && rematchSecondsLeft === 0;
     useEffect(() => {

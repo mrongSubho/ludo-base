@@ -7,6 +7,8 @@ import { rateKey, rateLimitHeaders } from '@/lib/rateLimit';
 import { lobbyRpcResponse, notifyRoomLobbySync, runLobbyRpc } from '@/lib/lobby/lobbyServer';
 import { broadcastArenaDirectoryDelta } from '@/lib/realtime/serverBroadcast';
 import { extractTraceId } from '@/lib/latencyTrace';
+import { complianceErrorResponse, requirePaidPlayCompliance } from '@/lib/compliance';
+import { ENTRY_FEE_TIERS } from '@/lib/entryFeeDial';
 
 const lobbyOptionsSchema = z
     .object({
@@ -54,9 +56,27 @@ export async function POST(request: Request) {
         }
 
         const traceId = extractTraceId(request, typeof body.traceId === 'string' ? body.traceId : undefined);
-        const swapFrom = Number.isInteger(Number(body.swapFrom)) ? Number(body.swapFrom) : null;
-        const swapTo = Number.isInteger(Number(body.swapTo)) ? Number(body.swapTo) : null;
-        const entryFee = body.entryFee !== undefined && body.entryFee !== null ? Number(body.entryFee) : null;
+        // T2-B18: Guard against Number(null) === 0 and Number('') === 0 coercion
+        const parseOptInt = (v: unknown): number | null => {
+            if (v === undefined || v === null || String(v).trim() === '') return null;
+            const n = Number(v);
+            return Number.isSafeInteger(n) ? n : null;
+        };
+        const swapFrom = parseOptInt(body.swapFrom);
+        const swapTo = parseOptInt(body.swapTo);
+        const hasEntryFeeParam = body.entryFee !== undefined && body.entryFee !== null && String(body.entryFee).trim() !== '';
+        const entryFee = hasEntryFeeParam ? Number(body.entryFee) : null;
+        if (entryFee !== null) {
+            if (!Number.isSafeInteger(entryFee) || entryFee < 0 || !(ENTRY_FEE_TIERS as readonly number[]).includes(entryFee)) {
+                return NextResponse.json({ error: 'entryFee must be a supported integer tier' }, { status: 400 });
+            }
+            if (entryFee > 0) {
+                const compliance = await requirePaidPlayCompliance(request, actorWallet, 'paidPools');
+                if (!compliance.ok) {
+                    return complianceErrorResponse(compliance);
+                }
+            }
+        }
         const gameMode =
             body.gameMode === 'classic' || body.gameMode === 'power' || body.gameMode === 'quicky' || body.gameMode === 'snakes' || body.gameMode === 'ctf'
                 ? body.gameMode

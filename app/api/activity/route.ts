@@ -1,13 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ACTIVE_CHAIN_ID } from "@/lib/chains";
+import { getCircuitBreaker } from "@/lib/circuitBreaker";
 import { normalizeWallet } from "@/lib/validation/wallet";
 import { requireSessionWallet } from "@/lib/serverAuth";
 
 /**
- * Wallet activity from Etherscan V2 (Base Sepolia = chainid 84532).
+ * Wallet activity from Etherscan V2 (active Base chain: 8453 mainnet or 84532 sepolia).
  * Keeps the API key server-side. Requires ETHERSCAN_API_KEY in env.
  */
 
-const CHAIN_ID = "84532";
+const CHAIN_ID = String(ACTIVE_CHAIN_ID);
 const API = "https://api.etherscan.io/v2/api";
 
 type ScanTx = {
@@ -33,20 +35,36 @@ type ScanTokenTx = {
 async function scan(params: Record<string, string>) {
     const key = process.env.ETHERSCAN_API_KEY;
     if (!key) return { ok: false as const, error: "ETHERSCAN_API_KEY not set" };
+    const breaker = getCircuitBreaker("etherscan:v2", { failureThreshold: 3, cooldownMs: 30_000 });
+    const gate = breaker.acquire();
+    if (!gate.allowed) return { ok: false as const, error: "explorer temporarily unavailable" };
     const qs = new URLSearchParams({
         chainid: CHAIN_ID,
         apikey: key,
         ...params,
     });
-    const res = await fetch(`${API}?${qs}`, { next: { revalidate: 30 } });
-    const data = await res.json().catch(() => ({}));
-    if (data?.status === "1" || data?.result) {
-        return { ok: true as const, result: (data.result ?? []) as unknown[] };
+    try {
+        const res = await fetch(`${API}?${qs}`, {
+            next: { revalidate: 30 },
+            signal: AbortSignal.timeout(8_000),
+        });
+        if (!res.ok) {
+            if (res.status >= 500 || res.status === 429) breaker.recordFailure(new Error(`HTTP ${res.status}`));
+            return { ok: false as const, error: `explorer HTTP ${res.status}` };
+        }
+        breaker.recordSuccess();
+        const data = await res.json().catch(() => ({}));
+        if (data?.status === "1" || data?.result) {
+            return { ok: true as const, result: (data.result ?? []) as unknown[] };
+        }
+        return {
+            ok: false as const,
+            error: typeof data?.result === "string" ? data.result : "explorer error",
+        };
+    } catch (err) {
+        breaker.recordFailure(err);
+        return { ok: false as const, error: "explorer timeout" };
     }
-    return {
-        ok: false as const,
-        error: typeof data?.result === "string" ? data.result : "explorer error",
-    };
 }
 
 export async function GET(req: NextRequest) {

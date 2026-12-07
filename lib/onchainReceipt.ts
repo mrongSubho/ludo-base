@@ -1,6 +1,5 @@
 import {
     createPublicClient,
-    http,
     parseEventLogs,
     type Address,
     type Hex,
@@ -8,6 +7,7 @@ import {
     type TransactionReceipt,
 } from 'viem';
 import { ACTIVE_CHAIN, ACTIVE_CHAIN_ID, IS_MAINNET, verifyRpcUrl } from './chains';
+import { createFallbackRpcTransport } from './rpcTransport';
 import { CHIPS_ERC20_ABI } from '@/lib/chips';
 
 const TX_HASH_RE = /^0x[0-9a-fA-F]{64}$/;
@@ -42,9 +42,10 @@ export function getBaseSepoliaRpcUrl(): string {
 }
 
 export function getActivePublicClient() {
+    // T3-C14: Multi-endpoint circuit-protected fallback transport with 8s timeouts.
     return createPublicClient({
         chain: ACTIVE_CHAIN,
-        transport: http(getActiveRpcUrl()),
+        transport: createFallbackRpcTransport(ACTIVE_CHAIN_ID),
     });
 }
 

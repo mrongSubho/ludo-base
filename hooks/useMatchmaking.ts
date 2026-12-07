@@ -376,6 +376,10 @@ export function useMatchmaking(props: UseMatchmakingProps) {
 
         const idemKey = joinIdemKeyRef.current ?? makeIdempotencyKey('join');
         joinIdemKeyRef.current = idemKey;
+        const effectiveWager =
+            wagerMin !== undefined && wagerMax !== undefined && wagerMin === wagerMax
+                ? wagerMin
+                : wager;
 
         console.log('📡 [Matchmaking] Joining via transactional RPC...');
         const response = await fetch('/api/matchmaking/join', {
@@ -389,7 +393,7 @@ export function useMatchmaking(props: UseMatchmakingProps) {
                 sessionId,
                 gameMode,
                 matchType,
-                wager,
+                wager: effectiveWager,
                 wagerMin,
                 wagerMax,
                 ranked,
@@ -598,7 +602,7 @@ export function useMatchmaking(props: UseMatchmakingProps) {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'x-idempotency-key': idemKey,
+                    ...(skipPurge ? {} : { 'x-idempotency-key': idemKey }),
                 },
                 body: JSON.stringify({
                     playerId,

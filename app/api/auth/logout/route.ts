@@ -4,7 +4,7 @@ import {
     validateCsrf,
     parseSessionToken,
     revokeSessionByToken,
-    buildClearCookieHeader,
+    buildClearCookieHeaders,
 } from '@/lib/sessionV2';
 
 export async function POST(request: Request) {
@@ -21,10 +21,12 @@ export async function POST(request: Request) {
         }
 
         const response = NextResponse.json({ success: true });
-        response.headers.append('Set-Cookie', buildClearCookieHeader());
+        for (const header of buildClearCookieHeaders()) {
+            response.headers.append('Set-Cookie', header);
+        }
         return response;
     } catch (error) {
         console.error('[auth/logout] error', error);
-        return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+        return NextResponse.json({ error: 'Logout failed' }, { status: 500 });
     }
 }

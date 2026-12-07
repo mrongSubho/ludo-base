@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { isDirectImage, resolveAvatarDef } from '@/lib/avatars';
+import { isDirectImage, resolveAvatarDef, resolveAvatarImageUrl } from '@/lib/avatars';
 
 export type PilotAvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 
@@ -86,13 +86,14 @@ export function PilotAvatar({
         );
     }
 
-    if (avatarUrl && isDirectImage(avatarUrl)) {
+    const resolvedImgSrc = resolveAvatarImageUrl(avatarUrl);
+    if (resolvedImgSrc && (isDirectImage(avatarUrl) || avatarUrl?.startsWith('r2:'))) {
         return (
             <div
                 className={`${box} rounded-full overflow-hidden shrink-0 bg-surface-recessed border ${frameRing} relative ${className}`}
             >
                 <img
-                    src={avatarUrl}
+                    src={resolvedImgSrc}
                     alt={name || 'Pilot avatar'}
                     className="w-full h-full object-cover"
                     width={96}

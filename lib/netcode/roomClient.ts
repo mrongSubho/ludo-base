@@ -138,6 +138,8 @@ export class RoomClient {
     this.pongTimeoutMs = config.pongTimeoutMs ?? ROOM_RECONNECT_CONFIG.pongTimeoutMs;
     this.callbacks = {
       onState: config.onState,
+      onLobby: config.onLobby,
+      onSuperseded: config.onSuperseded,
       onEvents: config.onEvents,
       onStatusChange: config.onStatusChange,
       onRejected: config.onRejected,
@@ -568,7 +570,7 @@ export class RoomClient {
       }
 
       const serverSeq = typeof msg.seq === 'number' ? msg.seq : 0;
-      if (serverSeq >= this.knownSeq && msg.state) {
+      if ((serverSeq >= this.knownSeq || this.pendingResync || Boolean(msg.resync)) && msg.state) {
         this.knownSeq = serverSeq;
         const state = msg.state as GameState;
         if (typeof msg.deadlineAt === 'number' || msg.deadlineAt === null) {
@@ -591,8 +593,9 @@ export class RoomClient {
       this.lastDisconnectReason = DisconnectReason.SERVER_CLOSED;
       const seq = typeof msg.seq === 'number' ? msg.seq : 0;
       const lastIntentId = typeof msg.lastIntentId === 'string' ? msg.lastIntentId : undefined;
-      if (seq >= this.knownSeq && msg.state) {
-        const isResync = Boolean(msg.resync) || this.pendingResync;
+      const isExplicitResync = Boolean(msg.resync);
+      if ((isExplicitResync || seq >= this.knownSeq) && msg.state) {
+        const isResync = isExplicitResync || this.pendingResync;
         this.pendingResync = false;
         this.knownSeq = seq;
         const state = msg.state as GameState;
@@ -622,10 +625,12 @@ export class RoomClient {
       }
 
       if (!this.lastState || prevSeq !== this.knownSeq || !msg.patch || typeof msg.patch !== 'object') {
-        // Sequence gap or missing baseline: automatically resync full snapshot.
-        this.pendingResync = true;
-        this.setStatus('resyncing');
-        this.sendJoinFrame();
+        // Sequence gap or missing baseline: automatically resync full snapshot once.
+        if (!this.pendingResync) {
+          this.pendingResync = true;
+          this.setStatus('resyncing');
+          this.sendJoinFrame();
+        }
         return;
       }
 
@@ -796,7 +801,21 @@ export class RoomClient {
         seq: this.knownSeq,
       };
 
-      this.ws?.send(JSON.stringify(frame));
+      try {
+        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+          throw new Error('Room socket closed before send');
+        }
+        this.ws.send(JSON.stringify(frame));
+      } catch (err) {
+        clearTimeout(timer);
+        this.pendingIntents.delete(intentId);
+        reject(
+          new RoomError('SOCKET_CLOSED', err instanceof Error ? err.message : 'Failed to send intent', {
+            intentId,
+            roomInstance: this.roomInstance ?? undefined,
+          })
+        );
+      }
     });
   }
 

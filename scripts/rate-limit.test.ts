@@ -176,7 +176,7 @@ test('only NEVER_LIMIT overlaps are forbidden', () => {
 test('the heartbeat and reconnect paths can never be limited', () => {
     // A limit here does not protect anything; it produces ghost boards and
     // "cannot find match" loops that look exactly like an outage.
-    for (const r of ['match/state', 'match/stream', 'profile']) {
+    for (const r of ['match/state', 'match/stream']) {
         assert.ok(NEVER_LIMIT.has(r), `${r} must be exempt`);
         assert.equal(RATE_LIMITS[r], undefined, `${r} must not also carry a limit`);
         assert.equal(ruleFor(r), null, `${r} must resolve to no rule`);

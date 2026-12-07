@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { requireSession, requireAppSession } from '@/lib/serverAuth';
+import { requireSession, requireAppSession, serviceDb } from '@/lib/serverAuth';
 import { parseJsonBody } from '@/lib/apiValidation';
 
 const warNoticeSchema = z
@@ -38,6 +38,17 @@ export async function GET(request: Request) {
         const { searchParams } = new URL(request.url);
         const clanId = searchParams.get('clanId');
         if (!clanId) return NextResponse.json({ error: 'clanId parameter required' }, { status: 400 });
+
+        // T3-C17: Restrict private war notice & stake roster to active members of this clan.
+        const { data: membership } = await (serviceDb() as any)
+            .from('clan_members')
+            .select('clan_id')
+            .eq('clan_id', clanId)
+            .eq('wallet_address', session.wallet.toLowerCase())
+            .maybeSingle();
+        if (!membership) {
+            return NextResponse.json({ error: 'Forbidden: clan membership required' }, { status: 403 });
+        }
 
         const [callData, warData] = await Promise.all([
             getActiveWarCall(clanId),

@@ -2,6 +2,7 @@
 
 import React, { useMemo } from "react";
 import { useReadContract, useAccount } from "wagmi";
+import { ACTIVE_CHAIN_ID } from "@/lib/chains";
 import { CHIPS_ERC20_ABI, chipsAddress, matchPoolAddress, formatChips, shortHex } from "@/lib/chips";
 
 /**
@@ -119,7 +120,7 @@ export function BurnFeed() {
         address: chips,
         abi: CHIPS_ERC20_ABI,
         functionName: "totalSupply",
-        chainId: 84532,
+        chainId: ACTIVE_CHAIN_ID,
         query: { enabled: Boolean(chips) },
     });
 
@@ -128,7 +129,7 @@ export function BurnFeed() {
         abi: CHIPS_ERC20_ABI,
         functionName: "balanceOf",
         args: address ? [address] : undefined,
-        chainId: 84532,
+        chainId: ACTIVE_CHAIN_ID,
         query: { enabled: Boolean(chips && address) },
     });
 
@@ -147,14 +148,17 @@ export function BurnFeed() {
             },
         ],
         functionName: "burnRatioInputs",
-        chainId: 84532,
+        chainId: ACTIVE_CHAIN_ID,
         query: { enabled: Boolean(pool) },
     });
 
     const burned = burnInputs?.[0];
     const fees = burnInputs?.[1];
 
-    const explorer = useMemo(() => "https://sepolia.basescan.org", []);
+    const explorer = useMemo(
+        () => (ACTIVE_CHAIN_ID === 8453 ? "https://basescan.org" : "https://sepolia.basescan.org"),
+        [],
+    );
 
     return (
         <div className="flex flex-col gap-4">

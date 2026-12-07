@@ -9,7 +9,9 @@ import { useCdpUserOp } from "@/hooks/useCdpUserOp";
 import { showTxPrompt, updateAuthPromptStatus } from "@/hooks/useAuthPrompt";
 import { readAllowanceDirect } from "@/hooks/useChipsAllowance";
 import { ARENA_VAULT_ABI, CHIPS_ERC20_ABI, arenaVaultAddress, chipsAddress } from "@/lib/chips";
-import { DEFAULT_CHAIN_ID } from "@/lib/chains";
+import { ACTIVE_CHAIN_ID, ACTIVE_CHAIN_NAME } from "@/lib/chains";
+import { DATA_SUFFIX } from "@/lib/builderCode";
+import { ensureActiveChain } from "@/lib/ensureActiveChain";
 import type { ArenaVaultClaimItem } from "@/lib/arenaVaultService";
 import type { IssuedVaultVoucher } from "@/lib/arenaVaultVoucher";
 
@@ -156,13 +158,7 @@ export function useArenaVault() {
                           ];
                     txHash = await cdpUserOp.sendCallsAndWait(calls);
                 } else {
-                    if (chainId && chainId !== DEFAULT_CHAIN_ID) {
-                        try {
-                            await switchChainAsync({ chainId: DEFAULT_CHAIN_ID });
-                        } catch (err) {
-                            console.warn("[useArenaVault] Network switch failed:", err);
-                        }
-                    }
+                    await ensureActiveChain(chainId, switchChainAsync);
 
                     if (!hasAllowance) {
                         updateAuthPromptStatus(
@@ -174,13 +170,18 @@ export function useArenaVault() {
                             abi: CHIPS_ERC20_ABI,
                             functionName: "approve",
                             args: [vaultContract, amountWei],
+                            chainId: ACTIVE_CHAIN_ID,
+                            dataSuffix: DATA_SUFFIX,
                         });
                         if (publicClient && approveHash) {
                             updateAuthPromptStatus(
-                                "Allowance submitted! Confirming on Base Sepolia...",
+                                `Allowance submitted! Confirming on ${ACTIVE_CHAIN_NAME}...`,
                                 "Confirming Approval",
                             );
-                            await publicClient.waitForTransactionReceipt({ hash: approveHash });
+                            const approveReceipt = await publicClient.waitForTransactionReceipt({ hash: approveHash });
+                            if (approveReceipt.status !== "success") {
+                                throw new Error("CHIPS approval transaction reverted on-chain");
+                            }
                         }
                     }
 
@@ -193,15 +194,20 @@ export function useArenaVault() {
                         abi: ARENA_VAULT_ABI,
                         functionName: "depositVault",
                         args: [amountWei],
+                        chainId: ACTIVE_CHAIN_ID,
+                        dataSuffix: DATA_SUFFIX,
                     });
                     txHash = depositHash;
 
                     if (publicClient && depositHash) {
                         updateAuthPromptStatus(
-                            "Deposit broadcast! Confirming on Base Sepolia...",
+                            `Deposit broadcast! Confirming on ${ACTIVE_CHAIN_NAME}...`,
                             "Confirming On-Chain",
                         );
-                        await publicClient.waitForTransactionReceipt({ hash: depositHash });
+                        const depositReceipt = await publicClient.waitForTransactionReceipt({ hash: depositHash });
+                        if (depositReceipt.status !== "success") {
+                            throw new Error("Vault deposit transaction reverted on-chain");
+                        }
                     }
                 }
             } catch (err) {
@@ -264,14 +270,6 @@ export function useArenaVault() {
                             : `Approve batch pull-claim across ${vouchers.length} rewards/withdrawals.`,
                 });
 
-                if (chainId && chainId !== DEFAULT_CHAIN_ID && !(player.mode === "ingame" && cdpUserOp.isInGame)) {
-                    try {
-                        await switchChainAsync({ chainId: DEFAULT_CHAIN_ID });
-                    } catch (err) {
-                        console.warn("[useArenaVault] Network switch before claim failed:", err);
-                    }
-                }
-
                 const formatted = vouchers.map((v) => ({
                     claimId: v.voucher.claimId,
                     recipient: v.voucher.recipient,
@@ -281,30 +279,54 @@ export function useArenaVault() {
                     deadline: BigInt(v.voucher.deadline),
                 }));
 
-                if (vouchers.length === 1) {
-                    const hash = await writeContractAsync({
-                        address: contractAddr,
-                        abi: ARENA_VAULT_ABI,
-                        functionName: "claimReward",
-                        args: [formatted[0], vouchers[0].signature],
-                    });
-                    txHash = hash;
+                if (player.mode === "ingame" && cdpUserOp.isInGame) {
+                    const callData =
+                        vouchers.length === 1
+                            ? encodeFunctionData({
+                                  abi: ARENA_VAULT_ABI,
+                                  functionName: "claimReward",
+                                  args: [formatted[0], vouchers[0].signature],
+                              })
+                            : encodeFunctionData({
+                                  abi: ARENA_VAULT_ABI,
+                                  functionName: "claimBatch",
+                                  args: [formatted, vouchers.map((v) => v.signature)],
+                              });
+                    txHash = await cdpUserOp.sendCallsAndWait([{ to: contractAddr, data: callData }]);
                 } else {
-                    const hash = await writeContractAsync({
-                        address: contractAddr,
-                        abi: ARENA_VAULT_ABI,
-                        functionName: "claimBatch",
-                        args: [formatted, vouchers.map((v) => v.signature)],
-                    });
-                    txHash = hash;
-                }
+                    await ensureActiveChain(chainId, switchChainAsync);
+                    if (vouchers.length === 1) {
+                        const hash = await writeContractAsync({
+                            address: contractAddr,
+                            abi: ARENA_VAULT_ABI,
+                            functionName: "claimReward",
+                            args: [formatted[0], vouchers[0].signature],
+                            chainId: ACTIVE_CHAIN_ID,
+                            dataSuffix: DATA_SUFFIX,
+                        });
+                        txHash = hash;
+                    } else {
+                        const hash = await writeContractAsync({
+                            address: contractAddr,
+                            abi: ARENA_VAULT_ABI,
+                            functionName: "claimBatch",
+                            args: [formatted, vouchers.map((v) => v.signature)],
+                            chainId: ACTIVE_CHAIN_ID,
+                            dataSuffix: DATA_SUFFIX,
+                        });
+                        txHash = hash;
+                    }
 
-                if (publicClient && txHash) {
-                    updateAuthPromptStatus(
-                        "Claim broadcast! Confirming CHIPS transfer on Base Sepolia...",
-                        "Confirming On-Chain",
-                    );
-                    await publicClient.waitForTransactionReceipt({ hash: txHash as `0x${string}` });
+                    if (publicClient && txHash) {
+                        updateAuthPromptStatus(
+                            `Claim broadcast! Confirming CHIPS transfer on ${ACTIVE_CHAIN_NAME}...`,
+                            "Confirming On-Chain",
+                        );
+                        const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash as `0x${string}` });
+                        if (receipt.status !== "success") {
+                            throw new Error("Vault claim transaction reverted on-chain");
+                        }
+                    }
                 }
 
                 await fetch("/api/vault", {
@@ -473,7 +495,7 @@ export function useArenaVault() {
                         walletAddress: address,
                         sessionId,
                         amountChips,
-                        chainId: chainId || DEFAULT_CHAIN_ID,
+                        chainId: ACTIVE_CHAIN_ID,
                     }),
                 });
                 const data = await res.json();
@@ -519,7 +541,7 @@ export function useArenaVault() {
                         walletAddress: address,
                         sessionId,
                         claimIds: targetIds,
-                        chainId: chainId || DEFAULT_CHAIN_ID,
+                        chainId: ACTIVE_CHAIN_ID,
                     }),
                 });
                 const data = await res.json();

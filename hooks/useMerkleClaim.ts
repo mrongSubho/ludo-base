@@ -2,9 +2,13 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useAccount, usePublicClient, useWriteContract, useSwitchChain } from "wagmi";
-import type { Hex } from "viem";
+import { encodeFunctionData, type Address, type Hex } from "viem";
 import { showTxPrompt, updateAuthPromptStatus } from "@/hooks/useAuthPrompt";
-import { DEFAULT_CHAIN_ID } from "@/lib/chains";
+import { usePlayerSigner } from "@/hooks/usePlayerSigner";
+import { useCdpUserOp } from "@/hooks/useCdpUserOp";
+import { ACTIVE_CHAIN_ID } from "@/lib/chains";
+import { DATA_SUFFIX } from "@/lib/builderCode";
+import { ensureActiveChain } from "@/lib/ensureActiveChain";
 import {
     LEGACY_CLAIM_ABI,
     SEASON_CLAIM_ABI,
@@ -56,9 +60,12 @@ async function fetchJson<T>(url: string): Promise<T | null> {
 
 /** Legacy coins → CHIPS claim from hosted `legacy-snapshot.json`. */
 export function useLegacyClaim() {
-    const { address, chainId } = useAccount();
+    const { address: wagmiAddress, chainId } = useAccount();
     const { switchChainAsync } = useSwitchChain();
     const publicClient = usePublicClient();
+    const player = usePlayerSigner();
+    const cdpUserOp = useCdpUserOp();
+    const address = (player.address ?? wagmiAddress) as Address | undefined;
     const { writeContractAsync, isPending } = useWriteContract();
     const [snapshot, setSnapshot] = useState<LegacySnapshot | null>(null);
     const [entry, setEntry] = useState<LegacySnapshotEntry | null>(null);
@@ -130,26 +137,34 @@ export function useLegacyClaim() {
         setStatus("claiming");
         let hidePrompt: (() => void) | undefined;
         try {
-            if (chainId && chainId !== DEFAULT_CHAIN_ID) {
-                try {
-                    await switchChainAsync({ chainId: DEFAULT_CHAIN_ID });
-                } catch (err) {
-                    console.warn("[useLegacyClaim] Network switch before claim failed:", err);
-                }
-            }
-
             hidePrompt = showTxPrompt({
                 context: "merkle-claim",
                 title: "CLAIM LEGACY REWARD",
                 statusText: "Please approve the transaction in your wallet to claim your legacy CHIPS allocation.",
             });
-            await writeContractAsync({
-                address: contract,
-                abi: LEGACY_CLAIM_ABI,
-                functionName: "claim",
-                args: [BigInt(entry.amount), entry.proof],
-            });
-            updateAuthPromptStatus("Claim broadcast! Confirming allocation on-chain...", "Confirming On-Chain");
+            if (player.mode === "ingame" && cdpUserOp.isInGame) {
+                const data = encodeFunctionData({
+                    abi: LEGACY_CLAIM_ABI,
+                    functionName: "claim",
+                    args: [BigInt(entry.amount), entry.proof],
+                });
+                await cdpUserOp.sendCallsAndWait([{ to: contract, data }]);
+            } else {
+                await ensureActiveChain(chainId, switchChainAsync);
+                const hash = await writeContractAsync({
+                    address: contract,
+                    abi: LEGACY_CLAIM_ABI,
+                    functionName: "claim",
+                    args: [BigInt(entry.amount), entry.proof],
+                    chainId: ACTIVE_CHAIN_ID,
+                    dataSuffix: DATA_SUFFIX,
+                });
+                updateAuthPromptStatus("Claim broadcast! Confirming allocation on-chain...", "Confirming On-Chain");
+                if (publicClient && hash) {
+                    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+                    if (receipt.status !== "success") throw new Error("Legacy claim reverted on-chain");
+                }
+            }
             setClaimed(true);
             setStatus("done");
         } catch (e) {
@@ -158,7 +173,7 @@ export function useLegacyClaim() {
         } finally {
             hidePrompt?.();
         }
-    }, [entry, address, writeContractAsync, chainId, switchChainAsync]);
+    }, [entry, address, writeContractAsync, chainId, switchChainAsync, player.mode, cdpUserOp, publicClient]);
 
     return {
         snapshot,
@@ -176,9 +191,12 @@ export function useLegacyClaim() {
 
 /** Season merkle claim from hosted `/season-leaves.json` (epoch file). */
 export function useSeasonClaim(epoch: string = "1") {
-    const { address, chainId } = useAccount();
+    const { address: wagmiAddress, chainId } = useAccount();
     const { switchChainAsync } = useSwitchChain();
     const publicClient = usePublicClient();
+    const player = usePlayerSigner();
+    const cdpUserOp = useCdpUserOp();
+    const address = (player.address ?? wagmiAddress) as Address | undefined;
     const { writeContractAsync, isPending } = useWriteContract();
     const [leaves, setLeaves] = useState<SeasonLeaves | null>(null);
     const [entry, setEntry] = useState<SeasonLeafEntry | null>(null);
@@ -239,26 +257,34 @@ export function useSeasonClaim(epoch: string = "1") {
         setStatus("claiming");
         let hidePrompt: (() => void) | undefined;
         try {
-            if (chainId && chainId !== DEFAULT_CHAIN_ID) {
-                try {
-                    await switchChainAsync({ chainId: DEFAULT_CHAIN_ID });
-                } catch (err) {
-                    console.warn("[useLegacyClaim] Network switch before claim failed:", err);
-                }
-            }
-
             hidePrompt = showTxPrompt({
                 context: "merkle-claim",
                 title: `CLAIM SEASON ${epoch} REWARD`,
                 statusText: `Please approve the transaction in your wallet to claim your season ${epoch} reward on-chain.`,
             });
-            await writeContractAsync({
-                address: contract,
-                abi: SEASON_CLAIM_ABI,
-                functionName: "claim",
-                args: [BigInt(epoch), BigInt(entry.amount), entry.proof],
-            });
-            updateAuthPromptStatus("Claim broadcast! Confirming season reward on-chain...", "Confirming On-Chain");
+            if (player.mode === "ingame" && cdpUserOp.isInGame) {
+                const data = encodeFunctionData({
+                    abi: SEASON_CLAIM_ABI,
+                    functionName: "claim",
+                    args: [BigInt(epoch), BigInt(entry.amount), entry.proof],
+                });
+                await cdpUserOp.sendCallsAndWait([{ to: contract, data }]);
+            } else {
+                await ensureActiveChain(chainId, switchChainAsync);
+                const hash = await writeContractAsync({
+                    address: contract,
+                    abi: SEASON_CLAIM_ABI,
+                    functionName: "claim",
+                    args: [BigInt(epoch), BigInt(entry.amount), entry.proof],
+                    chainId: ACTIVE_CHAIN_ID,
+                    dataSuffix: DATA_SUFFIX,
+                });
+                updateAuthPromptStatus("Claim broadcast! Confirming season reward on-chain...", "Confirming On-Chain");
+                if (publicClient && hash) {
+                    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+                    if (receipt.status !== "success") throw new Error("Season claim reverted on-chain");
+                }
+            }
             setClaimed(true);
             setStatus("done");
         } catch (e) {
@@ -267,7 +293,7 @@ export function useSeasonClaim(epoch: string = "1") {
         } finally {
             hidePrompt?.();
         }
-    }, [entry, address, epoch, writeContractAsync, chainId, switchChainAsync]);
+    }, [entry, address, epoch, writeContractAsync, chainId, switchChainAsync, player.mode, cdpUserOp, publicClient]);
 
     return {
         leaves,

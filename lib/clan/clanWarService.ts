@@ -23,7 +23,7 @@ import type {
     FixtureGameShape,
     FixtureStatus,
 } from './types';
-import { ClanServiceError, getClan } from './clanService';
+import { ClanServiceError } from './clanService';
 import { settleWarCallOnChain } from './clanScorer';
 
 /**
@@ -134,13 +134,15 @@ export async function postWarNotice(params: {
         throw new ClanServiceError('Leader or Officer governance cuts cannot exceed 50%', 400);
     }
 
-    const treasurySubsidy = Math.max(0, params.treasurySubsidy ?? 0);
-    if (treasurySubsidy > 0) {
-        const clan = await getClan(params.clanId);
-        if (!clan || clan.treasury_balance < treasurySubsidy) {
-            throw new ClanServiceError('Insufficient clan treasury balance for specified subsidy', 400);
-        }
+    // T3-C1: Disable phantom treasurySubsidy until atomic on-chain ClanClaim treasury-to-war escrow debit is live.
+    const requestedSubsidy = Number(params.treasurySubsidy ?? 0);
+    if (!Number.isFinite(requestedSubsidy) || requestedSubsidy > 0) {
+        throw new ClanServiceError(
+            'Clan treasury war subsidies are temporarily disabled pending atomic on-chain treasury escrow.',
+            400,
+        );
     }
+    const treasurySubsidy = 0;
 
     const { data: created, error } = await (db as any)
         .from('clan_war_calls')
@@ -153,7 +155,7 @@ export async function postWarNotice(params: {
             leader_pct: params.leaderPct,
             officers_pct: params.officersPct,
             treasury_subsidy: treasurySubsidy,
-            total_stake: treasurySubsidy,
+            total_stake: 0,
             status: 'notice_open',
         })
         .select('*')
@@ -188,11 +190,18 @@ export async function cancelWarNotice(clanId: string, actorWallet: string): Prom
         throw new ClanServiceError('No active war notice found to cancel', 404);
     }
 
-    // Set call status to cancelled
-    await (db as any)
+    // T3-C7: Atomic CAS prevents racing clan_match_war_calls and refunding a live matched war.
+    const { data: cancelledRow, error: cancelErr } = await (db as any)
         .from('clan_war_calls')
         .update({ status: 'cancelled' })
-        .eq('id', warCall.id);
+        .eq('id', warCall.id)
+        .in('status', ['notice_open', 'searching'])
+        .select('id')
+        .maybeSingle();
+    if (cancelErr) throw new ClanServiceError(cancelErr.message, 500);
+    if (!cancelledRow) {
+        throw new ClanServiceError('War call is no longer cancellable (already matched or cancelled)', 409);
+    }
 
     // Convert locked stakes to claimable refunds
     const { data: stakes } = await (db as any)
@@ -335,17 +344,17 @@ export async function buyInWarCall(params: {
         throw new ClanServiceError(`War roster is full (${warCall.bracket}/${warCall.bracket})`, 400);
     }
 
-    // Replay prevention via chips_events
+    // T3-C2: Cross-endpoint replay prevention via chips_events (no event_name filter)
     const { data: usedTx } = await (db as any)
         .from('chips_events')
         .select('tx_hash')
         .eq('chain_id', ACTIVE_CHAIN_ID)
         .eq('tx_hash', txHash)
-        .eq('event_name', 'WarStakeDeposited')
+        .limit(1)
         .maybeSingle();
 
     if (usedTx) {
-        throw new ClanServiceError('This transaction hash has already been used for a war stake', 409, 'TRANSACTION_ALREADY_USED');
+        throw new ClanServiceError('This transaction hash has already been used', 409, 'TRANSACTION_ALREADY_USED');
     }
 
     const expectedBaseUnits = parseUnits(String(params.stakeAmount), 18);
@@ -367,25 +376,28 @@ export async function buyInWarCall(params: {
         minAmountWei: expectedBaseUnits,
     });
 
-    try {
-        await (db as any)
-            .from('chips_events')
-            .upsert({
-                chain_id: ACTIVE_CHAIN_ID,
-                tx_hash: txHash,
-                log_index: 0,
-                event_name: 'WarStakeDeposited',
-                wallet_address: wallet,
-                amount: expectedBaseUnits.toString(),
-                memo_bytes32: expectedWarId,
-                payload: {
-                    warCallId: warCall.id,
-                    clanId: params.clanId,
-                    stakeAmount: params.stakeAmount,
-                },
-            }, { onConflict: 'chain_id,tx_hash,log_index' });
-    } catch {
-        // Best-effort audit insert
+    // Atomic insert (never upsert) to prevent concurrent txHash replay.
+    const { error: claimTxErr } = await (db as any)
+        .from('chips_events')
+        .insert({
+            chain_id: ACTIVE_CHAIN_ID,
+            tx_hash: txHash,
+            log_index: 0,
+            event_name: 'WarStakeDeposited',
+            wallet_address: wallet,
+            amount: expectedBaseUnits.toString(),
+            memo_bytes32: expectedWarId,
+            payload: {
+                warCallId: warCall.id,
+                clanId: params.clanId,
+                stakeAmount: params.stakeAmount,
+            },
+        });
+    if (claimTxErr) {
+        if (claimTxErr.code === '23505') {
+            throw new ClanServiceError('This transaction hash has already been used', 409, 'TRANSACTION_ALREADY_USED');
+        }
+        throw new ClanServiceError(claimTxErr.message, 500);
     }
 
     // Insert locked roster stake row

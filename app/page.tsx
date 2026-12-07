@@ -661,7 +661,7 @@ function ArenaPageContent() {
             : plan.acceptedWallets.length > 0
               ? plan.acceptedWallets
               : ['anonymous'];
-          const code = lobbyState?.roomCode || roomId || `RM-${Date.now().toString(36).toUpperCase()}`;
+          const code = `RM-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
           const res = await fetch('/api/match/start', {
             method: 'POST',
             headers: {

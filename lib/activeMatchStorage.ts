@@ -1,5 +1,6 @@
 import type { ActiveMatchSummary } from '@/app/api/matches/active/route';
 import { isSeatInTier1Afk, isSeatPermanentlyLocked, normalizeSeatAfkStats } from '@/lib/afkPolicy';
+import { getLegalTokenIndices, isHomeGateLocked, resolveControllableColor, type EngineGameState } from '@/lib/engine/core';
 import type { BotDifficulty, ColorCorner, GameState, PlayerColor } from '@/lib/types';
 
 export const ACTIVE_MATCH_STORAGE_KEY = 'ludo_active_online_match_v1';
@@ -109,22 +110,33 @@ export function clearOfflineMatchSnapshot(): void {
  * closed mid-roll or mid-hop never wakes up wedged in `isRolling` or `landing`.
  */
 export function sanitizeResumedOfflineState(state: GameState, now = Date.now()): GameState {
-    const recoveredPhase: GameState['gamePhase'] =
-        state.gamePhase === 'landing'
-            ? state.boostPendingDice != null
-                ? 'moving'
-                : 'rolling'
-            : state.gamePhase === 'moving' && state.diceValue == null
-              ? 'rolling'
-              : state.gamePhase;
-
-    const recoveredDice =
+    const candidateDice =
         state.gamePhase === 'landing' && state.boostPendingDice != null
             ? state.boostPendingDice
-            : recoveredPhase === 'rolling'
-              ? null
-              : state.diceValue;
+            : state.gamePhase === 'moving'
+              ? state.diceValue
+              : null;
 
+    // T2-D3: Verify at least one legal token exists before waking up in `moving` phase
+    // (especially when recovering a split-step `boostPendingDice` after Step 1).
+    let hasLegalMove = false;
+    if (candidateDice != null && state.positions && state.currentPlayer) {
+        const cc = state.initialBoardConfig?.colorCorner || { green: 'BL', yellow: 'BR', blue: 'TR', red: 'TL' };
+        const isSnakes = state.gameMode === 'snakes' || state.boardVariant === 'snakes10';
+        const effectiveVariant = isSnakes ? 'snakes10' : state.boardVariant;
+        const targetColor = isSnakes
+            ? state.currentPlayer
+            : resolveControllableColor(state.positions, state.currentPlayer, state.playerCount || '4P', state.boardVariant);
+        const gateLocked = isSnakes ? false : isHomeGateLocked(state as unknown as EngineGameState, targetColor);
+        hasLegalMove = getLegalTokenIndices(state.positions, targetColor, candidateDice, cc, effectiveVariant, gateLocked).length > 0;
+    }
+
+    const recoveredPhase: GameState['gamePhase'] =
+        candidateDice != null && hasLegalMove
+            ? 'moving'
+            : 'rolling';
+
+    const recoveredDice = recoveredPhase === 'moving' ? candidateDice : null;
     const nextTimeLeft = recoveredPhase === 'moving' ? 15 : 12;
 
     return {
@@ -133,7 +145,8 @@ export function sanitizeResumedOfflineState(state: GameState, now = Date.now()):
         isRolling: false,
         gamePhase: recoveredPhase,
         diceValue: recoveredDice,
-        boostPendingDice: state.gamePhase === 'landing' ? null : state.boostPendingDice,
+        boostPendingDice: state.gamePhase === 'landing' || recoveredPhase === 'rolling' ? null : state.boostPendingDice,
+        ...(recoveredPhase === 'rolling' ? { boostSubMoveBonus: false, powerSpentThisTurn: false } : {}),
         timeLeft: nextTimeLeft,
         turnDurationMs: nextTimeLeft * 1000,
         deadlineAt: now + nextTimeLeft * 1000,

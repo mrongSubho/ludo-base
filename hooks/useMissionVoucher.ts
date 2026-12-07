@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useAccount, useWriteContract, useChainId, usePublicClient, useSwitchChain } from "wagmi";
+import { useAccount, useWriteContract, usePublicClient, useSwitchChain } from "wagmi";
 import type { Address, Hex } from "viem";
 import { encodeFunctionData } from "viem";
 import { missionClaimAddress } from "@/lib/missionVoucher";
@@ -11,7 +11,9 @@ import { usePlayerSigner } from "@/hooks/usePlayerSigner";
 import { useCdpUserOp } from "@/hooks/useCdpUserOp";
 import { showTxPrompt, updateAuthPromptStatus } from "@/hooks/useAuthPrompt";
 import { formatWeb3Error } from "@/lib/web3Error";
-import { ACTIVE_CHAIN_ID, parseChainId } from "@/lib/chains";
+import { ACTIVE_CHAIN_ID } from "@/lib/chains";
+import { DATA_SUFFIX } from "@/lib/builderCode";
+import { ensureActiveChain } from "@/lib/ensureActiveChain";
 
 export const MISSION_CLAIM_ABI = [
     {
@@ -33,11 +35,10 @@ export const MISSION_CLAIM_ABI = [
 
 /** Issue voucher from API then pull MissionClaim.claim on-chain. */
 export function useMissionVoucherClaim() {
-    const { address: wagmiAddress } = useAccount();
+    const { address: wagmiAddress, chainId: walletChainId } = useAccount();
     const player = usePlayerSigner();
     const cdpUserOp = useCdpUserOp();
     const address = player.address ?? wagmiAddress;
-    const chainIdRaw = useChainId();
     const { switchChainAsync } = useSwitchChain();
     const { writeContractAsync, isPending: isWritePending } = useWriteContract();
     const publicClient = usePublicClient();
@@ -77,26 +78,22 @@ export function useMissionVoucherClaim() {
 
                     let tx: string | undefined;
                     if (player.mode === "ingame" && cdpUserOp.isInGame) {
-                        const res = await cdpUserOp.sendCalls([{ to: sysAddr, data: callData }]);
-                        tx = res?.userOperationHash ?? "cdp-userop-submitted";
+                        tx = await cdpUserOp.sendCallsAndWait([{ to: sysAddr, data: callData }]);
                     } else {
-                        if (chainIdRaw && chainIdRaw !== ACTIVE_CHAIN_ID) {
-                            try {
-                                await switchChainAsync({ chainId: ACTIVE_CHAIN_ID });
-                            } catch (err) {
-                                console.warn("[useMissionVoucher] Network switch before claim failed:", err);
-                            }
-                        }
+                        await ensureActiveChain(walletChainId, switchChainAsync);
                         const hash = await writeContractAsync({
                             address: sysAddr,
                             abi: MISSION_SYSTEM_ABI,
                             functionName: "claimMission",
                             args: [midBytes32],
+                            chainId: ACTIVE_CHAIN_ID,
+                            dataSuffix: DATA_SUFFIX,
                         });
                         tx = hash;
                         if (publicClient && hash) {
                             updateAuthPromptStatus("Transaction broadcast! Confirming reward on-chain...", "Confirming On-Chain");
-                            await publicClient.waitForTransactionReceipt({ hash });
+                            const receipt = await publicClient.waitForTransactionReceipt({ hash });
+                            if (receipt.status !== "success") throw new Error("Mission claim reverted on-chain");
                         }
                     }
                     setStep("done");
@@ -112,7 +109,7 @@ export function useMissionVoucherClaim() {
                     setStep("error");
                     throw new Error(msg);
                 }
-                const chainId = parseChainId(chainIdRaw) ?? ACTIVE_CHAIN_ID;
+                const chainId = ACTIVE_CHAIN_ID;
                 const res = await fetch("/api/missions/voucher", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
@@ -149,16 +146,9 @@ export function useMissionVoucherClaim() {
 
                 let tx: string | undefined;
                 if (player.mode === "ingame" && cdpUserOp.isInGame) {
-                    const res = await cdpUserOp.sendCalls([{ to: claimAddr!, data: callData }]);
-                    tx = res?.userOperationHash ?? "cdp-userop-submitted";
+                    tx = await cdpUserOp.sendCallsAndWait([{ to: claimAddr!, data: callData }]);
                 } else {
-                    if (chainIdRaw && chainIdRaw !== ACTIVE_CHAIN_ID) {
-                        try {
-                            await switchChainAsync({ chainId: ACTIVE_CHAIN_ID });
-                        } catch (err) {
-                            console.warn("[useMissionVoucher] Network switch before voucher claim failed:", err);
-                        }
-                    }
+                    await ensureActiveChain(walletChainId, switchChainAsync);
                     const hash = await writeContractAsync({
                         address: claimAddr!,
                         abi: MISSION_CLAIM_ABI,
@@ -172,11 +162,14 @@ export function useMissionVoucherClaim() {
                             BigInt(v.nonce),
                             data.signature as Hex,
                         ],
+                        chainId: ACTIVE_CHAIN_ID,
+                        dataSuffix: DATA_SUFFIX,
                     });
                     tx = hash;
                     if (publicClient && hash) {
                         updateAuthPromptStatus("Transaction broadcast! Confirming voucher on-chain...", "Confirming On-Chain");
-                        await publicClient.waitForTransactionReceipt({ hash });
+                        const receipt = await publicClient.waitForTransactionReceipt({ hash });
+                        if (receipt.status !== "success") throw new Error("Mission voucher claim reverted on-chain");
                     }
                 }
                 setStep("done");
@@ -190,7 +183,7 @@ export function useMissionVoucherClaim() {
                 hidePrompt?.();
             }
         },
-        [address, chainIdRaw, ensureAppSession, writeContractAsync, publicClient, switchChainAsync, player.mode, cdpUserOp],
+        [address, walletChainId, ensureAppSession, writeContractAsync, publicClient, switchChainAsync, player.mode, cdpUserOp],
     );
 
     return { claim, step, isPending, error };

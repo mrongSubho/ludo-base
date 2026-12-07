@@ -6,13 +6,12 @@
  * `P0_SOLVENCY_DRIFT` alert via `src/opsAlert.ts` on any shortfall.
  */
 
-import { createPublicClient, http, isAddress } from 'viem';
+import { createPublicClient, http, isAddress, parseUnits } from 'viem';
 import { ACTIVE_CHAIN, ACTIVE_CHAIN_ID, verifyRpcUrl } from '../lib/chains';
+import { createFallbackRpcTransport } from '../lib/rpcTransport';
 import { CHIPS_ERC20_ABI } from '../lib/chips';
 import { emitOpsAlert } from './opsAlert';
 import type { RpcInvoker } from './reconciler';
-
-const E18 = BigInt('1000000000000000000');
 
 const ARENA_VAULT_SOLVENCY_ABI = [
   { type: 'function', name: 'accruedRake', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
@@ -29,10 +28,18 @@ const MISSION_SOLVENCY_ABI = [
   { type: 'function', name: 'minReserve', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] },
 ] as const;
 
-function wholeToWei(v: unknown): bigint {
-  const n = Number(v ?? 0);
-  if (!Number.isFinite(n) || n <= 0) return BigInt(0);
-  return BigInt(Math.floor(n)) * E18;
+/** T3-C9: Preserve fractional CHIPS precision via parseUnits instead of truncating with Math.floor. */
+function chipsToWei(v: unknown): bigint {
+  if (v === null || v === undefined) return BigInt(0);
+  const raw = String(v).trim();
+  if (!raw || raw.startsWith('-')) return BigInt(0);
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num <= 0) return BigInt(0);
+  try {
+    return parseUnits(raw, 18);
+  } catch {
+    return parseUnits(num.toFixed(6), 18);
+  }
 }
 
 export interface SolvencyCheckResult {
@@ -56,7 +63,7 @@ export async function runHourlySolvencyCheck(
   const snapRes = await rpcCaller(supabaseUrl, serviceKey, 'solvency_snapshot');
   if (!snapRes.ok) {
     await emitOpsAlert(env, {
-      severity: 'warning',
+      severity: 'critical',
       scope: 'solvency_check',
       detailKey: 'snapshot_rpc_failed',
       title: 'Solvency snapshot RPC failed',
@@ -70,11 +77,23 @@ export async function runHourlySolvencyCheck(
   try {
     snap = JSON.parse(snapRes.text) as Record<string, unknown>;
   } catch {
+    await emitOpsAlert(env, {
+      severity: 'critical',
+      scope: 'solvency_check',
+      detailKey: 'invalid_snapshot_json',
+      title: 'Solvency snapshot returned invalid JSON',
+      message: 'solvency_snapshot() response could not be parsed',
+    });
     return { ok: false, drifts: ['invalid_snapshot_json'] };
   }
 
-  const rpcUrl = verifyRpcUrl(ACTIVE_CHAIN_ID) || undefined;
-  const client = createPublicClient({ chain: ACTIVE_CHAIN, transport: http(rpcUrl) });
+  const envRpc =
+    (ACTIVE_CHAIN_ID === 8453 ? env.BASE_MAINNET_RPC_URL : env.BASE_SEPOLIA_RPC_URL || env.SEPOLIA_RPC) ||
+    verifyRpcUrl(ACTIVE_CHAIN_ID);
+  const transport = envRpc
+    ? http(envRpc, { retryCount: 1, timeout: 8_000 })
+    : createFallbackRpcTransport(ACTIVE_CHAIN_ID);
+  const client = createPublicClient({ chain: ACTIVE_CHAIN, transport });
   const chips = chipsAddr as `0x${string}`;
   const drifts: string[] = [];
 
@@ -94,7 +113,7 @@ export async function runHourlySolvencyCheck(
         readChipsBal(vaultAddr),
         client.readContract({ address: vaultAddr, abi: ARENA_VAULT_SOLVENCY_ABI, functionName: 'accruedRake' }),
       ]);
-      const pgLiab = wholeToWei(snap.arena_vault_liabilities);
+      const pgLiab = chipsToWei(snap.arena_vault_liabilities);
       const required = accruedRake + pgLiab;
       if (bal < required) {
         drifts.push(`ArenaVault shortfall: onchain=${bal} < required=${required} (rake=${accruedRake}, pg=${pgLiab})`);
@@ -104,7 +123,7 @@ export async function runHourlySolvencyCheck(
     }
   }
 
-  // 2. ClanClaim bucket isolation & Postgres parity
+  // 2. ClanClaim bucket isolation & Postgres parity (treasury + unclaimed war claims)
   const clanAddr = env.NEXT_PUBLIC_CLAN_CLAIM_ADDRESS || process.env.NEXT_PUBLIC_CLAN_CLAIM_ADDRESS;
   if (clanAddr && isAddress(clanAddr)) {
     try {
@@ -119,16 +138,34 @@ export async function runHourlySolvencyCheck(
       if (bal < sumBuckets) {
         drifts.push(`ClanClaim bucket shortfall: onchain=${bal} < buckets=${sumBuckets}`);
       }
-      const pgTreasury = wholeToWei(snap.clan_treasury_sum);
+      const pgTreasury = chipsToWei(snap.clan_treasury_sum);
       if (treasury < pgTreasury) {
         drifts.push(`ClanClaim treasury drift: onchain=${treasury} < pg=${pgTreasury}`);
+      }
+      const pgUnclaimed = chipsToWei(snap.clan_unclaimed_sum);
+      if (claimPool < pgUnclaimed) {
+        drifts.push(`ClanClaim unclaimed pool drift: onchain=${claimPool} < pg=${pgUnclaimed}`);
       }
     } catch (err) {
       drifts.push(`ClanClaim read error: ${(err as Error).message}`);
     }
   }
 
-  // 3. MissionSystem reserve floor
+  // 3. MatchPool active pool backing
+  const matchPoolAddr = env.NEXT_PUBLIC_MATCH_POOL_ADDRESS || process.env.NEXT_PUBLIC_MATCH_POOL_ADDRESS;
+  if (matchPoolAddr && isAddress(matchPoolAddr)) {
+    try {
+      const bal = await readChipsBal(matchPoolAddr);
+      const pgMatchPool = chipsToWei(snap.match_pool_active_sum);
+      if (bal < pgMatchPool) {
+        drifts.push(`MatchPool shortfall: onchain=${bal} < pg=${pgMatchPool}`);
+      }
+    } catch (err) {
+      drifts.push(`MatchPool read error: ${(err as Error).message}`);
+    }
+  }
+
+  // 4. MissionSystem reserve floor & MissionClaim backing
   const missionAddr = env.NEXT_PUBLIC_MISSION_SYSTEM_ADDRESS || process.env.NEXT_PUBLIC_MISSION_SYSTEM_ADDRESS;
   if (missionAddr && isAddress(missionAddr)) {
     try {
@@ -141,6 +178,19 @@ export async function runHourlySolvencyCheck(
       }
     } catch (err) {
       drifts.push(`MissionSystem read error: ${(err as Error).message}`);
+    }
+  }
+
+  const missionClaimAddr = env.NEXT_PUBLIC_MISSION_CLAIM_ADDRESS || process.env.NEXT_PUBLIC_MISSION_CLAIM_ADDRESS;
+  if (missionClaimAddr && isAddress(missionClaimAddr) && snap.mission_unclaimed_sum !== undefined) {
+    try {
+      const bal = await readChipsBal(missionClaimAddr);
+      const pgMissionUnclaimed = chipsToWei(snap.mission_unclaimed_sum);
+      if (bal < pgMissionUnclaimed) {
+        drifts.push(`MissionClaim shortfall: onchain=${bal} < pg=${pgMissionUnclaimed}`);
+      }
+    } catch (err) {
+      drifts.push(`MissionClaim read error: ${(err as Error).message}`);
     }
   }
 

@@ -12,16 +12,28 @@ function envUrl(...keys: string[]): string[] {
     return out;
 }
 
-export const BASE_SEPOLIA_RPC_FALLBACKS: readonly string[] = [
-    ...envUrl('NEXT_PUBLIC_MISSION_RPC_URL', 'BASE_SEPOLIA_RPC_URL', 'SEPOLIA_RPC'),
+/** Public-safe RPC URLs (safe to expose via `/api/config` and browser clients). */
+export const PUBLIC_BASE_SEPOLIA_RPC_FALLBACKS: readonly string[] = [
+    ...envUrl('NEXT_PUBLIC_MISSION_RPC_URL'),
     'https://sepolia.base.org',
     'https://base-sepolia-rpc.publicnode.com',
 ].filter((url, idx, arr) => arr.indexOf(url) === idx);
 
-export const BASE_MAINNET_RPC_FALLBACKS: readonly string[] = [
-    ...envUrl('BASE_MAINNET_RPC_URL'),
+export const PUBLIC_BASE_MAINNET_RPC_FALLBACKS: readonly string[] = [
+    ...envUrl('NEXT_PUBLIC_BASE_RPC_URL'),
     'https://mainnet.base.org',
     'https://base-rpc.publicnode.com',
+].filter((url, idx, arr) => arr.indexOf(url) === idx);
+
+/** Server-side RPC URLs (may include private paid RPC keys — never expose publicly). */
+export const BASE_SEPOLIA_RPC_FALLBACKS: readonly string[] = [
+    ...envUrl('BASE_SEPOLIA_RPC_URL', 'SEPOLIA_RPC'),
+    ...PUBLIC_BASE_SEPOLIA_RPC_FALLBACKS,
+].filter((url, idx, arr) => arr.indexOf(url) === idx);
+
+export const BASE_MAINNET_RPC_FALLBACKS: readonly string[] = [
+    ...envUrl('BASE_MAINNET_RPC_URL'),
+    ...PUBLIC_BASE_MAINNET_RPC_FALLBACKS,
 ].filter((url, idx, arr) => arr.indexOf(url) === idx);
 
 /**

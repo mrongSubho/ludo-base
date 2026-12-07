@@ -11,6 +11,7 @@ export type SocialType = 'EMOTE' | 'CHAT' | 'REMATCH' | 'PROJECTILE';
 
 const VALID_PROJECTILE_IDS = new Set(['emp-bomb', 'holo-ghost', 'cryo-balloon', 'plasma-pie']);
 const VALID_COLORS = new Set(['green', 'red', 'yellow', 'blue']);
+const VALID_REMATCH_KINDS = new Set(['propose', 'accept', 'decline', 'started', 'cancel']);
 
 export type SanitizeSocialResult =
   | { ok: true; socialType: SocialType; payload: Record<string, unknown>; isTeamChat: boolean }
@@ -66,9 +67,13 @@ export function validateAndSanitizeSocialFrame(params: {
       typeof raw.customText === 'string'
         ? filterProfanity(raw.customText.trim()).slice(0, 32)
         : undefined;
+    const rawAssetUrl = typeof raw.assetUrl === 'string' ? raw.assetUrl.slice(0, 120) : '';
     const assetUrl =
-      typeof raw.assetUrl === 'string' && raw.assetUrl.startsWith('/emotes/')
-        ? raw.assetUrl.slice(0, 120)
+      rawAssetUrl.startsWith('/emotes/') &&
+      !rawAssetUrl.includes('..') &&
+      !rawAssetUrl.includes('//') &&
+      /^\/emotes\/[a-zA-Z0-9._/-]+$/.test(rawAssetUrl)
+        ? rawAssetUrl
         : undefined;
     sanitized = {
       emoteId,
@@ -102,6 +107,9 @@ export function validateAndSanitizeSocialFrame(params: {
       t: nowMs,
     };
   } else {
+    if (typeof raw.kind !== 'string' || !VALID_REMATCH_KINDS.has(raw.kind)) {
+      return { ok: false, code: 'MALFORMED_FRAME', error: 'Invalid rematch kind' };
+    }
     sanitized = {
       kind: raw.kind,
       ...(typeof raw.proposalId === 'string' ? { proposalId: raw.proposalId.slice(0, 80) } : {}),
@@ -109,8 +117,7 @@ export function validateAndSanitizeSocialFrame(params: {
       ...(typeof raw.newMatchId === 'string' ? { newMatchId: raw.newMatchId.slice(0, 80) } : {}),
       ...(typeof raw.roomCode === 'string' ? { roomCode: raw.roomCode.slice(0, 24) } : {}),
       color: seatColor,
-      ...(seatWallet ? { wallet: seatWallet } : {}),
-      ...(typeof raw.actor === 'string' ? { actor: raw.actor.slice(0, 48) } : {}),
+      ...(seatWallet ? { wallet: seatWallet, actor: seatWallet } : {}),
       ...(socialId ? { socialId } : {}),
       t: nowMs,
     };

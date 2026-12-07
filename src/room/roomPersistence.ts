@@ -158,12 +158,13 @@ export async function commitCheckpointToPostgres(
       if (res.status === 404) {
         breaker.recordSuccess();
         // Graceful fallback for test mocks or pre-migration environments that only expose match_commit_action
+        // T2-A20: pass `expectedSeq` (actual persisted seq) instead of `targetSeq - 1` so multi-event WAL batches don't conflict.
         const lastEv = events[events.length - 1];
         return commitStateToPostgres(
           env,
           matchId,
           state,
-          Math.max(0, targetSeq - 1),
+          expectedSeq,
           lastEv?.event_type || 'move_committed',
           lastEv?.payload || {},
         );

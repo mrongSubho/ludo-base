@@ -3,9 +3,12 @@
 import { useCallback, useMemo } from "react";
 import { useAccount, useReadContract, useWriteContract, useSwitchChain } from "wagmi";
 import { ACTIVE_CHAIN, ACTIVE_CHAIN_ID } from "@/lib/chains";
+import { DATA_SUFFIX } from "@/lib/builderCode";
+import { ensureActiveChain } from "@/lib/ensureActiveChain";
+import { createFallbackRpcTransport } from "@/lib/rpcTransport";
+import { usdcAddress } from "@/lib/marketplacePrices";
 import {
     createPublicClient,
-    http,
     encodeFunctionData,
     formatUnits,
     getAddress,
@@ -124,9 +127,9 @@ export const DEFAULT_TACTICAL_ALLOWANCE = BigInt(500) * BigInt(10 ** 18);
 
 export const USDC_BASE_SEPOLIA: Address = "0x036CbD53842c5426634e7929541eC2318f3dCF7e";
 
+/** T3-B5: Chain-aware USDC address (Base Mainnet 0x833589...2913 vs Sepolia). */
 export function usdcTokenAddress(): Address {
-    const envAddr = process.env.NEXT_PUBLIC_USDC_ADDRESS;
-    return (envAddr && isAddress(envAddr) ? getAddress(envAddr) : USDC_BASE_SEPOLIA) as Address;
+    return usdcAddress();
 }
 
 export function marketplaceSpenderAddress(): Address | undefined {
@@ -137,7 +140,7 @@ export function marketplaceSpenderAddress(): Address | undefined {
 function getRpcClient() {
     return createPublicClient({
         chain: ACTIVE_CHAIN,
-        transport: http(),
+        transport: createFallbackRpcTransport(ACTIVE_CHAIN_ID),
     });
 }
 
@@ -195,7 +198,8 @@ export function useTokenAllowance(
     const cdpUserOp = useCdpUserOp();
     const { writeContractAsync, isPending: isWriting } = useWriteContract();
 
-    const address = wagmiAddress ?? (player.address as `0x${string}` | undefined);
+    // T3-B9: Prefer active player signer address over ambient wagmi connection.
+    const address = (player.address ?? wagmiAddress) as `0x${string}` | undefined;
 
     const token = tokenType === "chips" ? chipsAddress() : usdcTokenAddress();
     const defaultSpender = tokenType === "chips" ? matchPoolAddress() : marketplaceSpenderAddress();
@@ -271,22 +275,23 @@ export function useTokenAllowance(
                         functionName: "approve",
                         args: [spender, amount],
                     });
-                    await cdpUserOp.sendCalls([{ to: token, data: approveData as Hex }]);
+                    await cdpUserOp.sendCallsAndWait([{ to: token, data: approveData as Hex }]);
                 } else {
-                    if (chainId && chainId !== CHIPS_CHAIN_ID) {
-                        try {
-                            await switchChainAsync({ chainId: CHIPS_CHAIN_ID });
-                        } catch (err) {
-                            console.warn("[useTokenAllowance] Network switch before approve failed:", err);
-                        }
-                    }
-                    await writeContractAsync({
+                    await ensureActiveChain(chainId, switchChainAsync);
+                    const hash = await writeContractAsync({
                         address: token,
                         abi: CHIPS_ERC20_ABI,
                         functionName: "approve",
                         args: [spender, amount],
                         chainId: CHIPS_CHAIN_ID,
+                        dataSuffix: DATA_SUFFIX,
                     });
+                    if (hash) {
+                        const receipt = await getRpcClient().waitForTransactionReceipt({ hash });
+                        if (receipt.status !== "success") {
+                            throw new Error("Allowance transaction reverted on-chain");
+                        }
+                    }
                 }
 
                 await refetch();

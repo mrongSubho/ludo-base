@@ -4,8 +4,10 @@
 import { useCallback, useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { usePlayerSigner } from "@/hooks/usePlayerSigner";
-import { useSendTransaction } from "wagmi";
+import { useAccount, useSendTransaction, useSwitchChain } from "wagmi";
 import { useCdpUserOp } from "@/hooks/useCdpUserOp";
+import { ACTIVE_CHAIN_ID } from "@/lib/chains";
+import { DATA_SUFFIX } from "@/lib/builderCode";
 import QrScanButton from "./QrScanButton";
 import Button from "./Button";
 import Chip from "./Chip";
@@ -30,6 +32,8 @@ import { sessionExpiryParts } from "@/lib/wcExpiry";
 export default function WcWalletPanel() {
     const player = usePlayerSigner();
     const cdpUserOp = useCdpUserOp();
+    const { chainId: walletChainId } = useAccount();
+    const { switchChainAsync } = useSwitchChain();
     const { sendTransactionAsync } = useSendTransaction();
     const [uri, setUri] = useState("");
     const [busy, setBusy] = useState(false);
@@ -74,37 +78,46 @@ export default function WcWalletPanel() {
 
     useEffect(() => {
         let mounted = true;
+        let activeKit: any = null;
+        const handleProposal = (proposal: any) => {
+            if (!mounted) return;
+            const s = summarizeProposal(proposal);
+            setProposals((prev) => [...prev, s]);
+            setMsg(`Session proposal from ${s.proposerName} — review and approve`);
+        };
+        const handleRequest = (req: any) => {
+            if (!mounted) return;
+            const { id, topic, params, context } = req;
+            setRequests((prev) => [
+                ...prev,
+                {
+                    id,
+                    topic,
+                    method: params?.method,
+                    params: params?.params,
+                    chainId: params?.chainId,
+                    peerName: context?.metadata?.name || "dapp",
+                },
+            ]);
+            setMsg(`Request ${params?.method} from ${context?.metadata?.name || "dapp"}`);
+        };
         (async () => {
             try {
                 const kit = await getWalletKit();
-                kit.on("session_proposal", (proposal: any) => {
-                    if (!mounted) return;
-                    const s = summarizeProposal(proposal);
-                    setProposals((prev) => [...prev, s]);
-                    setMsg(`Session proposal from ${s.proposerName} — review and approve`);
-                });
-                kit.on("session_request", (req: any) => {
-                    if (!mounted) return;
-                    const { id, topic, params, context } = req;
-                    setRequests((prev) => [
-                        ...prev,
-                        {
-                            id,
-                            topic,
-                            method: params?.method,
-                            params: params?.params,
-                            chainId: params?.chainId,
-                            peerName: context?.metadata?.name || "dapp",
-                        },
-                    ]);
-                    setMsg(`Request ${params?.method} from ${context?.metadata?.name || "dapp"}`);
-                });
+                if (!mounted) return;
+                activeKit = kit;
+                kit.on("session_proposal", handleProposal);
+                kit.on("session_request", handleRequest);
             } catch (e) {
                 if (mounted) setMsg(e instanceof Error ? e.message : String(e));
             }
         })();
         return () => {
             mounted = false;
+            if (activeKit) {
+                activeKit.off?.("session_proposal", handleProposal);
+                activeKit.off?.("session_request", handleRequest);
+            }
         };
     }, []);
 
@@ -197,6 +210,12 @@ export default function WcWalletPanel() {
                     } else if (req.method === "eth_signTypedData_v4" || req.method === "eth_signTypedData") {
                         const params = req.params as [string, string];
                         const parsed = JSON.parse(params[1]);
+                        const domainChainId = parsed?.domain?.chainId;
+                        if (domainChainId !== undefined && Number(domainChainId) !== ACTIVE_CHAIN_ID) {
+                            throw new Error(
+                                `Typed-data domain chainId (${domainChainId}) does not match active Base chain (${ACTIVE_CHAIN_ID})`,
+                            );
+                        }
                         result = await player.signTypedDataAsync({
                             account: address as `0x${string}`,
                             domain: parsed.domain,
@@ -208,17 +227,13 @@ export default function WcWalletPanel() {
                         if (player.mode !== "ingame") {
                             throw new Error("wallet_sendCalls for external wallet: use dapp with your extension");
                         }
-                        const payload = Array.isArray(req.params) ? req.params[0] : req.params;
-                        const calls = (payload?.calls ?? payload) as Array<{
-                            to: `0x${string}`;
-                            data?: `0x${string}`;
-                            value?: string | bigint;
-                        }>;
+                        const calls = extractCalls(req.params);
+                        if (calls.length === 0) throw new Error("Empty wallet_sendCalls batch");
                         result = await cdpUserOp.sendCalls(
                             calls.map((c) => ({
-                                to: c.to,
-                                data: c.data ?? "0x",
-                                value: c.value != null ? BigInt(c.value) : undefined,
+                                to: c.to as `0x${string}`,
+                                data: (c.data ?? "0x") as `0x${string}`,
+                                value: c.value != null && c.value !== "" && c.value !== "0x" ? BigInt(c.value) : undefined,
                             })),
                         );
                     } else if (req.method === "eth_sendTransaction") {
@@ -227,12 +242,17 @@ export default function WcWalletPanel() {
                                 "eth_sendTransaction for in-game wallet ships with CHIPS W4 (UserOp)",
                             );
                         }
+                        if (walletChainId !== ACTIVE_CHAIN_ID) {
+                            await switchChainAsync({ chainId: ACTIVE_CHAIN_ID });
+                        }
                         const tx = Array.isArray(req.params) ? req.params[0] : req.params;
                         result = await sendTransactionAsync({
                             account: address as `0x${string}`,
+                            chainId: ACTIVE_CHAIN_ID,
                             to: tx.to as `0x${string}`,
-                            value: tx.value ? BigInt(tx.value) : undefined,
+                            value: tx.value && tx.value !== "0x" ? BigInt(tx.value) : undefined,
                             data: tx.data as `0x${string}` | undefined,
+                            dataSuffix: DATA_SUFFIX,
                         });
                     } else {
                         throw new Error(`Method ${req.method} not supported in W5 v1`);
@@ -245,12 +265,27 @@ export default function WcWalletPanel() {
                 setRequests((r) => r.filter((x) => x.id !== req.id));
                 setMsg(approve ? `Approved ${req.method}` : `Rejected ${req.method}`);
             } catch (e) {
-                setMsg(e instanceof Error ? e.message : String(e));
+                const errMessage = e instanceof Error ? e.message : String(e);
+                setMsg(errMessage);
+                try {
+                    const kit = await getWalletKit();
+                    await kit.respondSessionRequest({
+                        topic: req.topic,
+                        response: {
+                            id: req.id,
+                            jsonrpc: "2.0",
+                            error: { code: 4001, message: errMessage.slice(0, 160) },
+                        },
+                    });
+                } catch {
+                    /* ignore secondary respond failure */
+                }
+                setRequests((r) => r.filter((x) => x.id !== req.id));
             } finally {
                 setBusy(false);
             }
         },
-        [address, player],
+        [address, player, cdpUserOp, sendTransactionAsync, walletChainId, switchChainAsync],
     );
 
     const showQrFor = useCallback(async (text: string) => {
@@ -412,9 +447,9 @@ export default function WcWalletPanel() {
                                     </ul>
                                 )}
                                 {!callPack && (
-                                    <p className="sec-sub mono">
-                                        {JSON.stringify(r.params).slice(0, 120)}…
-                                    </p>
+                                    <pre className="sec-sub mono whitespace-pre-wrap break-all max-h-48 overflow-y-auto text-ludo-xs">
+                                        {JSON.stringify(r.params, null, 2).slice(0, 1600)}
+                                    </pre>
                                 )}
                                 {risk.unlimitedApprove && (
                                     <div className="dapp-risk">

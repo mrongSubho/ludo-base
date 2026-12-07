@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useAccount, useChainId, useSignTypedData, useWriteContract, useSwitchChain } from "wagmi";
-import type { Address, Hex } from "viem";
+import { useAccount, usePublicClient, useSignTypedData, useWriteContract, useSwitchChain } from "wagmi";
+import { encodeFunctionData, type Address, type Hex } from "viem";
 import {
     buildSettleTypedData,
     payoutPlanHash,
@@ -10,8 +10,12 @@ import {
 } from "@/lib/chipsSettle";
 import { buildPayoutPlan, type MatchShape, type RankedWinner } from "@/lib/payoutPlan";
 import { MATCH_POOL_ABI, isChipsConfigured, matchPoolAddress } from "@/lib/chips";
-import { ACTIVE_CHAIN_ID, parseChainId, type SupportedChainId } from "@/lib/chains";
+import { ACTIVE_CHAIN_ID, type SupportedChainId } from "@/lib/chains";
+import { DATA_SUFFIX } from "@/lib/builderCode";
+import { ensureActiveChain } from "@/lib/ensureActiveChain";
 import { useAppSession } from "@/hooks/useAppSession";
+import { usePlayerSigner } from "@/hooks/usePlayerSigner";
+import { useCdpUserOp } from "@/hooks/useCdpUserOp";
 import { showAuthPrompt, showTxPrompt, updateAuthPromptStatus } from "@/hooks/useAuthPrompt";
 
 /**
@@ -19,9 +23,12 @@ import { showAuthPrompt, showTxPrompt, updateAuthPromptStatus } from "@/hooks/us
  * Mode B: hostSig empty after effective settleBy (Edge-only).
  */
 export function useSettlePool() {
-    const { address } = useAccount();
-    const chainIdRaw = useChainId();
+    const { address: wagmiAddress, chainId: walletChainId } = useAccount();
     const { switchChainAsync } = useSwitchChain();
+    const publicClient = usePublicClient();
+    const player = usePlayerSigner();
+    const cdpUserOp = useCdpUserOp();
+    const address = (player.address ?? wagmiAddress) as Address | undefined;
     const { signTypedDataAsync } = useSignTypedData();
     const { writeContractAsync, isPending } = useWriteContract();
     const { ensureAppSession } = useAppSession();
@@ -55,7 +62,7 @@ export function useSettlePool() {
             setError(null);
             let hidePrompt: (() => void) | undefined;
             try {
-                const chainId = (parseChainId(chainIdRaw) ?? ACTIVE_CHAIN_ID) as SupportedChainId;
+                const chainId = ACTIVE_CHAIN_ID as SupportedChainId;
                 const sessionId = await ensureAppSession();
                 if (!sessionId) {
                     setError("Sign in to settle");
@@ -149,32 +156,51 @@ export function useSettlePool() {
                 }
 
                 setStep("submit");
-                if (chainIdRaw && chainIdRaw !== ACTIVE_CHAIN_ID) {
-                    try {
-                        await switchChainAsync({ chainId: ACTIVE_CHAIN_ID });
-                    } catch (err) {
-                        console.warn("[useSettlePool] Network switch failed:", err);
-                    }
-                }
                 hidePrompt = showTxPrompt({
                     context: "pool-settle",
                     title: "SETTLE MATCH POOL",
                     statusText: "Approve the settlement transaction in your wallet to distribute winnings according to the verified match outcome.",
                 });
-                const tx = await writeContractAsync({
-                    address: pool,
-                    abi: MATCH_POOL_ABI,
-                    functionName: "settlePool",
-                    args: [
-                        args.poolId,
-                        serverPlan.map((p) => ({ addr: p.addr, amount: p.amount })),
-                        dl,
-                        n,
-                        hostSig,
-                        edgeSig,
-                    ],
-                });
-                updateAuthPromptStatus("Settlement submitted! Confirming on-chain...", "Confirming On-Chain");
+                let tx: Hex;
+                if (player.mode === "ingame" && cdpUserOp.isInGame) {
+                    const data = encodeFunctionData({
+                        abi: MATCH_POOL_ABI,
+                        functionName: "settlePool",
+                        args: [
+                            args.poolId,
+                            serverPlan.map((p) => ({ addr: p.addr, amount: p.amount })),
+                            dl,
+                            n,
+                            hostSig,
+                            edgeSig,
+                        ],
+                    });
+                    tx = (await cdpUserOp.sendCallsAndWait([{ to: pool, data }])) as Hex;
+                } else {
+                    await ensureActiveChain(walletChainId, switchChainAsync);
+                    tx = await writeContractAsync({
+                        address: pool,
+                        abi: MATCH_POOL_ABI,
+                        functionName: "settlePool",
+                        args: [
+                            args.poolId,
+                            serverPlan.map((p) => ({ addr: p.addr, amount: p.amount })),
+                            dl,
+                            n,
+                            hostSig,
+                            edgeSig,
+                        ],
+                        chainId: ACTIVE_CHAIN_ID,
+                        dataSuffix: DATA_SUFFIX,
+                    });
+                    updateAuthPromptStatus("Settlement submitted! Confirming on-chain...", "Confirming On-Chain");
+                    if (publicClient && tx) {
+                        const receipt = await publicClient.waitForTransactionReceipt({ hash: tx });
+                        if (receipt.status !== "success") {
+                            throw new Error("Settlement transaction reverted on-chain");
+                        }
+                    }
+                }
                 setLastTx(tx);
                 setStep("done");
                 return tx;
@@ -190,10 +216,13 @@ export function useSettlePool() {
             address,
             configured,
             ensureAppSession,
-            chainIdRaw,
+            walletChainId,
             signTypedDataAsync,
             writeContractAsync,
             switchChainAsync,
+            player.mode,
+            cdpUserOp,
+            publicClient,
         ],
     );
 

@@ -166,10 +166,10 @@ export async function requireSession(
     if (token) {
         const legacy = await requireAppSession(undefined, token);
         if (legacy) {
-            // Honour the requested scope: legacy sessions are app-scope only, so a
-            // match-scoped request must not authenticate off one.
+            // Honour the requested scope and capability: legacy sessions are app-scope only.
             if (expectedScope !== 'app') return null;
             if (opts.expectedWallet && opts.expectedWallet.toLowerCase() !== legacy) return null;
+            if (opts.capability && !isCapabilityAllowed('app', opts.capability as SessionCapability)) return null;
             return {
                 wallet: legacy,
                 scope: 'app',
@@ -211,27 +211,15 @@ export async function requireAppSession(walletAddress: unknown, sessionId: unkno
     const db = serviceDb();
     const now = Date.now();
 
-    // 1a. Check sessions table by token_hash (parameterized .eq, zero filter injection)
+    // 1. Check sessions v2 table strictly by token_hash (never by raw primary key `sessions.id`).
     const tokenHash = hashToken(id);
-    let { data: session } = await db
+    const { data: session } = await db
         .from('sessions')
-        .select('wallet_address, expires_at, idle_expires_at, revoked_at, scope')
+        .select('id, wallet_address, expires_at, idle_expires_at, last_seen_at, revoked_at, scope')
         .eq('token_hash', tokenHash)
         .eq('scope', 'app')
         .is('revoked_at', null)
         .maybeSingle();
-
-    // 1b. Only check sessions.id if `id` is a strict UUID
-    if (!session && UUID_RE.test(id)) {
-        const byId = await db
-            .from('sessions')
-            .select('wallet_address, expires_at, idle_expires_at, revoked_at, scope')
-            .eq('id', id)
-            .eq('scope', 'app')
-            .is('revoked_at', null)
-            .maybeSingle();
-        session = byId.data;
-    }
 
     if (
         session &&
@@ -240,6 +228,17 @@ export async function requireAppSession(walletAddress: unknown, sessionId: unkno
         new Date(session.idle_expires_at).getTime() > now &&
         (!wallet || session.wallet_address.toLowerCase() === wallet)
     ) {
+        // T3-A10: Keep idle_expires_at fresh on requireAppSession-only routes too.
+        const lastSeenTime = new Date(session.last_seen_at).getTime();
+        if (Number.isFinite(lastSeenTime) && now - lastSeenTime > 60_000) {
+            const nowIso = new Date(now).toISOString();
+            const newIdleExpires = new Date(now + APP_IDLE_TTL_MS).toISOString();
+            await db
+                .from('sessions')
+                .update({ last_seen_at: nowIso, idle_expires_at: newIdleExpires })
+                .eq('id', session.id)
+                .then(() => {}, () => {});
+        }
         return session.wallet_address.toLowerCase();
     }
 

@@ -44,7 +44,7 @@ export type AuthChallengeRecord = Database['public']['Tables']['auth_challenges'
 export const APP_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;    // 7 days absolute
 export const APP_IDLE_TTL_MS = 30 * 60 * 1000;                 // 30 minutes idle
 export const MATCH_SESSION_TTL_MS = 2 * 60 * 60 * 1000;        // 2 hours absolute
-export const MATCH_IDLE_TTL_MS = 5 * 60 * 1000;                // 5 minutes idle grace
+export const MATCH_IDLE_TTL_MS = 60 * 60 * 1000;               // 60 minutes idle grace (covers full match + reconnects)
 export const CHALLENGE_TTL_MS = 5 * 60 * 1000;                 // 5 minutes single-use
 export const MATCH_TICKET_TTL_MS = 30 * 1000;                  // 30s single-use WS ticket
 
@@ -109,6 +109,15 @@ export function buildClearCookieHeader(): string {
     return parts.join('; ');
 }
 
+/** Clears both __Host-ludo_session and legacy ludo_session cookies on logout. */
+export function buildClearCookieHeaders(): string[] {
+    const base = ['HttpOnly', 'SameSite=Lax', 'Path=/', 'Max-Age=0', 'Expires=Thu, 01 Jan 1970 00:00:00 GMT'];
+    return [
+        [`${PRIMARY_COOKIE_NAME}=`, ...base, 'Secure'].join('; '),
+        [`${FALLBACK_COOKIE_NAME}=`, ...base, ...(process.env.NODE_ENV === 'production' ? ['Secure'] : [])].join('; '),
+    ];
+}
+
 /** Extracts session token: explicit Bearer / x-session headers win over ambient cookies. Never reads URL query params. */
 export function parseSessionToken(request: Request): string | null {
     // 1. Check Authorization: Bearer <token> first so explicit app/match headers
@@ -121,20 +130,34 @@ export function parseSessionToken(request: Request): string | null {
 
     // 2. Check custom header x-session-id or x-session-token
     const xSession = request.headers.get('x-session-id') || request.headers.get('x-session-token');
-    if (xSession) return xSession.trim();
+    if (xSession && xSession.trim()) return xSession.trim();
 
-    // 3. Check Cookie header (both primary __Host- and fallback)
+    // 3. T3-A3: In production, accept ONLY __Host-ludo_session (blocks subdomain ludo_session tossing)
+    //    and safely handle malformed percent-encoding without throwing URIError 500.
     const cookieHeader = request.headers.get('cookie') || '';
     if (cookieHeader) {
+        const isProd = process.env.NODE_ENV === 'production';
         const cookies = cookieHeader.split(';').map((c) => c.trim());
+        let fallbackToken: string | null = null;
         for (const c of cookies) {
             if (c.startsWith(`${PRIMARY_COOKIE_NAME}=`)) {
-                return decodeURIComponent(c.slice(`${PRIMARY_COOKIE_NAME}=`.length));
+                const raw = c.slice(`${PRIMARY_COOKIE_NAME}=`.length);
+                try {
+                    return decodeURIComponent(raw);
+                } catch {
+                    return null;
+                }
             }
-            if (c.startsWith(`${FALLBACK_COOKIE_NAME}=`)) {
-                return decodeURIComponent(c.slice(`${FALLBACK_COOKIE_NAME}=`.length));
+            if (!isProd && fallbackToken === null && c.startsWith(`${FALLBACK_COOKIE_NAME}=`)) {
+                const raw = c.slice(`${FALLBACK_COOKIE_NAME}=`.length);
+                try {
+                    fallbackToken = decodeURIComponent(raw);
+                } catch {
+                    fallbackToken = null;
+                }
             }
         }
+        if (fallbackToken) return fallbackToken;
     }
 
     return null;
@@ -154,12 +177,13 @@ export function validateCsrf(request: Request): boolean {
         return true;
     }
 
-    // Explicit Bearer / custom session header is not subject to ambient browser cookie injection
+    // T3-A11: Require a non-empty bearer/custom session token before exempting CSRF.
     const authHeader = request.headers.get('authorization');
-    if (authHeader && authHeader.toLowerCase().startsWith('bearer ')) {
+    if (authHeader && authHeader.toLowerCase().startsWith('bearer ') && authHeader.slice(7).trim().length > 0) {
         return true;
     }
-    if (request.headers.get('x-session-id') || request.headers.get('x-session-token')) {
+    const xSid = request.headers.get('x-session-id') || request.headers.get('x-session-token');
+    if (xSid && xSid.trim().length > 0) {
         return true;
     }
 
@@ -173,10 +197,14 @@ export function validateCsrf(request: Request): boolean {
     const referer = request.headers.get('referer');
     const host = request.headers.get('host') || '';
     const sourceHeader = origin || referer;
+    const isProd = process.env.NODE_ENV === 'production';
 
     if (sourceHeader) {
         try {
             const originUrl = new URL(sourceHeader);
+            if (isProd && originUrl.protocol !== 'https:') {
+                return false;
+            }
             const originHostClean = originUrl.hostname.toLowerCase();
             const allowed = allowedAuthDomains(host);
 
@@ -184,7 +212,7 @@ export function validateCsrf(request: Request): boolean {
                 return true;
             }
             if (
-                process.env.NODE_ENV !== 'production' &&
+                !isProd &&
                 (originHostClean === 'localhost' || originHostClean === '127.0.0.1')
             ) {
                 return true;
@@ -195,7 +223,7 @@ export function validateCsrf(request: Request): boolean {
         }
     }
 
-    if (secFetchSite === 'same-origin' || secFetchSite === 'same-site') {
+    if (secFetchSite === 'same-origin' || (!isProd && secFetchSite === 'same-site')) {
         return true;
     }
 
@@ -426,13 +454,20 @@ export async function issueAppSession(params: {
             { onConflict: 'wallet_address', ignoreDuplicates: true },
         );
 
-    // 2. Revoke prior active app sessions for this wallet
-    await db
-        .from('sessions')
-        .update({ revoked_at: issuedAt })
-        .eq('wallet_address', wallet)
-        .eq('scope', 'app')
-        .is('revoked_at', null);
+    // 2. Revoke prior active app sessions (v2 + legacy app_sessions) for this wallet
+    await Promise.all([
+        db
+            .from('sessions')
+            .update({ revoked_at: issuedAt })
+            .eq('wallet_address', wallet)
+            .eq('scope', 'app')
+            .is('revoked_at', null),
+        db
+            .from('app_sessions')
+            .update({ revoked_at: issuedAt })
+            .eq('wallet_address', wallet)
+            .is('revoked_at', null),
+    ]);
 
     // 3. Insert new session row
     const { data: session, error } = await db
@@ -505,10 +540,14 @@ export async function issueMatchSession(params: {
         throw new Error('App session has expired');
     }
 
+    if (!UUID_RE.test(params.matchId)) {
+        throw new Error('Invalid match ID');
+    }
+
     const targetScope: SessionScope = params.scope || 'match';
     let assignedSeatColor: string | null = null;
 
-    // 2. If seat 'match' scope requested, verify membership in match_seats & joinable match lifecycle
+    // 2. Verify match existence, lifecycle, and seat/spectator authorization
     if (targetScope === 'match') {
         const [{ data: matchRow }, { data: seatRow }] = await Promise.all([
             db
@@ -532,6 +571,22 @@ export async function issueMatchSession(params: {
             throw new Error('Wallet is not a participant with an assigned seat in this match');
         }
         assignedSeatColor = seatRow.color;
+    } else {
+        // T3-A4: Verify match exists and allows spectating before minting a spectator session.
+        const { data: matchRow } = await db
+            .from('matches')
+            .select('id, lifecycle_status, metadata')
+            .eq('id', params.matchId)
+            .maybeSingle();
+        if (!matchRow) {
+            throw new Error('Match not found');
+        }
+        const meta = (matchRow.metadata && typeof matchRow.metadata === 'object'
+            ? matchRow.metadata
+            : {}) as { allowInspect?: boolean };
+        if (meta.allowInspect === false) {
+            throw new Error('Spectating is disabled for this match');
+        }
     }
 
     const token = generateSessionToken();
@@ -577,23 +632,34 @@ export async function revokeSessionByToken(token: string, walletAddress?: string
     const db = serviceDb();
     const nowIso = new Date().toISOString();
     const tokenHash = hashToken(token);
-    const { error } = await db
+    const { data: revokedRows, error } = await db
         .from('sessions')
         .update({ revoked_at: nowIso })
         .eq('token_hash', tokenHash)
-        .is('revoked_at', null);
+        .is('revoked_at', null)
+        .select('wallet_address');
 
-    if (UUID_RE.test(token)) {
+    const resolvedWallet = (walletAddress || revokedRows?.[0]?.wallet_address || '').toLowerCase();
+
+    // T3-A5: Cascade-revoke all active sessions (including child match/spectator scopes) for this wallet.
+    if (resolvedWallet) {
+        await Promise.all([
+            db
+                .from('sessions')
+                .update({ revoked_at: nowIso })
+                .eq('wallet_address', resolvedWallet)
+                .is('revoked_at', null),
+            db
+                .from('app_sessions')
+                .update({ revoked_at: nowIso })
+                .eq('wallet_address', resolvedWallet)
+                .is('revoked_at', null),
+        ]);
+    } else if (UUID_RE.test(token)) {
         await db
             .from('app_sessions')
             .update({ revoked_at: nowIso })
             .eq('id', token)
-            .is('revoked_at', null);
-    } else if (walletAddress) {
-        await db
-            .from('app_sessions')
-            .update({ revoked_at: nowIso })
-            .eq('wallet_address', walletAddress.toLowerCase())
             .is('revoked_at', null);
     }
 

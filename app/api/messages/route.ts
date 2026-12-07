@@ -13,7 +13,7 @@ const messagePostSchema = z
         messageId: z.string().optional(),
     })
     .passthrough();
-import { isSealedBox } from '@/lib/encryption';
+import { isStrictV2SealedBox } from '@/lib/encryption';
 import { MAX_DM_CONTENT_LEN } from '@/lib/constants';
 import { getBlockedWallets, isBlockedBetween } from '@/lib/moderation';
 import { sendError, classifyWriteError, SEND_ERROR_STATUS } from '@/lib/sendErrors';
@@ -99,9 +99,9 @@ export async function POST(request: Request) {
             // or chose not to — wrote plaintext into `messages.content`, where it
             // sits in a table other code reads. The check is structural, not a
             // length or shape heuristic: it must parse as a sealed box.
-            if (typeof content !== 'string' || !isSealedBox(safeParseJson(content))) {
+            if (typeof content !== 'string' || !isStrictV2SealedBox(safeParseJson(content))) {
                 return NextResponse.json(
-                    { error: 'Message must be a sealed ECDH box, not plaintext' },
+                    { error: 'Message must be a valid v2 sealed ECDH box, not plaintext' },
                     { status: 400 },
                 );
             }

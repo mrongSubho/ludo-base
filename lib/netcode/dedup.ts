@@ -49,6 +49,7 @@ export function createDedupStore(opts: DedupOptions = {}): DedupStore {
      * match's early ids (evicted at max:512) read as NEW and double-apply.
      */
     const highWater = { value: 0 };
+    const evictedHighWater = { value: 0 };
     const max = Math.max(1, opts.max ?? 512);
     const ttlMs = Math.max(0, opts.ttlMs ?? 10 * 60 * 1000);
     const sweepIntervalMs = Math.max(0, opts.sweepIntervalMs ?? 30_000);
@@ -57,9 +58,19 @@ export function createDedupStore(opts: DedupOptions = {}): DedupStore {
     let evicted = 0;
     let lastSweep = -Infinity;
 
-    function drop(id: string, reason: 'ttl' | 'lru'): void {
+    function isSaneSeq(n: number | null, now: number): n is number {
+        return n !== null && Number.isFinite(n) && n >= 0 && n <= now + 60_000;
+    }
+
+    function drop(id: string, reason: 'ttl' | 'lru', now: number): void {
         map.delete(id);
         evicted += 1;
+        if (reason === 'lru') {
+            const seq = idToSeq(id);
+            if (isSaneSeq(seq, now) && seq > evictedHighWater.value) {
+                evictedHighWater.value = seq;
+            }
+        }
         opts.onEvict?.(id, reason);
     }
 
@@ -77,22 +88,20 @@ export function createDedupStore(opts: DedupOptions = {}): DedupStore {
             if (head.done) break;
             const t = map.get(head.value);
             if (t === undefined || now - t <= ttlMs) break;
-            drop(head.value, 'ttl');
+            drop(head.value, 'ttl', now);
         }
         if (now - lastSweep >= sweepIntervalMs) {
             lastSweep = now;
             for (const [id, t] of map) {
-                if (now - t > ttlMs) drop(id, 'ttl');
+                if (now - t > ttlMs) drop(id, 'ttl', now);
             }
         }
     }
 
-    function evictLru(): void {
+    function evictLru(now: number): void {
         const oldest = map.keys().next();
         if (!oldest.done) {
-            map.delete(oldest.value);
-            evicted += 1;
-            opts.onEvict?.(oldest.value, 'lru');
+            drop(oldest.value, 'lru', now);
         }
     }
 
@@ -100,9 +109,9 @@ export function createDedupStore(opts: DedupOptions = {}): DedupStore {
         has(id, now = Date.now()) {
             purgeExpired(now);
             if (map.has(id)) return true;
-            // Not resident: a strictly-older id can never come back to life.
+            // Not resident: an id at or below the LRU-evicted watermark cannot be replayed.
             const n = idToSeq(id);
-            return n !== null && n <= highWater.value;
+            return n !== null && evictedHighWater.value > 0 && n <= evictedHighWater.value;
         },
         add(id, now = Date.now()) {
             purgeExpired(now);
@@ -113,9 +122,12 @@ export function createDedupStore(opts: DedupOptions = {}): DedupStore {
                 return true;
             }
             const n = idToSeq(id);
-            if (n !== null && n > highWater.value) highWater.value = n;
+            if (n !== null && evictedHighWater.value > 0 && n <= evictedHighWater.value) {
+                return true;
+            }
+            if (isSaneSeq(n, now) && n > highWater.value) highWater.value = n;
             map.set(id, now);
-            while (map.size > max) evictLru();
+            while (map.size > max) evictLru(now);
             return false;
         },
         size() {
@@ -130,6 +142,7 @@ export function createDedupStore(opts: DedupOptions = {}): DedupStore {
         clear() {
             map.clear();
             highWater.value = 0;
+            evictedHighWater.value = 0;
         },
     };
 }

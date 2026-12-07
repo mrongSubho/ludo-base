@@ -148,8 +148,10 @@ export class MatchRoomCore {
   private seatEpochCounters: Map<string, number> = new Map();
   private intentWindows: Map<WebSocket, number[]> = new Map();
   private presenceCooldowns: Map<WebSocket, number> = new Map();
-  private socialWindows: Map<WebSocket, number[]> = new Map();
-  private socialCooldowns: Map<WebSocket, number> = new Map();
+  private lobbyRefreshCooldowns: Map<WebSocket, number> = new Map();
+  private socialWindows: Map<string, number[]> = new Map();
+  private socialCooldowns: Map<string, number> = new Map();
+  private recentIntentIds: Map<string, number> = new Map();
   private readonly bootId: string = crypto.randomUUID().replace(/-/g, '').slice(0, 8);
   private initialized: boolean = false;
   private initPromise: Promise<void> | null = null;
@@ -231,9 +233,28 @@ export class MatchRoomCore {
     return undefined;
   }
 
+  private resolveVerifiedSeatColor(meta: RoomSocketMeta | undefined): PlayerColor | null {
+    if (!meta?.authenticated || meta.role !== 'seat') return null;
+    const walletLower = meta.wallet?.toLowerCase();
+    if (walletLower && Array.isArray(this.state?.initialBoardConfig?.players) && this.state.initialBoardConfig.players.length > 0) {
+      const activePlayer = this.state.initialBoardConfig.players.find(
+        (p) => p?.walletAddress && p.walletAddress.toLowerCase() === walletLower,
+      );
+      return activePlayer?.color ?? null;
+    }
+    if (walletLower && Array.isArray(this.lobbyState?.slots) && this.lobbyState.slots.length > 0) {
+      const lobbySlots = this.lobbyState.slots as Array<{ playerId?: string; color?: string; status?: string }>;
+      const liveSlot = lobbySlots.find(
+        (s) => s?.status === 'joined' && s.playerId && s.playerId.toLowerCase() === walletLower && s.color,
+      );
+      return (liveSlot?.color as PlayerColor) ?? null;
+    }
+    return (meta.color as PlayerColor) || null;
+  }
+
   private sanitizeForSocket(state: GameState, ws: WebSocket): GameState {
     const meta = this.getSocketMeta(ws);
-    const viewerColor = meta?.role === 'seat' ? meta.color : undefined;
+    const viewerColor = this.resolveVerifiedSeatColor(meta) ?? undefined;
     return stripPowerTypesForWire(state, viewerColor, this.state?.currentPlayer);
   }
 
@@ -406,6 +427,12 @@ export class MatchRoomCore {
     }
   }
 
+  private async clearGameplayTimers(): Promise<void> {
+    this.timerHeap = [];
+    await this.ctx.storage.put('timerHeap', this.timerHeap);
+    await syncAlarmToHeap(this.ctx, this.timerHeap, this.walFlushAt);
+  }
+
   private async clearAllTimers(): Promise<void> {
     this.timerHeap = [];
     this.walFlushAt = null;
@@ -496,8 +523,6 @@ export class MatchRoomCore {
     this.socketMeta.delete(ws);
     this.intentWindows.delete(ws);
     this.presenceCooldowns.delete(ws);
-    this.socialWindows.delete(ws);
-    this.socialCooldowns.delete(ws);
 
     if (wasSuperseded || this.roomPhase === 'forming' || this.roomPhase === 'terminal') {
       return;
@@ -536,11 +561,14 @@ export class MatchRoomCore {
       }
     }
 
+    // Only allow 30s dead_match full-refund abort during pre-play (seq === 0 and no forfeits).
     if (
       wasSeat &&
       this.state &&
       !this.isFinishedState(this.state) &&
       this.matchId &&
+      this.seq === 0 &&
+      (!this.state.forfeitedWallets || this.state.forfeitedWallets.length === 0) &&
       this.countConnectedSeats(ws) === 0 &&
       !this.timerHeap.some((t) => t.kind === 'dead_match')
     ) {
@@ -636,7 +664,10 @@ export class MatchRoomCore {
 
   private sanitizeLobbyForSocket(lobby: Record<string, unknown>, ws: WebSocket): Record<string, unknown> {
     const meta = this.getSocketMeta(ws);
-    if (meta?.authenticated && meta.role === 'seat') {
+    const verifiedColor = this.resolveVerifiedSeatColor(meta);
+    const hostWallet = typeof lobby.hostWallet === 'string' ? lobby.hostWallet.toLowerCase() : null;
+    const isHost = Boolean(verifiedColor && meta?.wallet && hostWallet && meta.wallet.toLowerCase() === hostWallet);
+    if (isHost) {
       return lobby;
     }
     const { roomSecret: _stripped, ...rest } = lobby;
@@ -645,6 +676,10 @@ export class MatchRoomCore {
 
   private evictSupersededSeatSockets(newWs: WebSocket, meta: RoomSocketMeta): void {
     if (!meta.authenticated || meta.role !== 'seat') return;
+    const verifiedColor = this.resolveVerifiedSeatColor(meta);
+    if (verifiedColor) {
+      meta.color = verifiedColor;
+    }
     const seatKey = (meta.wallet || meta.color || '').toLowerCase();
     if (!seatKey) return;
     const nextEpoch = (this.seatEpochCounters.get(seatKey) ?? 0) + 1;
@@ -656,9 +691,11 @@ export class MatchRoomCore {
       if (sock === newWs) continue;
       const other = this.getSocketMeta(sock);
       if (!other?.authenticated || other.role !== 'seat') continue;
-      const sameWallet = meta.wallet && other.wallet && other.wallet.toLowerCase() === meta.wallet.toLowerCase();
-      const sameColor = meta.color && other.color && other.color === meta.color;
-      if (!sameWallet && !sameColor) continue;
+      // Match strictly on wallet when wallets are present so a revoked/stale token
+      // can never evict a different wallet that took over the same seat color.
+      const sameWallet = Boolean(meta.wallet && other.wallet && other.wallet.toLowerCase() === meta.wallet.toLowerCase());
+      const sameSyntheticColor = !meta.wallet && !other.wallet && Boolean(meta.color && other.color && other.color === meta.color);
+      if (!sameWallet && !sameSyntheticColor) continue;
 
       other.superseded = true;
       this.setSocketMeta(sock, other);
@@ -707,6 +744,21 @@ export class MatchRoomCore {
 
     for (const sock of this.ctx.getWebSockets()) {
       try {
+        const meta = this.getSocketMeta(sock);
+        if (meta?.authenticated && meta.role === 'seat' && meta.wallet) {
+          const liveColor = this.resolveVerifiedSeatColor(meta);
+          if (!liveColor) {
+            meta.superseded = true;
+            this.setSocketMeta(sock, meta);
+            this.sendRejected(sock, 'NOT_AUTHORIZED', 'Seat membership revoked');
+            sock.close(4003, 'SEAT_REVOKED');
+            continue;
+          }
+          if (meta.color !== liveColor) {
+            meta.color = liveColor;
+            this.setSocketMeta(sock, meta);
+          }
+        }
         if (this.lobbyState) {
           this.sendFrame(sock, {
             t: 'lobby',
@@ -804,17 +856,20 @@ export class MatchRoomCore {
           ' will never fan out a state frame.',
         );
       } else {
+        let dbLookupFailed = false;
         try {
           const [matchRes, seatsRes] = await Promise.all([
             fetch(`${supabaseUrl}/rest/v1/matches?id=eq.${encodeURIComponent(effectiveMatchId)}&select=room_code,lifecycle_status,match_shape,game_mode,metadata`, {
               headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
             }),
-            fetch(`${supabaseUrl}/rest/v1/match_seats?match_id=eq.${encodeURIComponent(effectiveMatchId)}&select=color,wallet_address,seat_index,seat_kind&order=seat_index.asc`, {
+            fetch(`${supabaseUrl}/rest/v1/match_seats?match_id=eq.${encodeURIComponent(effectiveMatchId)}&seat_status=neq.left&select=color,wallet_address,seat_index,seat_kind&order=seat_index.asc`, {
               headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
             }),
           ]);
 
-          if (matchRes.ok && seatsRes.ok) {
+          if (!matchRes.ok || !seatsRes.ok) {
+            dbLookupFailed = true;
+          } else {
             const matchRows = (await matchRes.json()) as Array<{
               room_code?: string | null;
               lifecycle_status?: string;
@@ -952,7 +1007,11 @@ export class MatchRoomCore {
             }
           }
         } catch (err) {
+          dbLookupFailed = true;
           console.warn('[MatchRoom] Failed to self-seed from match_seats:', err);
+        }
+        if (dbLookupFailed && !this.state) {
+          return;
         }
       }
     }
@@ -968,6 +1027,8 @@ export class MatchRoomCore {
       if (
         this.roomPhase !== 'forming' &&
         this.roomPhase !== 'terminal' &&
+        this.seq === 0 &&
+        (!this.state.forfeitedWallets || this.state.forfeitedWallets.length === 0) &&
         this.countConnectedSeats() === 0 &&
         !this.timerHeap.some((t) => t.kind === 'dead_match')
       ) {
@@ -1186,10 +1247,16 @@ export class MatchRoomCore {
 
     if (t === 'lobby_refresh') {
       const meta = this.getSocketMeta(ws);
-      if (!meta?.authenticated) {
-        this.sendRejected(ws, 'NOT_AUTHORIZED', 'Authenticate before refreshing lobby state');
+      if (!meta?.authenticated || meta.role !== 'seat') {
+        this.sendRejected(ws, 'NOT_AUTHORIZED', 'Only seated players may refresh lobby state');
         return;
       }
+      const nowMs = Date.now();
+      const lastRefresh = this.lobbyRefreshCooldowns.get(ws) ?? 0;
+      if (nowMs - lastRefresh < 1000) {
+        return;
+      }
+      this.lobbyRefreshCooldowns.set(ws, nowMs);
       await this.syncLobbyAndLifecycleFromPostgres();
       return;
     }
@@ -1253,25 +1320,26 @@ export class MatchRoomCore {
     }
 
     const nowMs = Date.now();
-    const prev = this.socialWindows.get(ws) || [];
+    const rateKey = (meta.wallet || meta.color || 'seat').toLowerCase();
+    const prev = this.socialWindows.get(rateKey) || [];
     const recent = prev.filter((ts) => ts > nowMs - 10_000);
     if (recent.length >= 10) {
-      this.socialWindows.set(ws, recent);
+      this.socialWindows.set(rateKey, recent);
       this.sendRejected(ws, 'RATE_LIMITED', 'Too many social reactions — slow down', { scope: 'social' });
       return;
     }
 
     if (frame.socialType === 'EMOTE' || frame.socialType === 'PROJECTILE') {
-      const lastActionAt = this.socialCooldowns.get(ws) ?? 0;
+      const lastActionAt = this.socialCooldowns.get(rateKey) ?? 0;
       if (nowMs - lastActionAt < 800) {
         this.sendRejected(ws, 'RATE_LIMITED', 'Reaction cooldown active', { scope: 'social' });
         return;
       }
-      this.socialCooldowns.set(ws, nowMs);
+      this.socialCooldowns.set(rateKey, nowMs);
     }
 
     recent.push(nowMs);
-    this.socialWindows.set(ws, recent);
+    this.socialWindows.set(rateKey, recent);
 
     const seatColor = this.resolveLiveSeatColor(meta);
     if (meta.color !== seatColor) {
@@ -1435,6 +1503,41 @@ export class MatchRoomCore {
     if (!meta || !meta.authenticated || meta.role !== 'seat') {
       this.sendRejected(ws, 'NOT_AUTHORIZED', 'Only authenticated seat holders may submit intents', { intentId });
       return;
+    }
+
+    // T2-A1: Re-verify live seat membership and sync swapped colors on every intent.
+    if (meta.wallet) {
+      const liveSeatColor = this.resolveVerifiedSeatColor(meta);
+      if (!liveSeatColor) {
+        meta.superseded = true;
+        this.setSocketMeta(ws, meta);
+        this.sendRejected(ws, 'NOT_AUTHORIZED', 'Seat membership revoked', { intentId });
+        try { ws.close(4003, 'SEAT_REVOKED'); } catch { /* ignore */ }
+        return;
+      }
+      if (meta.color !== liveSeatColor) {
+        meta.color = liveSeatColor;
+        this.setSocketMeta(ws, meta);
+      }
+    }
+
+    // T2-A15: Deduplicate retried gameplay intents by intentId.
+    if (intentId && kind !== 'CMD_PRESENCE') {
+      const dedupKey = `${meta.color ?? 'seat'}:${intentId}`;
+      if (this.recentIntentIds.has(dedupKey)) {
+        this.sendFrame(ws, {
+          t: 'intent_ack',
+          intentId,
+          ok: true,
+          data: { seq: this.seq, roomInstance: this.getRoomInstance(), duplicate: true },
+        });
+        return;
+      }
+      this.recentIntentIds.set(dedupKey, nowMs);
+      if (this.recentIntentIds.size > 64) {
+        const oldest = this.recentIntentIds.keys().next().value;
+        if (oldest) this.recentIntentIds.delete(oldest);
+      }
     }
 
     // Pillar 5: Exempt CMD_PRESENCE from the 8/2s gameplay rate-limit bucket;
@@ -1634,7 +1737,24 @@ export class MatchRoomCore {
 
     const cc = this.state.initialBoardConfig?.colorCorner || { green: 'BL', yellow: 'BR', blue: 'TR', red: 'TL' };
 
+    if (this.state.gamePhase !== 'moving' || typeof this.state.diceValue !== 'number') {
+      this.sendRejected(ws, 'NOT_ROLLED', 'Roll the dice before moving', { intentId, seq: this.seq });
+      return;
+    }
+
+    // T2-A5: Only permit client pass when the server confirms 0 legal moves exist.
     if (payload.action === 'pass') {
+      const isSnakes = this.state.gameMode === 'snakes' || this.state.boardVariant === 'snakes10';
+      const effectiveVariant = isSnakes ? 'snakes10' : this.state.boardVariant;
+      const targetColor = isSnakes
+        ? curColor
+        : resolveControllableColor(this.state.positions, curColor, this.state.playerCount, this.state.boardVariant);
+      const gateLocked = isSnakes ? false : isHomeGateLocked(this.state as unknown as EngineGameState, targetColor);
+      const legal = getLegalTokenIndices(this.state.positions, targetColor, this.state.diceValue, cc, effectiveVariant, gateLocked);
+      if (legal.length > 0) {
+        this.sendRejected(ws, 'ILLEGAL_MOVE', 'Cannot pass while legal moves exist', { intentId, seq: this.seq });
+        return;
+      }
       const nextPlayer = getNextPlayer(curColor, this.state.playerCount, this.getActiveColors(), cc);
       const nextState: GameState = {
         ...this.state,
@@ -1660,12 +1780,11 @@ export class MatchRoomCore {
       return;
     }
 
-    if (this.state.gamePhase !== 'moving' || typeof this.state.diceValue !== 'number') {
-      this.sendRejected(ws, 'NOT_ROLLED', 'Roll the dice before moving', { intentId, seq: this.seq });
+    if (typeof payload.tokenIndex !== 'number' || !Number.isInteger(payload.tokenIndex)) {
+      this.sendRejected(ws, 'ILLEGAL_MOVE', 'Invalid token index', { intentId, seq: this.seq });
       return;
     }
-
-    const tokenIndex = typeof payload.tokenIndex === 'number' ? payload.tokenIndex : 0;
+    const tokenIndex = payload.tokenIndex;
     const diceVal = this.state.diceValue;
     const prevStateForEvents = this.state;
     const targetColorForMove = resolveControllableColor(this.state.positions, curColor, this.state.playerCount, this.state.boardVariant);
@@ -1763,6 +1882,10 @@ export class MatchRoomCore {
 
     const cc = this.state.initialBoardConfig?.colorCorner || { green: 'BL', yellow: 'BR', blue: 'TR', red: 'TL' };
     const powerType = typeof payload.power === 'string' ? payload.power : '';
+    if (payload.tokenIndex !== undefined && (typeof payload.tokenIndex !== 'number' || !Number.isInteger(payload.tokenIndex))) {
+      this.sendRejected(ws, 'POWER_REFUSED', 'Invalid token index', { intentId, seq: this.seq });
+      return;
+    }
     const tokenIndex = typeof payload.tokenIndex === 'number' ? payload.tokenIndex : undefined;
 
     const prevStateForEvents = this.state;
@@ -2020,8 +2143,14 @@ export class MatchRoomCore {
     if (!fetched) return;
     this.state = fetched.state;
     this.seq = fetched.seq;
+    this.persistedSeq = fetched.seq;
     await this.ctx.storage.put('state', this.state);
     await this.ctx.storage.put('seq', this.seq);
+    await this.ctx.storage.put('persistedSeq', this.persistedSeq);
+    if (!this.isFinishedState(this.state) && this.matchId && !hasActiveTurnTimer(this.timerHeap)) {
+      await this.scheduleTurnTimerForState(this.matchId);
+      await this.ctx.storage.put('state', this.state);
+    }
     const deadlineAt = getTurnDeadline(this.timerHeap);
     for (const ws of this.ctx.getWebSockets()) {
       try {
@@ -2040,67 +2169,89 @@ export class MatchRoomCore {
   }
 
   /**
-   * Single-flight WAL checkpoint flusher (Wave 8.2).
-   * Coalesces accumulated `walQueue` entries into one `match_commit_checkpoint`
-   * RPC call so concurrent flushes can never race on `p_expected_seq`.
+   * Single-flight WAL checkpoint flusher (Wave 8.2, hardened in T2-A2).
+   * Loops until `requiredSeq` is persisted so a terminal sync-barrier move
+   * arriving during an in-flight background flush is never silently dropped.
    */
-  private async flushWalToPostgres(): Promise<CommitResult> {
-    if (this.flushInFlight) return this.flushInFlight;
+  private async flushWalToPostgres(requiredSeq?: number, fromBackground: boolean = false): Promise<CommitResult> {
+    if (this.flushInFlight) {
+      const prevRes = await this.flushInFlight;
+      if (requiredSeq === undefined || this.persistedSeq >= requiredSeq || this.walQueue.length === 0) {
+        return prevRes;
+      }
+    }
     if (!this.state || !this.matchId || this.walQueue.length === 0) {
       return { ok: true };
     }
 
     const run = async (): Promise<CommitResult> => {
-      const batch = [...this.walQueue];
-      const snapshotState = { ...this.state! };
-      const targetSeq = batch[batch.length - 1].seq;
-      const expectedSeq = this.persistedSeq >= 0 ? this.persistedSeq : Math.max(0, batch[0].seq - 1);
+      let lastRes: CommitResult = { ok: true };
+      while (this.walQueue.length > 0 && this.state) {
+        const batch = [...this.walQueue];
+        const snapshotState = { ...this.state };
+        const targetSeq = batch[batch.length - 1].seq;
+        const expectedSeq = this.persistedSeq >= 0 ? this.persistedSeq : Math.max(0, batch[0].seq - 1);
 
-      const res = await commitCheckpointToPostgres(
-        this.env,
-        this.matchId,
-        expectedSeq,
-        targetSeq,
-        snapshotState,
-        batch,
-      );
+        const res = await commitCheckpointToPostgres(
+          this.env,
+          this.matchId,
+          expectedSeq,
+          targetSeq,
+          snapshotState,
+          batch,
+        );
+        lastRes = res;
 
-      if (res.ok) {
-        this.persistedSeq = Math.max(this.persistedSeq, targetSeq);
-        this.walQueue = this.walQueue.filter((e) => e.seq > targetSeq);
-        this.walFailureCount = 0;
-        await this.ctx.storage.put('persistedSeq', this.persistedSeq);
-        await this.ctx.storage.put('walQueue', this.walQueue);
-        if (this.walQueue.length === 0) {
-          await this.clearWalFlushTimer();
+        if (res.ok) {
+          this.persistedSeq = Math.max(this.persistedSeq, targetSeq);
+          this.walQueue = this.walQueue.filter((e) => e.seq > targetSeq);
+          this.walFailureCount = 0;
+          await this.ctx.storage.put('persistedSeq', this.persistedSeq);
+          await this.ctx.storage.put('walQueue', this.walQueue);
+          if (this.walQueue.length === 0) {
+            await this.clearWalFlushTimer();
+            break;
+          }
+          if (requiredSeq === undefined || this.persistedSeq >= requiredSeq) {
+            await this.scheduleWalFlushTimer(WAL_FLUSH_DEBOUNCE_MS);
+            break;
+          }
+          continue;
+        }
+
+        if (res.kind === 'conflict') {
+          const recover = async () => {
+            this.walQueue = [];
+            this.walFailureCount = 0;
+            await this.ctx.storage.put('walQueue', this.walQueue);
+            await this.resyncFromPostgres();
+          };
+          if (fromBackground) {
+            await this.enqueueMutation(recover);
+          } else {
+            await recover();
+          }
+          return res;
+        }
+
+        if (res.kind !== 'unconfigured') {
+          this.walFailureCount += 1;
+          const retryMs = nextWalRetryDelayMs(this.walFailureCount);
+          await this.scheduleWalFlushTimer(retryMs);
+          if (this.walFailureCount >= 3) {
+            void emitOpsAlert(this.env as unknown as Record<string, string | undefined>, {
+              severity: 'critical',
+              scope: 'do_wal_flush_degraded',
+              detailKey: this.matchId,
+              title: 'MatchRoom WAL checkpoint flush degraded',
+              message: `${this.walFailureCount} consecutive Postgres checkpoint failures for match ${this.matchId}`,
+              metadata: { matchId: this.matchId, walLength: this.walQueue.length, error: res.error },
+            });
+          }
         }
         return res;
       }
-
-      if (res.kind === 'conflict') {
-        this.walQueue = [];
-        this.walFailureCount = 0;
-        await this.ctx.storage.put('walQueue', this.walQueue);
-        await this.resyncFromPostgres();
-        return res;
-      }
-
-      if (res.kind !== 'unconfigured') {
-        this.walFailureCount += 1;
-        const retryMs = nextWalRetryDelayMs(this.walFailureCount);
-        await this.scheduleWalFlushTimer(retryMs);
-        if (this.walFailureCount >= 3) {
-          void emitOpsAlert(this.env as unknown as Record<string, string | undefined>, {
-            severity: 'critical',
-            scope: 'do_wal_flush_degraded',
-            detailKey: this.matchId,
-            title: 'MatchRoom WAL checkpoint flush degraded',
-            message: `${this.walFailureCount} consecutive Postgres checkpoint failures for match ${this.matchId}`,
-            metadata: { matchId: this.matchId, walLength: this.walQueue.length, error: res.error },
-          });
-        }
-      }
-      return res;
+      return lastRes;
     };
 
     this.flushInFlight = run().finally(() => {
@@ -2126,7 +2277,8 @@ export class MatchRoomCore {
 
     const finished = this.isFinishedState(this.state);
     if (finished) {
-      await this.clearAllTimers();
+      // Keep WAL retry alarm alive until terminal sync-barrier commit succeeds.
+      await this.clearGameplayTimers();
       this.state.deadlineAt = null;
       this.state.turnDurationMs = null;
       this.state.turnPhaseKind = null;
@@ -2165,7 +2317,7 @@ export class MatchRoomCore {
     const syncBarrier = isSyncBarrierEvent(eventType, finished, this.walQueue.length);
 
     if (syncBarrier) {
-      const commitRes = await this.flushWalToPostgres();
+      const commitRes = await this.flushWalToPostgres(newSeq, false);
       if (!commitRes.ok && commitRes.kind !== 'unconfigured') {
         if (commitRes.kind === 'conflict') {
           if (opts?.lastIntentId) {
@@ -2182,15 +2334,22 @@ export class MatchRoomCore {
           await this.ctx.storage.put('state', this.state);
           await this.ctx.storage.put('seq', this.seq);
           await this.ctx.storage.put('walQueue', this.walQueue);
+          if (!this.isFinishedState(this.state)) {
+            await this.scheduleTurnTimerForState(this.matchId);
+          }
           const err = new Error(`Failed to persist match state: ${commitRes.error}`) as Error & { code?: RoomErrorCode };
           err.code = 'COMMIT_FAILED';
           throw err;
         }
+      } else if (finished && this.walQueue.length === 0) {
+        this.roomPhase = 'terminal';
+        await this.ctx.storage.put('roomPhase', 'terminal');
+        await this.clearAllTimers();
       }
     } else if (this.matchId) {
       // Hot path: schedule coalesced background flush without blocking client fan-out
       if (this.walQueue.length >= WAL_FLUSH_BATCH_SIZE) {
-        const bgFlush = this.flushWalToPostgres();
+        const bgFlush = this.flushWalToPostgres(undefined, true);
         if (typeof this.ctx.waitUntil === 'function') {
           this.ctx.waitUntil(bgFlush);
         } else {
@@ -2202,7 +2361,8 @@ export class MatchRoomCore {
     }
 
     if (finished && !wasFinished && this.matchId) {
-      const archiveTask = enqueueReplayArchive(this.env, this.matchId, this.state, this.seq);
+      const sanitizedForArchive = stripPowerTypesForWire(this.state);
+      const archiveTask = enqueueReplayArchive(this.env, this.matchId, sanitizedForArchive, this.seq);
       if (typeof this.ctx.waitUntil === 'function') {
         this.ctx.waitUntil(archiveTask);
       } else {
@@ -2720,17 +2880,26 @@ export class MatchRoomCore {
         }
       }
 
-      for (const ws of this.ctx.getWebSockets()) {
-        try {
-          this.sendFrame(ws, {
-            t: 'timer',
-            timerId: timer.id,
-            kind: timer.kind,
-            deadlineAt: timer.deadlineAt,
-            remainingMs: Math.max(0, timer.deadlineAt - Date.now()),
-          });
-        } catch {
-          // Socket closed
+      // T2-C5: Never leak internal AFK/AI timer kinds to non-owner sockets.
+      const isInternalTimer =
+        timer.kind === 'disconnect_grace' ||
+        timer.kind === 'afk_expire' ||
+        timer.kind === 'ai_roll' ||
+        timer.kind === 'ai_move' ||
+        timer.kind === 'ai_turn';
+      if (!isInternalTimer) {
+        for (const ws of this.ctx.getWebSockets()) {
+          try {
+            this.sendFrame(ws, {
+              t: 'timer',
+              timerId: timer.id,
+              kind: timer.kind,
+              deadlineAt: timer.deadlineAt,
+              remainingMs: Math.max(0, timer.deadlineAt - Date.now()),
+            });
+          } catch {
+            // Socket closed
+          }
         }
       }
     }

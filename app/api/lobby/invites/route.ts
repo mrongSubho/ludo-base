@@ -194,7 +194,7 @@ export async function DELETE(request: Request) {
         const db = serviceDb();
         let query = db
             .from('game_invites')
-            .update({ status: 'declined' })
+            .update({ status: 'rejected' })
             .eq('guest_address', session.wallet)
             .eq('status', 'pending');
 

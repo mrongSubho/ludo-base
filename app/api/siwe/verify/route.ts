@@ -45,10 +45,22 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Unsupported chain' }, { status: 400 });
         }
         const chainId = parseChainId(body.chainId) ?? DEFAULT_CHAIN_ID;
-        if (new Date(expirationTime).getTime() < Date.now()) {
+        if (nonce.length < 8 || /[\r\n\s]/.test(nonce)) {
+            return NextResponse.json({ error: 'Invalid nonce format' }, { status: 400 });
+        }
+        const nowMs = Date.now();
+        const issuedMs = new Date(issuedAt).getTime();
+        const expMs = new Date(expirationTime).getTime();
+        if (!Number.isFinite(issuedMs) || !Number.isFinite(expMs)) {
+            return NextResponse.json({ error: 'Invalid timestamp' }, { status: 400 });
+        }
+        if (issuedMs > nowMs + 60_000 || nowMs - issuedMs > 5 * 60_000) {
+            return NextResponse.json({ error: 'Sign-in timestamp expired' }, { status: 400 });
+        }
+        if (expMs <= nowMs) {
             return NextResponse.json({ error: 'Already expired' }, { status: 400 });
         }
-        if (new Date(expirationTime).getTime() > Date.now() + APP_SESSION_TTL_MS + 60_000) {
+        if (expMs > nowMs + APP_SESSION_TTL_MS + 60_000) {
             return NextResponse.json({ error: 'Expiration too far' }, { status: 400 });
         }
 

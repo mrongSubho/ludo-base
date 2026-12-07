@@ -159,8 +159,8 @@ export function getOrCreateIdentityKey(ownerId: string): Promise<CryptoKeyPair> 
         const stored = await idbGet(norm);
         if (stored) return stored;
 
-        // 2. Legacy localStorage JWK (extractable, pre-CRY-06). Still valid —
-        // migrate it into IndexedDB so the next load takes path 1.
+        // 2. Legacy localStorage JWK (extractable, pre-CRY-06). Migrate into IndexedDB
+        // as non-extractable (extractable: false) and scrub raw private scalar from localStorage.
         const key = storageKey(norm);
         const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
         if (raw) {
@@ -170,10 +170,17 @@ export function getOrCreateIdentityKey(ownerId: string): Promise<CryptoKeyPair> 
                     'jwk', parsed.publicKey, { name: CURVE, namedCurve: NAMED_CURVE }, true, []
                 );
                 const privateKey = await crypto.subtle.importKey(
-                    'jwk', parsed.privateKey, { name: CURVE, namedCurve: NAMED_CURVE }, true, ['deriveBits']
+                    'jwk', parsed.privateKey, { name: CURVE, namedCurve: NAMED_CURVE }, false, ['deriveBits']
                 );
                 const pair = { publicKey, privateKey };
                 await idbPut(norm, pair);
+                if (await idbGet(norm)) {
+                    try {
+                        localStorage.removeItem(key);
+                    } catch {
+                        /* ignore storage cleanup failure */
+                    }
+                }
                 return pair;
             } catch {
                 // Stored JWK unusable — fall through and regenerate below.
@@ -261,6 +268,23 @@ export function isSealedBox(value: unknown): value is SealedBox {
     if (epk.kty !== 'EC' || epk.crv !== 'P-256') return false;
     if (typeof epk.x !== 'string' || typeof epk.y !== 'string') return false;
     if (v.v === 2 && typeof v.salt !== 'string') return false;
+    return true;
+}
+
+const STRICT_B64_RE = /^[A-Za-z0-9+/]+=*$/;
+const STRICT_B64URL_COORD_RE = /^[A-Za-z0-9_-]{43}$/;
+
+/** T3-C11: Strict v2 sealed-box validator for new DM writes (blocks v1 downgrade & dummy JSON). */
+export function isStrictV2SealedBox(value: unknown): value is SealedBox {
+    if (!isSealedBox(value)) return false;
+    if (value.v !== 2 || typeof value.salt !== 'string') return false;
+    if (!STRICT_B64_RE.test(value.iv) || value.iv.length < 16 || value.iv.length > 32) return false;
+    if (!STRICT_B64_RE.test(value.salt) || value.salt.length < 20 || value.salt.length > 44) return false;
+    if (!STRICT_B64_RE.test(value.content) || value.content.length < 24) return false;
+    if (!STRICT_B64URL_COORD_RE.test(String(value.epk.x || '')) || !STRICT_B64URL_COORD_RE.test(String(value.epk.y || ''))) {
+        return false;
+    }
+    if ('d' in value.epk && value.epk.d !== undefined) return false;
     return true;
 }
 

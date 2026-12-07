@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useRef } from "react";
 import { createBaseAccountSDK, type ProviderInterface } from "@base-org/account";
 import { stringToHex } from "viem";
+import { ACTIVE_CHAIN_ID } from "@/lib/chains";
 import { wrapEip1193Provider, guardAsyncSignature, type Eip1193Provider } from "@/lib/walletGuard";
 import type { WalletSigner } from "@/lib/walletSigner";
 
@@ -79,7 +80,7 @@ export async function signInWithBase(): Promise<BaseConnectResult> {
                 capabilities: {
                     signInWithEthereum: {
                         nonce,
-                        chainId: "0x14a34", // Base Sepolia (84532)
+                        chainId: `0x${ACTIVE_CHAIN_ID.toString(16)}`,
                     },
                 },
             },

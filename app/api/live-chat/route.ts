@@ -44,7 +44,7 @@ function svc(): SupabaseClient {
 export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const country = (searchParams.get('country') || '').toUpperCase().slice(0, 2);
-    const limit = Math.min(parseInt(searchParams.get('limit') || String(LIMIT), 10) || LIMIT, 50);
+    const limit = Math.max(1, Math.min(parseInt(searchParams.get('limit') || String(LIMIT), 10) || LIMIT, 50));
 
     try {
         let query = supabase
@@ -107,25 +107,19 @@ export async function POST(request: Request) {
             : null;
         const roomOpen = body.roomOpen !== false;
 
-        const isWallet = rawWallet.startsWith('0x');
-        const isGuestId = rawWallet.startsWith('guest_');
-        if ((!isWallet && !isGuestId) || !content) {
-            return NextResponse.json(
-                sendError('validation', !content ? 'empty content' : 'wallet required'),
-                { status: 400 },
-            );
+        if (!content) {
+            return NextResponse.json(sendError('validation', 'empty content'), { status: 400 });
         }
 
-        // P6: Live chat identity is bound to the session wallet for real wallets
-        let wallet = rawWallet;
-        if (isWallet) {
-            const sessionWallet = (await requireSessionWallet(request, { scope: 'app', expectedWallet: rawWallet })) ||
-                (body.sessionId ? await requireAppSession(rawWallet, body.sessionId) : null);
-            if (!sessionWallet) {
-                return NextResponse.json(sendError('auth', 'no app session for a 0x sender'), { status: 401 });
-            }
-            wallet = sessionWallet.toLowerCase();
+        // T3-C8: Require an authenticated app session for ALL live-chat writes (closes unauthenticated guest_* bypass).
+        const sessionWallet =
+            (await requireSessionWallet(request, { scope: 'app', expectedWallet: rawWallet || undefined })) ||
+            (body.sessionId && rawWallet ? await requireAppSession(rawWallet, body.sessionId) : null);
+        if (!sessionWallet) {
+            return NextResponse.json(sendError('auth', 'Sign in to post in live chat'), { status: 401 });
         }
+        const wallet = sessionWallet.toLowerCase();
+        const isGuestId = wallet.startsWith('guest_');
 
         // live_chat.sender_id references players(wallet_address). A wallet with no
         // players row — every fresh social-login smart account — makes the insert
@@ -154,31 +148,42 @@ export async function POST(request: Request) {
             }
         }
 
-        // Identity snapshot (trust the DB, not the client). Directory columns
-        // are baseline-granted, so this stays on the anon client.
+        // Identity snapshot (trust the DB, not the client). Exact .eq avoids wildcard injection.
         const { data: profile } = await supabase
             .from('players')
             .select('username, avatar_url')
-            .ilike('wallet_address', wallet)
-            .single();
+            .eq('wallet_address', wallet)
+            .maybeSingle();
         const username = (profile?.username && !profile.username.startsWith('0x'))
             ? profile.username
             : isGuestId
                 ? `Guest ${wallet.slice(-4).toUpperCase()}`
                 : `User ${wallet.slice(0, 6).toUpperCase()}`;
 
-        // Country from the edge (Cloudflare / Vercel). 'XX' = unknown (local dev included).
+        // Country from the edge (Cloudflare). 'XX' = unknown (local dev included).
         const country = (
             request.headers.get('cf-ipcountry') ||
-            request.headers.get('x-vercel-ip-country') ||
+            (process.env.NODE_ENV !== 'production' ? request.headers.get('x-vercel-ip-country') : null) ||
             'XX'
         ).toUpperCase().slice(0, 2);
 
         const FULL_COLS = 'id, sender_id, username, avatar_url, content, country, created_at, room_code, room_open';
 
-        // Room announce: single transactional upsert RPC (1 DB round-trip),
-        // with safe fallback if the RPC is not yet applied.
+        // Room announce: verify caller owns/participates in this roomCode before announcing or removing it.
         if (roomCode) {
+            const { data: ownedMatch } = await svc()
+                .from('matches')
+                .select('id, room_owner, participants')
+                .eq('room_code', roomCode)
+                .order('created_at', { ascending: false })
+                .limit(1)
+                .maybeSingle();
+            const ownerMatch = String(ownedMatch?.room_owner || '').toLowerCase() === wallet;
+            const participantMatch = Array.isArray(ownedMatch?.participants) &&
+                ownedMatch.participants.some((p: unknown) => String(p || '').toLowerCase() === wallet);
+            if (!ownedMatch || (!ownerMatch && !participantMatch)) {
+                return NextResponse.json(sendError('auth', 'Not authorized to announce this room'), { status: 403 });
+            }
             const dbStart = performance.now();
             try {
                 const { data: upserted, error: rpcErr } = await svc().rpc('live_chat_upsert_room_announce', {

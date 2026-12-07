@@ -13,15 +13,15 @@ import { usePlayerSigner } from "@/hooks/usePlayerSigner";
 import { useCdpUserOp } from "@/hooks/useCdpUserOp";
 import { showTxPrompt, updateAuthPromptStatus } from "@/hooks/useAuthPrompt";
 import { CHIPS_ERC20_ABI, chipsAddress } from "@/lib/chips";
-import { DEFAULT_CHAIN_ID } from "@/lib/chains";
+import { ACTIVE_CHAIN_ID, ACTIVE_CHAIN_NAME } from "@/lib/chains";
+import { DATA_SUFFIX } from "@/lib/builderCode";
+import { ensureActiveChain } from "@/lib/ensureActiveChain";
 import { usdcTokenAddress } from "@/hooks/useChipsAllowance";
 
 export type SendTokenKey = "usdc" | "chips";
 
-const USDC_BASE_SEPOLIA = usdcTokenAddress();
-
 function tokenMeta(key: SendTokenKey) {
-    if (key === "usdc") return { address: USDC_BASE_SEPOLIA, decimals: 6, label: "USDC" };
+    if (key === "usdc") return { address: usdcTokenAddress(), decimals: 6, label: "USDC" };
     const chips = chipsAddress();
     if (!chips) return null;
     return { address: chips, decimals: 18, label: "CHIPS" };
@@ -71,30 +71,27 @@ export function useSendToken() {
                     context: "token-send",
                     title: `SEND ${meta.label}`,
                     statusText: `Please approve the transfer in your wallet to send ${params.amount} ${meta.label} to ${to.slice(0, 6)}...${to.slice(-4)}.`,
-                    explanationText: `Direct ERC-20 transfer of ${params.amount} ${meta.label} on Base Sepolia. Standard network gas fee applies.`,
+                    explanationText: `Direct ERC-20 transfer of ${params.amount} ${meta.label} on ${ACTIVE_CHAIN_NAME}. Standard network gas fee applies.`,
                 });
+                let resolvedHash: string;
                 if (player.mode === "ingame" && cdpUserOp.isInGame) {
-                    const res = await cdpUserOp.sendCalls([{ to: meta.address, data }]);
-                    setTxHash(res.userOperationHash);
+                    resolvedHash = await cdpUserOp.sendCallsAndWait([{ to: meta.address, data }]);
                 } else {
-                    if (chainId && chainId !== DEFAULT_CHAIN_ID) {
-                        try {
-                            await switchChainAsync({ chainId: DEFAULT_CHAIN_ID });
-                        } catch (err) {
-                            console.warn("[useSendToken] Network switch failed:", err);
-                        }
-                    }
+                    await ensureActiveChain(chainId, switchChainAsync);
                     const hash = await writeContractAsync({
                         address: meta.address,
                         abi: CHIPS_ERC20_ABI,
                         functionName: "transfer",
                         args: [to as Address, amount],
+                        chainId: ACTIVE_CHAIN_ID,
+                        dataSuffix: DATA_SUFFIX,
                     });
-                    setTxHash(hash as string);
+                    resolvedHash = hash as string;
                 }
+                setTxHash(resolvedHash);
                 updateAuthPromptStatus("Transfer broadcast! Confirming on-chain...", "Confirming On-Chain");
                 setStatus("success");
-                return txHash;
+                return resolvedHash;
             } catch (e) {
                 setError(e instanceof Error ? e.message : String(e));
                 setStatus("error");
@@ -103,7 +100,7 @@ export function useSendToken() {
                 hidePrompt?.();
             }
         },
-        [player.address, player.mode, cdpUserOp, writeContractAsync, txHash, chainId, switchChainAsync],
+        [player.address, player.mode, cdpUserOp, writeContractAsync, chainId, switchChainAsync],
     );
 
     const reset = useCallback(() => {

@@ -38,13 +38,14 @@ export function useSpectatorController({
         if (demoExhibition) {
             const sid = await ensureAppSession();
             if (!sid || !address) return;
+            // T3-A11: Pass session token in Authorization header instead of URL query string.
             const qs = new URLSearchParams({
                 walletAddress: address.toLowerCase(),
-                sessionId: sid,
                 arenaKey: demoExhibition.arenaKey,
             });
             const response = await fetch(`/api/live-arena/power4p?${qs.toString()}`, {
                 method: 'POST',
+                headers: { Authorization: `Bearer ${sid}` },
                 signal: AbortSignal.timeout(15000),
             });
             const data = await response.json();

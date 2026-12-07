@@ -331,6 +331,7 @@ export interface MoveResult {
     captured: boolean;
     finishedToken: boolean;
     bonusRoll: boolean;
+    applied: boolean;
 }
 
 /**
@@ -427,7 +428,7 @@ export function processMove(
     actingPlayer?: PlayerColor, 
     activeColors?: PlayerColor[]
 ): MoveResult {
-    if (state.gameMode === 'snakes' || state.boardVariant === 'snakes10') {
+    if (state.gameMode === 'snakes' || state.boardVariant === 'snakes10' || state.gameMode === 'ctf') {
         const res = coreProcessMove(
             state as unknown as EngineGameState,
             tokenColor,
@@ -443,22 +444,23 @@ export function processMove(
             captured: res.captured,
             finishedToken: res.finishedToken,
             bonusRoll: res.bonusRoll,
+            applied: res.applied,
         };
     }
     const profile = getBoardProfile(state.boardVariant);
     const actingColor = actingPlayer || tokenColor;
-    if (state.winner) return { newState: state, captured: false, finishedToken: false, bonusRoll: false };
+    if (state.winner) return { newState: state, captured: false, finishedToken: false, bonusRoll: false, applied: false };
 
     const initialPos = state.positions[tokenColor][tokenIndex];
     const homeGateLocked = isHomeGateLocked(state, tokenColor);
     const nextPos = calculateNextPosition(initialPos, steps, tokenColor, cc, profile.variant, homeGateLocked);
 
-    if (nextPos === initialPos && steps !== 0) {
-        return { newState: state, captured: false, finishedToken: false, bonusRoll: false };
+    if (steps < 1 || nextPos === initialPos) {
+        return { newState: state, captured: false, finishedToken: false, bonusRoll: false, applied: false };
     }
 
     const targetPoint = getBoardCoordinate(nextPos, tokenColor, cc, profile.variant);
-    if (!targetPoint) return { newState: state, captured: false, finishedToken: false, bonusRoll: false };
+    if (!targetPoint) return { newState: state, captured: false, finishedToken: false, bonusRoll: false, applied: false };
     
     // 1. Resolve Traps
     const trapResult = resolveTrap(state, targetPoint, tokenColor, tokenIndex, playerCount);
@@ -469,7 +471,8 @@ export function processMove(
             newState: finishTrappedMove(state, trapResult.newPositions, newTraps, tokenColor, tokenIndex, actingColor, playerCount, activeColors, cc),
             captured: false,
             finishedToken: false,
-            bonusRoll: false
+            bonusRoll: false,
+            applied: true,
         };
     }
 
@@ -527,7 +530,8 @@ export function processMove(
         },
         captured,
         finishedToken,
-        bonusRoll
+        bonusRoll,
+        applied: true,
     };
 }
 

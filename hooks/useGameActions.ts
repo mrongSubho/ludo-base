@@ -212,7 +212,7 @@ export function useGameActions({
 
         const isSnakes = currentState.gameMode === 'snakes' || currentState.boardVariant === 'snakes10';
         const isCtf = currentState.gameMode === 'ctf';
-        const { newState, captured, finishedToken, bonusRoll: engineBonusRoll } = processMove(
+        const { newState, captured, finishedToken, bonusRoll: engineBonusRoll, applied } = processMove(
             currentState,
             color,
             tokenIndex,
@@ -222,6 +222,7 @@ export function useGameActions({
             currentState.currentPlayer,
             activeColorsArr
         );
+        if (!applied) return 'failed';
 
         const actingSeat = currentState.currentPlayer;
         const ladderClimbed = isSnakes && newState.lastSnakesJump?.kind === 'ladder';
@@ -850,6 +851,12 @@ export function useGameActions({
         if (!isMyTurn) return;
         if (isCurrentlyBot) return;
         if (color !== myColor && !isTeammateAssist) return;
+
+        const isSnakesClick = current.gameMode === 'snakes' || current.boardVariant === 'snakes10';
+        const clickVariant = isSnakesClick ? 'snakes10' : current.boardVariant;
+        const clickGateLocked = isSnakesClick ? false : isHomeGateLocked(current as unknown as EngineGameState, color);
+        const legalIndices = getLegalTokenIndices(current.positions, color, current.diceValue, colorCorner, clickVariant, clickGateLocked);
+        if (!legalIndices.includes(tokenIndex)) return;
 
         if (matchAuthorityMode === 'room') {
             if (!roomAuthority) return;

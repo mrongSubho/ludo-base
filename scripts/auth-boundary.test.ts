@@ -420,11 +420,11 @@ test('CRY-01: v1 stays decrypt-only so historical DMs remain readable', () => {
 
 test('CRY-03: the messages route refuses plaintext', () => {
     const src = code('app/api/messages/route.ts');
-    assert.match(src, /isSealedBox\(safeParseJson\(content\)\)/);
+    assert.match(src, /isStrictV2SealedBox\(safeParseJson\(content\)\)/);
     assert.match(src, /not plaintext/);
     assert.match(src, /status: 400/);
     // Structural check, not a length or shape heuristic.
-    assert.match(src, /typeof content !== 'string' \|\| !isSealedBox/);
+    assert.match(src, /typeof content !== 'string' \|\| !isStrictV2SealedBox/);
 });
 
 test('CRY-02 / S5: legacy usePeerChat P2P DM hook is retired; E2EE /api/messages never spreads untrusted metadata', () => {

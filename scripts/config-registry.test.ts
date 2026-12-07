@@ -72,7 +72,7 @@ test('getServerConfigEnvelope fails closed to defaults on untrusted KV payloads'
         forceFresh: true,
     });
     assert.equal(rejectedEnv.signature, '');
-    assert.equal(rejectedEnv.buckets[1004].paidPools, true);
+    assert.equal(rejectedEnv.buckets[1004].paidPools, false);
 });
 
 test('assertFeatureEnabled enforces kill switches with 503', async () => {

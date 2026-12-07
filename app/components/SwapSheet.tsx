@@ -8,8 +8,11 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useGetSwapPrice, useSwap } from "@coinbase/cdp-hooks";
+import { formatUnits, parseUnits } from "viem";
 import { usePlayerSigner } from "@/hooks/usePlayerSigner";
 import { useMfaStepUp } from "@/hooks/useMfaStepUp";
+import { IS_MAINNET } from "@/lib/chains";
+import { guardAsyncTransaction } from "@/lib/walletGuard";
 import Button from "./Button";
 import { getSoundEngine } from "@/lib/audio/SoundEngine";
 import {
@@ -113,11 +116,22 @@ export default function SwapSheet() {
     const fromMeta = BASE_SWAP_TOKENS.find((t) => t.symbol === fromSymbol) ?? BASE_SWAP_TOKENS[0];
     const toMeta = BASE_SWAP_TOKENS.find((t) => t.symbol === toSymbol) ?? BASE_SWAP_TOKENS[1];
 
+    // T3-B15: Convert human-entered decimal string to base units for CDP Swap API.
+    const fromAmountBaseUnits = useMemo(() => {
+        const trimmed = fromAmount.trim();
+        if (!trimmed || Number(trimmed) <= 0) return "";
+        try {
+            return parseUnits(trimmed, fromMeta.decimals).toString();
+        } catch {
+            return "";
+        }
+    }, [fromAmount, fromMeta.decimals]);
+
     const quote = useGetSwapPrice({
         network: "base",
         fromToken: fromMeta.address,
         toToken: toMeta.address,
-        fromAmount,
+        fromAmount: fromAmountBaseUnits,
         slippageBps,
     });
     const { swap, status, error } = useSwap();
@@ -134,8 +148,16 @@ export default function SwapSheet() {
         if (error) getSoundEngine().play("ui_error");
     }, [error]);
 
-    const price =
+    const rawPrice =
         quote.data && "toAmount" in quote.data ? (quote.data as { toAmount?: string }).toAmount : undefined;
+    const price = useMemo(() => {
+        if (!rawPrice) return undefined;
+        try {
+            return formatUnits(BigInt(rawPrice), toMeta.decimals);
+        } catch {
+            return rawPrice;
+        }
+    }, [rawPrice, toMeta.decimals]);
     const issues =
         quote.data && "issues" in quote.data
             ? (quote.data as { issues?: unknown }).issues
@@ -238,21 +260,33 @@ export default function SwapSheet() {
                 <div className="cb-banner">Quote issues: {JSON.stringify(issues).slice(0, 140)}</div>
             )}
 
+            {!IS_MAINNET && (
+                <div className="cb-banner">Swap is available on Base Mainnet only.</div>
+            )}
+
             <Button
                 variant="primary"
                 fullWidth
-                disabled={status === "pending" || !fromAmount || !player.address || fromSymbol === toSymbol}
+                disabled={!IS_MAINNET || status === "pending" || !fromAmountBaseUnits || !player.address || fromSymbol === toSymbol}
                 onClick={async () => {
+                    if (!IS_MAINNET || !fromAmountBaseUnits) return;
                     const ok = await mfa.stepUp();
                     if (!ok) return;
                     getSoundEngine().play("swap_confirm");
-                    await swap({
-                        network: "base",
-                        fromToken: fromMeta.address,
-                        toToken: toMeta.address,
-                        fromAmount,
-                        slippageBps,
-                    } as Parameters<typeof swap>[0]);
+                    await guardAsyncTransaction(
+                        () =>
+                            swap({
+                                network: "base",
+                                fromToken: fromMeta.address,
+                                toToken: toMeta.address,
+                                fromAmount: fromAmountBaseUnits,
+                                slippageBps,
+                            } as Parameters<typeof swap>[0]),
+                        {
+                            title: `SWAP ${fromSymbol} → ${toSymbol}`,
+                            statusText: `Swapping ${fromAmount} ${fromSymbol} → ${price ?? "?"} ${toSymbol}`,
+                        },
+                    );
                 }}
             >
                 {status === "pending" ? "Swapping…" : `Swap ${fromSymbol} → ${toSymbol}`}
