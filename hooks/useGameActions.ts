@@ -51,7 +51,17 @@ interface UseGameActionsProps {
         playPickup: () => void;
     };
     triggerWinConfetti: () => void;
-    recordWin: (color: PlayerColor) => Promise<void>;
+    recordWin: (
+        color: PlayerColor,
+        opts?: {
+            /** Credit XP/leaderboard locally without hitting /api/match/record (no server winner yet). */
+            localOnly?: boolean;
+            /** Mid-match podium clinch: only toast when the local player is the clincher. */
+            quietUnlessMe?: boolean;
+            /** Fresh podium winners, used to decide if the local player earned server progression. */
+            podiumWinners?: string[];
+        },
+    ) => Promise<void>;
     autoMoveTimeoutRef: React.MutableRefObject<NodeJS.Timeout | null>;
     /**
      * TU-4: is the MatchRoom Durable Object the authority for this match?
@@ -332,11 +342,26 @@ export function useGameActions({
 
         if (newState.winner && !currentState.winner) {
             triggerWinConfetti();
-            recordWin(color);
-            const mate = getTeammateColor(color, playerCount);
-            if (playerCount === '2v2' && mate && newState.winner.startsWith('Team ')) {
-                recordWin(mate);
+            if (top2Podium && newState.winners.length >= 2) {
+                // Podium finish: the server winner is `winners[0]` (1st place), not
+                // the player whose move decided 2nd. Record the authoritative winner
+                // once, then credit 2nd place locally without a second signed record.
+                const [firstPlace, secondPlace] = newState.winners as PlayerColor[];
+                void recordWin(firstPlace, { podiumWinners: newState.winners });
+                void recordWin(secondPlace, { localOnly: true, podiumWinners: newState.winners });
+            } else {
+                recordWin(color);
+                const mate = getTeammateColor(color, playerCount);
+                if (playerCount === '2v2' && mate && newState.winner.startsWith('Team ')) {
+                    recordWin(mate);
+                }
             }
+        } else if (actingClinchedTop2) {
+            // 1st place is locked but match_states.state.winner is not set until
+            // 2nd place finishes. Credit XP/leaderboard now so a player who leaves
+            // the board immediately keeps their 1st-place result; skip the signed
+            // server record until an authoritative winner exists.
+            void recordWin(actingSeat, { localOnly: true, quietUnlessMe: true });
         }
 
         // 🚀 Executing side effects OUTSIDE the setLocalGameState!

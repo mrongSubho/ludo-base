@@ -21,7 +21,7 @@ import {
     POWER_TILES_COUNT 
 } from '@/lib/constants';
 import { activeColorsForTurns } from '@/lib/engine';
-import { clearShieldsOnTurnChange, createInitialCtfState, createInitialPositions, getBoardProfile, resolveBoardVariant, seatedColorsFor } from '@/lib/engine/core';
+import { clearShieldsOnTurnChange, createInitialCtfState, createInitialPositions, getBoardProfile, isTop2PodiumMode, resolveBoardVariant, seatedColorsFor } from '@/lib/engine/core';
 import {
     createInitialAfkStatsMap,
     isSeatInTier1Afk,
@@ -94,6 +94,9 @@ export function useGameEngine({
     const signAccount = (player.address ?? address) as `0x${string}`;
     const { signMessageAsync, signTypedDataAsync } = player;
     const hasRecordedWin = useRef<boolean>(false);
+    // Podium matches credit 1st place at clinch and again (authoritatively) when
+    // the match ends. Keep the local leaderboard idempotent across both calls.
+    const creditedLocalWins = useRef<Set<string>>(new Set());
     const preAuthMatchRef = useRef<string | null>(null);
     const autoMoveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -228,7 +231,17 @@ export function useGameEngine({
         return getNextPlayerCore(current, playerCount, activeForTurns, colorCorner);
     }, [activeColorsArr, playerCount, colorCorner, localGameState]);
 
-    const recordWin = useCallback(async (winnerColor: Player['color']) => {
+    const recordWin = useCallback(async (
+        winnerColor: Player['color'],
+        opts?: {
+            /** Credit XP/leaderboard locally without hitting /api/match/record (no server winner yet). */
+            localOnly?: boolean;
+            /** Mid-match podium clinch: only toast when the local player is the clincher. */
+            quietUnlessMe?: boolean;
+            /** Fresh podium winners, used to decide if the local player earned server progression. */
+            podiumWinners?: string[];
+        },
+    ) => {
         const player = initialPlayers.find(p => p.color === winnerColor);
         if (!player) return;
 
@@ -240,27 +253,38 @@ export function useGameEngine({
         const iAmWinner = !!address && !!player.walletAddress &&
             player.walletAddress.toLowerCase() === address.toLowerCase();
         const iPlayed = !!myPlayer && !myPlayer.isAi;
+        const iAmPodiumWinner = Boolean(
+            isTop2PodiumMode(playerCount, gameMode, localGameState.boardVariant) &&
+            myPlayer && opts?.podiumWinners?.includes(myPlayer.color),
+        );
 
-        // Truthful XP toast: win amount on win, loss amount when we participated but lost
-        const winLxpGain = 150 + Math.floor(wager * 0.1);
-        const lossLxpGain = 50 + Math.floor(wager * 0.05);
-        setLxpGain(iAmWinner ? winLxpGain : (iPlayed ? lossLxpGain : winLxpGain));
-        setTimeout(() => setLxpGain(null), 3000);
-
-        const data = localStorage.getItem('ludo-leaderboard');
-        const stats = data ? JSON.parse(data) : {};
-
-        if (!stats[player.name]) {
-            stats[player.name] = { name: player.name, color: player.color, wins: 0, lastWin: 0 };
+        // Truthful XP toast: win amount on win, loss amount when we participated but lost.
+        // At a podium clinch the match is still live, so only the local clincher
+        // gets a toast — everyone else is still playing for 2nd place.
+        if (!opts?.quietUnlessMe || iAmWinner) {
+            const winLxpGain = 150 + Math.floor(wager * 0.1);
+            const lossLxpGain = 50 + Math.floor(wager * 0.05);
+            setLxpGain(iAmWinner || iAmPodiumWinner ? winLxpGain : (iPlayed ? lossLxpGain : winLxpGain));
+            setTimeout(() => setLxpGain(null), 3000);
         }
 
-        stats[player.name].wins += 1;
-        stats[player.name].lastWin = Date.now();
-        stats[player.name].color = player.color;
+        if (!creditedLocalWins.current.has(player.name)) {
+            creditedLocalWins.current.add(player.name);
+            const data = localStorage.getItem('ludo-leaderboard');
+            const stats = data ? JSON.parse(data) : {};
 
-        localStorage.setItem('ludo-leaderboard', JSON.stringify(stats));
+            if (!stats[player.name]) {
+                stats[player.name] = { name: player.name, color: player.color, wins: 0, lastWin: 0 };
+            }
 
-        if (!hasRecordedWin.current && (iAmWinner || isBotMatch)) {
+            stats[player.name].wins += 1;
+            stats[player.name].lastWin = Date.now();
+            stats[player.name].color = player.color;
+
+            localStorage.setItem('ludo-leaderboard', JSON.stringify(stats));
+        }
+
+        if (!opts?.localOnly && !hasRecordedWin.current && (iAmWinner || isBotMatch || iAmPodiumWinner)) {
             hasRecordedWin.current = true;
             const humans = initialPlayers
                 .map(p => p.walletAddress)
@@ -299,7 +323,7 @@ export function useGameEngine({
                 console.error('❌ [Engine] Match record signing failed', err);
             }
         }
-    }, [initialPlayers, address, isGuest, roomId, gameMode, localGameState.afkStats, localGameState.matchStats, localGameState.matchId, wager, isBotMatch, signMessageAsync, signAccount]);
+    }, [initialPlayers, address, isGuest, roomId, playerCount, gameMode, localGameState.afkStats, localGameState.boardVariant, localGameState.matchStats, localGameState.matchId, wager, isBotMatch, signMessageAsync, signAccount]);
 
     const triggerWinConfetti = useCallback(() => {
         if (prefersReducedMotion()) return;
