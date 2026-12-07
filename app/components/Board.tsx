@@ -436,6 +436,8 @@ export default function Board({
         playerCount,
         colorCorner,
         spectatorMode,
+        isPassAndPlay,
+        getServerNow: getRoomServerNow,
     });
 
     const [areaRef, areaSize] = useElementSize<HTMLDivElement>();

@@ -72,6 +72,7 @@ export type SoundId =
     | 'turn_mine'
     | 'turn_other'
     | 'turn_teammate_assist'
+    | 'roll_nudge'
     // Token Movement
     | 'token_spawn'
     | 'token_hop'

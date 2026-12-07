@@ -3,6 +3,11 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { getSoundEngine } from '@/lib/audio/SoundEngine';
 import { computeMatchAudioMood, diffGameStateForAudio } from '@/lib/audio/boardAudioState';
+import {
+    computeRollTurnElapsedMs,
+    isLocalRollNudgeEligible,
+    takeNextDueRollNudge,
+} from '@/lib/audio/rollTurnNudge';
 import { resolveDiceThemeId } from '@/lib/diceVisuals';
 import { prefersReducedMotion } from '@/lib/motion';
 import { usePreferences } from '@/hooks/usePreferences';
@@ -18,6 +23,8 @@ export interface UseBoardAudioProps {
     playerCount: '1v1' | '4P' | '2v2';
     colorCorner: ColorCorner;
     spectatorMode?: boolean;
+    isPassAndPlay?: boolean;
+    getServerNow?: () => number;
 }
 
 /**
@@ -35,6 +42,8 @@ export function useBoardAudio({
     playerCount,
     colorCorner,
     spectatorMode = false,
+    isPassAndPlay = false,
+    getServerNow,
 }: UseBoardAudioProps): void {
     const { preferences } = usePreferences();
     const themeId = resolveDiceThemeId(preferences?.theme);
@@ -42,6 +51,11 @@ export function useBoardAudio({
     const warnedPowerKeysRef = useRef<Set<string>>(new Set());
     const warnedAfkMarkersRef = useRef<Set<string>>(new Set());
     const delayedPlayTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+    const rollNudgeTurnKeyRef = useRef<string>('');
+    const rollNudgeStartedAtRef = useRef<number>(0);
+    const rollNudgeFiredRef = useRef<Set<string>>(new Set());
+    const getServerNowRef = useRef<() => number>(getServerNow ?? Date.now);
+    getServerNowRef.current = getServerNow ?? Date.now;
 
     const botColors = useMemo(() => {
         const s = new Set<PlayerColor>();
@@ -141,4 +155,56 @@ export function useBoardAudio({
         }, 1000);
         return () => clearInterval(iv);
     }, [gameState.playerPowers, gameState.afkStats, gameState.winner, myColor, spectatorMode]);
+
+    // 4. Local-only rolling-turn reminder nudges (4s audio+buzz, 7s audio-only, 10s urgent audio+double-buzz)
+    const mySeatIsBot = Boolean(myColor && botColors.has(myColor));
+    const rollNudgeEligible = isLocalRollNudgeEligible({
+        gameState,
+        myColor,
+        spectatorMode,
+        isPassAndPlay,
+        isBotSeat: mySeatIsBot,
+    });
+    useEffect(() => {
+        if (!rollNudgeEligible || !myColor) {
+            rollNudgeTurnKeyRef.current = '';
+            rollNudgeFiredRef.current.clear();
+            return;
+        }
+
+        const nowFn = () => getServerNowRef.current();
+        const turnKey = `${gameState.matchId ?? 'local'}|${myColor}|${gameState.deadlineAt ?? 'offline'}|${gameState.turnDurationMs ?? ''}|${gameState.consecutiveSixes ?? 0}`;
+        if (rollNudgeTurnKeyRef.current !== turnKey) {
+            rollNudgeTurnKeyRef.current = turnKey;
+            rollNudgeStartedAtRef.current = nowFn();
+            rollNudgeFiredRef.current.clear();
+        }
+
+        const checkMilestones = () => {
+            const elapsedMs = computeRollTurnElapsedMs({
+                deadlineAt: gameState.deadlineAt,
+                turnDurationMs: gameState.turnDurationMs,
+                localTurnStartedAt: rollNudgeStartedAtRef.current,
+                nowMs: nowFn(),
+            });
+            const due = takeNextDueRollNudge(elapsedMs, rollNudgeFiredRef.current);
+            if (!due) return;
+            const engine = getSoundEngine();
+            engine.play('roll_nudge', { urgentLevel: due.urgentLevel });
+            if (due.haptic) {
+                engine.triggerHaptic(due.haptic);
+            }
+        };
+
+        checkMilestones();
+        const iv = setInterval(checkMilestones, 250);
+        return () => clearInterval(iv);
+    }, [
+        rollNudgeEligible,
+        myColor,
+        gameState.matchId,
+        gameState.deadlineAt,
+        gameState.turnDurationMs,
+        gameState.consecutiveSixes,
+    ]);
 }

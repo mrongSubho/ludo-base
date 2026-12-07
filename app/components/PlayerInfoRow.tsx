@@ -53,6 +53,8 @@ interface PlayerCardProps {
     player: Player;
     isActive: boolean;
     awaitingMove?: boolean;
+    awaitingRoll?: boolean;
+    rollUrgent?: boolean;
     isAutoPlaying?: boolean;
     isKicked?: boolean;
     canQuickThrow?: boolean;
@@ -65,6 +67,8 @@ export function PlayerCard({
     player,
     isActive,
     awaitingMove,
+    awaitingRoll = false,
+    rollUrgent = false,
     isAutoPlaying = false,
     isKicked = false,
     canQuickThrow = false,
@@ -107,7 +111,9 @@ export function PlayerCard({
         prevLevelRef.current = player.level;
     }, [player.level]);
 
-    const ringColor = (is3077 ? AWAIT_RING_COLORS_3077 : AWAIT_RING_COLORS)[player.color] || '#00E5FF';
+    const baseRingColor = (is3077 ? AWAIT_RING_COLORS_3077 : AWAIT_RING_COLORS)[player.color] || '#00E5FF';
+    const ringColor = awaitingRoll && rollUrgent ? '#f59e0b' : baseRingColor;
+    const showAwaitRings = Boolean(awaitingMove || awaitingRoll);
     const microNameEl = showMicroName ? (
         <span
             className={`snakes-avatar-name snakes-avatar-name-${player.color}`}
@@ -121,7 +127,7 @@ export function PlayerCard({
         <div ref={cardRef} className={`player-card player-card-corner ${player.position} ${isActive ? 'player-card-active' : ''}${showMicroName ? ' has-micro-name' : ''}`}>
             {rowEdge === 'bottom' && microNameEl}
             <div className="avatar-circle-wrapper" style={{ position: 'relative' }}>
-                {awaitingMove && ([0, 0.8] as const).map(delay => (
+                {showAwaitRings && ([0, 0.8] as const).map(delay => (
                     <span
                         key={delay}
                         className="await-ring"
@@ -130,7 +136,7 @@ export function PlayerCard({
                     />
                 ))}
                 <div
-                    className={`avatar-circle hud-avatar-frame ${player.color} ${isActive ? 'active-glow' : ''} ${awaitingMove ? 'await-move' : ''} ${canQuickThrow ? 'cursor-pointer' : ''}`}
+                    className={`avatar-circle hud-avatar-frame ${player.color} ${isActive ? 'active-glow' : ''} ${showAwaitRings ? 'await-move' : ''} ${canQuickThrow ? 'cursor-pointer' : ''}`}
                     title={canQuickThrow ? `${getDisplayNameHelper(player)} · Tap to throw reaction` : getDisplayNameHelper(player)}
                     role={canQuickThrow ? 'button' : undefined}
                     tabIndex={canQuickThrow ? 0 : undefined}
@@ -282,6 +288,8 @@ export function PlayerRow({
                     player={p}
                     isActive={isMyTurn}
                     awaitingMove={isMyTurn && localGameState.gamePhase === 'moving' && !p.isAi && !isAutoPlaying && !isKicked}
+                    awaitingRoll={isMyColor && !spectatorMode && canRoll}
+                    rollUrgent={isMyColor && !spectatorMode && canRoll && typeof localGameState.timeLeft === 'number' && localGameState.timeLeft <= 2}
                     isAutoPlaying={isMyColor && !spectatorMode && isAutoPlaying && !p.isAi}
                     isKicked={isMyColor && !spectatorMode && isKicked && !p.isAi}
                     canQuickThrow={canQuickThrow}

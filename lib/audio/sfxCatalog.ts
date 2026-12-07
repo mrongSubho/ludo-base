@@ -817,6 +817,30 @@ export const SFX_CATALOG: Record<SoundId, SfxRecipe> = {
             playTone(ctx, dest, { type: 'triangle', freq: 1174.66, startOffset: 0.055, duration: 0.14, gain: 0.09 });
         },
     },
+    roll_nudge: {
+        category: 'sfx',
+        cooldownMs: 400,
+        render: (ctx, dest, opts) => {
+            const level = opts.urgentLevel ?? 1;
+            if (level >= 3) {
+                // 10s urgent double-tap cue (paired externally with [45, 50, 45] haptic)
+                playTone(ctx, dest, { type: 'triangle', freq: 987.77, duration: 0.075, gain: 0.1 });
+                playTone(ctx, dest, { type: 'sine', freq: 1479.98, startOffset: 0.04, duration: 0.09, gain: 0.095 });
+                playTone(ctx, dest, { type: 'triangle', freq: 1174.66, startOffset: 0.13, duration: 0.085, gain: 0.11 });
+                playTone(ctx, dest, { type: 'sine', freq: 1567.98, startOffset: 0.17, duration: 0.12, gain: 0.1 });
+                return;
+            }
+            if (level === 2) {
+                // 7s brighter audio-only nudge
+                playTone(ctx, dest, { type: 'triangle', freq: 880, duration: 0.08, gain: 0.085 });
+                playTone(ctx, dest, { type: 'sine', freq: 1318.51, startOffset: 0.05, duration: 0.13, gain: 0.08 });
+                return;
+            }
+            // 4s gentle reminder chime (paired externally with [25] haptic)
+            playTone(ctx, dest, { type: 'sine', freq: 659.25, duration: 0.075, gain: 0.075 });
+            playTone(ctx, dest, { type: 'triangle', freq: 987.77, startOffset: 0.055, duration: 0.12, gain: 0.07 });
+        },
+    },
     turn_other: {
         category: 'sfx',
         cooldownMs: 150,
