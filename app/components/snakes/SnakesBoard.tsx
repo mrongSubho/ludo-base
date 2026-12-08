@@ -4,7 +4,7 @@ import React, { useMemo, useState } from 'react';
 import type { GameState, PlayerColor } from '@/lib/types';
 import type { Player } from '@/hooks/useGameEngine';
 import type { AnimationBarrier } from '@/lib/animationBarrier';
-import { buildSnakesGridTiles } from '@/lib/engine/snakes';
+import { SNAKES_SERPENTS, buildSnakesGridTiles } from '@/lib/engine/snakes';
 import { SnakesOverlaySvg, type SnakesVisualTheme } from './SnakesOverlaySvg';
 import { SnakesTokenLayer } from './SnakesTokenLayer';
 import { SnakesStagingTray } from './SnakesStagingTray';
@@ -34,6 +34,22 @@ export const SnakesBoard: React.FC<SnakesBoardProps> = ({
 }) => {
     const tiles = useMemo(() => buildSnakesGridTiles(), []);
     const [activeLinkId, setActiveLinkId] = useState<string | null>(null);
+
+    // Snakes become visibly agitated whenever any on-board token sits 1..3 tiles ahead of their head
+    const agitatedSnakeIds = useMemo(() => {
+        const set = new Set<string>();
+        const activeTiles: number[] = [];
+        for (const p of players) {
+            const tile = Number(gameState.positions?.[p.color]?.[0] ?? 0);
+            if (tile > 0 && tile < 100) activeTiles.push(tile);
+        }
+        for (const s of SNAKES_SERPENTS) {
+            if (activeTiles.some((t) => s.from - t >= 1 && s.from - t <= 3)) {
+                set.add(s.id);
+            }
+        }
+        return set;
+    }, [players, gameState.positions]);
 
     const sizeStyle: React.CSSProperties = squarePx
         ? { width: `${squarePx}px`, height: `${squarePx}px` }
@@ -66,6 +82,8 @@ export const SnakesBoard: React.FC<SnakesBoardProps> = ({
                         const isFinish = cell.tile === 100;
                         const isLadderStart = cell.jump?.kind === 'ladder';
                         const isSnakeHead = cell.jump?.kind === 'snake';
+                        const isSnakeThreat =
+                            isSnakeHead && cell.jump ? agitatedSnakeIds.has(cell.jump.id) : false;
 
                         return (
                             <div
@@ -78,6 +96,7 @@ export const SnakesBoard: React.FC<SnakesBoardProps> = ({
                                     isFinish ? 'is-finish' : '',
                                     isLadderStart ? 'is-ladder-foot' : '',
                                     isSnakeHead ? 'is-snake-head' : '',
+                                    isSnakeThreat ? 'is-snake-threat' : '',
                                 ]
                                     .filter(Boolean)
                                     .join(' ')}
@@ -110,7 +129,11 @@ export const SnakesBoard: React.FC<SnakesBoardProps> = ({
                         );
                     })}
 
-                    <SnakesOverlaySvg theme={theme} activeLinkId={activeLinkId} />
+                    <SnakesOverlaySvg
+                        theme={theme}
+                        activeLinkId={activeLinkId}
+                        agitatedSnakeIds={agitatedSnakeIds}
+                    />
 
                     <SnakesTokenLayer
                         players={players}

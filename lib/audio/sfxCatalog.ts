@@ -1030,39 +1030,106 @@ export const SFX_CATALOG: Record<SoundId, SfxRecipe> = {
             });
         },
     },
+    snakes_snake_hiss: {
+        category: 'sfx',
+        cooldownMs: 3200,
+        haptic: [12, 35, 16],
+        render: (ctx, dest) => {
+            // Two-pulse angry reptile "husssss... husssss" hiss with menacing throat undertone
+            playNoiseBurst(ctx, dest, {
+                duration: 0.23,
+                attack: 0.018,
+                gain: 0.085,
+                filterType: 'bandpass',
+                filterFreq: 2700,
+                filterFreqEnd: 5100,
+                filterQ: 3.1,
+            });
+            playNoiseBurst(ctx, dest, {
+                pink: true,
+                duration: 0.22,
+                attack: 0.015,
+                gain: 0.05,
+                filterType: 'highpass',
+                filterFreq: 3800,
+            });
+            playTone(ctx, dest, {
+                type: 'sawtooth',
+                freq: 118,
+                freqEnd: 88,
+                duration: 0.2,
+                attack: 0.015,
+                gain: 0.045,
+                filterType: 'lowpass',
+                filterFreq: 290,
+            });
+            playNoiseBurst(ctx, dest, {
+                startOffset: 0.27,
+                duration: 0.28,
+                attack: 0.016,
+                gain: 0.095,
+                filterType: 'bandpass',
+                filterFreq: 3100,
+                filterFreqEnd: 5600,
+                filterQ: 3.5,
+            });
+            playNoiseBurst(ctx, dest, {
+                pink: true,
+                startOffset: 0.27,
+                duration: 0.26,
+                attack: 0.015,
+                gain: 0.052,
+                filterType: 'highpass',
+                filterFreq: 4200,
+            });
+        },
+    },
     snakes_snake_gulp: {
         category: 'sfx',
         cooldownMs: 120,
-        haptic: [25],
+        haptic: [30, 20],
         render: (ctx, dest) => {
-            // Wet bite/gulp: low sub-thump + quick downward jaw-snap + crisp predator hiss
-            playTone(ctx, dest, {
-                type: 'sine',
-                freq: 165,
-                freqEnd: 46,
-                duration: 0.18,
+            // Sharp strike hiss + jaw snap + realistic two-stage wet organic throat gulp
+            playNoiseBurst(ctx, dest, {
+                duration: 0.09,
                 attack: 0.004,
-                gain: 0.22,
+                gain: 0.09,
+                filterType: 'bandpass',
+                filterFreq: 3400,
+                filterFreqEnd: 1500,
+                filterQ: 2.5,
+            });
+            playNoiseBurst(ctx, dest, {
+                pink: true,
+                startOffset: 0.045,
+                duration: 0.14,
+                attack: 0.008,
+                gain: 0.075,
+                filterType: 'bandpass',
+                filterFreq: 1450,
+                filterFreqEnd: 420,
+                filterQ: 3.0,
             });
             playTone(ctx, dest, {
                 type: 'triangle',
-                freq: 540,
-                freqEnd: 135,
+                freq: 360,
+                freqEnd: 112,
+                startOffset: 0.03,
                 duration: 0.14,
-                attack: 0.004,
-                gain: 0.12,
+                attack: 0.006,
+                gain: 0.14,
                 filterType: 'lowpass',
-                filterFreq: 1900,
-                filterFreqEnd: 420,
+                filterFreq: 1100,
+                filterFreqEnd: 320,
             });
-            playNoiseBurst(ctx, dest, {
-                duration: 0.11,
-                attack: 0.005,
-                gain: 0.075,
-                filterType: 'bandpass',
-                filterFreq: 3200,
-                filterFreqEnd: 1300,
-                filterQ: 2.6,
+            playTone(ctx, dest, {
+                type: 'sine',
+                freq: 148,
+                freqEnd: 58,
+                startOffset: 0.08,
+                duration: 0.16,
+                attack: 0.008,
+                gain: 0.23,
             });
         },
     },
@@ -1070,70 +1137,80 @@ export const SFX_CATALOG: Record<SoundId, SfxRecipe> = {
         category: 'sfx',
         cooldownMs: 120,
         render: (ctx, dest) => {
-            // Internal spine bulge travel: filtered slither sweep + descending resonant wobble
+            // Realistic 3-pulse peristaltic swell/squelch + dry-scale slither friction
             playNoiseBurst(ctx, dest, {
                 pink: true,
-                duration: 0.56,
+                duration: 0.62,
                 attack: 0.025,
-                gain: 0.065,
+                gain: 0.055,
                 filterType: 'bandpass',
-                filterFreq: 1650,
-                filterFreqEnd: 460,
-                filterQ: 2.8,
+                filterFreq: 2100,
+                filterFreqEnd: 820,
+                filterQ: 2.2,
             });
-            playTone(ctx, dest, {
-                type: 'sine',
-                freq: 320,
-                freqEnd: 135,
-                duration: 0.52,
-                attack: 0.02,
-                gain: 0.085,
-                filterType: 'lowpass',
-                filterFreq: 900,
-                filterFreqEnd: 260,
-            });
-            playTone(ctx, dest, {
-                type: 'triangle',
-                freq: 210,
-                freqEnd: 92,
-                startOffset: 0.14,
-                duration: 0.36,
-                attack: 0.015,
-                gain: 0.06,
-                filterType: 'lowpass',
-                filterFreq: 640,
-            });
+            const pulses = [
+                { offset: 0.0, f0: 290, f1: 145, bf0: 980, bf1: 360 },
+                { offset: 0.21, f0: 240, f1: 118, bf0: 820, bf1: 300 },
+                { offset: 0.42, f0: 195, f1: 92, bf0: 680, bf1: 240 },
+            ];
+            for (const p of pulses) {
+                playTone(ctx, dest, {
+                    type: 'sine',
+                    freq: p.f0,
+                    freqEnd: p.f1,
+                    startOffset: p.offset,
+                    duration: 0.2,
+                    attack: 0.018,
+                    gain: 0.08,
+                    filterType: 'lowpass',
+                    filterFreq: 680,
+                });
+                playNoiseBurst(ctx, dest, {
+                    pink: true,
+                    startOffset: p.offset,
+                    duration: 0.18,
+                    attack: 0.015,
+                    gain: 0.05,
+                    filterType: 'bandpass',
+                    filterFreq: p.bf0,
+                    filterFreqEnd: p.bf1,
+                    filterQ: 3.4,
+                });
+            }
         },
     },
     snakes_snake_spit: {
         category: 'sfx',
         cooldownMs: 120,
-        haptic: [18],
+        haptic: [20],
         render: (ctx, dest) => {
-            // Tail pop-out: elastic cork-pop upward chirp + tail flick + soft landing thud
-            playTone(ctx, dest, {
-                type: 'sine',
-                freq: 220,
-                freqEnd: 780,
-                duration: 0.095,
-                attack: 0.003,
-                gain: 0.15,
-            });
+            // Fast tail-whip whoosh + elastic wet cork-pop + solid tile landing thud
             playNoiseBurst(ctx, dest, {
-                duration: 0.045,
-                attack: 0.002,
-                gain: 0.065,
-                filterType: 'highpass',
-                filterFreq: 2100,
+                duration: 0.065,
+                attack: 0.003,
+                gain: 0.075,
+                filterType: 'bandpass',
+                filterFreq: 1600,
+                filterFreqEnd: 3400,
+                filterQ: 2.0,
             });
             playTone(ctx, dest, {
                 type: 'sine',
-                freq: 150,
-                freqEnd: 54,
-                startOffset: 0.095,
-                duration: 0.11,
-                attack: 0.004,
+                freq: 190,
+                freqEnd: 840,
+                startOffset: 0.02,
+                duration: 0.09,
+                attack: 0.003,
                 gain: 0.16,
+            });
+            playTone(ctx, dest, {
+                type: 'sine',
+                freq: 148,
+                freqEnd: 52,
+                startOffset: 0.105,
+                duration: 0.12,
+                attack: 0.004,
+                gain: 0.17,
             });
         },
     },

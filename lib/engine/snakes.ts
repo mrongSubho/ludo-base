@@ -48,37 +48,32 @@ export interface SnakesCubicSegment {
 }
 
 /**
- * Verified 10 Ladders (20 unique endpoints, strictly within 2..99, zero overlap with snakes).
- * Preserves the signature `10 -> 60` super-ladder and `76 -> 95` late-game sprint ladder.
+ * Verified 7 Ladders (14 unique endpoints, strictly within 2..99, zero overlap with snakes).
+ * Features the `12 -> 60` super-ladder, symmetric `21 -> 41` / `30 -> 50` edge climbs,
+ * and the `75 -> 95` / `73 -> 91` late-game sprint ladders.
  */
 export const SNAKES_LADDERS: readonly SnakesLink[] = [
-    { id: 'L1', from: 6, to: 16, kind: 'ladder' },
-    { id: 'L2', from: 10, to: 60, kind: 'ladder' },
-    { id: 'L3', from: 18, to: 38, kind: 'ladder' },
-    { id: 'L4', from: 22, to: 40, kind: 'ladder' },
-    { id: 'L5', from: 30, to: 50, kind: 'ladder' },
-    { id: 'L6', from: 48, to: 67, kind: 'ladder' },
-    { id: 'L7', from: 57, to: 65, kind: 'ladder' },
-    { id: 'L8', from: 69, to: 73, kind: 'ladder' },
-    { id: 'L9', from: 76, to: 95, kind: 'ladder' },
-    { id: 'L10', from: 89, to: 92, kind: 'ladder' },
+    { id: 'L1', from: 12, to: 60, kind: 'ladder' },
+    { id: 'L2', from: 21, to: 41, kind: 'ladder' },
+    { id: 'L3', from: 30, to: 50, kind: 'ladder' },
+    { id: 'L4', from: 67, to: 87, kind: 'ladder' },
+    { id: 'L5', from: 69, to: 72, kind: 'ladder' },
+    { id: 'L6', from: 73, to: 91, kind: 'ladder' },
+    { id: 'L7', from: 75, to: 95, kind: 'ladder' },
 ] as const;
 
 /**
- * Verified 10 Snakes (20 unique endpoints, strictly within 2..99, zero overlap with ladders).
- * Preserves the `77 -> 28` central boss serpent and the `98 / 96 / 94` top-row gauntlet.
+ * Verified 7 Snakes (14 unique endpoints, strictly within 2..99, zero overlap with ladders).
+ * Features the `62 -> 11` Gilded Boss Cobra across the full diagonal and top-row traps `96 -> 82` / `94 -> 71`.
  */
 export const SNAKES_SERPENTS: readonly SnakesLink[] = [
-    { id: 'S1', from: 19, to: 2, kind: 'snake', sway: 1 },
-    { id: 'S2', from: 24, to: 7, kind: 'snake', sway: -1 },
-    { id: 'S3', from: 39, to: 21, kind: 'snake', sway: -1 },
+    { id: 'S1', from: 20, to: 3, kind: 'snake', sway: 1 },
+    { id: 'S2', from: 24, to: 8, kind: 'snake', sway: -1 },
+    { id: 'S3', from: 62, to: 11, kind: 'snake', sway: 1 },
     { id: 'S4', from: 68, to: 49, kind: 'snake', sway: 1 },
-    { id: 'S5', from: 77, to: 28, kind: 'snake', sway: 1 },
-    { id: 'S6', from: 80, to: 62, kind: 'snake', sway: -1 },
-    { id: 'S7', from: 86, to: 74, kind: 'snake', sway: 1 },
-    { id: 'S8', from: 94, to: 71, kind: 'snake', sway: 1 },
-    { id: 'S9', from: 96, to: 84, kind: 'snake', sway: -1 },
-    { id: 'S10', from: 98, to: 63, kind: 'snake', sway: -1 },
+    { id: 'S5', from: 81, to: 64, kind: 'snake', sway: -1 },
+    { id: 'S6', from: 94, to: 71, kind: 'snake', sway: 1 },
+    { id: 'S7', from: 96, to: 82, kind: 'snake', sway: -1 },
 ] as const;
 
 export const SNAKES_ALL_LINKS: readonly SnakesLink[] = [

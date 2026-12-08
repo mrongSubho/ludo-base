@@ -7,6 +7,7 @@ import type { Player } from '@/hooks/useGameEngine';
 import type { AnimationBarrier } from '@/lib/animationBarrier';
 import {
     SNAKES_JUMP_MAP,
+    SNAKES_SERPENTS,
     SNAKES_SVG_SIZE,
     computeSnakesCubicBezier,
     evalCubicBezier,
@@ -162,10 +163,12 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
 
         if (!movedColor || toPos <= 0) return;
 
+        const nearSnakeHead = SNAKES_SERPENTS.some((s) => s.from - toPos >= 1 && s.from - toPos <= 3);
         const el = tokenElsRef.current[movedColor];
         if (!el || prefersReducedMotion()) {
             resetConsumeVfx();
             onActiveLinkChange?.(null);
+            if (nearSnakeHead) getSoundEngine().play('snakes_snake_hiss');
             return;
         }
 
@@ -190,7 +193,7 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
 
         const lockName = `snakes-move-${movedColor}`;
         const stepCount = fromPos <= 0 ? 1 : Math.max(1, landedTile - fromPos);
-        const glideMs = jumpKind === 'ladder' ? 660 : jumpKind === 'snake' ? 1100 : 0;
+        const glideMs = jumpKind === 'ladder' ? 660 : jumpKind === 'snake' ? 1160 : 0;
         const totalEstMs = (fromPos <= 0 ? 300 : stepCount * 145) + glideMs + 90;
         animationBarrier?.acquireLock(lockName, totalEstMs);
 
@@ -280,13 +283,13 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
             const headTan = evalCubicBezierTangent(segments, 0);
             const headFaceDeg = (Math.atan2(-headTan.y, -headTan.x) * 180) / Math.PI;
             const tailPt = evalCubicBezier(segments, 1);
-            const isBoss = link.id === 'S5';
+            const isBoss = link.id === 'S3';
 
-            // Stage 1 (0 -> 220ms): Strike & Gulp — open jaws flash, token shrinks into mouth & vanishes
+            // Stage 1 (0 -> 240ms): Strike & Gulp — open jaws flash, token shrinks into mouth & vanishes
             const gulpProxy = { p: 0 };
             tl.to(gulpProxy, {
                 p: 1,
-                duration: 0.22,
+                duration: 0.24,
                 ease: 'power2.in',
                 onStart: () => {
                     onActiveLinkChange?.(link.id);
@@ -329,11 +332,11 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
                 },
             });
 
-            // Stage 2 (220 -> 860ms): Internal Digestive Bulge travels down the 3D snake's spine
+            // Stage 2 (240 -> 900ms): Internal Digestive Bulge travels down the 3D snake's spine
             const digestProxy = { t: 0.07 };
             tl.to(digestProxy, {
                 t: 0.93,
-                duration: 0.64,
+                duration: 0.66,
                 ease: 'sine.inOut',
                 onStart: () => {
                     getSoundEngine().play('snakes_snake_digest');
@@ -344,7 +347,6 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
                     const tan = evalCubicBezierTangent(segments, t);
                     const angleDeg = (Math.atan2(tan.y, tan.x) * 180) / Math.PI;
                     const widthFactor = snakeHalfWidthFactor(t);
-                    // Smooth entry/exit fade and muscular stretch along the spine
                     const progress = (t - 0.07) / 0.86;
                     const env = Math.sin(Math.max(0, Math.min(1, progress)) * Math.PI);
                     const op = Math.min(0.96, 0.25 + env * 0.85);
@@ -364,11 +366,11 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
                 },
             });
 
-            // Stage 3 (860 -> 1080ms): Tail Ejection — token pops out of tail with impact shockwave
+            // Stage 3 (900 -> 1140ms): Tail Ejection — token pops out of tail with impact shockwave
             const spitProxy = { p: 0 };
             tl.to(spitProxy, {
                 p: 1,
-                duration: 0.22,
+                duration: 0.24,
                 ease: 'back.out(1.7)',
                 onStart: () => {
                     getSoundEngine().play('snakes_snake_spit');
@@ -376,7 +378,6 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
                 onUpdate: () => {
                     const p = spitProxy.p;
                     const clampedP = Math.max(0, Math.min(1, p));
-                    // Pop out from tail tip (t=0.96 -> 1.0) with crisp recoil arc
                     const pt = evalCubicBezier(segments, 0.96 + clampedP * 0.04);
                     const lift = Math.sin(clampedP * Math.PI) * 14;
                     const sc = 0.28 + p * 0.72;
@@ -393,6 +394,13 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
                 onComplete: () => {
                     if (spitRingElRef.current) spitRingElRef.current.style.opacity = '0';
                 },
+            });
+        }
+
+        // Trigger menacing angry hiss when a token lands 1..3 tiles in front of any snake head
+        if (nearSnakeHead && jumpKind === 'walk') {
+            tl.call(() => {
+                getSoundEngine().play('snakes_snake_hiss');
             });
         }
 

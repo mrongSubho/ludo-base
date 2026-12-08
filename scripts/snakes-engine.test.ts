@@ -50,11 +50,11 @@ function makeSnakesState(overrides: Partial<EngineGameState> = {}): EngineGameSt
 }
 
 describe('Snakes & Ladders (snakes10) topology & geometry', () => {
-    it('defines exactly 10 ladders and 10 snakes with 40 disjoint endpoints in 2..99 and zero chains', () => {
-        assert.equal(SNAKES_LADDERS.length, 10);
-        assert.equal(SNAKES_SERPENTS.length, 10);
-        assert.equal(SNAKES_ALL_LINKS.length, 20);
-        assert.equal(SNAKES_JUMP_MAP.size, 20);
+    it('defines exactly 7 ladders and 7 snakes with 28 disjoint endpoints in 2..99 and zero chains', () => {
+        assert.equal(SNAKES_LADDERS.length, 7);
+        assert.equal(SNAKES_SERPENTS.length, 7);
+        assert.equal(SNAKES_ALL_LINKS.length, 14);
+        assert.equal(SNAKES_JUMP_MAP.size, 14);
 
         const endpoints = new Set<number>();
         for (const link of SNAKES_ALL_LINKS) {
@@ -70,7 +70,7 @@ describe('Snakes & Ladders (snakes10) topology & geometry', () => {
             endpoints.add(link.from);
             endpoints.add(link.to);
         }
-        assert.equal(endpoints.size, 40);
+        assert.equal(endpoints.size, 28);
     });
 
     it('maps 1..100 bijectively to 10x10 serpentine grid (1 at BL, 10 at BR, 100 at TL)', () => {
@@ -156,9 +156,9 @@ describe('Snakes & Ladders (snakes10) rules & core engine integration', () => {
         assert.equal(move.state?.lastSnakesJump?.kind, 'walk');
     });
 
-    it('climbs super-ladder 10 -> 60, grants bonus roll, and resets consecutiveSixes streak', () => {
+    it('climbs super-ladder 12 -> 60, grants bonus roll, and resets consecutiveSixes streak', () => {
         const s = makeSnakesState({
-            positions: { green: [6], red: [0], yellow: [1], blue: [0] },
+            positions: { green: [8], red: [0], yellow: [1], blue: [0] },
             consecutiveSixes: 2,
             diceValue: 4,
             gamePhase: 'moving',
@@ -178,13 +178,13 @@ describe('Snakes & Ladders (snakes10) rules & core engine integration', () => {
         assert.equal(res.state?.currentPlayer, 'green');
         assert.equal(res.state?.consecutiveSixes, 0);
         assert.equal(res.state?.lastSnakesJump?.kind, 'ladder');
-        assert.equal(res.state?.lastSnakesJump?.landedTile, 10);
+        assert.equal(res.state?.lastSnakesJump?.landedTile, 12);
         assert.equal(res.state?.lastSnakesJump?.finalTile, 60);
     });
 
-    it('slides down boss serpent 77 -> 28 and passes turn on non-6', () => {
+    it('slides down boss serpent 62 -> 11 and passes turn on non-6', () => {
         const s = makeSnakesState({
-            positions: { green: [74], red: [0], yellow: [10], blue: [0] },
+            positions: { green: [59], red: [0], yellow: [10], blue: [0] },
             diceValue: 3,
             gamePhase: 'moving',
         });
@@ -198,12 +198,12 @@ describe('Snakes & Ladders (snakes10) rules & core engine integration', () => {
             activeColors: ['green', 'yellow'],
         });
         assert.equal(res.ok, true);
-        assert.equal(res.state?.positions.green[0], 28);
+        assert.equal(res.state?.positions.green[0], 11);
         assert.equal(res.bonusRoll, false);
         assert.equal(res.state?.currentPlayer, 'yellow');
         assert.equal(res.state?.lastSnakesJump?.kind, 'snake');
-        assert.equal(res.state?.lastSnakesJump?.landedTile, 77);
-        assert.equal(res.state?.lastSnakesJump?.finalTile, 28);
+        assert.equal(res.state?.lastSnakesJump?.landedTile, 62);
+        assert.equal(res.state?.lastSnakesJump?.finalTile, 11);
     });
 
     it('enforces exact-100 finish and declares winner on landing 100', () => {
@@ -243,7 +243,7 @@ describe('Snakes & Ladders (snakes10) rules & core engine integration', () => {
 
     it('integrates with AI fast-path, AnimationBarrier duration, and MatchFeed commentary', () => {
         const prev = makeSnakesState({
-            positions: { green: [6], red: [0], yellow: [1], blue: [0] },
+            positions: { green: [8], red: [0], yellow: [1], blue: [0] },
             lastUpdate: 1000,
         }) as unknown as GameState;
         assert.deepEqual(getBestMove(prev.positions, 'green', 4, CC, '1v1', [], prev), {
@@ -270,6 +270,6 @@ describe('Snakes & Ladders (snakes10) rules & core engine integration', () => {
             playerCount: '1v1',
             colorCorner: CC,
         });
-        assert.ok(feed?.text.includes('CLIMBED LADDER 10 → 60'));
+        assert.ok(feed?.text.includes('CLIMBED LADDER 12 → 60'));
     });
 });

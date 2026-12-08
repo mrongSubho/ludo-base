@@ -84,6 +84,7 @@ export type SoundId =
     | 'token_invalid'
     | 'snakes_ladder_climb'
     | 'snakes_snake_slide'
+    | 'snakes_snake_hiss'
     | 'snakes_snake_gulp'
     | 'snakes_snake_digest'
     | 'snakes_snake_spit'

@@ -10,12 +10,14 @@ import {
     tileToSvgCenter,
     type SnakesLink,
 } from '@/lib/engine/snakes';
+import { SNAKES_SPRITE_MANIFEST } from '@/lib/snakesSpriteManifest';
 
 export type SnakesVisualTheme = '3077' | 'retro' | 'daybreak';
 
 interface SnakesOverlaySvgProps {
     theme: SnakesVisualTheme;
     activeLinkId?: string | null;
+    agitatedSnakeIds?: ReadonlySet<string>;
 }
 
 interface LadderGeometry {
@@ -44,6 +46,7 @@ const LADDER_THEMES: Record<
         capInner: string;
         activeGlow: string;
         snakeActiveGlow: string;
+        tongueFill: string;
         shadowOpacity: number;
     }
 > = {
@@ -58,6 +61,7 @@ const LADDER_THEMES: Record<
         capInner: '#00e5ff',
         activeGlow: 'rgba(0, 229, 255, 0.5)',
         snakeActiveGlow: 'rgba(16, 185, 129, 0.42)',
+        tongueFill: '#f43f5e',
         shadowOpacity: 0.52,
     },
     retro: {
@@ -71,6 +75,7 @@ const LADDER_THEMES: Record<
         capInner: '#fbbf24',
         activeGlow: 'rgba(56, 189, 248, 0.5)',
         snakeActiveGlow: 'rgba(52, 211, 153, 0.42)',
+        tongueFill: '#fb7185',
         shadowOpacity: 0.5,
     },
     daybreak: {
@@ -84,6 +89,7 @@ const LADDER_THEMES: Record<
         capInner: '#e7c47a',
         activeGlow: 'rgba(180, 110, 40, 0.38)',
         snakeActiveGlow: 'rgba(22, 163, 74, 0.32)',
+        tongueFill: '#dc2626',
         shadowOpacity: 0.3,
     },
 };
@@ -91,6 +97,7 @@ const LADDER_THEMES: Record<
 export const SnakesOverlaySvg: React.FC<SnakesOverlaySvgProps> = React.memo(function SnakesOverlaySvg({
     theme,
     activeLinkId = null,
+    agitatedSnakeIds,
 }) {
     const ladderTheme = LADDER_THEMES[theme];
 
@@ -103,7 +110,7 @@ export const SnakesOverlaySvg: React.FC<SnakesOverlaySvgProps> = React.memo(func
             const len = Math.hypot(dx, dy) || 1;
             const nx = -dy / len;
             const ny = dx / len;
-            const halfW = link.id === 'L2' ? 16 : 14.5;
+            const halfW = link.id === 'L1' ? 16 : 14.5;
             const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
 
             const startCap1 = { x: start.x + nx * halfW, y: start.y + ny * halfW };
@@ -140,12 +147,12 @@ export const SnakesOverlaySvg: React.FC<SnakesOverlaySvgProps> = React.memo(func
                 endCap2,
                 rungs,
                 angleDeg,
-                isSuper: link.id === 'L2',
+                isSuper: link.id === 'L1',
             };
         });
     }, []);
 
-    // Active serpent spine path (used solely for a soft under-glow while swallowing a token)
+    // Active serpent spine path (soft under-glow while swallowing a token)
     const activeSerpentSpine = useMemo(() => {
         if (!activeLinkId) return null;
         const found = SNAKES_SERPENTS.find((s) => s.id === activeLinkId);
@@ -177,7 +184,6 @@ export const SnakesOverlaySvg: React.FC<SnakesOverlaySvgProps> = React.memo(func
                                 key={l.link.id}
                                 className={`snakes-ladder-group${isActive ? ' is-active' : ''}${l.isSuper ? ' is-super' : ''}`}
                             >
-                                {/* Soft grounded drop shadow */}
                                 <g transform="translate(5, 7)" opacity={ladderTheme.shadowOpacity}>
                                     <path d={l.rail1} stroke="#000" strokeWidth={8.5} strokeLinecap="round" fill="none" />
                                     <path d={l.rail2} stroke="#000" strokeWidth={8.5} strokeLinecap="round" fill="none" />
@@ -195,7 +201,6 @@ export const SnakesOverlaySvg: React.FC<SnakesOverlaySvgProps> = React.memo(func
                                     ))}
                                 </g>
 
-                                {/* Active climb aura */}
                                 {isActive && (
                                     <g opacity={0.9}>
                                         <path d={l.rail1} stroke={ladderTheme.activeGlow} strokeWidth={18} strokeLinecap="round" fill="none" />
@@ -203,96 +208,28 @@ export const SnakesOverlaySvg: React.FC<SnakesOverlaySvgProps> = React.memo(func
                                     </g>
                                 )}
 
-                                {/* Recessed mortised rungs with casing + highlight + center grip */}
                                 {l.rungs.map((rg, idx) => (
                                     <g key={idx}>
-                                        <line
-                                            x1={rg.x1}
-                                            y1={rg.y1}
-                                            x2={rg.x2}
-                                            y2={rg.y2}
-                                            stroke={ladderTheme.casing}
-                                            strokeWidth={7.4}
-                                            strokeLinecap="round"
-                                        />
-                                        <line
-                                            x1={rg.x1}
-                                            y1={rg.y1}
-                                            x2={rg.x2}
-                                            y2={rg.y2}
-                                            stroke={ladderTheme.rungFill}
-                                            strokeWidth={4.6}
-                                            strokeLinecap="round"
-                                        />
-                                        <line
-                                            x1={rg.x1}
-                                            y1={rg.y1}
-                                            x2={rg.x2}
-                                            y2={rg.y2}
-                                            stroke={ladderTheme.rungHi}
-                                            strokeWidth={1.3}
-                                            strokeLinecap="round"
-                                            opacity={0.78}
-                                        />
+                                        <line x1={rg.x1} y1={rg.y1} x2={rg.x2} y2={rg.y2} stroke={ladderTheme.casing} strokeWidth={7.4} strokeLinecap="round" />
+                                        <line x1={rg.x1} y1={rg.y1} x2={rg.x2} y2={rg.y2} stroke={ladderTheme.rungFill} strokeWidth={4.6} strokeLinecap="round" />
+                                        <line x1={rg.x1} y1={rg.y1} x2={rg.x2} y2={rg.y2} stroke={ladderTheme.rungHi} strokeWidth={1.3} strokeLinecap="round" opacity={0.78} />
                                         <circle cx={rg.mx} cy={rg.my} r={1.4} fill={ladderTheme.casing} opacity={0.55} />
                                     </g>
                                 ))}
 
-                                {/* Dark outer rail casing for crisp 3D separation */}
                                 <path d={l.rail1} stroke={ladderTheme.casing} strokeWidth={9.2} strokeLinecap="round" fill="none" />
                                 <path d={l.rail2} stroke={ladderTheme.casing} strokeWidth={9.2} strokeLinecap="round" fill="none" />
 
-                                {/* Beveled metallic / walnut rail core */}
-                                <path
-                                    d={l.rail1}
-                                    stroke={`url(#snakes-ladder-grad-${theme})`}
-                                    strokeWidth={5.8}
-                                    strokeLinecap="round"
-                                    fill="none"
-                                />
-                                <path
-                                    d={l.rail2}
-                                    stroke={`url(#snakes-ladder-grad-${theme})`}
-                                    strokeWidth={5.8}
-                                    strokeLinecap="round"
-                                    fill="none"
-                                />
+                                <path d={l.rail1} stroke={`url(#snakes-ladder-grad-${theme})`} strokeWidth={5.8} strokeLinecap="round" fill="none" />
+                                <path d={l.rail2} stroke={`url(#snakes-ladder-grad-${theme})`} strokeWidth={5.8} strokeLinecap="round" fill="none" />
 
-                                {/* Razor-thin specular highlight rim */}
-                                <path
-                                    d={l.rail1}
-                                    stroke={ladderTheme.railHi}
-                                    strokeWidth={1.45}
-                                    strokeLinecap="round"
-                                    fill="none"
-                                    opacity={0.85}
-                                />
-                                <path
-                                    d={l.rail2}
-                                    stroke={ladderTheme.railHi}
-                                    strokeWidth={1.45}
-                                    strokeLinecap="round"
-                                    fill="none"
-                                    opacity={0.85}
-                                />
+                                <path d={l.rail1} stroke={ladderTheme.railHi} strokeWidth={1.45} strokeLinecap="round" fill="none" opacity={0.85} />
+                                <path d={l.rail2} stroke={ladderTheme.railHi} strokeWidth={1.45} strokeLinecap="round" fill="none" opacity={0.85} />
 
-                                {/* Docked anchor end-cap collars on start & finish tiles */}
                                 {[l.startCap1, l.startCap2, l.endCap1, l.endCap2].map((cap, idx) => (
                                     <g key={idx}>
-                                        <circle
-                                            cx={cap.x}
-                                            cy={cap.y}
-                                            r={5.2}
-                                            fill={ladderTheme.capOuter}
-                                            stroke={ladderTheme.casing}
-                                            strokeWidth={1.6}
-                                        />
-                                        <circle
-                                            cx={cap.x}
-                                            cy={cap.y}
-                                            r={2.1}
-                                            fill={ladderTheme.capInner}
-                                        />
+                                        <circle cx={cap.x} cy={cap.y} r={5.2} fill={ladderTheme.capOuter} stroke={ladderTheme.casing} strokeWidth={1.6} />
+                                        <circle cx={cap.x} cy={cap.y} r={2.1} fill={ladderTheme.capInner} />
                                     </g>
                                 ))}
                             </g>
@@ -313,16 +250,81 @@ export const SnakesOverlaySvg: React.FC<SnakesOverlaySvgProps> = React.memo(func
                 )}
             </svg>
 
-            {/* Layer 2: Exact-Spline 3D PBR Baked Serpents (real overlapping scales, wet clearcoat, soft AO) */}
-            <img
-                src={`/snakes/serpents-${theme}.png`}
-                width={SNAKES_SVG_SIZE}
-                height={SNAKES_SVG_SIZE}
-                alt=""
+            {/* Layer 2: Individually Animated Living 3D Serpents (idle breathing, proximity agitation, strike lunge) */}
+            <div className="snakes-serpents-3d-layer" aria-hidden="true">
+                {SNAKES_SPRITE_MANIFEST.map((m) => {
+                    const isStriking = activeLinkId === m.id;
+                    const isAgitated = Boolean(agitatedSnakeIds?.has(m.id)) && !isStriking;
+                    return (
+                        <div
+                            key={m.id}
+                            className={[
+                                'snakes-serpent-3d',
+                                m.isBoss ? 'is-boss' : '',
+                                isAgitated ? 'is-agitated' : '',
+                                isStriking ? 'is-striking' : '',
+                            ]
+                                .filter(Boolean)
+                                .join(' ')}
+                            style={
+                                {
+                                    left: `${(m.x / SNAKES_SVG_SIZE) * 100}%`,
+                                    top: `${(m.y / SNAKES_SVG_SIZE) * 100}%`,
+                                    width: `${(m.width / SNAKES_SVG_SIZE) * 100}%`,
+                                    height: `${(m.height / SNAKES_SVG_SIZE) * 100}%`,
+                                    transformOrigin: `${m.pivotXPct}% ${m.pivotYPct}%`,
+                                    '--snake-idle-sec': `${m.idleSec}s`,
+                                    '--snake-idle-delay': `${m.idleDelaySec}s`,
+                                } as React.CSSProperties
+                            }
+                        >
+                            <img
+                                src={`/snakes/${theme}/${m.id}.png`}
+                                width={m.pxWidth}
+                                height={m.pxHeight}
+                                alt=""
+                                aria-hidden="true"
+                                decoding="async"
+                                className="snakes-serpent-3d-img"
+                            />
+                        </div>
+                    );
+                })}
+            </div>
+
+            {/* Layer 3: Animated Forked Tongues & Agitated Predator Warning Glint (Compositor-Only) */}
+            <svg
+                className="snakes-tongue-svg"
+                viewBox={`0 0 ${SNAKES_SVG_SIZE} ${SNAKES_SVG_SIZE}`}
+                preserveAspectRatio="none"
                 aria-hidden="true"
-                decoding="async"
-                className="snakes-serpents-3d-img"
-            />
+            >
+                {SNAKES_SPRITE_MANIFEST.map((m) => {
+                    const isStriking = activeLinkId === m.id;
+                    const isAgitated = Boolean(agitatedSnakeIds?.has(m.id)) && !isStriking;
+                    if (isStriking) return null;
+                    return (
+                        <g
+                            key={`tongue-${m.id}`}
+                            transform={`translate(${m.snoutX.toFixed(1)} ${m.snoutY.toFixed(1)}) rotate(${m.faceDeg.toFixed(1)})`}
+                        >
+                            <path
+                                d="M -2 0 Q 6 -1.4 11 0 M 11 0 L 17 -4.2 M 11 0 L 17 4.2"
+                                stroke={ladderTheme.tongueFill}
+                                strokeWidth={m.isBoss ? 2.4 : 1.9}
+                                strokeLinecap="round"
+                                fill="none"
+                                className={`snakes-tongue-flick${isAgitated ? ' is-agitated' : ''}`}
+                                style={
+                                    {
+                                        '--tongue-delay': `${m.idleDelaySec}s`,
+                                    } as React.CSSProperties
+                                }
+                            />
+                        </g>
+                    );
+                })}
+            </svg>
         </>
     );
 });

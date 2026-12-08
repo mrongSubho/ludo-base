@@ -384,7 +384,7 @@ export function useGameActions({
                 ? (prefersReducedMotion()
                     ? 80
                     : (snakesJump.fromPos <= 0 ? 320 : Math.max(1, snakesJump.landedTile - snakesJump.fromPos) * 145) +
-                      (snakesJump.kind === 'ladder' ? 680 : snakesJump.kind === 'snake' ? 1100 : 0) +
+                      (snakesJump.kind === 'ladder' ? 680 : snakesJump.kind === 'snake' ? 1160 : 0) +
                       110)
                 : computeMoveSettleBufferMs(
                     settleSteps,
