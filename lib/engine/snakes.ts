@@ -49,13 +49,13 @@ export interface SnakesCubicSegment {
 
 /**
  * Verified 7 Ladders (14 unique endpoints, strictly within 2..99, zero overlap with snakes).
- * Features the `12 -> 60` super-ladder, symmetric `21 -> 41` / `30 -> 50` edge climbs,
+ * Features the `22 -> 79` super-ladder, `37 -> 57` / `30 -> 51` mid climbs,
  * and the `75 -> 95` / `73 -> 91` late-game sprint ladders.
  */
 export const SNAKES_LADDERS: readonly SnakesLink[] = [
-    { id: 'L1', from: 12, to: 60, kind: 'ladder' },
-    { id: 'L2', from: 21, to: 41, kind: 'ladder' },
-    { id: 'L3', from: 30, to: 50, kind: 'ladder' },
+    { id: 'L1', from: 22, to: 79, kind: 'ladder' },
+    { id: 'L2', from: 30, to: 51, kind: 'ladder' },
+    { id: 'L3', from: 37, to: 57, kind: 'ladder' },
     { id: 'L4', from: 67, to: 87, kind: 'ladder' },
     { id: 'L5', from: 69, to: 72, kind: 'ladder' },
     { id: 'L6', from: 73, to: 91, kind: 'ladder' },
@@ -64,16 +64,16 @@ export const SNAKES_LADDERS: readonly SnakesLink[] = [
 
 /**
  * Verified 7 Snakes (14 unique endpoints, strictly within 2..99, zero overlap with ladders).
- * Features the `62 -> 11` Gilded Boss Cobra across the full diagonal and top-row traps `96 -> 82` / `94 -> 71`.
+ * Features the `65 -> 11` deeply coiled Gilded Boss Cobra and bold S-curved vipers/kraits.
  */
 export const SNAKES_SERPENTS: readonly SnakesLink[] = [
-    { id: 'S1', from: 20, to: 3, kind: 'snake', sway: 1 },
-    { id: 'S2', from: 24, to: 8, kind: 'snake', sway: -1 },
-    { id: 'S3', from: 62, to: 11, kind: 'snake', sway: 1 },
-    { id: 'S4', from: 68, to: 49, kind: 'snake', sway: 1 },
-    { id: 'S5', from: 81, to: 64, kind: 'snake', sway: -1 },
-    { id: 'S6', from: 94, to: 71, kind: 'snake', sway: 1 },
-    { id: 'S7', from: 96, to: 82, kind: 'snake', sway: -1 },
+    { id: 'S1', from: 20, to: 5, kind: 'snake', sway: 1 },
+    { id: 'S2', from: 23, to: 8, kind: 'snake', sway: -1 },
+    { id: 'S3', from: 65, to: 11, kind: 'snake', sway: 1 },
+    { id: 'S4', from: 68, to: 50, kind: 'snake', sway: 1 },
+    { id: 'S5', from: 81, to: 66, kind: 'snake', sway: -1 },
+    { id: 'S6', from: 94, to: 70, kind: 'snake', sway: 1 },
+    { id: 'S7', from: 96, to: 80, kind: 'snake', sway: -1 },
 ] as const;
 
 export const SNAKES_ALL_LINKS: readonly SnakesLink[] = [
@@ -172,7 +172,7 @@ function evalAnalyticSnakePoint(
     const dist = Math.hypot(dx, dy) || 1;
     const nx = -dy / dist;
     const ny = dx / dist;
-    const env = Math.sin(t * Math.PI);
+    const env = Math.pow(Math.sin(t * Math.PI), 0.78);
     const wave = Math.sin(t * Math.PI * waves) * env * amp * swaySign;
     return {
         x: start.x + dx * t + nx * wave,
@@ -185,9 +185,8 @@ function evalAnalyticSnakePoint(
  * in 1000×1000 SVG coordinates.
  *
  * - Ladders: 1 straight linear cubic segment from foot center to top center.
- * - Snakes: Hermite-fitted smooth S-wave segments sampled from the analytic
- *   sinuous centerline so tangents match identically across every segment join
- *   (zero mid-body kinks or caterpillar pinches).
+ * - Snakes: Hermite-fitted bold S-wave segments sampled from the analytic
+ *   sinuous centerline so every snake has dramatic sweeping S-coils.
  */
 export function computeSnakesCubicBezier(link: SnakesLink): SnakesCubicSegment[] {
     const start = tileToSvgCenter(link.from);
@@ -207,17 +206,14 @@ export function computeSnakesCubicBezier(link: SnakesLink): SnakesCubicSegment[]
         ];
     }
 
-    const tileSpan = dist / SNAKES_TILE_SVG;
-    const waves = tileSpan >= 5.0 ? 2.0 : tileSpan >= 2.6 ? 2.0 : 1.5;
-    const segCount = tileSpan >= 5.0 ? 6 : tileSpan >= 2.6 ? 4 : 4;
+    const isBoss = link.id === 'S3';
+    const waves = isBoss ? 3.0 : 2.0;
+    const segCount = isBoss ? 7 : 5;
     const swaySign = link.sway ?? 1;
-    // Sleek, natural S-curves with smooth tail taper (zero sharp tail hooks)
-    const amp =
-        tileSpan >= 5.0
-            ? Math.min(58, dist * 0.12)
-            : tileSpan >= 2.6
-              ? Math.min(50, dist * 0.135)
-              : Math.max(24, Math.min(34, dist * 0.21));
+    // Bold, sweeping S-curves on every snake (matching 20->5) and wide coils on Boss Cobra 65->11
+    const amp = isBoss
+        ? Math.min(82, dist * 0.145)
+        : Math.max(46, Math.min(68, dist * 0.175));
 
     const eps = 1e-3;
     const evalPt = (t: number) => evalAnalyticSnakePoint(start, end, waves, amp, swaySign, t);

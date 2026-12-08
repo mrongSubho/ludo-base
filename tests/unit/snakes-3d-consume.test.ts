@@ -37,6 +37,14 @@ test('baked per-snake 3D sprites and strike head exist as valid PNGs for all 3 t
     assert.equal(strikeBuf.readUInt32BE(20), 256);
 
     for (const theme of ['3077', 'retro', 'daybreak'] as const) {
+        for (const species of ['viper', 'krait', 'cobra'] as const) {
+            const headPath = join(process.cwd(), 'public', 'snakes', theme, `head-${species}.png`);
+            const hBuf = readFileSync(headPath);
+            assert.deepEqual(Array.from(hBuf.subarray(0, 8)), [137, 80, 78, 71, 13, 10, 26, 10]);
+            const expectedPx = species === 'cobra' ? 320 : 256;
+            assert.equal(hBuf.readUInt32BE(16), expectedPx);
+            assert.equal(hBuf.readUInt32BE(20), expectedPx);
+        }
         for (const entry of SNAKES_SPRITE_MANIFEST) {
             const filePath = join(process.cwd(), 'public', 'snakes', theme, `${entry.id}.png`);
             const buf = readFileSync(filePath);

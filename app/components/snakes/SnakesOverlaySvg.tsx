@@ -152,7 +152,6 @@ export const SnakesOverlaySvg: React.FC<SnakesOverlaySvgProps> = React.memo(func
         });
     }, []);
 
-    // Active serpent spine path (soft under-glow while swallowing a token)
     const activeSerpentSpine = useMemo(() => {
         if (!activeLinkId) return null;
         const found = SNAKES_SERPENTS.find((s) => s.id === activeLinkId);
@@ -188,16 +187,7 @@ export const SnakesOverlaySvg: React.FC<SnakesOverlaySvgProps> = React.memo(func
                                     <path d={l.rail1} stroke="#000" strokeWidth={8.5} strokeLinecap="round" fill="none" />
                                     <path d={l.rail2} stroke="#000" strokeWidth={8.5} strokeLinecap="round" fill="none" />
                                     {l.rungs.map((rg, idx) => (
-                                        <line
-                                            key={idx}
-                                            x1={rg.x1}
-                                            y1={rg.y1}
-                                            x2={rg.x2}
-                                            y2={rg.y2}
-                                            stroke="#000"
-                                            strokeWidth={6}
-                                            strokeLinecap="round"
-                                        />
+                                        <line key={idx} x1={rg.x1} y1={rg.y1} x2={rg.x2} y2={rg.y2} stroke="#000" strokeWidth={6} strokeLinecap="round" />
                                     ))}
                                 </g>
 
@@ -250,8 +240,9 @@ export const SnakesOverlaySvg: React.FC<SnakesOverlaySvgProps> = React.memo(func
                 )}
             </svg>
 
-            {/* Layer 2: Individually Animated Living 3D Serpents (idle breathing, proximity agitation, strike lunge) */}
+            {/* Layer 2: Articulated 2-Part Living 3D Serpents (Deep S-Coiled Bodies + Independent 3/4 Sculpted Heads) */}
             <div className="snakes-serpents-3d-layer" aria-hidden="true">
+                {/* 2a: Coiled 3D Scaled Bodies */}
                 {SNAKES_SPRITE_MANIFEST.map((m) => {
                     const isStriking = activeLinkId === m.id;
                     const isAgitated = Boolean(agitatedSnakeIds?.has(m.id)) && !isStriking;
@@ -290,9 +281,54 @@ export const SnakesOverlaySvg: React.FC<SnakesOverlaySvgProps> = React.memo(func
                         </div>
                     );
                 })}
+
+                {/* 2b: Independently Articulated 3/4 Raised Predator Heads (clearly visible sway, bob, and threat recoil) */}
+                {SNAKES_SPRITE_MANIFEST.map((m) => {
+                    const isStriking = activeLinkId === m.id;
+                    const isAgitated = Boolean(agitatedSnakeIds?.has(m.id)) && !isStriking;
+                    return (
+                        <div
+                            key={`head-${m.id}`}
+                            className={`snakes-head-3d-wrap${m.isBoss ? ' is-boss' : ''}${isStriking ? ' is-striking' : ''}`}
+                            style={{
+                                left: `${(m.headX / SNAKES_SVG_SIZE) * 100}%`,
+                                top: `${(m.headY / SNAKES_SVG_SIZE) * 100}%`,
+                                width: `${(m.headSize / SNAKES_SVG_SIZE) * 100}%`,
+                                height: `${(m.headSize / SNAKES_SVG_SIZE) * 100}%`,
+                                transform: `translate3d(-50%, -50%, 0) scaleX(${m.headFlipX ? -1 : 1}) rotate(${m.headTiltDeg}deg)`,
+                            }}
+                        >
+                            <div
+                                className={[
+                                    'snakes-head-3d',
+                                    m.isBoss ? 'is-boss' : '',
+                                    isAgitated ? 'is-agitated' : '',
+                                ]
+                                    .filter(Boolean)
+                                    .join(' ')}
+                                style={
+                                    {
+                                        '--snake-idle-sec': `${m.idleSec}s`,
+                                        '--snake-idle-delay': `${m.idleDelaySec}s`,
+                                    } as React.CSSProperties
+                                }
+                            >
+                                <img
+                                    src={`/snakes/${theme}/head-${m.species}.png`}
+                                    width={m.headPxSize}
+                                    height={m.headPxSize}
+                                    alt=""
+                                    aria-hidden="true"
+                                    decoding="async"
+                                    className="snakes-head-3d-img"
+                                />
+                            </div>
+                        </div>
+                    );
+                })}
             </div>
 
-            {/* Layer 3: Animated Forked Tongues & Agitated Predator Warning Glint (Compositor-Only) */}
+            {/* Layer 3: Animated Forked Tongues at Each 3/4 Snout */}
             <svg
                 className="snakes-tongue-svg"
                 viewBox={`0 0 ${SNAKES_SVG_SIZE} ${SNAKES_SVG_SIZE}`}
@@ -309,9 +345,9 @@ export const SnakesOverlaySvg: React.FC<SnakesOverlaySvgProps> = React.memo(func
                             transform={`translate(${m.snoutX.toFixed(1)} ${m.snoutY.toFixed(1)}) rotate(${m.faceDeg.toFixed(1)})`}
                         >
                             <path
-                                d="M -2 0 Q 6 -1.4 11 0 M 11 0 L 17 -4.2 M 11 0 L 17 4.2"
+                                d="M -2 0 Q 6 -1.4 11 0 M 11 0 L 18 -4.4 M 11 0 L 18 4.4"
                                 stroke={ladderTheme.tongueFill}
-                                strokeWidth={m.isBoss ? 2.4 : 1.9}
+                                strokeWidth={m.isBoss ? 2.6 : 2.1}
                                 strokeLinecap="round"
                                 fill="none"
                                 className={`snakes-tongue-flick${isAgitated ? ' is-agitated' : ''}`}
