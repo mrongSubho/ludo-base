@@ -436,14 +436,13 @@ function buildSerpentSplines(sprites: Record<SpeciesKey, SpriteMetrics>): Serpen
             samples.push({ x: pt.x, y: pt.y, tx, ty, nx, ny, arcLen });
         }
 
-        // Bold, juicy tactile proportions matching AAA tabletop scale:
-        // Target muscular torso width ~26-30 SVG units (normal) and ~34 SVG units (Boss Cobra),
-        // with the head/hood kept 1:1 un-distorted.
-        const targetTorsoHalfW = isBoss ? 17.5 : Math.min(14.8, Math.max(12.2, arcLen * 0.055));
+        // Proportional serpent anatomy: slender on short snakes (no stubby tadpoles),
+        // thick and muscular on long kraits/vipers and Boss Cobra S5.
+        const targetTorsoHalfW = isBoss ? 15.5 : clamp(arcLen * 0.036, 7.2, 13.5);
         const worldPerSrcPx = targetTorsoHalfW / Math.max(1, sprite.torsoHalfW);
         const rawHeadArc = (sprite.yNeck - sprite.yTop) * worldPerSrcPx;
-        // Never let the 1:1 head zone eat more than 44% of a short snake's total arc length
-        const headArc = Math.min(rawHeadArc, arcLen * 0.44);
+        // Keep head proportion sleek (<= 28% of total body length even on shortest snakes)
+        const headArc = Math.min(rawHeadArc, arcLen * 0.28);
         const maxHalfWorld = sprite.maxHalfW * worldPerSrcPx + 4;
 
         let minX = Infinity;

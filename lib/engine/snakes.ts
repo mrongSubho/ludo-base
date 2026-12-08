@@ -177,7 +177,7 @@ function evalAnalyticSnakePoint(
     const dist = Math.hypot(dx, dy) || 1;
     const nx = -dy / dist;
     const ny = dx / dist;
-    const env = Math.pow(Math.sin(t * Math.PI), 0.58);
+    const env = Math.sin(t * Math.PI);
     const wave = Math.sin(t * Math.PI * waves) * env * amp * swaySign;
     return {
         x: start.x + dx * t + nx * wave,
@@ -213,16 +213,16 @@ export function computeSnakesCubicBezier(link: SnakesLink): SnakesCubicSegment[]
     }
 
     const tileSpan = dist / SNAKES_TILE_SVG;
-    const waves = tileSpan >= 5.0 ? 2.5 : tileSpan >= 2.6 ? 2.0 : 1.0;
-    const segCount = tileSpan >= 5.0 ? 6 : tileSpan >= 2.6 ? 4 : 3;
+    const waves = tileSpan >= 5.0 ? 2.0 : tileSpan >= 2.6 ? 2.0 : 1.5;
+    const segCount = tileSpan >= 5.0 ? 6 : tileSpan >= 2.6 ? 4 : 4;
     const swaySign = link.sway ?? 1;
-    // Natural muscular S-curves without hairpin kinks on short 1-2 tile snakes
+    // Sleek, natural S-curves with smooth tail taper (zero sharp tail hooks)
     const amp =
         tileSpan >= 5.0
-            ? Math.min(60, dist * 0.125)
+            ? Math.min(58, dist * 0.12)
             : tileSpan >= 2.6
-              ? Math.min(52, dist * 0.14)
-              : Math.max(26, Math.min(42, dist * 0.22));
+              ? Math.min(50, dist * 0.135)
+              : Math.max(24, Math.min(34, dist * 0.21));
 
     const eps = 1e-3;
     const evalPt = (t: number) => evalAnalyticSnakePoint(start, end, waves, amp, swaySign, t);
