@@ -429,8 +429,15 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
         <div className="snakes-token-layer" aria-label="Snakes & Ladders tokens">
             {/* Compositor-only Mouth-to-Tail Snake Consumption VFX */}
             <div ref={mouthElRef} className="snakes-consume-mouth" aria-hidden="true">
-                <span className="snakes-consume-fang snakes-consume-fang-l" />
-                <span className="snakes-consume-fang snakes-consume-fang-r" />
+                <img
+                    src="/snakes/head-strike.png"
+                    width={256}
+                    height={256}
+                    alt=""
+                    aria-hidden="true"
+                    decoding="async"
+                    className="snakes-consume-head-img"
+                />
             </div>
             <div ref={bulgeElRef} className="snakes-consume-bulge" aria-hidden="true" />
             <div ref={spitRingElRef} className="snakes-consume-spit-ring" aria-hidden="true" />

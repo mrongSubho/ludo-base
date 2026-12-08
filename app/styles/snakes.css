@@ -207,42 +207,32 @@
 
 .snakes-consume-mouth {
   position: absolute;
-  width: clamp(24px, 6.8%, 38px);
-  height: clamp(20px, 5.4%, 30px);
-  border-radius: 50%;
+  width: clamp(44px, 11.5%, 64px);
+  height: clamp(44px, 11.5%, 64px);
+  border-radius: 9999px;
   opacity: 0;
-  z-index: 7;
+  z-index: 8;
   pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   background: radial-gradient(
-    ellipse at 55% 50%,
-    rgba(10, 12, 16, 0.92) 0%,
-    rgba(127, 29, 29, 0.78) 54%,
-    var(--vfx-glow, rgba(16, 185, 129, 0.55)) 100%
+    circle at 50% 50%,
+    var(--vfx-glow, rgba(16, 185, 129, 0.65)) 0%,
+    rgba(16, 185, 129, 0.22) 48%,
+    transparent 74%
   );
-  box-shadow:
-    0 0 14px var(--vfx-glow, rgba(16, 185, 129, 0.55)),
-    inset 0 0 8px rgba(0, 0, 0, 0.85);
   transform: translate3d(-50%, -50%, 0);
 }
 
-.snakes-consume-fang {
-  position: absolute;
-  right: 16%;
-  width: 0;
-  height: 0;
-  border-left: 5px solid #f8fafc;
-  border-top: 2.5px solid transparent;
-  border-bottom: 2.5px solid transparent;
-}
-
-.snakes-consume-fang-l {
-  top: 22%;
-  transform: rotate(18deg);
-}
-
-.snakes-consume-fang-r {
-  bottom: 22%;
-  transform: rotate(-18deg);
+.snakes-consume-head-img {
+  width: 92%;
+  height: 92%;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.72));
+  transform: rotate(-90deg);
+  pointer-events: none;
+  user-select: none;
 }
 
 .snakes-consume-bulge {

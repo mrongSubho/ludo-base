@@ -213,11 +213,16 @@ export function computeSnakesCubicBezier(link: SnakesLink): SnakesCubicSegment[]
     }
 
     const tileSpan = dist / SNAKES_TILE_SVG;
-    const waves = tileSpan >= 5.2 ? 3.5 : tileSpan >= 2.8 ? 2.5 : 1.5;
-    const segCount = tileSpan >= 5.2 ? 6 : tileSpan >= 2.8 ? 4 : 3;
+    const waves = tileSpan >= 5.0 ? 2.5 : tileSpan >= 2.6 ? 2.0 : 1.0;
+    const segCount = tileSpan >= 5.0 ? 6 : tileSpan >= 2.6 ? 4 : 3;
     const swaySign = link.sway ?? 1;
-    // Generous natural lateral coil amplitude (even on 1-tile vertical 19 -> 2)
-    const amp = Math.max(38, Math.min(72, dist * (tileSpan < 2 ? 0.34 : 0.16)));
+    // Natural muscular S-curves without hairpin kinks on short 1-2 tile snakes
+    const amp =
+        tileSpan >= 5.0
+            ? Math.min(60, dist * 0.125)
+            : tileSpan >= 2.6
+              ? Math.min(52, dist * 0.14)
+              : Math.max(26, Math.min(42, dist * 0.22));
 
     const eps = 1e-3;
     const evalPt = (t: number) => evalAnalyticSnakePoint(start, end, waves, amp, swaySign, t);
