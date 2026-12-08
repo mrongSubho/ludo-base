@@ -240,69 +240,29 @@ export const SnakesOverlaySvg: React.FC<SnakesOverlaySvgProps> = React.memo(func
                 )}
             </svg>
 
-            {/* Layer 2: Articulated 2-Part Living 3D Serpents (Deep S-Coiled Bodies + Independent 3/4 Sculpted Heads) */}
+            {/* Layer 2: 7 Seamless Nano Banana 3D Snakes (100% native aspect ratio, zero warping, living sway/agitation) */}
             <div className="snakes-serpents-3d-layer" aria-hidden="true">
-                {/* 2a: Coiled 3D Scaled Bodies */}
                 {SNAKES_SPRITE_MANIFEST.map((m) => {
                     const isStriking = activeLinkId === m.id;
                     const isAgitated = Boolean(agitatedSnakeIds?.has(m.id)) && !isStriking;
                     return (
                         <div
                             key={m.id}
-                            className={[
-                                'snakes-serpent-3d',
-                                m.isBoss ? 'is-boss' : '',
-                                isAgitated ? 'is-agitated' : '',
-                                isStriking ? 'is-striking' : '',
-                            ]
-                                .filter(Boolean)
-                                .join(' ')}
-                            style={
-                                {
-                                    left: `${(m.x / SNAKES_SVG_SIZE) * 100}%`,
-                                    top: `${(m.y / SNAKES_SVG_SIZE) * 100}%`,
-                                    width: `${(m.width / SNAKES_SVG_SIZE) * 100}%`,
-                                    height: `${(m.height / SNAKES_SVG_SIZE) * 100}%`,
-                                    transformOrigin: `${m.pivotXPct}% ${m.pivotYPct}%`,
-                                    '--snake-idle-sec': `${m.idleSec}s`,
-                                    '--snake-idle-delay': `${m.idleDelaySec}s`,
-                                } as React.CSSProperties
-                            }
-                        >
-                            <img
-                                src={`/snakes/${theme}/${m.id}.png`}
-                                width={m.pxWidth}
-                                height={m.pxHeight}
-                                alt=""
-                                aria-hidden="true"
-                                decoding="async"
-                                className="snakes-serpent-3d-img"
-                            />
-                        </div>
-                    );
-                })}
-
-                {/* 2b: Independently Articulated 3/4 Raised Predator Heads (clearly visible sway, bob, and threat recoil) */}
-                {SNAKES_SPRITE_MANIFEST.map((m) => {
-                    const isStriking = activeLinkId === m.id;
-                    const isAgitated = Boolean(agitatedSnakeIds?.has(m.id)) && !isStriking;
-                    return (
-                        <div
-                            key={`head-${m.id}`}
-                            className={`snakes-head-3d-wrap${m.isBoss ? ' is-boss' : ''}${isStriking ? ' is-striking' : ''}`}
+                            className={`snakes-serpent-3d-wrap${m.isBoss ? ' is-boss' : ''}`}
                             style={{
-                                left: `${(m.headX / SNAKES_SVG_SIZE) * 100}%`,
-                                top: `${(m.headY / SNAKES_SVG_SIZE) * 100}%`,
-                                width: `${(m.headSize / SNAKES_SVG_SIZE) * 100}%`,
-                                height: `${(m.headSize / SNAKES_SVG_SIZE) * 100}%`,
-                                transform: `translate3d(-50%, -50%, 0) scaleX(${m.headFlipX ? -1 : 1}) rotate(${m.headTiltDeg}deg)`,
+                                left: `${(m.cx / SNAKES_SVG_SIZE) * 100}%`,
+                                top: `${(m.cy / SNAKES_SVG_SIZE) * 100}%`,
+                                width: `${(m.width / SNAKES_SVG_SIZE) * 100}%`,
+                                height: `${(m.height / SNAKES_SVG_SIZE) * 100}%`,
+                                transform: `translate3d(-50%, -50%, 0) rotate(${m.rotateDeg}deg)`,
                             }}
                         >
                             <div
                                 className={[
-                                    'snakes-head-3d',
+                                    'snakes-serpent-3d',
                                     m.isBoss ? 'is-boss' : '',
                                     isAgitated ? 'is-agitated' : '',
+                                    isStriking ? 'is-striking' : '',
                                 ]
                                     .filter(Boolean)
                                     .join(' ')}
@@ -314,13 +274,13 @@ export const SnakesOverlaySvg: React.FC<SnakesOverlaySvgProps> = React.memo(func
                                 }
                             >
                                 <img
-                                    src={`/snakes/${theme}/head-${m.species}.png`}
-                                    width={m.headPxSize}
-                                    height={m.headPxSize}
+                                    src={`/snakes/${theme}/${m.id}.png`}
+                                    width={m.pxWidth}
+                                    height={m.pxHeight}
                                     alt=""
                                     aria-hidden="true"
                                     decoding="async"
-                                    className="snakes-head-3d-img"
+                                    className="snakes-serpent-3d-img"
                                 />
                             </div>
                         </div>
@@ -328,7 +288,7 @@ export const SnakesOverlaySvg: React.FC<SnakesOverlaySvgProps> = React.memo(func
                 })}
             </div>
 
-            {/* Layer 3: Animated Forked Tongues at Each 3/4 Snout */}
+            {/* Layer 3: Animated Forked Crimson Tongues at Each Snout */}
             <svg
                 className="snakes-tongue-svg"
                 viewBox={`0 0 ${SNAKES_SVG_SIZE} ${SNAKES_SVG_SIZE}`}

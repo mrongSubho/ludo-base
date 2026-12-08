@@ -1,32 +1,31 @@
 /**
- * Articulated 2-Part 3D Snake Baker (`scripts/bake-3d-snakes.mts`)
+ * Seamless Nano Banana 3D Snake Baker (`scripts/bake-3d-snakes.mts`)
  *
- * Reads the 7 studio-3D source sprites from `assets/snakes-src/`:
- *   - Bodies: `viper-emerald.png`, `cobra-boss.png`, `krait-teal.png`
- *   - Articulated 3/4 Heads: `head-viper.png`, `head-krait.png`, `head-cobra.png`
- *   - Strike Head: `head-strike.png`
- *
- * Bakes per-theme tightly-cropped coiled 3D bodies (`S1..S7.png`, neck-to-tail
- * only so no flat top-down skull appears) AND cropped 3/4 sculpted head sprites
- * (`head-viper.png`, `head-krait.png`, `head-cobra.png`) with theme color grading
- * and soft grounded Gaussian AO shadows, plus `lib/snakesSpriteManifest.ts`.
+ * Reads the 7 complete, seamless studio-3D snake PNGs from `assets/snakes-complete/`
+ * (`S1.png` .. `S7.png`) + `assets/snakes-src/head-strike.png`, preserves 100% of
+ * their native proportions (ZERO warping, ZERO stretching), computes the exact
+ * rigid similarity transform (uniform scale + slight angle) to anchor each snake's
+ * head on `link.from` and tail on `link.to`, bakes soft grounded Gaussian shadows
+ * and per-theme color grades (`3077`, `retro`, `daybreak`), and outputs:
+ *   - `public/snakes/{3077,retro,daybreak}/S1.png ... S7.png`
+ *   - `public/snakes/head-strike.png`
+ *   - `lib/snakesSpriteManifest.ts`
+ *   - `/tmp/snakes-board-check.png` (visual verification composite on dark 10×10 grid)
  *
  * Run: node --import tsx scripts/bake-3d-snakes.mts
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateSync, inflateSync } from 'node:zlib';
 import {
+    SNAKES_LADDERS,
     SNAKES_SERPENTS,
     SNAKES_SVG_SIZE,
-    computeSnakesCubicBezier,
-    evalCubicBezier,
-    evalCubicBezierTangent,
+    tileToSvgCenter,
 } from '../lib/engine/snakes';
 
 type ThemeId = '3077' | 'retro' | 'daybreak';
-type SpeciesKey = 'viper' | 'cobra' | 'krait';
 
 interface DecodedImage {
     width: number;
@@ -34,80 +33,71 @@ interface DecodedImage {
     rgba: Uint8Array;
 }
 
-interface SpriteMetrics {
-    img: DecodedImage;
-    yTop: number;
-    yBottom: number;
-    yNeck: number;
-    centerX: number;
-    maxHalfW: number;
-    torsoHalfW: number;
-}
-
-interface SampledPoint {
-    x: number;
-    y: number;
-    tx: number;
-    ty: number;
-    nx: number;
-    ny: number;
-    arcLen: number;
-}
-
-interface SerpentSpline {
-    id: string;
-    from: number;
-    to: number;
-    species: SpeciesKey;
-    isBoss: boolean;
-    hueShift: number;
-    worldPerSrcPx: number;
-    totalArc: number;
-    maxHalfWorld: number;
-    samples: SampledPoint[];
-    minX: number;
-    minY: number;
-    maxX: number;
-    maxY: number;
-    headX: number;
-    headY: number;
-    headSize: number;
-    headFlipX: boolean;
-    headTiltDeg: number;
-    snoutX: number;
-    snoutY: number;
-    faceDeg: number;
+interface AnchorSpec {
+    /** Normalized [0..1] head center inside the tightly cropped snake sprite */
+    uHead: number;
+    vHead: number;
+    /** Normalized [0..1] tail tip inside the tightly cropped snake sprite */
+    uTail: number;
+    vTail: number;
+    /** Normalized [0..1] snout tip for intermittent tongue flick */
+    uSnout: number;
+    vSnout: number;
+    /** Tongue base facing angle (degrees) in sprite local space */
+    localFaceDeg: number;
+    /** Optional scale boost (1.0 = exact head-to-tail match) */
+    scaleBoost?: number;
+    /** Max output pixel dimension (512 for regular, 640 for Boss Cobra) */
+    maxPx: number;
 }
 
 interface ManifestEntry {
     id: string;
     from: number;
     to: number;
-    species: SpeciesKey;
     isBoss: boolean;
-    /** Body sprite bounding box in 1000×1000 SVG board coordinates */
-    x: number;
-    y: number;
+    /** Center X, Y in 1000×1000 SVG board coordinates */
+    cx: number;
+    cy: number;
+    /** Uniformly scaled width & height in 1000×1000 SVG board coordinates (100% native aspect ratio) */
     width: number;
     height: number;
+    /** Rigid rotation in degrees aligning sprite head->tail onto tile.from->tile.to */
+    rotateDeg: number;
+    /** Intrinsic PNG pixel dimensions */
     pxWidth: number;
     pxHeight: number;
-    pivotXPct: number;
-    pivotYPct: number;
-    /** Independent articulated 3/4 head placement in 1000×1000 SVG board coordinates */
+    /** Head & snout coordinates in 1000×1000 SVG board space */
     headX: number;
     headY: number;
-    headSize: number;
-    headPxSize: number;
-    headFlipX: boolean;
-    headTiltDeg: number;
-    /** Snout tip for animated forked tongue */
     snoutX: number;
     snoutY: number;
     faceDeg: number;
     idleSec: number;
     idleDelaySec: number;
 }
+
+// Measured head, tail, and snout anchor coordinates inside each tightly-cropped Nano Banana PNG
+// Tuned scaleBoost keeps every snake crisp, un-clipped inside the 10×10 bezel, with breathing room.
+const ANCHORS: Record<string, AnchorSpec> = {
+    S1: { uHead: 0.10, vHead: 0.16, uTail: 0.95, vTail: 0.89, uSnout: 0.04, vSnout: 0.21, localFaceDeg: 165, scaleBoost: 0.88, maxPx: 512 },
+    S2: { uHead: 0.19, vHead: 0.18, uTail: 0.95, vTail: 0.89, uSnout: 0.27, vSnout: 0.23, localFaceDeg: 18, scaleBoost: 0.84, maxPx: 512 },
+    S3: { uHead: 0.27, vHead: 0.18, uTail: 0.78, vTail: 0.95, uSnout: 0.34, vSnout: 0.24, localFaceDeg: 35, scaleBoost: 0.72, maxPx: 640 },
+    S4: { uHead: 0.21, vHead: 0.18, uTail: 0.74, vTail: 0.92, uSnout: 0.11, vSnout: 0.22, localFaceDeg: 168, scaleBoost: 0.84, maxPx: 512 },
+    S5: { uHead: 0.27, vHead: 0.18, uTail: 0.94, vTail: 0.90, uSnout: 0.36, vSnout: 0.22, localFaceDeg: 14, scaleBoost: 0.74, maxPx: 512 },
+    S6: { uHead: 0.25, vHead: 0.15, uTail: 0.93, vTail: 0.93, uSnout: 0.36, vSnout: 0.19, localFaceDeg: 18, scaleBoost: 0.82, maxPx: 512 },
+    S7: { uHead: 0.87, vHead: 0.25, uTail: 0.12, vTail: 0.91, uSnout: 0.94, vSnout: 0.29, localFaceDeg: 15, scaleBoost: 0.80, maxPx: 512 },
+};
+
+const IDLE_CADENCES: ReadonlyArray<{ sec: number; delay: number }> = [
+    { sec: 3.3, delay: -0.5 },
+    { sec: 3.9, delay: -1.4 },
+    { sec: 4.5, delay: -0.2 }, // Boss Cobra regal sway
+    { sec: 3.1, delay: -2.1 },
+    { sec: 3.7, delay: -0.9 },
+    { sec: 4.1, delay: -2.6 },
+    { sec: 3.5, delay: -1.7 },
+];
 
 function clamp(v: number, lo: number, hi: number): number {
     return v < lo ? lo : v > hi ? hi : v;
@@ -308,61 +298,6 @@ function encodeRgbaPng(width: number, height: number, rgba: Uint8Array): Buffer 
     ]);
 }
 
-// ── Sprite Metrics & Bilinear Sampler ────────────────────────────────────
-
-function analyzeSprite(img: DecodedImage, neckFraction: number): SpriteMetrics {
-    const { width, height, rgba } = img;
-    let yTop = height;
-    let yBottom = 0;
-    let maxHalfW = 0;
-    let sumCx = 0;
-    let countCx = 0;
-
-    for (let y = 0; y < height; y++) {
-        let minX = width;
-        let maxX = -1;
-        const row = y * width * 4;
-        for (let x = 0; x < width; x++) {
-            if (rgba[row + x * 4 + 3]! > 24) {
-                if (x < minX) minX = x;
-                if (x > maxX) maxX = x;
-            }
-        }
-        if (maxX >= minX) {
-            if (y < yTop) yTop = y;
-            if (y > yBottom) yBottom = y;
-            const hw = (maxX - minX) * 0.5;
-            if (hw > maxHalfW) maxHalfW = hw;
-            sumCx += (minX + maxX) * 0.5;
-            countCx++;
-        }
-    }
-
-    const span = Math.max(1, yBottom - yTop);
-    const yNeck = yTop + span * neckFraction;
-    const midY = Math.round(yTop + span * 0.48);
-    let midMin = width;
-    let midMax = -1;
-    const midRow = midY * width * 4;
-    for (let x = 0; x < width; x++) {
-        if (rgba[midRow + x * 4 + 3]! > 24) {
-            if (x < midMin) midMin = x;
-            if (x > midMax) midMax = x;
-        }
-    }
-    const torsoHalfW = midMax > midMin ? (midMax - midMin) * 0.5 : maxHalfW * 0.5;
-
-    return {
-        img,
-        yTop,
-        yBottom,
-        yNeck,
-        centerX: countCx > 0 ? sumCx / countCx : width * 0.5,
-        maxHalfW,
-        torsoHalfW,
-    };
-}
-
 function sampleBilinear(
     img: DecodedImage,
     fx: number,
@@ -399,128 +334,6 @@ function sampleBilinear(
     const b = (d[i00 + 2]! * a00 * w00 + d[i10 + 2]! * a10 * w10 + d[i01 + 2]! * a01 * w01 + d[i11 + 2]! * a11 * w11) / (a * 255);
     return [r, g, b, a];
 }
-
-// ── Species & Head Facing Config (All 7 Snakes Look Naturally Into Board) ─
-
-const SPECIES_MAP: Record<
-    string,
-    { species: SpeciesKey; hueShift: number; flipX: boolean; tiltDeg: number }
-> = {
-    // S1: 20 -> 5 (head at left edge -> flip right to look inward across bottom tiles!)
-    S1: { species: 'viper', hueShift: 0.0, flipX: true, tiltDeg: 6 },
-    // S2: 23 -> 8 (head at col 3 -> flip right to look inward across center!)
-    S2: { species: 'krait', hueShift: 0.0, flipX: true, tiltDeg: 4 },
-    // S3: 65 -> 11 (Reared-up Gilded Boss Cobra owning center -> majestic down-left gaze!)
-    S3: { species: 'cobra', hueShift: 0.0, flipX: false, tiltDeg: -4 },
-    // S4: 68 -> 50 (head at col 8 -> natural down-left gaze toward center!)
-    S4: { species: 'viper', hueShift: -0.05, flipX: false, tiltDeg: -6 },
-    // S5: 81 -> 66 (head at left edge -> flip right to look inward!)
-    S5: { species: 'viper', hueShift: 0.06, flipX: true, tiltDeg: 8 },
-    // S6: 94 -> 70 (head at col 7 -> natural down-left gaze!)
-    S6: { species: 'krait', hueShift: 0.03, flipX: false, tiltDeg: -5 },
-    // S7: 96 -> 80 (head at col 5 -> natural down-left gaze!)
-    S7: { species: 'viper', hueShift: -0.04, flipX: false, tiltDeg: -4 },
-};
-
-const IDLE_CADENCES: ReadonlyArray<{ sec: number; delay: number }> = [
-    { sec: 3.1, delay: -0.5 },
-    { sec: 3.7, delay: -1.4 },
-    { sec: 4.3, delay: -0.2 }, // Boss Cobra regal sway
-    { sec: 2.9, delay: -2.1 },
-    { sec: 3.5, delay: -0.9 },
-    { sec: 3.9, delay: -2.6 },
-    { sec: 3.3, delay: -1.7 },
-];
-
-function buildSerpentSplines(sprites: Record<SpeciesKey, SpriteMetrics>): SerpentSpline[] {
-    return SNAKES_SERPENTS.map((link) => {
-        const cfg = SPECIES_MAP[link.id] ?? { species: 'viper', hueShift: 0, flipX: false, tiltDeg: 0 };
-        const isBoss = link.id === 'S3';
-        const sprite = sprites[cfg.species];
-        const segments = computeSnakesCubicBezier(link);
-        const count = isBoss ? 260 : 180;
-        const samples: SampledPoint[] = [];
-        let arcLen = 0;
-        let prevX = 0;
-        let prevY = 0;
-
-        for (let i = 0; i <= count; i++) {
-            const t = i / count;
-            const pt = evalCubicBezier(segments, t);
-            const tan = evalCubicBezierTangent(segments, t);
-            const tLen = Math.hypot(tan.x, tan.y) || 1;
-            const tx = tan.x / tLen;
-            const ty = tan.y / tLen;
-            const nx = -ty;
-            const ny = tx;
-            if (i > 0) {
-                arcLen += Math.hypot(pt.x - prevX, pt.y - prevY);
-            }
-            prevX = pt.x;
-            prevY = pt.y;
-            samples.push({ x: pt.x, y: pt.y, tx, ty, nx, ny, arcLen });
-        }
-
-        // Thick, muscular coiled bodies matching the 3/4 sculpted heads seamlessly
-        const targetTorsoHalfW = isBoss ? 18.5 : clamp(arcLen * 0.036, 11.8, 15.0);
-        const worldPerSrcPx = targetTorsoHalfW / Math.max(1, sprite.torsoHalfW);
-        const maxHalfWorld = sprite.torsoHalfW * 1.22 * worldPerSrcPx + 4;
-
-        const s0 = samples[0]!;
-        const headSize = isBoss ? 124 : 74;
-        // Anchor head slightly above neck join (t=0) so the curved 3/4 neck seamlessly overlaps the body start
-        const headX = s0.x;
-        const headY = s0.y - (isBoss ? 26 : 12);
-        const snoutOffsetX = cfg.flipX ? headSize * 0.34 : -headSize * 0.34;
-        const snoutOffsetY = headSize * 0.06;
-        const snoutX = headX + snoutOffsetX;
-        const snoutY = headY + snoutOffsetY;
-        const faceDeg = cfg.flipX ? 12 : 168;
-
-        let minX = Infinity;
-        let minY = Infinity;
-        let maxX = -Infinity;
-        let maxY = -Infinity;
-        const pad = maxHalfWorld + 22;
-        for (const s of samples) {
-            if (s.x - pad < minX) minX = s.x - pad;
-            if (s.y - pad < minY) minY = s.y - pad;
-            if (s.x + pad > maxX) maxX = s.x + pad;
-            if (s.y + pad > maxY) maxY = s.y + pad;
-        }
-        minX = Math.max(0, minX);
-        minY = Math.max(0, minY);
-        maxX = Math.min(SNAKES_SVG_SIZE, maxX);
-        maxY = Math.min(SNAKES_SVG_SIZE, maxY);
-
-        return {
-            id: link.id,
-            from: link.from,
-            to: link.to,
-            species: cfg.species,
-            isBoss,
-            hueShift: cfg.hueShift,
-            worldPerSrcPx,
-            totalArc: arcLen,
-            maxHalfWorld,
-            samples,
-            minX,
-            minY,
-            maxX,
-            maxY,
-            headX,
-            headY,
-            headSize,
-            headFlipX: cfg.flipX,
-            headTiltDeg: cfg.tiltDeg,
-            snoutX,
-            snoutY,
-            faceDeg,
-        };
-    });
-}
-
-// ── Separable Gaussian Blur ──────────────────────────────────────────────
 
 function gaussianBlurAlpha(src: Float32Array, width: number, height: number, radius: number): Float32Array {
     const sigma = Math.max(0.8, radius * 0.45);
@@ -559,34 +372,26 @@ function gaussianBlurAlpha(src: Float32Array, width: number, height: number, rad
     return out;
 }
 
-function gradeColor(
-    r: number,
-    g: number,
-    b: number,
-    hueShift: number,
-    theme: ThemeId,
-): [number, number, number] {
-    let rr = r;
-    let gg = g;
-    let bb = b;
-    if (hueShift !== 0) {
-        rr = clamp(rr + hueShift * 0.22 * g, 0, 1);
-        bb = clamp(bb - hueShift * 0.18 * g, 0, 1);
-    }
+function gradeColor(r: number, g: number, b: number, theme: ThemeId): [number, number, number] {
     if (theme === 'retro') {
-        rr = clamp((rr - 0.5) * 1.07 + 0.5, 0, 1);
-        gg = clamp((gg - 0.5) * 1.08 + 0.51, 0, 1);
-        bb = clamp((bb - 0.5) * 1.08 + 0.52, 0, 1);
-    } else if (theme === 'daybreak') {
-        rr = clamp(rr * 1.06 + 0.02, 0, 1);
-        gg = clamp(gg * 1.03 + 0.015, 0, 1);
-        bb = clamp(bb * 0.96 + 0.005, 0, 1);
-    } else {
-        rr = clamp((rr - 0.5) * 1.05 + 0.5, 0, 1);
-        gg = clamp((gg - 0.5) * 1.06 + 0.505, 0, 1);
-        bb = clamp((bb - 0.5) * 1.05 + 0.5, 0, 1);
+        return [
+            clamp((r - 0.5) * 1.07 + 0.5, 0, 1),
+            clamp((g - 0.5) * 1.08 + 0.51, 0, 1),
+            clamp((b - 0.5) * 1.08 + 0.52, 0, 1),
+        ];
     }
-    return [rr, gg, bb];
+    if (theme === 'daybreak') {
+        return [
+            clamp(r * 1.05 + 0.015, 0, 1),
+            clamp(g * 1.02 + 0.01, 0, 1),
+            clamp(b * 0.96 + 0.005, 0, 1),
+        ];
+    }
+    return [
+        clamp((r - 0.5) * 1.04 + 0.5, 0, 1),
+        clamp((g - 0.5) * 1.05 + 0.505, 0, 1),
+        clamp((b - 0.5) * 1.04 + 0.5, 0, 1),
+    ];
 }
 
 const RGSS_OFFSETS: ReadonlyArray<[number, number]> = [
@@ -596,169 +401,9 @@ const RGSS_OFFSETS: ReadonlyArray<[number, number]> = [
     [0.125, -0.25],
 ];
 
-/** Warp ONLY the neck-to-tail scaled body along the deep S-curve spline (no flat top-down skull). */
-function evalBodyPixel(
-    sx: number,
-    sy: number,
-    s: SerpentSpline,
-    sprite: SpriteMetrics,
-): [number, number, number, number] {
-    const samples = s.samples;
-    let bestDist2 = Infinity;
-    let bestSeg = 0;
-    let bestU = 0;
-    let bestRawU = 0;
-
-    for (let i = 0; i < samples.length - 1; i++) {
-        const a = samples[i]!;
-        const b = samples[i + 1]!;
-        const abx = b.x - a.x;
-        const aby = b.y - a.y;
-        const ab2 = abx * abx + aby * aby || 1e-6;
-        const rawU = ((sx - a.x) * abx + (sy - a.y) * aby) / ab2;
-        const u = clamp(rawU, 0, 1);
-        const cx = a.x + abx * u;
-        const cy = a.y + aby * u;
-        const d2 = (sx - cx) * (sx - cx) + (sy - cy) * (sy - cy);
-        if (d2 < bestDist2) {
-            bestDist2 = d2;
-            bestSeg = i;
-            bestU = u;
-            bestRawU = rawU;
-        }
-    }
-
-    if (bestSeg === 0 && bestRawU < 0) return [0, 0, 0, 0];
-    if (bestSeg === samples.length - 2 && bestRawU > 1) return [0, 0, 0, 0];
-    if (bestDist2 > s.maxHalfWorld * s.maxHalfWorld) return [0, 0, 0, 0];
-
-    const a = samples[bestSeg]!;
-    const b = samples[bestSeg + 1]!;
-    const cx = a.x + (b.x - a.x) * bestU;
-    const cy = a.y + (b.y - a.y) * bestU;
-    const nx = a.nx + (b.nx - a.nx) * bestU;
-    const ny = a.ny + (b.ny - a.ny) * bestU;
-    const nL = Math.hypot(nx, ny) || 1;
-    const unx = nx / nL;
-    const uny = ny / nL;
-    const arc = a.arcLen + (b.arcLen - a.arcLen) * bestU;
-
-    const frac = arc / Math.max(1e-4, s.totalArc);
-    if (frac < 0 || frac > 1) return [0, 0, 0, 0];
-
-    const signedLateral = (sx - cx) * unx + (sy - cy) * uny;
-    const srcY = sprite.yNeck + frac * (sprite.yBottom - sprite.yNeck);
-    const srcX = sprite.centerX + signedLateral / s.worldPerSrcPx;
-    const [r, g, bCol, alpha] = sampleBilinear(sprite.img, srcX, srcY);
-    // Softly feather the very first 2% at t=0 so the neck collar blends seamlessly under the 3/4 head
-    const neckFade = frac < 0.025 ? frac / 0.025 : 1;
-    return [r, g, bCol, alpha * neckFade];
-}
-
-function renderSingleBody(
-    s: SerpentSpline,
-    sprite: SpriteMetrics,
-    theme: ThemeId,
-    boardPx = 1024,
-): {
-    rgba: Uint8Array;
-    pxWidth: number;
-    pxHeight: number;
-    svgX: number;
-    svgY: number;
-    svgW: number;
-    svgH: number;
-} {
-    const scale = SNAKES_SVG_SIZE / boardPx;
-    const pxMinX = Math.max(0, Math.floor(s.minX / scale));
-    const pxMinY = Math.max(0, Math.floor(s.minY / scale));
-    const pxMaxX = Math.min(boardPx - 1, Math.ceil(s.maxX / scale));
-    const pxMaxY = Math.min(boardPx - 1, Math.ceil(s.maxY / scale));
-
-    const w = Math.max(1, pxMaxX - pxMinX + 1);
-    const h = Math.max(1, pxMaxY - pxMinY + 1);
-    const fgR = new Float32Array(w * h);
-    const fgG = new Float32Array(w * h);
-    const fgB = new Float32Array(w * h);
-    const fgA = new Float32Array(w * h);
-
-    for (let ly = 0; ly < h; ly++) {
-        const py = pxMinY + ly;
-        for (let lx = 0; lx < w; lx++) {
-            const px = pxMinX + lx;
-            let accR = 0;
-            let accG = 0;
-            let accB = 0;
-            let accA = 0;
-
-            for (let si = 0; si < 4; si++) {
-                const [ox, oy] = RGSS_OFFSETS[si]!;
-                const sx = (px + 0.5 + ox) * scale;
-                const sy = (py + 0.5 + oy) * scale;
-                const [r, g, b, a] = evalBodyPixel(sx, sy, s, sprite);
-                if (a <= 0.002) continue;
-                const [gr, gg, gb] = gradeColor(r, g, b, s.hueShift, theme);
-                accR += gr * a;
-                accG += gg * a;
-                accB += gb * a;
-                accA += a;
-            }
-
-            const idx = ly * w + lx;
-            fgR[idx] = accR * 0.25;
-            fgG[idx] = accG * 0.25;
-            fgB[idx] = accB * 0.25;
-            fgA[idx] = accA * 0.25;
-        }
-    }
-
-    const castBlur = gaussianBlurAlpha(fgA, w, h, 9);
-    const contactBlur = gaussianBlurAlpha(fgA, w, h, 3);
-    const castStrength = theme === 'daybreak' ? 0.34 : theme === 'retro' ? 0.56 : 0.62;
-    const contactStrength = theme === 'daybreak' ? 0.38 : 0.68;
-
-    const out = new Uint8Array(w * h * 4);
-    for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-            const idx = y * w + x;
-            const fa = fgA[idx]!;
-            const cx = x - 6;
-            const cy = y - 9;
-            const castA = cx >= 0 && cy >= 0 && cx < w && cy < h ? castBlur[cy * w + cx]! * castStrength : 0;
-            const ax = x - 1;
-            const ay = y - 2;
-            const aoA = ax >= 0 && ay >= 0 && ax < w && ay < h ? contactBlur[ay * w + ax]! * contactStrength : 0;
-            const shadowA = Math.min(0.88, Math.max(castA, aoA));
-            const outA = fa + shadowA * (1 - fa);
-            if (outA < 0.002) continue;
-            const p = idx * 4;
-            out[p] = Math.round(clamp(fgR[idx]! / outA, 0, 1) * 255);
-            out[p + 1] = Math.round(clamp(fgG[idx]! / outA, 0, 1) * 255);
-            out[p + 2] = Math.round(clamp(fgB[idx]! / outA, 0, 1) * 255);
-            out[p + 3] = Math.round(clamp(outA, 0, 1) * 255);
-        }
-    }
-
-    return {
-        rgba: out,
-        pxWidth: w,
-        pxHeight: h,
-        svgX: pxMinX * scale,
-        svgY: pxMinY * scale,
-        svgW: w * scale,
-        svgH: h * scale,
-    };
-}
-
-/** Crop, color-grade, add subtle studio drop shadow, and export a square 3D head sprite. */
-function exportCroppedHead(
-    src: DecodedImage,
-    outPath: string,
-    outSize: number,
-    theme: ThemeId | null,
-    addShadow: boolean,
-): void {
-    const { width, height, rgba } = src;
+/** Find tight opaque bounding box of a PNG. */
+function findTightBounds(img: DecodedImage): { minX: number; minY: number; maxX: number; maxY: number } {
+    const { width, height, rgba } = img;
     let minX = width;
     let minY = height;
     let maxX = 0;
@@ -774,33 +419,59 @@ function exportCroppedHead(
             }
         }
     }
-    const side = Math.max(1, maxX - minX + 1, maxY - minY + 1) * (addShadow ? 1.18 : 1.08);
-    const x0 = (minX + maxX) * 0.5 - side * 0.5;
-    const y0 = (minY + maxY) * 0.5 - side * 0.5;
+    return { minX, minY, maxX, maxY };
+}
 
-    const fgR = new Float32Array(outSize * outSize);
-    const fgG = new Float32Array(outSize * outSize);
-    const fgB = new Float32Array(outSize * outSize);
-    const fgA = new Float32Array(outSize * outSize);
+/**
+ * Downsample a tightly-cropped snake PNG preserving 100% native aspect ratio,
+ * adding soft grounded Gaussian cast shadow + contact AO with padding.
+ */
+function bakeCleanSprite(
+    src: DecodedImage,
+    bounds: { minX: number; minY: number; maxX: number; maxY: number },
+    maxPx: number,
+    theme: ThemeId | null,
+    addShadow: boolean,
+): { rgba: Uint8Array; pxWidth: number; pxHeight: number; padFracX: number; padFracY: number } {
+    const bw = Math.max(1, bounds.maxX - bounds.minX + 1);
+    const bh = Math.max(1, bounds.maxY - bounds.minY + 1);
+    const padPx = addShadow ? 18 : 6;
+    const innerMax = maxPx - padPx * 2;
+    const scale = innerMax / Math.max(bw, bh);
+    const innerW = Math.max(1, Math.round(bw * scale));
+    const innerH = Math.max(1, Math.round(bh * scale));
+    const outW = innerW + padPx * 2;
+    const outH = innerH + padPx * 2;
 
-    for (let py = 0; py < outSize; py++) {
-        for (let px = 0; px < outSize; px++) {
+    const fgR = new Float32Array(outW * outH);
+    const fgG = new Float32Array(outW * outH);
+    const fgB = new Float32Array(outW * outH);
+    const fgA = new Float32Array(outW * outH);
+
+    for (let py = 0; py < outH; py++) {
+        const ly = py - padPx;
+        if (ly < -1 || ly > innerH + 1) continue;
+        for (let px = 0; px < outW; px++) {
+            const lx = px - padPx;
+            if (lx < -1 || lx > innerW + 1) continue;
+
             let accR = 0;
             let accG = 0;
             let accB = 0;
             let accA = 0;
             for (const [ox, oy] of RGSS_OFFSETS) {
-                const fx = x0 + ((px + 0.5 + ox) / outSize) * side;
-                const fy = y0 + ((py + 0.5 + oy) / outSize) * side;
+                const fx = bounds.minX + ((lx + 0.5 + ox) / innerW) * bw;
+                const fy = bounds.minY + ((ly + 0.5 + oy) / innerH) * bh;
+                if (fx < bounds.minX || fx > bounds.maxX || fy < bounds.minY || fy > bounds.maxY) continue;
                 const [r, g, b, a] = sampleBilinear(src, fx, fy);
                 if (a <= 0.002) continue;
-                const [gr, gg, gb] = theme ? gradeColor(r, g, b, 0, theme) : [r, g, b];
+                const [gr, gg, gb] = theme ? gradeColor(r, g, b, theme) : [r, g, b];
                 accR += gr * a;
                 accG += gg * a;
                 accB += gb * a;
                 accA += a;
             }
-            const idx = py * outSize + px;
+            const idx = py * outW + px;
             fgR[idx] = accR * 0.25;
             fgG[idx] = accG * 0.25;
             fgB[idx] = accB * 0.25;
@@ -808,17 +479,24 @@ function exportCroppedHead(
         }
     }
 
-    const dst = new Uint8Array(outSize * outSize * 4);
+    const dst = new Uint8Array(outW * outH * 4);
     if (addShadow) {
-        const blur = gaussianBlurAlpha(fgA, outSize, outSize, 8);
-        const shStr = theme === 'daybreak' ? 0.34 : 0.62;
-        for (let y = 0; y < outSize; y++) {
-            for (let x = 0; x < outSize; x++) {
-                const idx = y * outSize + x;
+        const castBlur = gaussianBlurAlpha(fgA, outW, outH, 10);
+        const contactBlur = gaussianBlurAlpha(fgA, outW, outH, 3);
+        const castStr = theme === 'daybreak' ? 0.34 : 0.62;
+        const aoStr = theme === 'daybreak' ? 0.38 : 0.68;
+
+        for (let y = 0; y < outH; y++) {
+            for (let x = 0; x < outW; x++) {
+                const idx = y * outW + x;
                 const fa = fgA[idx]!;
-                const cx = x - 5;
-                const cy = y - 8;
-                const sa = cx >= 0 && cy >= 0 && cx < outSize && cy < outSize ? blur[cy * outSize + cx]! * shStr : 0;
+                const cx = x - 6;
+                const cy = y - 10;
+                const castA = cx >= 0 && cy >= 0 && cx < outW && cy < outH ? castBlur[cy * outW + cx]! * castStr : 0;
+                const ax = x - 1;
+                const ay = y - 2;
+                const aoA = ax >= 0 && ay >= 0 && ax < outW && ay < outH ? contactBlur[ay * outW + ax]! * aoStr : 0;
+                const sa = Math.min(0.86, Math.max(castA, aoA));
                 const outA = fa + sa * (1 - fa);
                 if (outA < 0.002) continue;
                 const p = idx * 4;
@@ -829,7 +507,7 @@ function exportCroppedHead(
             }
         }
     } else {
-        for (let i = 0; i < outSize * outSize; i++) {
+        for (let i = 0; i < outW * outH; i++) {
             const a = fgA[i]!;
             if (a < 0.002) continue;
             const p = i * 4;
@@ -840,40 +518,147 @@ function exportCroppedHead(
         }
     }
 
-    const png = encodeRgbaPng(outSize, outSize, dst);
-    writeFileSync(outPath, png);
+    return {
+        rgba: dst,
+        pxWidth: outW,
+        pxHeight: outH,
+        padFracX: padPx / outW,
+        padFracY: padPx / outH,
+    };
+}
+
+/** Render a visual verification board composite (/tmp/snakes-board-check.png) so we inspect exact placement. */
+function renderBoardPreview(
+    manifest: readonly ManifestEntry[],
+    bakedSprites: Record<string, DecodedImage>,
+): void {
+    const size = 1024;
+    const rgba = new Uint8Array(size * size * 4);
+    const tilePx = size / 10;
+
+    // 1. Dark CNC 10×10 checkerboard tiles
+    for (let y = 0; y < size; y++) {
+        const r = Math.min(9, Math.floor(y / tilePx));
+        const inY = y - r * tilePx;
+        for (let x = 0; x < size; x++) {
+            const c = Math.min(9, Math.floor(x / tilePx));
+            const inX = x - c * tilePx;
+            const p = (y * size + x) * 4;
+            const border = inX < 2 || inY < 2 || inX > tilePx - 2 || inY > tilePx - 2;
+            const alt = (r + c) % 2 === 1;
+            if (border) {
+                rgba[p] = 15; rgba[p + 1] = 19; rgba[p + 2] = 25; rgba[p + 3] = 255;
+            } else if (r === 0 && c === 0) {
+                // Tile 100 gold finish
+                rgba[p] = 74; rgba[p + 1] = 56; rgba[p + 2] = 20; rgba[p + 3] = 255;
+            } else if (r === 9 && c === 0) {
+                // Tile 1 emerald start
+                rgba[p] = 22; rgba[p + 1] = 54; rgba[p + 2] = 44; rgba[p + 3] = 255;
+            } else if (alt) {
+                rgba[p] = 24; rgba[p + 1] = 30; rgba[p + 2] = 38; rgba[p + 3] = 255;
+            } else {
+                rgba[p] = 32; rgba[p + 1] = 39; rgba[p + 2] = 49; rgba[p + 3] = 255;
+            }
+        }
+    }
+
+    // 2. Draw crisp cyan ladders
+    const drawLine = (x0: number, y0: number, x1: number, y1: number, thickness: number, col: [number, number, number]) => {
+        const minX = Math.max(0, Math.floor(Math.min(x0, x1) - thickness));
+        const maxX = Math.min(size - 1, Math.ceil(Math.max(x0, x1) + thickness));
+        const minY = Math.max(0, Math.floor(Math.min(y0, y1) - thickness));
+        const maxY = Math.min(size - 1, Math.ceil(Math.max(y0, y1) + thickness));
+        const abx = x1 - x0;
+        const aby = y1 - y0;
+        const ab2 = abx * abx + aby * aby || 1;
+        for (let y = minY; y <= maxY; y++) {
+            for (let x = minX; x <= maxX; x++) {
+                const t = clamp(((x - x0) * abx + (y - y0) * aby) / ab2, 0, 1);
+                const d = Math.hypot(x - (x0 + abx * t), y - (y0 + aby * t));
+                if (d <= thickness) {
+                    const p = (y * size + x) * 4;
+                    rgba[p] = col[0]; rgba[p + 1] = col[1]; rgba[p + 2] = col[2]; rgba[p + 3] = 255;
+                }
+            }
+        }
+    };
+
+    const sScale = size / SNAKES_SVG_SIZE;
+    for (const l of SNAKES_LADDERS) {
+        const a = tileToSvgCenter(l.from);
+        const b = tileToSvgCenter(l.to);
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = (-dy / len) * 14;
+        const ny = (dx / len) * 14;
+        drawLine((a.x + nx) * sScale, (a.y + ny) * sScale, (b.x + nx) * sScale, (b.y + ny) * sScale, 3.2, [56, 210, 240]);
+        drawLine((a.x - nx) * sScale, (a.y - ny) * sScale, (b.x - nx) * sScale, (b.y - ny) * sScale, 3.2, [56, 210, 240]);
+    }
+
+    // 3. Composite all 7 rigid-placed seamless Nano Banana 3D snakes
+    for (const m of manifest) {
+        const spr = bakedSprites[m.id];
+        if (!spr) continue;
+        const cx = m.cx * sScale;
+        const cy = m.cy * sScale;
+        const w = m.width * sScale;
+        const h = m.height * sScale;
+        const rad = (-m.rotateDeg * Math.PI) / 180;
+        const cosR = Math.cos(rad);
+        const sinR = Math.sin(rad);
+        const radius = Math.hypot(w * 0.5, h * 0.5) + 2;
+        const minX = Math.max(0, Math.floor(cx - radius));
+        const maxX = Math.min(size - 1, Math.ceil(cx + radius));
+        const minY = Math.max(0, Math.floor(cy - radius));
+        const maxY = Math.min(size - 1, Math.ceil(cy + radius));
+
+        for (let y = minY; y <= maxY; y++) {
+            for (let x = minX; x <= maxX; x++) {
+                const dx = x - cx;
+                const dy = y - cy;
+                const lx = dx * cosR - dy * sinR;
+                const ly = dx * sinR + dy * cosR;
+                const u = lx / w + 0.5;
+                const v = ly / h + 0.5;
+                if (u < 0 || u > 1 || v < 0 || v > 1) continue;
+                const [sr, sg, sb, sa] = sampleBilinear(spr, u * (spr.width - 1), v * (spr.height - 1));
+                if (sa < 0.004) continue;
+                const p = (y * size + x) * 4;
+                const inv = 1 - sa;
+                rgba[p] = Math.round(sr * 255 * sa + rgba[p]! * inv);
+                rgba[p + 1] = Math.round(sg * 255 * sa + rgba[p + 1]! * inv);
+                rgba[p + 2] = Math.round(sb * 255 * sa + rgba[p + 2]! * inv);
+            }
+        }
+    }
+
+    writeFileSync('/tmp/snakes-board-check.png', encodeRgbaPng(size, size, rgba));
+    console.log('✓ Wrote visual verification preview /tmp/snakes-board-check.png');
 }
 
 function writeManifest(entries: readonly ManifestEntry[]): void {
     const outPath = join(process.cwd(), 'lib', 'snakesSpriteManifest.ts');
     const content = `/**
  * Auto-generated by \`scripts/bake-3d-snakes.mts\` — DO NOT EDIT BY HAND.
- * Exact SVG bounding boxes, intrinsic PNG dimensions, and independent 3/4 head
- * placements for each articulated 3D serpent.
+ * Exact rigid similarity placements (100% native aspect ratio, zero warping)
+ * for all 7 seamless Nano Banana 3D snake sprites.
  */
-
-export type SnakeSpeciesKey = 'viper' | 'cobra' | 'krait';
 
 export interface SnakeSpriteManifestEntry {
     readonly id: string;
     readonly from: number;
     readonly to: number;
-    readonly species: SnakeSpeciesKey;
     readonly isBoss: boolean;
-    readonly x: number;
-    readonly y: number;
+    readonly cx: number;
+    readonly cy: number;
     readonly width: number;
     readonly height: number;
+    readonly rotateDeg: number;
     readonly pxWidth: number;
     readonly pxHeight: number;
-    readonly pivotXPct: number;
-    readonly pivotYPct: number;
     readonly headX: number;
     readonly headY: number;
-    readonly headSize: number;
-    readonly headPxSize: number;
-    readonly headFlipX: boolean;
-    readonly headTiltDeg: number;
     readonly snoutX: number;
     readonly snoutY: number;
     readonly faceDeg: number;
@@ -884,81 +669,123 @@ export interface SnakeSpriteManifestEntry {
 export const SNAKES_SPRITE_MANIFEST: readonly SnakeSpriteManifestEntry[] = ${JSON.stringify(entries, null, 4)} as const;
 `;
     writeFileSync(outPath, content);
-    console.log(`✓ Wrote ${outPath} (${entries.length} articulated serpents)`);
+    console.log(`✓ Wrote ${outPath} (${entries.length} seamless 3D snakes)`);
 }
 
 function main() {
+    const completeDir = join(process.cwd(), 'assets', 'snakes-complete');
     const srcDir = join(process.cwd(), 'assets', 'snakes-src');
     const outDir = join(process.cwd(), 'public', 'snakes');
     mkdirSync(outDir, { recursive: true });
 
-    console.log('Decoding 3D body & 3/4 head sprites from assets/snakes-src...');
-    const viperBody = decodePng(join(srcDir, 'viper-emerald.png'));
-    const cobraBody = decodePng(join(srcDir, 'cobra-boss.png'));
-    const kraitBody = decodePng(join(srcDir, 'krait-teal.png'));
-    const headViper = decodePng(join(srcDir, 'head-viper.png'));
-    const headKrait = decodePng(join(srcDir, 'head-krait.png'));
-    const headCobra = decodePng(join(srcDir, 'head-cobra.png'));
-    const headStrike = decodePng(join(srcDir, 'head-strike.png'));
+    console.log('Decoding 7 complete Nano Banana 3D snake PNGs...');
+    const decoded: Record<string, { img: DecodedImage; bounds: ReturnType<typeof findTightBounds> }> = {};
+    for (const link of SNAKES_SERPENTS) {
+        const img = decodePng(join(completeDir, `${link.id}.png`));
+        decoded[link.id] = { img, bounds: findTightBounds(img) };
+    }
 
-    const bodySprites: Record<SpeciesKey, SpriteMetrics> = {
-        viper: analyzeSprite(viperBody, 0.16),
-        cobra: analyzeSprite(cobraBody, 0.28),
-        krait: analyzeSprite(kraitBody, 0.16),
-    };
-
-    const splines = buildSerpentSplines(bodySprites);
-    exportCroppedHead(headStrike, join(outDir, 'head-strike.png'), 256, null, false);
+    // Refresh open-jaw strike head
+    const strikeImg = decodePng(join(srcDir, 'head-strike.png'));
+    const strikeBaked = bakeCleanSprite(strikeImg, findTightBounds(strikeImg), 256, null, false);
+    writeFileSync(join(outDir, 'head-strike.png'), encodeRgbaPng(strikeBaked.pxWidth, strikeBaked.pxHeight, strikeBaked.rgba));
 
     const manifest: ManifestEntry[] = [];
+    const previewSprites: Record<string, DecodedImage> = {};
     const themes: ThemeId[] = ['3077', 'retro', 'daybreak'];
 
     for (const theme of themes) {
         const themeDir = join(outDir, theme);
         mkdirSync(themeDir, { recursive: true });
+        // Clean old unused articulated head files
+        for (const old of ['head-viper.png', 'head-krait.png', 'head-cobra.png']) {
+            rmSync(join(themeDir, old), { force: true });
+        }
+
         let themeBytes = 0;
         const t0 = Date.now();
 
-        // Export theme-graded 3/4 articulated heads
-        exportCroppedHead(headViper, join(themeDir, 'head-viper.png'), 256, theme, true);
-        exportCroppedHead(headKrait, join(themeDir, 'head-krait.png'), 256, theme, true);
-        exportCroppedHead(headCobra, join(themeDir, 'head-cobra.png'), 320, theme, true);
-
-        splines.forEach((s, idx) => {
-            const rendered = renderSingleBody(s, bodySprites[s.species], theme, 1024);
-            const png = encodeRgbaPng(rendered.pxWidth, rendered.pxHeight, rendered.rgba);
-            writeFileSync(join(themeDir, `${s.id}.png`), png);
+        SNAKES_SERPENTS.forEach((link, idx) => {
+            const entry = decoded[link.id]!;
+            const anchor = ANCHORS[link.id]!;
+            const baked = bakeCleanSprite(entry.img, entry.bounds, anchor.maxPx, theme, true);
+            const png = encodeRgbaPng(baked.pxWidth, baked.pxHeight, baked.rgba);
+            writeFileSync(join(themeDir, `${link.id}.png`), png);
             themeBytes += png.length;
 
             if (theme === '3077') {
-                const pivotSample = s.samples[Math.floor(s.samples.length * 0.42)] ?? s.samples[0]!;
-                const pivotXPct = clamp(((pivotSample.x - rendered.svgX) / rendered.svgW) * 100, 10, 90);
-                const pivotYPct = clamp(((pivotSample.y - rendered.svgY) / rendered.svgH) * 100, 10, 90);
-                const cadence = IDLE_CADENCES[idx] ?? { sec: 3.4, delay: -1.0 };
+                previewSprites[link.id] = {
+                    width: baked.pxWidth,
+                    height: baked.pxHeight,
+                    rgba: baked.rgba,
+                };
+
+                // Map normalized tight-crop anchors into padded sprite coordinates
+                const mapU = (u: number) => baked.padFracX + u * (1 - 2 * baked.padFracX);
+                const mapV = (v: number) => baked.padFracY + v * (1 - 2 * baked.padFracY);
+                const uh = mapU(anchor.uHead);
+                const vh = mapV(anchor.vHead);
+                const ut = mapU(anchor.uTail);
+                const vt = mapV(anchor.vTail);
+                const us = mapU(anchor.uSnout);
+                const vs = mapV(anchor.vSnout);
+
+                // Native pixel vector from head to tail inside baked sprite
+                const svx = (ut - uh) * baked.pxWidth;
+                const svy = (vt - vh) * baked.pxHeight;
+                const sLen = Math.hypot(svx, svy) || 1;
+                const sAng = Math.atan2(svy, svx);
+
+                // Target board vector from link.from tile center to link.to tile center
+                const pHead = tileToSvgCenter(link.from);
+                const pTail = tileToSvgCenter(link.to);
+                const tvx = pTail.x - pHead.x;
+                const tvy = pTail.y - pHead.y;
+                const tLen = Math.hypot(tvx, tvy) || 1;
+                const tAng = Math.atan2(tvy, tvx);
+
+                // Exact rigid similarity transform (100% uniform scale, zero aspect distortion!)
+                const uniformScale = (tLen / sLen) * (anchor.scaleBoost ?? 1.0);
+                const rotRad = tAng - sAng;
+                const rotDeg = (rotRad * 180) / Math.PI;
+                const width = baked.pxWidth * uniformScale;
+                const height = baked.pxHeight * uniformScale;
+
+                // Solve sprite center (cx, cy) so sprite's head anchor lands EXACTLY on pHead
+                const hOffX = (uh - 0.5) * width;
+                const hOffY = (vh - 0.5) * height;
+                const cosR = Math.cos(rotRad);
+                const sinR = Math.sin(rotRad);
+                const rotHOffX = hOffX * cosR - hOffY * sinR;
+                const rotHOffY = hOffX * sinR + hOffY * cosR;
+                const cx = pHead.x - rotHOffX;
+                const cy = pHead.y - rotHOffY;
+
+                // Compute world snout coordinates for animated forked tongue
+                const sOffX = (us - 0.5) * width;
+                const sOffY = (vs - 0.5) * height;
+                const snoutX = cx + (sOffX * cosR - sOffY * sinR);
+                const snoutY = cy + (sOffX * sinR + sOffY * cosR);
+
+                const cadence = IDLE_CADENCES[idx] ?? { sec: 3.6, delay: -1.0 };
 
                 manifest.push({
-                    id: s.id,
-                    from: s.from,
-                    to: s.to,
-                    species: s.species,
-                    isBoss: s.isBoss,
-                    x: Number(rendered.svgX.toFixed(2)),
-                    y: Number(rendered.svgY.toFixed(2)),
-                    width: Number(rendered.svgW.toFixed(2)),
-                    height: Number(rendered.svgH.toFixed(2)),
-                    pxWidth: rendered.pxWidth,
-                    pxHeight: rendered.pxHeight,
-                    pivotXPct: Number(pivotXPct.toFixed(1)),
-                    pivotYPct: Number(pivotYPct.toFixed(1)),
-                    headX: Number(s.headX.toFixed(1)),
-                    headY: Number(s.headY.toFixed(1)),
-                    headSize: s.headSize,
-                    headPxSize: s.isBoss ? 320 : 256,
-                    headFlipX: s.headFlipX,
-                    headTiltDeg: s.headTiltDeg,
-                    snoutX: Number(s.snoutX.toFixed(1)),
-                    snoutY: Number(s.snoutY.toFixed(1)),
-                    faceDeg: s.faceDeg,
+                    id: link.id,
+                    from: link.from,
+                    to: link.to,
+                    isBoss: link.id === 'S3',
+                    cx: Number(cx.toFixed(2)),
+                    cy: Number(cy.toFixed(2)),
+                    width: Number(width.toFixed(2)),
+                    height: Number(height.toFixed(2)),
+                    rotateDeg: Number(rotDeg.toFixed(2)),
+                    pxWidth: baked.pxWidth,
+                    pxHeight: baked.pxHeight,
+                    headX: Number(pHead.x.toFixed(1)),
+                    headY: Number(pHead.y.toFixed(1)),
+                    snoutX: Number(snoutX.toFixed(1)),
+                    snoutY: Number(snoutY.toFixed(1)),
+                    faceDeg: Number((anchor.localFaceDeg + rotDeg).toFixed(1)),
                     idleSec: cadence.sec,
                     idleDelaySec: cadence.delay,
                 });
@@ -966,11 +793,12 @@ function main() {
         });
 
         console.log(
-            `✓ Baked ${theme} (7 bodies + 3 articulated 3/4 heads, ${(themeBytes / 1024).toFixed(1)} KB bodies in ${((Date.now() - t0) / 1000).toFixed(2)}s)`,
+            `✓ Baked ${theme} (7 seamless 3D snakes, ${(themeBytes / 1024).toFixed(1)} KB total in ${((Date.now() - t0) / 1000).toFixed(2)}s)`,
         );
     }
 
     writeManifest(manifest);
+    renderBoardPreview(manifest, previewSprites);
 }
 
 main();

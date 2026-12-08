@@ -183,14 +183,26 @@
   overflow: hidden;
 }
 
-.snakes-serpent-3d {
+.snakes-serpent-3d-wrap {
   position: absolute;
+  z-index: 5;
   pointer-events: none;
-  animation: snakesIdleBreath var(--snake-idle-sec, 4.4s) ease-in-out var(--snake-idle-delay, 0s) infinite;
+}
+
+.snakes-serpent-3d-wrap.is-boss {
+  z-index: 6;
+}
+
+.snakes-serpent-3d {
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 50%;
+  pointer-events: none;
+  animation: snakesIdleBreath var(--snake-idle-sec, 3.6s) ease-in-out var(--snake-idle-delay, 0s) infinite;
 }
 
 .snakes-serpent-3d.is-agitated {
-  animation: snakesAgitatedCoil 0.56s ease-in-out infinite;
+  animation: snakesAgitatedCoil 0.52s ease-in-out infinite;
 }
 
 .snakes-serpent-3d.is-striking {
@@ -198,40 +210,6 @@
 }
 
 .snakes-serpent-3d-img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  user-select: none;
-  -webkit-user-drag: none;
-}
-
-.snakes-head-3d-wrap {
-  position: absolute;
-  z-index: 6;
-  pointer-events: none;
-}
-
-.snakes-head-3d-wrap.is-boss {
-  z-index: 7;
-}
-
-.snakes-head-3d-wrap.is-striking {
-  opacity: 0;
-}
-
-.snakes-head-3d {
-  width: 100%;
-  height: 100%;
-  transform-origin: 50% 82%;
-  animation: snakesHeadIdle var(--snake-idle-sec, 3.4s) ease-in-out var(--snake-idle-delay, 0s) infinite;
-}
-
-.snakes-head-3d.is-agitated {
-  animation: snakesHeadAgitated 0.48s ease-in-out infinite;
-}
-
-.snakes-head-3d-img {
   display: block;
   width: 100%;
   height: 100%;
@@ -246,10 +224,10 @@
     transform: translate3d(0, 0, 0) rotate(0deg) scale(1, 1);
   }
   35% {
-    transform: translate3d(2.2px, -1.6px, 0) rotate(1.6deg) scale(1.03, 0.98);
+    transform: translate3d(2.4px, -1.8px, 0) rotate(1.8deg) scale(1.032, 0.98);
   }
   70% {
-    transform: translate3d(-2px, 1.5px, 0) rotate(-1.5deg) scale(0.985, 1.028);
+    transform: translate3d(-2.2px, 1.6px, 0) rotate(-1.7deg) scale(0.985, 1.03);
   }
 }
 
@@ -258,40 +236,13 @@
     transform: translate3d(0, 0, 0) rotate(0deg) scale(1.02, 1.02);
   }
   25% {
-    transform: translate3d(-3.2px, -2px, 0) rotate(-2.8deg) scale(1.05, 0.97);
+    transform: translate3d(-4px, -2.5px, 0) rotate(-3.2deg) scale(1.06, 0.97);
   }
   55% {
-    transform: translate3d(3.2px, 2px, 0) rotate(2.8deg) scale(0.97, 1.05);
+    transform: translate3d(4px, 2.5px, 0) rotate(3.2deg) scale(0.97, 1.06);
   }
   80% {
-    transform: translate3d(-1.8px, 1.2px, 0) rotate(-1.6deg) scale(1.03, 1.0);
-  }
-}
-
-@keyframes snakesHeadIdle {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
-  }
-  32% {
-    transform: translate3d(3.5px, -4.5px, 0) rotate(5.2deg) scale(1.055);
-  }
-  68% {
-    transform: translate3d(-3.2px, 2.2px, 0) rotate(-4.8deg) scale(0.975);
-  }
-}
-
-@keyframes snakesHeadAgitated {
-  0%, 100% {
-    transform: translate3d(0, -1px, 0) rotate(0deg) scale(1.04);
-  }
-  25% {
-    transform: translate3d(-6px, -6.5px, 0) rotate(-8.5deg) scale(1.12);
-  }
-  55% {
-    transform: translate3d(6px, -4.5px, 0) rotate(8.5deg) scale(1.1);
-  }
-  80% {
-    transform: translate3d(-3px, -5.5px, 0) rotate(-5deg) scale(1.08);
+    transform: translate3d(-2px, 1.5px, 0) rotate(-1.8deg) scale(1.04, 1.0);
   }
 }
 
@@ -811,8 +762,6 @@ body.theme-daybreak .snakes-avatar-name-blue {
   body:not(.motion-force-full) .snakes-serpent-3d,
   body:not(.motion-force-full) .snakes-serpent-3d.is-agitated,
   body:not(.motion-force-full) .snakes-serpent-3d.is-striking,
-  body:not(.motion-force-full) .snakes-head-3d,
-  body:not(.motion-force-full) .snakes-head-3d.is-agitated,
   body:not(.motion-force-full) .snakes-tongue-flick,
   body:not(.motion-force-full) .snakes-tongue-flick.is-agitated,
   body:not(.motion-force-full) .snakes-token.is-movable,
@@ -826,8 +775,6 @@ body.motion-force-reduced .snakes-serpent-group.is-active,
 body.motion-force-reduced .snakes-serpent-3d,
 body.motion-force-reduced .snakes-serpent-3d.is-agitated,
 body.motion-force-reduced .snakes-serpent-3d.is-striking,
-body.motion-force-reduced .snakes-head-3d,
-body.motion-force-reduced .snakes-head-3d.is-agitated,
 body.motion-force-reduced .snakes-tongue-flick,
 body.motion-force-reduced .snakes-tongue-flick.is-agitated,
 body.motion-force-reduced .snakes-token.is-movable,
