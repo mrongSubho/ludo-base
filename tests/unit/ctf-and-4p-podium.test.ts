@@ -75,7 +75,7 @@ describe('CTF flag capture & steal rules', () => {
         assert.equal(res.newState.ctfState?.carrier, 'green');
     });
 
-    it('does NOT steal carried flag by passing over enemy carrier', () => {
+    it('steals carried flag when passing over an unprotected enemy carrier within +3 range, with bonus roll and zero kicking', () => {
         const state = makeCtfState({
             positions: { green: [8], red: [-1], yellow: [6], blue: [-1] },
             currentPlayer: 'yellow',
@@ -88,7 +88,32 @@ describe('CTF flag capture & steal rules', () => {
                 lastEvent: null,
             },
         });
+        // Yellow at 6 -> passes over green at 8 (distance 2 <= 3) and lands at 10
         const res = processMove(state, 'yellow', 0, 4, '1v1', CC);
+        assert.equal(res.applied, true);
+        assert.equal(res.newState.positions.yellow[0], 10);
+        assert.equal(res.newState.positions.green[0], 8, 'pass-over steal does not kick carrier');
+        assert.equal(res.newState.ctfState?.carrier, 'yellow');
+        assert.equal(res.newState.ctfState?.tileIndex, 10);
+        assert.equal(res.captured, true);
+        assert.equal(res.bonusRoll, true);
+    });
+
+    it('does NOT steal carried flag when passing over an enemy carrier beyond +3 range', () => {
+        const state = makeCtfState({
+            positions: { green: [8], red: [-1], yellow: [4], blue: [-1] },
+            currentPlayer: 'yellow',
+            ctfState: {
+                tileIndex: 8,
+                carrier: 'green',
+                status: 'carried',
+                stealsByColor: emptyCtfSteals(),
+                totalSteals: 0,
+                lastEvent: null,
+            },
+        });
+        // Yellow at 4 -> passes over green at 8 (distance 4 > 3) and lands at 10
+        const res = processMove(state, 'yellow', 0, 6, '1v1', CC);
         assert.equal(res.applied, true);
         assert.equal(res.newState.positions.yellow[0], 10);
         assert.equal(res.newState.ctfState?.carrier, 'green');

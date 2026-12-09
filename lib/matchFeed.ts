@@ -160,6 +160,12 @@ export function deriveMatchFeedEvent(
 
     // 0. Snakes & Ladders authoritative transition events
     if (next.gameMode === 'snakes' || next.boardVariant === 'snakes10') {
+        const kickedInSnakes: PlayerColor[] = [];
+        for (const c of seats) {
+            const p = Number(prev.positions?.[c]?.[0] ?? 0);
+            const n = Number(next.positions?.[c]?.[0] ?? 0);
+            if (p > 1 && p < 100 && n === 1) kickedInSnakes.push(c);
+        }
         const jump = next.lastSnakesJump;
         const prevJump = prev.lastSnakesJump;
         const jumpChanged = Boolean(
@@ -176,6 +182,25 @@ export function deriveMatchFeedEvent(
             if (jump.finalTile === 100) {
                 return { text: `${mover} REACHED TILE 100 · VICTORY!`, tone: 'finish' };
             }
+            if (kickedInSnakes.length > 0) {
+                const victims = formatColorList(kickedInSnakes);
+                if (jump.kind === 'ladder') {
+                    return {
+                        text: `${mover} CLIMBED LADDER ${jump.landedTile} → ${jump.finalTile} & KICKED ${victims} · BONUS ROLL`,
+                        tone: 'capture',
+                    };
+                }
+                if (jump.kind === 'snake') {
+                    return {
+                        text: `${mover} SLID ${jump.landedTile} → ${jump.finalTile} & KICKED ${victims} · BONUS ROLL`,
+                        tone: 'capture',
+                    };
+                }
+                return {
+                    text: `${victims} KICKED BY ${mover} · BONUS ROLL`,
+                    tone: 'capture',
+                };
+            }
             if (jump.kind === 'ladder') {
                 return {
                     text: `${mover} CLIMBED LADDER ${jump.landedTile} → ${jump.finalTile} · BONUS ROLL`,
@@ -191,6 +216,11 @@ export function deriveMatchFeedEvent(
             if (jump.fromPos <= 0 && jump.finalTile === 1) {
                 return { text: `${mover} ENTERED THE BOARD ON TILE 1`, tone: 'yours' };
             }
+        } else if (kickedInSnakes.length > 0) {
+            return {
+                text: `${formatColorList(kickedInSnakes)} KICKED BY ${actorUpper} · BONUS ROLL`,
+                tone: 'capture',
+            };
         }
     }
 

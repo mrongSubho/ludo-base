@@ -166,7 +166,7 @@ describe('Capture the Flag (ctf) — Pass-Over Pickup, No-Kick Steal, Star Shiel
         assert.equal(res.state?.currentPlayer, 'yellow');
     });
 
-    it('never kicks enemies and steals the flag with a bonus roll on exact landing off-star', () => {
+    it('steals the flag with a bonus roll on exact landing off-star without kicking the carrier', () => {
         const state = makeCtfState({
             playerCount: '1v1',
             currentPlayer: 'yellow',
@@ -292,5 +292,238 @@ describe('Capture the Flag (ctf) — Pass-Over Pickup, No-Kick Steal, Star Shiel
         assert.equal(res.state?.winner, 'green');
         assert.equal(res.state?.status, 'finished');
         assert.equal(res.state?.ctfState?.lastEvent?.kind, 'extract');
+    });
+
+    it('kicks non-carrier enemy tokens on unprotected tiles with bonus roll and matchStats', () => {
+        const state = makeCtfState({
+            playerCount: '1v1',
+            currentPlayer: 'green',
+            consecutiveSixes: 2,
+            positions: { green: [6], yellow: [10], red: [BASE_INDEX], blue: [BASE_INDEX] },
+            ctfState: {
+                tileIndex: 20,
+                carrier: null,
+                status: 'ground',
+                stealsByColor: { green: 0, red: 0, yellow: 0, blue: 0 },
+                totalSteals: 0,
+                lastEvent: null,
+            },
+        });
+        // Green at 6 rolls 4 -> lands on non-carrier yellow at tile 10 (not Safe Star, not flag capture)
+        const res = resolveNetworkedMove({
+            state,
+            color: 'green',
+            tokenIndex: 0,
+            dice: 4,
+            cc: CC_1V1,
+            playerCount: '1v1',
+            activeColors: ['green', 'yellow'],
+        });
+        assert.equal(res.ok, true);
+        assert.equal(res.captured, true);
+        assert.equal(res.bonusRoll, true);
+        assert.equal(res.state?.positions.green[0], 10);
+        assert.equal(res.state?.positions.yellow[0], BASE_INDEX, 'non-carrier enemy kicked to base');
+        assert.equal(res.state?.currentPlayer, 'green', 'kicker gets bonus roll');
+        assert.equal(res.state?.consecutiveSixes, 0, 'kick resets 6-streak');
+        assert.equal(res.state?.matchStats?.green.kicks, 1);
+        assert.equal(res.state?.matchStats?.yellow.gotKicked, 1);
+    });
+
+    it('lets the flag carrier kick enemies while keeping the flag, and respects Safe Stars and 2v2 truce', () => {
+        // Carrier green lands on yellow at unprotected tile 10 -> kicks yellow and keeps flag
+        const carrierKick = makeCtfState({
+            playerCount: '1v1',
+            currentPlayer: 'green',
+            positions: { green: [6], yellow: [10], red: [BASE_INDEX], blue: [BASE_INDEX] },
+            ctfState: {
+                tileIndex: 6,
+                carrier: 'green',
+                status: 'carried',
+                stealsByColor: { green: 0, red: 0, yellow: 0, blue: 0 },
+                totalSteals: 0,
+                lastEvent: null,
+            },
+        });
+        const resKick = resolveNetworkedMove({
+            state: carrierKick,
+            color: 'green',
+            tokenIndex: 0,
+            dice: 4,
+            cc: CC_1V1,
+            playerCount: '1v1',
+            activeColors: ['green', 'yellow'],
+        });
+        assert.equal(resKick.ok, true);
+        assert.equal(resKick.captured, true);
+        assert.equal(resKick.bonusRoll, true);
+        assert.equal(resKick.state?.positions.yellow[0], BASE_INDEX, 'carrier kicks enemy');
+        assert.equal(resKick.state?.ctfState?.carrier, 'green', 'carrier keeps flag');
+        assert.equal(resKick.state?.ctfState?.tileIndex, 10);
+
+        // Safe Star tile 7 protects non-carrier enemy from being kicked
+        const safeStarState = makeCtfState({
+            playerCount: '1v1',
+            currentPlayer: 'green',
+            positions: { green: [4], yellow: [7], red: [BASE_INDEX], blue: [BASE_INDEX] },
+            ctfState: {
+                tileIndex: 20,
+                carrier: null,
+                status: 'ground',
+                stealsByColor: { green: 0, red: 0, yellow: 0, blue: 0 },
+                totalSteals: 0,
+                lastEvent: null,
+            },
+        });
+        const resSafe = resolveNetworkedMove({
+            state: safeStarState,
+            color: 'green',
+            tokenIndex: 0,
+            dice: 3,
+            cc: CC_1V1,
+            playerCount: '1v1',
+            activeColors: ['green', 'yellow'],
+        });
+        assert.equal(resSafe.ok, true);
+        assert.equal(resSafe.captured, false);
+        assert.equal(resSafe.state?.positions.yellow[0], 7, 'Safe Star protects enemy from kick');
+
+        // 2v2 teammate truce: green landing on teammate blue never kicks blue
+        const truceState = makeCtfState({
+            playerCount: '2v2',
+            currentPlayer: 'green',
+            positions: { green: [36], blue: [40], red: [21], yellow: [8] },
+            ctfState: {
+                tileIndex: 10,
+                carrier: null,
+                status: 'ground',
+                stealsByColor: { green: 0, red: 0, yellow: 0, blue: 0 },
+                totalSteals: 0,
+                lastEvent: null,
+            },
+        });
+        const resTruce = processMove(truceState, 'green', 0, 4, '2v2', CC_4P, 'green', ['green', 'red', 'yellow', 'blue']);
+        assert.equal(resTruce.applied, true);
+        assert.equal(resTruce.captured, false);
+        assert.equal(resTruce.newState.positions.blue[0], 40, '2v2 teammate is never kicked');
+    });
+
+    it('does not kick an enemy during neutral ground flag capture (flag capture only takes over the flag)', () => {
+        const state = makeCtfState({
+            playerCount: '1v1',
+            currentPlayer: 'green',
+            positions: { green: [1], yellow: [5], red: [BASE_INDEX], blue: [BASE_INDEX] },
+            ctfState: {
+                tileIndex: 3,
+                carrier: null,
+                status: 'ground',
+                stealsByColor: { green: 0, red: 0, yellow: 0, blue: 0 },
+                totalSteals: 0,
+                lastEvent: null,
+            },
+        });
+        // Green at 1 rolls 4 -> passes over ground flag at 3 and lands on yellow at 5
+        const res = resolveNetworkedMove({
+            state,
+            color: 'green',
+            tokenIndex: 0,
+            dice: 4,
+            cc: CC_1V1,
+            playerCount: '1v1',
+            activeColors: ['green', 'yellow'],
+        });
+        assert.equal(res.ok, true);
+        assert.equal(res.state?.ctfState?.carrier, 'green', 'captured the ground flag');
+        assert.equal(res.state?.positions.yellow[0], 5, 'did not kick enemy during flag capture');
+        assert.equal(res.state?.matchStats?.green.kicks, 0);
+    });
+
+    it('supports +3 pass-over flag steal with bonus roll, blocked by Safe Stars and capped at 3 tiles', () => {
+        // Distance 3: yellow at 8 rolls 5 -> passes over carrier green at 11 (unprotected), lands at 13
+        const passOver = makeCtfState({
+            playerCount: '1v1',
+            currentPlayer: 'yellow',
+            positions: { green: [11], yellow: [8], red: [BASE_INDEX], blue: [BASE_INDEX] },
+            ctfState: {
+                tileIndex: 11,
+                carrier: 'green',
+                status: 'carried',
+                stealsByColor: { green: 0, red: 0, yellow: 0, blue: 0 },
+                totalSteals: 0,
+                lastEvent: null,
+            },
+        });
+        const resSteal = resolveNetworkedMove({
+            state: passOver,
+            color: 'yellow',
+            tokenIndex: 0,
+            dice: 5,
+            cc: CC_1V1,
+            playerCount: '1v1',
+            activeColors: ['green', 'yellow'],
+        });
+        assert.equal(resSteal.ok, true);
+        assert.equal(resSteal.captured, true);
+        assert.equal(resSteal.bonusRoll, true, 'pass-over steal grants bonus roll');
+        assert.equal(resSteal.state?.currentPlayer, 'yellow');
+        assert.equal(resSteal.state?.ctfState?.carrier, 'yellow');
+        assert.equal(resSteal.state?.ctfState?.tileIndex, 13);
+        assert.equal(resSteal.state?.positions.green[0], 11, 'carrier is not kicked on pass-over steal');
+
+        // Guardrail 1: Safe Star tile 7 blocks pass-over steal (yellow at 5 rolls 4 -> passes over green at 7)
+        const starBlocked = makeCtfState({
+            playerCount: '1v1',
+            currentPlayer: 'yellow',
+            positions: { green: [7], yellow: [5], red: [BASE_INDEX], blue: [BASE_INDEX] },
+            ctfState: {
+                tileIndex: 7,
+                carrier: 'green',
+                status: 'carried',
+                stealsByColor: { green: 0, red: 0, yellow: 0, blue: 0 },
+                totalSteals: 0,
+                lastEvent: null,
+            },
+        });
+        const resStar = resolveNetworkedMove({
+            state: starBlocked,
+            color: 'yellow',
+            tokenIndex: 0,
+            dice: 4,
+            cc: CC_1V1,
+            playerCount: '1v1',
+            activeColors: ['green', 'yellow'],
+        });
+        assert.equal(resStar.ok, true);
+        assert.equal(resStar.captured, false);
+        assert.equal(resStar.bonusRoll, false);
+        assert.equal(resStar.state?.ctfState?.carrier, 'green', 'Safe Star blocks pass-over steal');
+        assert.equal(resStar.state?.ctfState?.lastEvent?.kind, 'star_shielded');
+
+        // Beyond +3 range: yellow at 8 rolls 6 -> passes over carrier green at 12 (distance 4 > 3) -> no steal
+        const outOfRange = makeCtfState({
+            playerCount: '1v1',
+            currentPlayer: 'yellow',
+            positions: { green: [12], yellow: [8], red: [BASE_INDEX], blue: [BASE_INDEX] },
+            ctfState: {
+                tileIndex: 12,
+                carrier: 'green',
+                status: 'carried',
+                stealsByColor: { green: 0, red: 0, yellow: 0, blue: 0 },
+                totalSteals: 0,
+                lastEvent: null,
+            },
+        });
+        const resMiss = resolveNetworkedMove({
+            state: outOfRange,
+            color: 'yellow',
+            tokenIndex: 0,
+            dice: 6,
+            cc: CC_1V1,
+            playerCount: '1v1',
+            activeColors: ['green', 'yellow'],
+        });
+        assert.equal(resMiss.ok, true);
+        assert.equal(resMiss.captured, false);
+        assert.equal(resMiss.state?.ctfState?.carrier, 'green', 'distance 4 pass-over does not steal');
     });
 });

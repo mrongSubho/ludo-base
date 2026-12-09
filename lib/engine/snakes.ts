@@ -56,7 +56,7 @@ export const SNAKES_LADDERS: readonly SnakesLink[] = [
     { id: 'L1', from: 22, to: 79, kind: 'ladder' },
     { id: 'L2', from: 30, to: 51, kind: 'ladder' },
     { id: 'L3', from: 37, to: 57, kind: 'ladder' },
-    { id: 'L4', from: 67, to: 87, kind: 'ladder' },
+    { id: 'L4', from: 67, to: 74, kind: 'ladder' },
     { id: 'L5', from: 14, to: 27, kind: 'ladder' },
     { id: 'L6', from: 71, to: 90, kind: 'ladder' },
     { id: 'L7', from: 75, to: 95, kind: 'ladder' },

@@ -87,6 +87,13 @@ Match formation executes strictly via server-owned Postgres transactions and Clo
 - **Streak Reset:** Capturing an enemy OR finishing a token on `57` resets `consecutiveSixes` to `0`.
 - **Three Consecutive Sixes:** Rolling 3 consecutive *rolled* `6`s (`checkThreeSixesForMove`) forfeits the 3rd roll and advances the turn immediately.
 
+### 3.7 Snakes & Ladders (`snakes10`) & Capture the Flag (`ctf`)
+- **Snakes topology:** 7 ladders + 7 snakes (`SNAKES_LADDERS` / `SNAKES_SERPENTS`) with disjoint endpoints in `2..99`; `10×10` serpentine grid, exact-100 finish, one token per seat. A ladder/snake jump resolves after the dice walk (`lastSnakesJump`).
+- **Snakes kicks:** Landing on an enemy's tile after the jump sends that enemy back to Tile 1 (`START`), grants a bonus roll, and logs capture stats. Tiles `1` and `100` are safe; `getTeam` teammates are never kicked.
+- **Snakes 4P podium:** 4P Snakes and Quicky play top-2 (`isTop2PodiumMode`): a 1st-place finisher leaves the turn cycle (may leave or watch), the match ends when 2nd place is decided, and `winner` stays `winners[0]`.
+- **CTF flag:** The neutral ground flag is picked up on pass-over **or** exact landing on the outer track. An enemy carrier is robbed on exact landing **or** pass-over within 3 forward steps (`CTF_PASS_OVER_STEAL_RANGE`); a carrier on a Safe Star blocks both (`star_shielded`). 2v2 teammate handoff only on exact landing and only if the mover is strictly closer to its Home Gate.
+- **CTF kicks:** Landing on enemy tokens kicks them to base and grants a bonus roll, except during a flag pickup/steal (the flag changes hands without a kick). Carrying the flag to the finish is an immediate extraction win.
+
 ---
 
 ## 4. Board Intelligence [Spatial Systems]

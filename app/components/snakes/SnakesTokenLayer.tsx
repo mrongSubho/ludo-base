@@ -146,7 +146,9 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
             return;
         }
 
-        // Find the seat whose position actually changed since the last render
+        // Find the seat that moved onto a board tile (updating prevPositions for all changed seats,
+        // including any enemy token kicked back to safe Tile 1 on the same transition).
+        const preferredMover = gameState.lastSnakesJump?.color ?? null;
         let movedColor: PlayerColor | null = null;
         let fromPos = 0;
         let toPos = 0;
@@ -154,10 +156,13 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
             const cur = Number(gameState.positions?.[color]?.[0] ?? 0);
             const prev = prevPositionsRef.current[color] ?? 0;
             if (cur !== prev) {
-                movedColor = color;
-                fromPos = prev;
-                toPos = cur;
                 prevPositionsRef.current[color] = cur;
+                const wasKickedToStart = prev > 1 && cur === 1;
+                if (cur > 0 && !wasKickedToStart && (movedColor === null || color === preferredMover)) {
+                    movedColor = color;
+                    fromPos = prev;
+                    toPos = cur;
+                }
             }
         }
 

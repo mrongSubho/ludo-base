@@ -5,6 +5,7 @@
  */
 
 import {
+    SNAKES_FIRST_TILE,
     SNAKES_FINISH_TILE,
     createSnakesInitialPositions,
     getSnakesLegalTokenIndices,
@@ -934,6 +935,23 @@ export function processMove(
             ...state.positions,
             [tokenColor]: [outcome.finalTile],
         };
+        const snakesCaptures: { capturedColor: PlayerColor; capturedIdx: number }[] = [];
+        // Tile 1 (START) and Tile 100 (FINISH) are safe zones; kicks send victims back to Tile 1.
+        if (outcome.finalTile > SNAKES_FIRST_TILE && outcome.finalTile < SNAKES_FINISH_TILE) {
+            const actingTeam = getTeam(tokenColor, playerCount);
+            for (const otherColor of seatedColorsFor(playerCount)) {
+                if (getTeam(otherColor, playerCount) === actingTeam) continue;
+                const otherTile = state.positions[otherColor]?.[0];
+                if (otherTile === outcome.finalTile) {
+                    newPositions[otherColor] = [SNAKES_FIRST_TILE];
+                    snakesCaptures.push({ capturedColor: otherColor, capturedIdx: 0 });
+                }
+            }
+        }
+        const snakesCaptured = snakesCaptures.length > 0;
+        const matchStats = snakesCaptured
+            ? applyEngineCaptureEvents(state.matchStats, actingColor, snakesCaptures)
+            : (state.matchStats ?? emptyEngineMatchStats());
         const newlyFinished = outcome.won && !state.winners.includes(tokenColor) ? [tokenColor] : [];
         const podium = top2Podium
             ? resolveTop2PodiumOutcome({
@@ -956,20 +974,27 @@ export function processMove(
                   playerCount: playerCount as EngineGameState['playerCount'],
               })
             : activeColors;
-        const effectiveBonusRoll = outcome.bonusRoll && !outcome.won;
+        const effectiveBonusRoll = (outcome.bonusRoll || snakesCaptured) && !outcome.won;
         const nextPlayer = effectiveBonusRoll
             ? actingColor
             : getNextPlayer(actingColor, playerCount, nextActiveColors, cc);
+        const kickedNames = snakesCaptures.map((c) => c.capturedColor.toUpperCase()).join(' & ');
         const captureMessage =
             outcome.won
                 ? podium.status === 'finished'
                     ? `${podium.winners[0]?.toUpperCase() ?? tokenColor.toUpperCase()} 1st · ${tokenColor.toUpperCase()} 2nd!`
                     : `${tokenColor.toUpperCase()} took 1st place! Playing for 2nd...`
-                : outcome.jump?.kind === 'ladder'
-                    ? `Ladder! ${outcome.landedTile} → ${outcome.finalTile}`
-                    : outcome.jump?.kind === 'snake'
-                        ? `Snake bite! ${outcome.landedTile} → ${outcome.finalTile}`
-                        : null;
+                : snakesCaptured
+                    ? outcome.jump?.kind === 'ladder'
+                        ? `Ladder! ${outcome.landedTile} → ${outcome.finalTile} · Kicked ${kickedNames}!`
+                        : outcome.jump?.kind === 'snake'
+                            ? `Snake bite! ${outcome.landedTile} → ${outcome.finalTile} · Kicked ${kickedNames}!`
+                            : `${tokenColor.toUpperCase()} kicked ${kickedNames}!`
+                    : outcome.jump?.kind === 'ladder'
+                        ? `Ladder! ${outcome.landedTile} → ${outcome.finalTile}`
+                        : outcome.jump?.kind === 'snake'
+                            ? `Snake bite! ${outcome.landedTile} → ${outcome.finalTile}`
+                            : null;
         return {
             newState: {
                 ...state,
@@ -981,10 +1006,11 @@ export function processMove(
                 status: podium.status,
                 winners: podium.winners,
                 lastSnakesJump: outcome.jump,
+                matchStats,
                 captureMessage,
                 lastUpdate: Date.now(),
             },
-            captured: false,
+            captured: snakesCaptured,
             finishedToken: outcome.won,
             bonusRoll: effectiveBonusRoll,
             applied: true,
@@ -1025,6 +1051,22 @@ export function processMove(
             profile,
             getTeamFn: getTeam,
         });
+        // Landing on enemy tokens kicks them to base — EXCEPT during a flag capture
+        // (stealing from an enemy carrier or capturing the ground flag), which only
+        // takes over the flag without kicking.
+        const isFlagCapture = ctfRes.stoleFlag || ctfRes.pickedUpFlag;
+        const ctfCaptures = !isFlagCapture && !ctfRes.extractedWin
+            ? checkMultiCapture(tokenColor, nextPos, state, cc, playerCount)
+            : [];
+        const newPositions: Record<PlayerColor, number[]> = { ...movedPositions };
+        ctfCaptures.forEach((c) => {
+            newPositions[c.capturedColor] = [...newPositions[c.capturedColor]];
+            newPositions[c.capturedColor][c.capturedIdx] = BASE_INDEX;
+        });
+        const kickedEnemy = ctfCaptures.length > 0;
+        const matchStats = kickedEnemy
+            ? applyEngineCaptureEvents(state.matchStats, actingColor, ctfCaptures)
+            : (state.matchStats ?? emptyEngineMatchStats());
         const victory = ctfRes.extractedWin
             ? {
                   winner: playerCount === '2v2' ? `Team ${TEAM_ID[tokenColor]}` : tokenColor,
@@ -1032,14 +1074,19 @@ export function processMove(
               }
             : { winner: state.winner, status: state.status };
         const newlyFinished = ctfRes.extractedWin && !state.winners.includes(tokenColor) ? [tokenColor] : [];
-        const bonusRoll = ctfRes.stoleFlag || ctfRes.extractedWin || steps === DICE_ROLL_SIX;
+        const captured = ctfRes.stoleFlag || kickedEnemy;
+        const bonusRoll = captured || ctfRes.extractedWin || steps === DICE_ROLL_SIX;
         const nextPlayer = bonusRoll && victory.status !== 'finished'
             ? actingColor
             : getNextPlayer(actingColor, playerCount, activeColors, cc);
+        const kickedNames = ctfCaptures.map((c) => c.capturedColor.toUpperCase()).join(' & ');
+        const captureMessage =
+            ctfRes.captureMessage ??
+            (kickedEnemy ? `${tokenColor.toUpperCase()} KICKED ${kickedNames}!` : null);
         return {
             newState: {
                 ...state,
-                positions: movedPositions,
+                positions: newPositions,
                 ctfState: ctfRes.nextCtfState,
                 currentPlayer: nextPlayer,
                 diceValue: null,
@@ -1047,10 +1094,11 @@ export function processMove(
                 winner: victory.winner,
                 status: victory.status,
                 winners: newlyFinished.length ? [...state.winners, ...newlyFinished] : state.winners,
-                captureMessage: ctfRes.captureMessage,
+                matchStats,
+                captureMessage,
                 lastUpdate: Date.now(),
             },
-            captured: ctfRes.stoleFlag,
+            captured,
             finishedToken: ctfRes.extractedWin,
             bonusRoll,
             applied: true,

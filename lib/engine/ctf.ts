@@ -13,6 +13,9 @@ import type {
 } from './core';
 import type { CtfFlagState } from '../types';
 
+/** Max forward steps on the outer track within which passing over an unprotected enemy carrier steals the flag. */
+export const CTF_PASS_OVER_STEAL_RANGE = 3;
+
 export function emptyCtfSteals(): Record<PlayerColor, number> {
     return { green: 0, red: 0, yellow: 0, blue: 0 };
 }
@@ -254,18 +257,35 @@ export function resolveCtfStepOutcome(params: {
         };
     }
 
-    // Case 3: Mover is NOT the carrier — requires exact landing on carrier's outer-track tile
+    // Case 3: Mover is NOT the carrier — exact landing OR pass-over within +3 range (enemy only)
     const carrierTokens = (positions[carrier] || []).map(Number);
-    const matchedCarrierPos = carrierTokens.find(
+    const exactCarrierPos = carrierTokens.find(
         (p) => p >= 0 && p < profile.homeLaneStart && p === nextPos,
     );
-    const carrierPos = matchedCarrierPos ?? Number(carrierTokens[0] ?? -1);
     const landedOnCarrier =
         nextPos >= 0 &&
         nextPos < profile.homeLaneStart &&
-        matchedCarrierPos !== undefined;
+        exactCarrierPos !== undefined;
 
-    if (!landedOnCarrier) {
+    const sameTeam =
+        playerCount === '2v2' && getTeamFn(tokenColor, '2v2') === getTeamFn(carrier, '2v2');
+
+    // Pass-over steal check for enemy carrier within CTF_PASS_OVER_STEAL_RANGE (+3) steps
+    let passOverCarrierPos: number | undefined;
+    if (!landedOnCarrier && !sameTeam && fromPos >= 0 && fromPos < profile.homeLaneStart) {
+        const traversed = collectOuterTrackTraversedIndices(fromPos, steps, profile);
+        for (const p of carrierTokens) {
+            if (p < 0 || p >= profile.homeLaneStart) continue;
+            const stepIdx = traversed.indexOf(p);
+            if (stepIdx >= 0 && stepIdx + 1 <= CTF_PASS_OVER_STEAL_RANGE) {
+                passOverCarrierPos = p;
+                break;
+            }
+        }
+    }
+
+    const contactPos = exactCarrierPos ?? passOverCarrierPos;
+    if (contactPos === undefined) {
         return {
             nextCtfState: { ...ctfState, stealsByColor },
             stoleFlag: false,
@@ -277,12 +297,10 @@ export function resolveCtfStepOutcome(params: {
         };
     }
 
-    // Subcase 3A: 2v2 Teammate Carrier — tactical handoff if mover is strictly closer to Home Gate
-    const sameTeam =
-        playerCount === '2v2' && getTeamFn(tokenColor, '2v2') === getTeamFn(carrier, '2v2');
+    // Subcase 3A: 2v2 Teammate Carrier — tactical handoff on exact landing if mover is strictly closer to Home Gate
     if (sameTeam) {
         const moverDist = stepsToHomeGate(nextPos, tokenColor, cc, profile);
-        const carrierDist = stepsToHomeGate(carrierPos, carrier, cc, profile);
+        const carrierDist = stepsToHomeGate(contactPos, carrier, cc, profile);
         if (moverDist < carrierDist) {
             return {
                 nextCtfState: {
@@ -318,8 +336,8 @@ export function resolveCtfStepOutcome(params: {
         };
     }
 
-    // Subcase 3B: Enemy Carrier on Safe Star — steal blocked!
-    if (isGlobalTileSafeStar(nextPos, profile)) {
+    // Subcase 3B: Enemy Carrier on Safe Star — blocks both exact and pass-over steals!
+    if (isGlobalTileSafeStar(contactPos, profile)) {
         return {
             nextCtfState: {
                 ...ctfState,
@@ -328,7 +346,7 @@ export function resolveCtfStepOutcome(params: {
                     kind: 'star_shielded',
                     actor: tokenColor,
                     victim: carrier,
-                    tileIndex: nextPos,
+                    tileIndex: contactPos,
                     seq: prevSeq + 1,
                 },
             },
@@ -341,7 +359,7 @@ export function resolveCtfStepOutcome(params: {
         };
     }
 
-    // Subcase 3C: Enemy Carrier on unprotected tile — STEAL + BONUS ROLL!
+    // Subcase 3C: Enemy Carrier on unprotected tile (exact landing or +3 pass-over) — STEAL + BONUS ROLL!
     stealsByColor[tokenColor] = (stealsByColor[tokenColor] ?? 0) + 1;
     return {
         nextCtfState: {
@@ -354,7 +372,7 @@ export function resolveCtfStepOutcome(params: {
                 kind: 'steal',
                 actor: tokenColor,
                 victim: carrier,
-                tileIndex: nextPos,
+                tileIndex: contactPos,
                 seq: prevSeq + 1,
             },
         },

@@ -63,6 +63,23 @@ export function computeTransitionLandingDelays(
     }
 
     const boardVariant = next.boardVariant ?? prev.boardVariant;
+    const isSnakes = next.gameMode === 'snakes' || boardVariant === 'snakes10';
+    if (isSnakes) {
+        const jump = next.lastSnakesJump;
+        const walkMs = jump
+            ? (jump.fromPos <= 0 ? 300 : Math.max(1, jump.landedTile - jump.fromPos) * 145)
+            : 180;
+        const glideMs = jump?.kind === 'ladder' ? 660 : jump?.kind === 'snake' ? 1160 : 0;
+        const settleMs = walkMs + glideMs;
+        return {
+            maxMoverWalkMs: settleMs,
+            captureDelayMs: Math.max(0, settleMs - 30),
+            finishDelayMs: settleMs,
+            safeStarDelayMs: 0,
+            homeLaneDelayMs: 0,
+            stackDelayMs: 0,
+        };
+    }
     const profile = getBoardProfile(boardVariant);
     const msg = next.captureMessage || '';
     const isTeleport = msg !== prev.captureMessage && /TELEPORT!/i.test(msg);
@@ -428,6 +445,7 @@ export function diffGameStateForAudio(
     let landedSafeStar = false;
     let stackedWithAlly = false;
 
+    const isSnakesBoard = next.gameMode === 'snakes' || boardVariant === 'snakes10';
     for (const color of seats) {
         const pArr = prev.positions?.[color] ?? [];
         const nArr = next.positions?.[color] ?? [];
@@ -436,8 +454,10 @@ export function diffGameStateForAudio(
             const n = Number(nArr[i]);
             if (p === n) continue;
 
-            // Sent back to base (captured / nuked / trapped)
-            if (p >= 0 && p < profile.finishIndex && n === BASE_INDEX) {
+            // Sent back to Tile 1 (Snakes) / base (Ludo)
+            const kickedInSnakes = isSnakesBoard && p > 1 && p < 100 && n === 1;
+            const kickedInLudo = !isSnakesBoard && p >= 0 && p < profile.finishIndex && n === BASE_INDEX;
+            if (kickedInSnakes || kickedInLudo) {
                 if (myColor && color === myColor) {
                     iGotKicked = true;
                 } else if (myTeammate && color === myTeammate) {
@@ -447,6 +467,8 @@ export function diffGameStateForAudio(
                 }
                 continue;
             }
+
+            if (isSnakesBoard) continue;
 
             // Reached finish
             if (p < profile.finishIndex && n === profile.finishIndex) {

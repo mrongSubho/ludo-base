@@ -22,6 +22,7 @@ import {
 } from '../lib/engine/core';
 import { getBestMove } from '../lib/aiEngine';
 import { estimateTransitionDurationMs } from '../lib/animationBarrier';
+import { diffGameStateForAudio } from '../lib/audio/boardAudioState';
 import { deriveMatchFeedEvent } from '../lib/matchFeed';
 import type { GameState } from '../lib/types';
 
@@ -311,5 +312,114 @@ describe('Snakes & Ladders (snakes10) rules & core engine integration', () => {
             colorCorner: CC,
         });
         assert.ok(feed?.text.includes('CLIMBED LADDER 22 → 79'));
+    });
+
+    it('kicks enemy tokens back to safe Tile 1 on landing, grants bonus roll, updates matchStats, and emits kick audio/feed', () => {
+        const prev = makeSnakesState({
+            positions: { green: [10], red: [0], yellow: [13], blue: [0] },
+            consecutiveSixes: 2,
+            diceValue: 3,
+            gamePhase: 'moving',
+            lastUpdate: 1000,
+        });
+        const res = resolveNetworkedMove({
+            state: prev,
+            color: 'green',
+            tokenIndex: 0,
+            dice: 3,
+            cc: CC,
+            playerCount: '1v1',
+            activeColors: ['green', 'yellow'],
+            now: 2000,
+        });
+        assert.equal(res.ok, true);
+        assert.equal(res.captured, true);
+        assert.equal(res.bonusRoll, true);
+        assert.equal(res.state?.positions.green[0], 13);
+        assert.equal(res.state?.positions.yellow[0], 1, 'enemy kicked back to safe Tile 1');
+        assert.equal(res.state?.currentPlayer, 'green', 'kicker keeps turn');
+        assert.equal(res.state?.consecutiveSixes, 0, 'kick resets 6-streak');
+        assert.equal(res.state?.matchStats?.green.kicks, 1);
+        assert.equal(res.state?.matchStats?.yellow.gotKicked, 1);
+
+        const audio = diffGameStateForAudio(
+            prev as unknown as GameState,
+            res.state as unknown as GameState,
+            { myColor: 'green', playerCount: '1v1', colorCorner: CC },
+        );
+        assert.ok(audio.some((e) => e.id === 'capture_kick'), 'plays capture_kick SFX');
+
+        const feed = deriveMatchFeedEvent(
+            prev as unknown as GameState,
+            res.state as unknown as GameState,
+            { myColor: 'green', playerCount: '1v1', colorCorner: CC },
+        );
+        assert.equal(feed?.tone, 'capture');
+        assert.ok(feed?.text.includes('YELLOW KICKED BY GREEN'));
+    });
+
+    it('kicks enemy resting on a ladder or snake destination tile, keeps Tile 1 safe, and never kicks on Tile 100', () => {
+        // Green at 62 rolls 3 -> lands on snake 65 -> slides to 11 where yellow is sitting
+        const snakeKickState = makeSnakesState({
+            positions: { green: [62], red: [0], yellow: [11], blue: [0] },
+            diceValue: 3,
+            gamePhase: 'moving',
+        });
+        const snakeRes = resolveNetworkedMove({
+            state: snakeKickState,
+            color: 'green',
+            tokenIndex: 0,
+            dice: 3,
+            cc: CC,
+            playerCount: '1v1',
+            activeColors: ['green', 'yellow'],
+        });
+        assert.equal(snakeRes.ok, true);
+        assert.equal(snakeRes.captured, true);
+        assert.equal(snakeRes.bonusRoll, true);
+        assert.equal(snakeRes.state?.positions.green[0], 11);
+        assert.equal(snakeRes.state?.positions.yellow[0], 1);
+
+        // Tile 1 (START) is safe: green rolling 6 from 0 -> 1 does NOT kick yellow resting on Tile 1
+        const safeTile1State = makeSnakesState({
+            positions: { green: [0], red: [0], yellow: [1], blue: [0] },
+            diceValue: 6,
+            gamePhase: 'moving',
+        });
+        const safeTile1Res = resolveNetworkedMove({
+            state: safeTile1State,
+            color: 'green',
+            tokenIndex: 0,
+            dice: 6,
+            cc: CC,
+            playerCount: '1v1',
+            activeColors: ['green', 'yellow'],
+        });
+        assert.equal(safeTile1Res.ok, true);
+        assert.equal(safeTile1Res.captured, false);
+        assert.equal(safeTile1Res.state?.positions.green[0], 1);
+        assert.equal(safeTile1Res.state?.positions.yellow[0], 1, 'Tile 1 is safe from kicks');
+
+        // 4P podium: green already finished on 100, red lands on 100 -> green stays on 100
+        const podiumState = makeSnakesState({
+            playerCount: '4P',
+            currentPlayer: 'red',
+            winners: ['green'],
+            positions: { green: [100], red: [97], yellow: [40], blue: [20] },
+            diceValue: 3,
+            gamePhase: 'moving',
+        });
+        const podiumRes = resolveNetworkedMove({
+            state: podiumState,
+            color: 'red',
+            tokenIndex: 0,
+            dice: 3,
+            cc: CC,
+            playerCount: '4P',
+        });
+        assert.equal(podiumRes.ok, true);
+        assert.equal(podiumRes.captured, false);
+        assert.equal(podiumRes.state?.positions.green[0], 100, 'finished winner on 100 is never kicked');
+        assert.equal(podiumRes.state?.positions.red[0], 100);
     });
 });
