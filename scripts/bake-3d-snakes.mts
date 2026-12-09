@@ -51,6 +51,9 @@ interface AnchorSpec {
     aspectY?: number;
     /** Optional neutral gray-white backdrop threshold (default 224; lower strips soft studio shadows) */
     bgMinLum?: number;
+    /** Optional subtle board-unit offset for head anchor inside `from` tile (e.g. keep tile number clear) */
+    headOffsetX?: number;
+    headOffsetY?: number;
     /** Max output pixel dimension (512 for regular, 640 for Boss Cobra) */
     maxPx: number;
 }
@@ -86,7 +89,7 @@ interface ManifestEntry {
 const ANCHORS: Record<string, AnchorSpec> = {
     S1: { uHead: 0.08, vHead: 0.22, uTail: 0.99, vTail: 0.80, uSnout: 0.01, vSnout: 0.20, localFaceDeg: 170, scaleBoost: 1.0, maxPx: 560 },
     S2: { uHead: 0.04, vHead: 0.05, uTail: 0.995, vTail: 0.99, uSnout: 0.005, vSnout: 0.02, localFaceDeg: 215, scaleBoost: 1.0, bgMinLum: 165, maxPx: 560 },
-    S3: { uHead: 0.13, vHead: 0.15, uTail: 0.995, vTail: 0.99, uSnout: 0.02, vSnout: 0.21, localFaceDeg: 165, scaleBoost: 0.98, maxPx: 720 },
+    S3: { uHead: 0.075, vHead: 0.50, uTail: 0.995, vTail: 0.56, uSnout: 0.005, vSnout: 0.55, localFaceDeg: 170, headOffsetX: 20, headOffsetY: 18, scaleBoost: 1.0, maxPx: 760 },
     S4: { uHead: 0.08, vHead: 0.08, uTail: 0.99, vTail: 0.98, uSnout: 0.02, vSnout: 0.02, localFaceDeg: 225, scaleBoost: 1.0, maxPx: 512 },
     S5: { uHead: 0.07, vHead: 0.08, uTail: 0.99, vTail: 0.98, uSnout: 0.01, vSnout: 0.04, localFaceDeg: 210, scaleBoost: 1.0, maxPx: 560 },
     S6: { uHead: 0.06, vHead: 0.07, uTail: 0.99, vTail: 0.99, uSnout: 0.01, vSnout: 0.01, localFaceDeg: 225, scaleBoost: 1.0, maxPx: 560 },
@@ -786,8 +789,12 @@ function main() {
                 const sLen = Math.hypot(svx, svy) || 1;
                 const sAng = Math.atan2(svy, svx);
 
-                // Target board vector from link.from tile center to link.to tile center
-                const pHead = tileToSvgCenter(link.from);
+                // Target board vector from link.from tile center (+ optional offset to keep tile number clear) to link.to tile center
+                const rawHead = tileToSvgCenter(link.from);
+                const pHead = {
+                    x: rawHead.x + (anchor.headOffsetX ?? 0),
+                    y: rawHead.y + (anchor.headOffsetY ?? 0),
+                };
                 const pTail = tileToSvgCenter(link.to);
                 const tvx = pTail.x - pHead.x;
                 const tvy = pTail.y - pHead.y;
