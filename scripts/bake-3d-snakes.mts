@@ -86,7 +86,7 @@ interface ManifestEntry {
 const ANCHORS: Record<string, AnchorSpec> = {
     S1: { uHead: 0.08, vHead: 0.22, uTail: 0.99, vTail: 0.80, uSnout: 0.01, vSnout: 0.20, localFaceDeg: 170, scaleBoost: 1.0, maxPx: 560 },
     S2: { uHead: 0.04, vHead: 0.05, uTail: 0.995, vTail: 0.99, uSnout: 0.005, vSnout: 0.02, localFaceDeg: 215, scaleBoost: 1.0, bgMinLum: 165, maxPx: 560 },
-    S3: { uHead: 0.11, vHead: 0.09, uTail: 0.995, vTail: 0.99, uSnout: 0.03, vSnout: 0.07, localFaceDeg: 205, scaleBoost: 1.0, maxPx: 720 },
+    S3: { uHead: 0.13, vHead: 0.15, uTail: 0.995, vTail: 0.99, uSnout: 0.02, vSnout: 0.21, localFaceDeg: 165, scaleBoost: 0.98, maxPx: 720 },
     S4: { uHead: 0.08, vHead: 0.08, uTail: 0.99, vTail: 0.98, uSnout: 0.02, vSnout: 0.02, localFaceDeg: 225, scaleBoost: 1.0, maxPx: 512 },
     S5: { uHead: 0.07, vHead: 0.08, uTail: 0.99, vTail: 0.98, uSnout: 0.01, vSnout: 0.04, localFaceDeg: 210, scaleBoost: 1.0, maxPx: 560 },
     S6: { uHead: 0.06, vHead: 0.07, uTail: 0.99, vTail: 0.99, uSnout: 0.01, vSnout: 0.01, localFaceDeg: 225, scaleBoost: 1.0, maxPx: 560 },
