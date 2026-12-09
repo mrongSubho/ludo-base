@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { useWriteContract } from 'wagmi';
+import { useAccount, usePublicClient, useSwitchChain, useWriteContract } from 'wagmi';
 import type { Address, Hex } from 'viem';
 import { encodeFunctionData } from 'viem';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
@@ -14,6 +14,10 @@ import Button from './Button';
 import { useMissionOnChainState } from '@/hooks/useMissionOnChainState';
 import { ClaimingOverlay } from './ClaimingOverlay';
 import { showTxPrompt, updateAuthPromptStatus } from '@/hooks/useAuthPrompt';
+import { ACTIVE_CHAIN_ID } from '@/lib/chains';
+import { DATA_SUFFIX } from '@/lib/builderCode';
+import { ensureActiveChain } from '@/lib/ensureActiveChain';
+import { formatWeb3Error } from '@/lib/web3Error';
 import { HudCornerTicks, HudProgressGauge, HudSectionLabel } from './HudPrimitives';
 import { CheckGlyphIcon, ChipsHexIcon } from './icons';
 import { TutorialOverlay } from './TutorialOverlay';
@@ -68,6 +72,9 @@ const WELCOME_REWARD = 50;
 
 export const OnboardingPanel = () => {
     const { address, isGuest } = useCurrentUser();
+    const { chainId: walletChainId } = useAccount();
+    const { switchChainAsync } = useSwitchChain();
+    const publicClient = usePublicClient();
     const player = usePlayerSigner();
     const cdpUserOp = useCdpUserOp();
     const { ensureAppSession } = useAppSession();
@@ -180,25 +187,42 @@ export const OnboardingPanel = () => {
                         data.signature,
                     ] as const;
 
+                    if (publicClient) {
+                        await publicClient.simulateContract({
+                            address: data.missionClaim,
+                            abi: MISSION_CLAIM_ABI,
+                            functionName: 'claim',
+                            args: claimArgs,
+                            account: address as Address,
+                        });
+                    }
+
                     if (player.mode === 'ingame' && cdpUserOp.isInGame) {
                         const callData = encodeFunctionData({
                             abi: MISSION_CLAIM_ABI,
                             functionName: 'claim',
                             args: claimArgs,
                         });
-                        await cdpUserOp.sendCalls([{ to: data.missionClaim, data: callData }]);
+                        await cdpUserOp.sendCallsAndWait([{ to: data.missionClaim, data: callData }]);
                     } else {
-                        await writeContractAsync({
+                        await ensureActiveChain(walletChainId, switchChainAsync);
+                        const hash = await writeContractAsync({
                             address: data.missionClaim,
                             abi: MISSION_CLAIM_ABI,
                             functionName: 'claim',
                             args: claimArgs,
+                            chainId: ACTIVE_CHAIN_ID,
+                            dataSuffix: DATA_SUFFIX,
                         });
+                        if (publicClient && hash) {
+                            updateAuthPromptStatus('Reward transaction submitted! Confirming on-chain...', 'Confirming On-Chain');
+                            const receipt = await publicClient.waitForTransactionReceipt({ hash });
+                            if (receipt.status !== 'success') throw new Error('Onboarding reward claim reverted on-chain');
+                        }
                     }
-                    updateAuthPromptStatus('Reward transaction submitted! Confirming on-chain...', 'Confirming On-Chain');
-                    setNotice('Claim submitted on-chain');
-                } catch {
-                    setNotice('Voucher issued — claim on-chain later');
+                    setNotice('Reward claimed on-chain!');
+                } catch (txErr) {
+                    setNotice(formatWeb3Error(txErr));
                 } finally {
                     hidePrompt?.();
                 }

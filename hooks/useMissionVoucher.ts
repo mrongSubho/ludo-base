@@ -31,6 +31,18 @@ export const MISSION_CLAIM_ABI = [
         ],
         outputs: [],
     },
+    { type: "error", name: "BadParam", inputs: [] },
+    { type: "error", name: "Used", inputs: [] },
+    { type: "error", name: "BadSig", inputs: [] },
+    { type: "error", name: "Expired", inputs: [] },
+    { type: "error", name: "Ceiling", inputs: [] },
+    { type: "error", name: "IsPaused", inputs: [] },
+    { type: "error", name: "AlreadyClaimed", inputs: [] },
+    { type: "error", name: "OutsideWindow", inputs: [] },
+    { type: "error", name: "MissionInactive", inputs: [] },
+    { type: "error", name: "AmountOutOfRange", inputs: [] },
+    { type: "error", name: "InsufficientReserves", inputs: [] },
+    { type: "error", name: "ReserveFloor", inputs: [] },
 ] as const;
 
 /** Issue voucher from API then pull MissionClaim.claim on-chain. */
@@ -70,6 +82,15 @@ export function useMissionVoucherClaim() {
                         statusText: "Please approve the transaction in your wallet to claim your CHIPS reward directly on-chain.",
                     });
                     const midBytes32 = missionIdBytes32(missionId);
+                    if (publicClient) {
+                        await publicClient.simulateContract({
+                            address: sysAddr,
+                            abi: MISSION_SYSTEM_ABI,
+                            functionName: "claimMission",
+                            args: [midBytes32],
+                            account: address as Address,
+                        });
+                    }
                     const callData = encodeFunctionData({
                         abi: MISSION_SYSTEM_ABI,
                         functionName: "claimMission",
@@ -130,18 +151,28 @@ export function useMissionVoucherClaim() {
                     statusText: "Please approve the claim transaction in your wallet to withdraw your voucher reward.",
                 });
                 const v = data.voucher;
+                const claimArgs = [
+                    v.wallet as Address,
+                    v.missionId as Hex,
+                    BigInt(v.amount),
+                    v.periodId as Hex,
+                    BigInt(v.deadline),
+                    BigInt(v.nonce),
+                    data.signature as Hex,
+                ] as const;
+                if (publicClient) {
+                    await publicClient.simulateContract({
+                        address: claimAddr!,
+                        abi: MISSION_CLAIM_ABI,
+                        functionName: "claim",
+                        args: claimArgs,
+                        account: address as Address,
+                    });
+                }
                 const callData = encodeFunctionData({
                     abi: MISSION_CLAIM_ABI,
                     functionName: "claim",
-                    args: [
-                        v.wallet as Address,
-                        v.missionId as Hex,
-                        BigInt(v.amount),
-                        v.periodId as Hex,
-                        BigInt(v.deadline),
-                        BigInt(v.nonce),
-                        data.signature as Hex,
-                    ],
+                    args: claimArgs,
                 });
 
                 let tx: string | undefined;
