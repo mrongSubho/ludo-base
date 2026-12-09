@@ -183,6 +183,15 @@
   overflow: hidden;
 }
 
+.snakes-slither-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
 .snakes-serpent-3d-wrap {
   position: absolute;
   z-index: 5;
@@ -196,17 +205,7 @@
 .snakes-serpent-3d {
   width: 100%;
   height: 100%;
-  transform-origin: 50% 50%;
   pointer-events: none;
-  animation: snakesIdleBreath var(--snake-idle-sec, 3.6s) ease-in-out var(--snake-idle-delay, 0s) infinite;
-}
-
-.snakes-serpent-3d.is-agitated {
-  animation: snakesAgitatedCoil 0.52s ease-in-out infinite;
-}
-
-.snakes-serpent-3d.is-striking {
-  animation: snakesStrikeLunge 0.36s ease-out 1;
 }
 
 .snakes-serpent-3d-img {
@@ -217,45 +216,6 @@
   pointer-events: none;
   user-select: none;
   -webkit-user-drag: none;
-}
-
-@keyframes snakesIdleBreath {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) rotate(0deg) scale(1, 1);
-  }
-  35% {
-    transform: translate3d(2.4px, -1.8px, 0) rotate(1.8deg) scale(1.032, 0.98);
-  }
-  70% {
-    transform: translate3d(-2.2px, 1.6px, 0) rotate(-1.7deg) scale(0.985, 1.03);
-  }
-}
-
-@keyframes snakesAgitatedCoil {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) rotate(0deg) scale(1.02, 1.02);
-  }
-  25% {
-    transform: translate3d(-4px, -2.5px, 0) rotate(-3.2deg) scale(1.06, 0.97);
-  }
-  55% {
-    transform: translate3d(4px, 2.5px, 0) rotate(3.2deg) scale(0.97, 1.06);
-  }
-  80% {
-    transform: translate3d(-2px, 1.5px, 0) rotate(-1.8deg) scale(1.04, 1.0);
-  }
-}
-
-@keyframes snakesStrikeLunge {
-  0% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  35% {
-    transform: translate3d(0, -4px, 0) scale(1.07);
-  }
-  100% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
 }
 
 .snakes-tongue-svg {
@@ -271,52 +231,29 @@
   transform-box: fill-box;
   transform-origin: left center;
   opacity: 0;
-  animation: snakesTongueFlick 4.8s ease-in-out var(--tongue-delay, 0s) infinite;
-}
-
-.snakes-tongue-flick.is-agitated {
-  animation: snakesTongueFlickAgitated 0.95s ease-in-out infinite;
+  animation: snakesTongueFlick 5.4s ease-in-out var(--tongue-delay, 0s) infinite;
 }
 
 @keyframes snakesTongueFlick {
-  0%, 78%, 100% {
+  0%, 82%, 100% {
     opacity: 0;
     transform: scaleX(0.15);
   }
-  82% {
-    opacity: 0.95;
-    transform: scaleX(1.08);
-  }
   86% {
-    opacity: 0.7;
-    transform: scaleX(0.6);
+    opacity: 0.92;
+    transform: scaleX(1.04);
   }
-  90% {
-    opacity: 0.95;
-    transform: scaleX(1.05);
+  89% {
+    opacity: 0.68;
+    transform: scaleX(0.58);
   }
-  94% {
+  92% {
+    opacity: 0.92;
+    transform: scaleX(1.02);
+  }
+  95% {
     opacity: 0;
     transform: scaleX(0.15);
-  }
-}
-
-@keyframes snakesTongueFlickAgitated {
-  0%, 55%, 100% {
-    opacity: 0;
-    transform: scaleX(0.2);
-  }
-  66% {
-    opacity: 1;
-    transform: scaleX(1.22);
-  }
-  76% {
-    opacity: 0.65;
-    transform: scaleX(0.65);
-  }
-  86% {
-    opacity: 1;
-    transform: scaleX(1.18);
   }
 }
 
@@ -759,11 +696,7 @@ body.theme-daybreak .snakes-avatar-name-blue {
 @media (prefers-reduced-motion: reduce) {
   body:not(.motion-force-full) .snakes-ladder-group.is-active,
   body:not(.motion-force-full) .snakes-serpent-group.is-active,
-  body:not(.motion-force-full) .snakes-serpent-3d,
-  body:not(.motion-force-full) .snakes-serpent-3d.is-agitated,
-  body:not(.motion-force-full) .snakes-serpent-3d.is-striking,
   body:not(.motion-force-full) .snakes-tongue-flick,
-  body:not(.motion-force-full) .snakes-tongue-flick.is-agitated,
   body:not(.motion-force-full) .snakes-token.is-movable,
   body:not(.motion-force-full) .snakes-staging-marble.is-movable {
     animation: none;
@@ -772,11 +705,7 @@ body.theme-daybreak .snakes-avatar-name-blue {
 
 body.motion-force-reduced .snakes-ladder-group.is-active,
 body.motion-force-reduced .snakes-serpent-group.is-active,
-body.motion-force-reduced .snakes-serpent-3d,
-body.motion-force-reduced .snakes-serpent-3d.is-agitated,
-body.motion-force-reduced .snakes-serpent-3d.is-striking,
 body.motion-force-reduced .snakes-tongue-flick,
-body.motion-force-reduced .snakes-tongue-flick.is-agitated,
 body.motion-force-reduced .snakes-token.is-movable,
 body.motion-force-reduced .snakes-staging-marble.is-movable {
   animation: none;

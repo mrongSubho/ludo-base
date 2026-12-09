@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
     SNAKES_LADDERS,
     SNAKES_SERPENTS,
@@ -11,6 +11,7 @@ import {
     type SnakesLink,
 } from '@/lib/engine/snakes';
 import { SNAKES_SPRITE_MANIFEST } from '@/lib/snakesSpriteManifest';
+import { SnakesSlitherCanvas } from './SnakesSlitherCanvas';
 
 export type SnakesVisualTheme = '3077' | 'retro' | 'daybreak';
 
@@ -97,9 +98,12 @@ const LADDER_THEMES: Record<
 export const SnakesOverlaySvg: React.FC<SnakesOverlaySvgProps> = React.memo(function SnakesOverlaySvg({
     theme,
     activeLinkId = null,
-    agitatedSnakeIds,
 }) {
     const ladderTheme = LADDER_THEMES[theme];
+    const [slitherReady, setSlitherReady] = useState(false);
+    const handleSlitherReady = useCallback((ready: boolean) => {
+        setSlitherReady(ready);
+    }, []);
 
     const ladders = useMemo<LadderGeometry[]>(() => {
         return SNAKES_LADDERS.map((link) => {
@@ -240,55 +244,41 @@ export const SnakesOverlaySvg: React.FC<SnakesOverlaySvgProps> = React.memo(func
                 )}
             </svg>
 
-            {/* Layer 2: 7 Seamless Nano Banana 3D Snakes (100% native aspect ratio, zero warping, living sway/agitation) */}
+            {/* Layer 2: 7 Grounded 3D Snakes — Biomechanical Traveling-Wave WebGL Slither (static fallback until ready) */}
             <div className="snakes-serpents-3d-layer" aria-hidden="true">
-                {SNAKES_SPRITE_MANIFEST.map((m) => {
-                    const isStriking = activeLinkId === m.id;
-                    const isAgitated = Boolean(agitatedSnakeIds?.has(m.id)) && !isStriking;
-                    return (
-                        <div
-                            key={m.id}
-                            className={`snakes-serpent-3d-wrap${m.isBoss ? ' is-boss' : ''}`}
-                            style={{
-                                left: `${(m.cx / SNAKES_SVG_SIZE) * 100}%`,
-                                top: `${(m.cy / SNAKES_SVG_SIZE) * 100}%`,
-                                width: `${(m.width / SNAKES_SVG_SIZE) * 100}%`,
-                                height: `${(m.height / SNAKES_SVG_SIZE) * 100}%`,
-                                transform: `translate3d(-50%, -50%, 0) rotate(${m.rotateDeg}deg)`,
-                            }}
-                        >
-                            <div
-                                className={[
-                                    'snakes-serpent-3d',
-                                    m.isBoss ? 'is-boss' : '',
-                                    isAgitated ? 'is-agitated' : '',
-                                    isStriking ? 'is-striking' : '',
-                                ]
-                                    .filter(Boolean)
-                                    .join(' ')}
-                                style={
-                                    {
-                                        '--snake-idle-sec': `${m.idleSec}s`,
-                                        '--snake-idle-delay': `${m.idleDelaySec}s`,
-                                    } as React.CSSProperties
-                                }
-                            >
-                                <img
-                                    src={`/snakes/${theme}/${m.id}.png`}
-                                    width={m.pxWidth}
-                                    height={m.pxHeight}
-                                    alt=""
-                                    aria-hidden="true"
-                                    decoding="async"
-                                    className="snakes-serpent-3d-img"
-                                />
-                            </div>
+                <SnakesSlitherCanvas
+                    theme={theme}
+                    activeLinkId={activeLinkId}
+                    onReadyChange={handleSlitherReady}
+                />
+                {!slitherReady && SNAKES_SPRITE_MANIFEST.map((m) => (
+                    <div
+                        key={m.id}
+                        className={`snakes-serpent-3d-wrap${m.isBoss ? ' is-boss' : ''}`}
+                        style={{
+                            left: `${(m.cx / SNAKES_SVG_SIZE) * 100}%`,
+                            top: `${(m.cy / SNAKES_SVG_SIZE) * 100}%`,
+                            width: `${(m.width / SNAKES_SVG_SIZE) * 100}%`,
+                            height: `${(m.height / SNAKES_SVG_SIZE) * 100}%`,
+                            transform: `translate3d(-50%, -50%, 0) rotate(${m.rotateDeg}deg)`,
+                        }}
+                    >
+                        <div className={`snakes-serpent-3d${m.isBoss ? ' is-boss' : ''}`}>
+                            <img
+                                src={`/snakes/${theme}/${m.id}.png`}
+                                width={m.pxWidth}
+                                height={m.pxHeight}
+                                alt=""
+                                aria-hidden="true"
+                                decoding="async"
+                                className="snakes-serpent-3d-img"
+                            />
                         </div>
-                    );
-                })}
+                    </div>
+                ))}
             </div>
 
-            {/* Layer 3: Animated Forked Crimson Tongues at Each Snout */}
+            {/* Layer 3: Subtle Intermittent Forked Tongues at Each Snout */}
             <svg
                 className="snakes-tongue-svg"
                 viewBox={`0 0 ${SNAKES_SVG_SIZE} ${SNAKES_SVG_SIZE}`}
@@ -297,7 +287,6 @@ export const SnakesOverlaySvg: React.FC<SnakesOverlaySvgProps> = React.memo(func
             >
                 {SNAKES_SPRITE_MANIFEST.map((m) => {
                     const isStriking = activeLinkId === m.id;
-                    const isAgitated = Boolean(agitatedSnakeIds?.has(m.id)) && !isStriking;
                     if (isStriking || m.isBoss) return null;
                     return (
                         <g
@@ -307,10 +296,10 @@ export const SnakesOverlaySvg: React.FC<SnakesOverlaySvgProps> = React.memo(func
                             <path
                                 d="M -2 0 Q 6 -1.4 11 0 M 11 0 L 18 -4.4 M 11 0 L 18 4.4"
                                 stroke={ladderTheme.tongueFill}
-                                strokeWidth={m.isBoss ? 2.6 : 2.1}
+                                strokeWidth={2.1}
                                 strokeLinecap="round"
                                 fill="none"
-                                className={`snakes-tongue-flick${isAgitated ? ' is-agitated' : ''}`}
+                                className="snakes-tongue-flick"
                                 style={
                                     {
                                         '--tongue-delay': `${m.idleDelaySec}s`,
