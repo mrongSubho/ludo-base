@@ -49,6 +49,8 @@ interface AnchorSpec {
     scaleBoost?: number;
     /** Optional gentle vertical amplitude compression (e.g. 0.65 for shallow 5×2 S-wave) */
     aspectY?: number;
+    /** Optional neutral gray-white backdrop threshold (default 224; lower strips soft studio shadows) */
+    bgMinLum?: number;
     /** Max output pixel dimension (512 for regular, 640 for Boss Cobra) */
     maxPx: number;
 }
@@ -83,8 +85,8 @@ interface ManifestEntry {
 // (`assets/snakes-final/s1.png` .. `s7.png`). Every snake sits at exact 1.0× scale: head on `from`, tail tip on `to`!
 const ANCHORS: Record<string, AnchorSpec> = {
     S1: { uHead: 0.08, vHead: 0.22, uTail: 0.99, vTail: 0.80, uSnout: 0.01, vSnout: 0.20, localFaceDeg: 170, scaleBoost: 1.0, maxPx: 560 },
-    S2: { uHead: 0.07, vHead: 0.22, uTail: 0.99, vTail: 0.87, uSnout: 0.02, vSnout: 0.28, localFaceDeg: 150, scaleBoost: 0.98, aspectY: 0.62, maxPx: 560 },
-    S3: { uHead: 0.16, vHead: 0.24, uTail: 0.98, vTail: 0.82, uSnout: 0.05, vSnout: 0.30, localFaceDeg: 135, scaleBoost: 0.94, maxPx: 720 },
+    S2: { uHead: 0.04, vHead: 0.05, uTail: 0.995, vTail: 0.99, uSnout: 0.005, vSnout: 0.02, localFaceDeg: 215, scaleBoost: 1.0, bgMinLum: 165, maxPx: 560 },
+    S3: { uHead: 0.11, vHead: 0.09, uTail: 0.995, vTail: 0.99, uSnout: 0.03, vSnout: 0.07, localFaceDeg: 205, scaleBoost: 1.0, maxPx: 720 },
     S4: { uHead: 0.08, vHead: 0.08, uTail: 0.99, vTail: 0.98, uSnout: 0.02, vSnout: 0.02, localFaceDeg: 225, scaleBoost: 1.0, maxPx: 512 },
     S5: { uHead: 0.07, vHead: 0.08, uTail: 0.99, vTail: 0.98, uSnout: 0.01, vSnout: 0.04, localFaceDeg: 210, scaleBoost: 1.0, maxPx: 560 },
     S6: { uHead: 0.06, vHead: 0.07, uTail: 0.99, vTail: 0.99, uSnout: 0.01, vSnout: 0.01, localFaceDeg: 225, scaleBoost: 1.0, maxPx: 560 },
@@ -116,7 +118,7 @@ function paethPredictor(a: number, b: number, c: number): number {
     return pb <= pc ? b : c;
 }
 
-function decodePng(filePath: string): DecodedImage {
+function decodePng(filePath: string, bgMinLum = 224): DecodedImage {
     const buf = readFileSync(filePath);
     if (buf.length < 33 || buf[0] !== 137 || buf[1] !== 80 || buf[2] !== 78 || buf[3] !== 71) {
         throw new Error(`Invalid PNG signature: ${filePath}`);
@@ -193,13 +195,13 @@ function decodePng(filePath: string): DecodedImage {
     const cornerAlpha = rgba[3]!;
     const cornerLum = (rgba[0]! + rgba[1]! + rgba[2]!) / 3;
     if (cornerAlpha > 240 && cornerLum > 235) {
-        keyWhiteBackdrop(width, height, rgba);
+        keyWhiteBackdrop(width, height, rgba, bgMinLum);
     }
 
     return { width, height, rgba };
 }
 
-function keyWhiteBackdrop(width: number, height: number, rgba: Uint8Array): void {
+function keyWhiteBackdrop(width: number, height: number, rgba: Uint8Array, bgMinLum = 224): void {
     const total = width * height;
     const visited = new Uint8Array(total);
     const queue = new Int32Array(total);
@@ -211,7 +213,9 @@ function keyWhiteBackdrop(width: number, height: number, rgba: Uint8Array): void
         const r = rgba[p]!;
         const g = rgba[p + 1]!;
         const b = rgba[p + 2]!;
-        return Math.min(r, g, b) > 224 && Math.max(r, g, b) - Math.min(r, g, b) < 24;
+        const minC = Math.min(r, g, b);
+        const sat = Math.max(r, g, b) - minC;
+        return minC > bgMinLum && sat < (bgMinLum < 200 ? 20 : 24);
     };
 
     const enqueue = (idx: number) => {
@@ -259,7 +263,8 @@ function keyWhiteBackdrop(width: number, height: number, rgba: Uint8Array): void
                 const b = rgba[p + 2]!;
                 const minC = Math.min(r, g, b);
                 const sat = Math.max(r, g, b) - minC;
-                if (minC > 190 && sat < 35) {
+                const edgeMin = Math.min(190, bgMinLum - 25);
+                if (minC > edgeMin && sat < (bgMinLum < 200 ? 26 : 35)) {
                     toSoften.push(idx);
                 }
             }
@@ -267,10 +272,11 @@ function keyWhiteBackdrop(width: number, height: number, rgba: Uint8Array): void
         for (const idx of toSoften) {
             const p = idx * 4;
             const lum = (rgba[p]! + rgba[p + 1]! + rgba[p + 2]!) / 3;
-            if (lum > 218) {
+            const cutLum = Math.min(218, bgMinLum - 6);
+            if (lum > cutLum) {
                 rgba[p + 3] = 0;
             } else {
-                const keep = clamp((230 - lum) / 48, 0.08, 0.85);
+                const keep = clamp((cutLum + 12 - lum) / 48, 0.08, 0.85);
                 rgba[p] = Math.round(rgba[p]! * 0.72);
                 rgba[p + 1] = Math.round(rgba[p + 1]! * 0.72);
                 rgba[p + 2] = Math.round(rgba[p + 2]! * 0.72);
@@ -724,7 +730,8 @@ function main() {
     console.log('Decoding 7 slender Nano Banana 3D snake PNGs from assets/snakes-final/...');
     const decoded: Record<string, { img: DecodedImage; bounds: ReturnType<typeof findTightBounds> }> = {};
     for (const link of SNAKES_SERPENTS) {
-        const img = decodePng(join(completeDir, `${link.id.toLowerCase()}.png`));
+        const anchor = ANCHORS[link.id]!;
+        const img = decodePng(join(completeDir, `${link.id.toLowerCase()}.png`), anchor.bgMinLum ?? 224);
         decoded[link.id] = { img, bounds: findTightBounds(img) };
     }
 
