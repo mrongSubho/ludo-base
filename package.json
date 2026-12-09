@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "next dev",
     "dev:room": "tsx scripts/dev-room-server.ts",
+    "bake:snakes": "node --import tsx scripts/bake-3d-snakes.mts",
     "build": "node scripts/check-build-env.mjs && next build --webpack",
     "start": "next start",
     "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",

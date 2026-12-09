@@ -298,7 +298,7 @@ export const SnakesOverlaySvg: React.FC<SnakesOverlaySvgProps> = React.memo(func
                 {SNAKES_SPRITE_MANIFEST.map((m) => {
                     const isStriking = activeLinkId === m.id;
                     const isAgitated = Boolean(agitatedSnakeIds?.has(m.id)) && !isStriking;
-                    if (isStriking) return null;
+                    if (isStriking || m.isBoss) return null;
                     return (
                         <g
                             key={`tongue-${m.id}`}

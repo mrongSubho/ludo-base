@@ -71,9 +71,9 @@ export const SNAKES_SERPENTS: readonly SnakesLink[] = [
     { id: 'S2', from: 23, to: 8, kind: 'snake', sway: -1 },
     { id: 'S3', from: 65, to: 11, kind: 'snake', sway: 1 },
     { id: 'S4', from: 68, to: 50, kind: 'snake', sway: 1 },
-    { id: 'S5', from: 81, to: 66, kind: 'snake', sway: -1 },
+    { id: 'S5', from: 81, to: 64, kind: 'snake', sway: -1 },
     { id: 'S6', from: 94, to: 70, kind: 'snake', sway: 1 },
-    { id: 'S7', from: 96, to: 80, kind: 'snake', sway: -1 },
+    { id: 'S7', from: 96, to: 82, kind: 'snake', sway: -1 },
 ] as const;
 
 export const SNAKES_ALL_LINKS: readonly SnakesLink[] = [

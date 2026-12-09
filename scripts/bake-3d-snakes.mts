@@ -47,6 +47,8 @@ interface AnchorSpec {
     localFaceDeg: number;
     /** Optional scale boost (1.0 = exact head-to-tail match) */
     scaleBoost?: number;
+    /** Optional gentle vertical amplitude compression (e.g. 0.65 for shallow 5×2 S-wave) */
+    aspectY?: number;
     /** Max output pixel dimension (512 for regular, 640 for Boss Cobra) */
     maxPx: number;
 }
@@ -77,16 +79,16 @@ interface ManifestEntry {
     idleDelaySec: number;
 }
 
-// Measured head, tail, and snout anchor coordinates inside each tightly-cropped Nano Banana PNG
-// Tuned scaleBoost keeps every snake crisp, un-clipped inside the 10×10 bezel, with breathing room.
+// Exact head, tail, and snout anchor coordinates inside each tightly-cropped slender PNG
+// (`assets/snakes-final/s1.png` .. `s7.png`). Every snake sits at exact 1.0× scale: head on `from`, tail tip on `to`!
 const ANCHORS: Record<string, AnchorSpec> = {
-    S1: { uHead: 0.10, vHead: 0.16, uTail: 0.95, vTail: 0.89, uSnout: 0.04, vSnout: 0.21, localFaceDeg: 165, scaleBoost: 0.88, maxPx: 512 },
-    S2: { uHead: 0.19, vHead: 0.18, uTail: 0.95, vTail: 0.89, uSnout: 0.27, vSnout: 0.23, localFaceDeg: 18, scaleBoost: 0.84, maxPx: 512 },
-    S3: { uHead: 0.27, vHead: 0.18, uTail: 0.78, vTail: 0.95, uSnout: 0.34, vSnout: 0.24, localFaceDeg: 35, scaleBoost: 0.72, maxPx: 640 },
-    S4: { uHead: 0.21, vHead: 0.18, uTail: 0.74, vTail: 0.92, uSnout: 0.11, vSnout: 0.22, localFaceDeg: 168, scaleBoost: 0.84, maxPx: 512 },
-    S5: { uHead: 0.27, vHead: 0.18, uTail: 0.94, vTail: 0.90, uSnout: 0.36, vSnout: 0.22, localFaceDeg: 14, scaleBoost: 0.74, maxPx: 512 },
-    S6: { uHead: 0.25, vHead: 0.15, uTail: 0.93, vTail: 0.93, uSnout: 0.36, vSnout: 0.19, localFaceDeg: 18, scaleBoost: 0.82, maxPx: 512 },
-    S7: { uHead: 0.87, vHead: 0.25, uTail: 0.12, vTail: 0.91, uSnout: 0.94, vSnout: 0.29, localFaceDeg: 15, scaleBoost: 0.80, maxPx: 512 },
+    S1: { uHead: 0.08, vHead: 0.22, uTail: 0.99, vTail: 0.80, uSnout: 0.01, vSnout: 0.20, localFaceDeg: 170, scaleBoost: 1.0, maxPx: 560 },
+    S2: { uHead: 0.07, vHead: 0.22, uTail: 0.99, vTail: 0.87, uSnout: 0.02, vSnout: 0.28, localFaceDeg: 150, scaleBoost: 0.98, aspectY: 0.62, maxPx: 560 },
+    S3: { uHead: 0.16, vHead: 0.24, uTail: 0.98, vTail: 0.82, uSnout: 0.05, vSnout: 0.30, localFaceDeg: 135, scaleBoost: 0.94, maxPx: 720 },
+    S4: { uHead: 0.08, vHead: 0.08, uTail: 0.99, vTail: 0.98, uSnout: 0.02, vSnout: 0.02, localFaceDeg: 225, scaleBoost: 1.0, maxPx: 512 },
+    S5: { uHead: 0.07, vHead: 0.08, uTail: 0.99, vTail: 0.98, uSnout: 0.01, vSnout: 0.04, localFaceDeg: 210, scaleBoost: 1.0, maxPx: 560 },
+    S6: { uHead: 0.06, vHead: 0.07, uTail: 0.99, vTail: 0.99, uSnout: 0.01, vSnout: 0.01, localFaceDeg: 225, scaleBoost: 1.0, maxPx: 560 },
+    S7: { uHead: 0.93, vHead: 0.13, uTail: 0.01, vTail: 0.88, uSnout: 0.99, vSnout: 0.10, localFaceDeg: -20, scaleBoost: 1.0, maxPx: 560 },
 };
 
 const IDLE_CADENCES: ReadonlyArray<{ sec: number; delay: number }> = [
@@ -236,6 +238,45 @@ function keyWhiteBackdrop(width: number, height: number, rgba: Uint8Array): void
         if (x + 1 < width) enqueue(idx + 1);
         if (y > 0) enqueue(idx - width);
         if (y + 1 < height) enqueue(idx + width);
+    }
+
+    // Anti-alias edge defringing: softly feather & de-halo 2px white matte border so zero white fringe shows on dark boards
+    for (let pass = 0; pass < 2; pass++) {
+        const toSoften: number[] = [];
+        for (let y = 1; y < height - 1; y++) {
+            for (let x = 1; x < width - 1; x++) {
+                const idx = y * width + x;
+                const p = idx * 4;
+                if (rgba[p + 3]! === 0) continue;
+                const touchesBg =
+                    rgba[(idx - 1) * 4 + 3]! === 0 ||
+                    rgba[(idx + 1) * 4 + 3]! === 0 ||
+                    rgba[(idx - width) * 4 + 3]! === 0 ||
+                    rgba[(idx + width) * 4 + 3]! === 0;
+                if (!touchesBg) continue;
+                const r = rgba[p]!;
+                const g = rgba[p + 1]!;
+                const b = rgba[p + 2]!;
+                const minC = Math.min(r, g, b);
+                const sat = Math.max(r, g, b) - minC;
+                if (minC > 190 && sat < 35) {
+                    toSoften.push(idx);
+                }
+            }
+        }
+        for (const idx of toSoften) {
+            const p = idx * 4;
+            const lum = (rgba[p]! + rgba[p + 1]! + rgba[p + 2]!) / 3;
+            if (lum > 218) {
+                rgba[p + 3] = 0;
+            } else {
+                const keep = clamp((230 - lum) / 48, 0.08, 0.85);
+                rgba[p] = Math.round(rgba[p]! * 0.72);
+                rgba[p + 1] = Math.round(rgba[p + 1]! * 0.72);
+                rgba[p + 2] = Math.round(rgba[p + 2]! * 0.72);
+                rgba[p + 3] = Math.round(rgba[p + 3]! * keep);
+            }
+        }
     }
 }
 
@@ -432,14 +473,16 @@ function bakeCleanSprite(
     maxPx: number,
     theme: ThemeId | null,
     addShadow: boolean,
+    aspectY = 1.0,
 ): { rgba: Uint8Array; pxWidth: number; pxHeight: number; padFracX: number; padFracY: number } {
     const bw = Math.max(1, bounds.maxX - bounds.minX + 1);
     const bh = Math.max(1, bounds.maxY - bounds.minY + 1);
+    const effH = bh * aspectY;
     const padPx = addShadow ? 18 : 6;
     const innerMax = maxPx - padPx * 2;
-    const scale = innerMax / Math.max(bw, bh);
+    const scale = innerMax / Math.max(bw, effH);
     const innerW = Math.max(1, Math.round(bw * scale));
-    const innerH = Math.max(1, Math.round(bh * scale));
+    const innerH = Math.max(1, Math.round(effH * scale));
     const outW = innerW + padPx * 2;
     const outH = innerH + padPx * 2;
 
@@ -633,7 +676,8 @@ function renderBoardPreview(
         }
     }
 
-    writeFileSync('/tmp/snakes-board-check.png', encodeRgbaPng(size, size, rgba));
+    const qaPng = encodeRgbaPng(size, size, rgba);
+    writeFileSync('/tmp/snakes-board-check.png', qaPng);
     console.log('✓ Wrote visual verification preview /tmp/snakes-board-check.png');
 }
 
@@ -673,20 +717,19 @@ export const SNAKES_SPRITE_MANIFEST: readonly SnakeSpriteManifestEntry[] = ${JSO
 }
 
 function main() {
-    const completeDir = join(process.cwd(), 'assets', 'snakes-complete');
-    const srcDir = join(process.cwd(), 'assets', 'snakes-src');
+    const completeDir = join(process.cwd(), 'assets', 'snakes-final');
     const outDir = join(process.cwd(), 'public', 'snakes');
     mkdirSync(outDir, { recursive: true });
 
-    console.log('Decoding 7 complete Nano Banana 3D snake PNGs...');
+    console.log('Decoding 7 slender Nano Banana 3D snake PNGs from assets/snakes-final/...');
     const decoded: Record<string, { img: DecodedImage; bounds: ReturnType<typeof findTightBounds> }> = {};
     for (const link of SNAKES_SERPENTS) {
-        const img = decodePng(join(completeDir, `${link.id}.png`));
+        const img = decodePng(join(completeDir, `${link.id.toLowerCase()}.png`));
         decoded[link.id] = { img, bounds: findTightBounds(img) };
     }
 
     // Refresh open-jaw strike head
-    const strikeImg = decodePng(join(srcDir, 'head-strike.png'));
+    const strikeImg = decodePng(join(completeDir, 'head-strike.png'));
     const strikeBaked = bakeCleanSprite(strikeImg, findTightBounds(strikeImg), 256, null, false);
     writeFileSync(join(outDir, 'head-strike.png'), encodeRgbaPng(strikeBaked.pxWidth, strikeBaked.pxHeight, strikeBaked.rgba));
 
@@ -708,7 +751,7 @@ function main() {
         SNAKES_SERPENTS.forEach((link, idx) => {
             const entry = decoded[link.id]!;
             const anchor = ANCHORS[link.id]!;
-            const baked = bakeCleanSprite(entry.img, entry.bounds, anchor.maxPx, theme, true);
+            const baked = bakeCleanSprite(entry.img, entry.bounds, anchor.maxPx, theme, true, anchor.aspectY ?? 1.0);
             const png = encodeRgbaPng(baked.pxWidth, baked.pxHeight, baked.rgba);
             writeFileSync(join(themeDir, `${link.id}.png`), png);
             themeBytes += png.length;

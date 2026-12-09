@@ -105,6 +105,46 @@ describe('Snakes & Ladders (snakes10) topology & geometry', () => {
             }
         }
     });
+
+    it('guarantees zero snake-snake centerline crossings across all 7 serpents', () => {
+        const polylines = SNAKES_SERPENTS.map((s) => {
+            const segs = computeSnakesCubicBezier(s);
+            const pts: Array<{ x: number; y: number }> = [];
+            for (let i = 0; i <= 48; i++) pts.push(evalCubicBezier(segs, i / 48));
+            return { id: s.id, pts };
+        });
+
+        const segsIntersect = (
+            a: { x: number; y: number },
+            b: { x: number; y: number },
+            c: { x: number; y: number },
+            d: { x: number; y: number },
+        ): boolean => {
+            const cross = (o: { x: number; y: number }, p: { x: number; y: number }, q: { x: number; y: number }) =>
+                (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
+            const d1 = cross(a, b, c);
+            const d2 = cross(a, b, d);
+            const d3 = cross(c, d, a);
+            const d4 = cross(c, d, b);
+            return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+        };
+
+        for (let i = 0; i < polylines.length; i++) {
+            for (let j = i + 1; j < polylines.length; j++) {
+                const A = polylines[i];
+                const B = polylines[j];
+                for (let p = 0; p < A.pts.length - 1; p++) {
+                    for (let q = 0; q < B.pts.length - 1; q++) {
+                        assert.equal(
+                            segsIntersect(A.pts[p], A.pts[p + 1], B.pts[q], B.pts[q + 1]),
+                            false,
+                            `Snakes ${A.id} and ${B.id} cross centerlines`,
+                        );
+                    }
+                }
+            }
+        }
+    });
 });
 
 describe('Snakes & Ladders (snakes10) rules & core engine integration', () => {
