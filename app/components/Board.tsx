@@ -664,6 +664,7 @@ export default function Board({
                 )}
                 <div
                     className="board-wrapper"
+                    data-press-scope="none"
                     style={{
                         position: 'relative',
                         transform: liveBoardVariant !== 'snakes10' && boardRotationDeg !== 0 ? `rotate(${boardRotationDeg}deg)` : undefined,

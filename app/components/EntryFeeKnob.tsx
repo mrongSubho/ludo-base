@@ -251,7 +251,7 @@ export function EntryFeeKnob({
                         circular
                             ? 'rounded-full left-1 w-8 h-8'
                             : 'fee-preset-3077 left-0 w-11 h-11'
-                    } absolute top-1/2 -translate-y-1/2 z-20 bg-surface-recessed border flex items-center justify-center hover:bg-surface-hover active:scale-95 transition-transform disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer`}
+                    } absolute top-1/2 -translate-y-1/2 z-20 bg-surface-recessed border flex items-center justify-center hover:bg-surface-hover transition-transform disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer`}
                     style={{
                         borderColor: canStepDown ? `rgba(${deployTheme.rgb}, 0.52)` : 'var(--line-soft)',
                         color: canStepDown ? deployTheme.bright : 'var(--ink-muted)',
@@ -577,7 +577,7 @@ export function EntryFeeKnob({
                         circular
                             ? 'rounded-full right-1 w-8 h-8'
                             : 'fee-preset-3077 right-0 w-11 h-11'
-                    } absolute top-1/2 -translate-y-1/2 z-20 bg-surface-recessed border flex items-center justify-center hover:bg-surface-hover active:scale-95 transition-transform disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer`}
+                    } absolute top-1/2 -translate-y-1/2 z-20 bg-surface-recessed border flex items-center justify-center hover:bg-surface-hover transition-transform disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer`}
                     style={{
                         borderColor: canStepUp ? `rgba(${deployTheme.rgb}, 0.52)` : 'var(--line-soft)',
                         color: canStepUp ? deployTheme.bright : 'var(--ink-muted)',

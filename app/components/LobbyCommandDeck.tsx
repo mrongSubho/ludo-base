@@ -537,11 +537,12 @@ export function LobbyCommandDeck({
                                 key={type}
                                 type="button"
                                 role="radio"
+                                data-press="hero"
                                 aria-checked={active}
                                 aria-disabled={disabled}
                                 disabled={disabled}
                                 onClick={() => commitMatchType(type)}
-                                className={`relative min-h-[54px] rounded-lg px-2 py-1.5 flex items-center justify-center gap-2 transition-[border-color,box-shadow,transform,opacity] ${disabled ? 'opacity-35 cursor-not-allowed' : 'cursor-pointer active:scale-[0.98]'}`}
+                                className={`relative min-h-[54px] rounded-lg px-2 py-1.5 flex items-center justify-center gap-2 transition-[border-color,box-shadow,transform,opacity] ${disabled ? 'opacity-35 cursor-not-allowed' : 'cursor-pointer'}`}
                                 style={
                                     active
                                         ? {

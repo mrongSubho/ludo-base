@@ -205,7 +205,7 @@ export function DaybreakFeePicker({
                     disabled={!canStepDown}
                     onClick={() => selectIdx(activeIdx - 1)}
                     aria-label="Decrease entry fee"
-                    className="w-10 h-10 rounded-full border flex items-center justify-center active:scale-95 transition-transform disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer shrink-0"
+                    className="w-10 h-10 rounded-full border flex items-center justify-center transition-transform disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer shrink-0"
                     style={{
                         background: 'linear-gradient(180deg, #FFFFFF 0%, #F4F1EA 100%)',
                         borderColor: canStepDown ? 'rgba(28, 25, 23, 0.16)' : 'rgba(28, 25, 23, 0.08)',
@@ -240,7 +240,7 @@ export function DaybreakFeePicker({
                     disabled={!canStepUp}
                     onClick={() => selectIdx(activeIdx + 1)}
                     aria-label="Increase entry fee"
-                    className="w-10 h-10 rounded-full border flex items-center justify-center active:scale-95 transition-transform disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer shrink-0"
+                    className="w-10 h-10 rounded-full border flex items-center justify-center transition-transform disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer shrink-0"
                     style={{
                         background: 'linear-gradient(180deg, #FFFFFF 0%, #F4F1EA 100%)',
                         borderColor: canStepUp ? 'rgba(28, 25, 23, 0.16)' : 'rgba(28, 25, 23, 0.08)',
@@ -376,7 +376,7 @@ export function DaybreakFeePicker({
                             key={tier}
                             type="button"
                             onClick={() => selectIdx(idx)}
-                            className="min-h-[34px] rounded-lg border text-ludo-xs font-mono font-bold tabular-nums transition-colors cursor-pointer active:scale-95"
+                            className="min-h-[34px] rounded-lg border text-ludo-xs font-mono font-bold tabular-nums transition-colors cursor-pointer"
                             style={{
                                 background: selected ? palette.tint : '#F7F4EE',
                                 borderColor: selected

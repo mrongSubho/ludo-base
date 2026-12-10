@@ -101,6 +101,7 @@ export function AfkReclaimBar({
                 onReclaim();
             }}
             role="button"
+            data-press="tactile"
             tabIndex={0}
             aria-label={`AFK ${triggers}/${AFK_MAX_TRIGGERS} — Resume (${formatCountdownMs(remainingMs)} left)`}
             title={`Reclaim within ${formatCountdownMs(remainingMs)}`}

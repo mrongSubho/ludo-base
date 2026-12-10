@@ -75,7 +75,7 @@ export function OrbitalModeDock({
                             aria-checked={selected}
                             disabled={disabled}
                             onClick={() => onSelectMode(m.id)}
-                            className={`px-3 py-1.5 rounded-full text-ludo-xs font-mono font-bold uppercase tracking-wider border flex items-center gap-1.5 cursor-pointer active:scale-95 ${
+                            className={`px-3 py-1.5 rounded-full text-ludo-xs font-mono font-bold uppercase tracking-wider border flex items-center gap-1.5 cursor-pointer ${
                                 reducedMotion ? '' : arcOffsetClass
                             } ${
                                 selected

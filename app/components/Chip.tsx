@@ -89,6 +89,7 @@ export const Chip = forwardRef<HTMLButtonElement, ChipProps>(function Chip(
         type="button"
         role="button"
         aria-pressed={active}
+        data-press="subtle"
         disabled={disabled}
         onClick={onClick}
         className={`${classes} ${active ? "active" : ""} ${

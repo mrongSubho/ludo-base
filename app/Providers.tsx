@@ -13,6 +13,7 @@ import { usePreferences } from "@/hooks/usePreferences";
 import { DATA_SUFFIX } from "@/lib/builderCode";
 import { initTelemetry } from "@/lib/telemetry";
 import { ToastProvider } from "./components/Toast";
+import { TactilePressProvider } from "./components/TactilePressProvider";
 import { CdpAuthProvider } from "./components/CdpAuthProvider";
 import { prefetchSiweNonce } from "@/hooks/useBaseAccountSigner";
 import { installWagmiConnectorGuards, installBrowserWindowGuard } from "@/lib/walletGuard";
@@ -96,7 +97,10 @@ export function Providers({ children }: { children: ReactNode }) {
             <WagmiProvider config={config}>
                 <QueryClientProvider client={queryClient}>
                     <CdpAuthProvider>
-                        <ToastProvider>{children}</ToastProvider>
+                        <ToastProvider>
+                            <TactilePressProvider />
+                            {children}
+                        </ToastProvider>
                     </CdpAuthProvider>
                 </QueryClientProvider>
             </WagmiProvider>

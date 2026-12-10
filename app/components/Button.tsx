@@ -2,6 +2,7 @@
 
 import React, { forwardRef, ButtonHTMLAttributes, ReactNode } from "react";
 import { getSoundEngine } from "@/lib/audio/SoundEngine";
+import type { TactilePressProfile } from "@/lib/tactilePress";
 
 /**
  * The one button (UI_COMPONENT_AUDIT §4.1).
@@ -68,6 +69,8 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   leftIcon?: ReactNode;
   rightIcon?: ReactNode;
   sound?: "click" | "select" | "back" | "none";
+  /** Override the default tactile spring-press profile. */
+  press?: TactilePressProfile;
 }
 
 function Spinner({ className }: { className: string }) {
@@ -100,6 +103,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     leftIcon,
     rightIcon,
     sound = "click",
+    press,
     disabled,
     onClick,
     className = "",
@@ -111,6 +115,13 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 ) {
   const brandFill =
     brand && variant === "primary" ? "bg-[#0052FF] text-white hover:brightness-95" : VARIANT[variant];
+
+  const defaultPress: TactilePressProfile =
+    variant === "primary" || size === "lg"
+      ? "hero"
+      : variant === "ghost"
+        ? "subtle"
+        : "tactile";
 
   const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (!disabled && !loading && sound !== "none") {
@@ -126,12 +137,12 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={type}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
+      data-press={press ?? defaultPress}
       onClick={handleClick}
       className={[
         "inline-flex items-center font-sans select-none",
         "transition-[background-color,color,opacity,transform] duration-[var(--motion-control)] ease-[var(--ease-standard)]",
-        "active:scale-[0.98]",
-        "disabled:cursor-not-allowed disabled:active:scale-100",
+        "disabled:cursor-not-allowed",
         /* A busy button is not an unavailable button. Dimming it to 45% fights
            the very indicator that says work is happening — and opacity on the
            parent cannot be undone by a child, so the fix has to be here. Dim

@@ -540,7 +540,7 @@ body.theme-3077 :is(
   transition-timing-function: var(--ease-out) !important;
 }
 
-/* Hover stays geometry-stable (no lift/jump); press gives a crisp tactile detent. */
+/* Hover stays geometry-stable (no lift/jump); press feel is driven globally by TactilePressProvider. */
 body.theme-3077 :is(
   .ludo-lobby-scope,
   .ludo-market-scope,
@@ -552,19 +552,6 @@ body.theme-3077 :is(
   .ludo-broadcast-scope
 ) :is(button, [role="button"], [role="radio"]):hover {
   transform: translateZ(0) !important;
-}
-
-body.theme-3077 :is(
-  .ludo-lobby-scope,
-  .ludo-market-scope,
-  .ludo-friends-scope,
-  .ludo-messages-scope,
-  .ludo-rankings-scope,
-  .ludo-arena-scope,
-  .ludo-clan-scope,
-  .ludo-broadcast-scope
-) :is(button, [role="button"], [role="radio"]):not(:disabled):active {
-  transform: scale(0.98) !important;
 }
 
 /* ─── 8. 3077 Lobby Controls, Chamfered Segmented Selectors & Matchmaking Rail (P5) ─── */

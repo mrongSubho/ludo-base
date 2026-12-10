@@ -223,9 +223,10 @@ export const UnifiedBroadcastFeed = ({ onOpenProfile, onJoin, data }: { onOpenPr
                                 return (
                                     <button
                                         key={it.key}
+                                        data-press="none"
                                         onClick={() => joinRoom(r.roomCode)}
                                         title={`Join ${r.hostName}'s room`}
-                                        className="room-join-row flex items-center gap-3 p-3 rounded-2xl border border-accent/40 bg-accent-soft/50 backdrop-blur-md transition-all text-left w-full hover:bg-accent-soft hover:border-accent/65 active:scale-[0.99] cursor-pointer"
+                                        className="room-join-row flex items-center gap-3 p-3 rounded-2xl border border-accent/40 bg-accent-soft/50 backdrop-blur-md transition-all text-left w-full hover:bg-accent-soft hover:border-accent/65 cursor-pointer"
                                     >
                                         <div className="w-10 h-10 rounded-full overflow-hidden bg-surface-recessed border border-line-soft shrink-0 flex items-center justify-center">
                                             {r.avatar ? (
@@ -252,9 +253,10 @@ export const UnifiedBroadcastFeed = ({ onOpenProfile, onJoin, data }: { onOpenPr
                                     return (
                                         <button
                                             key={it.key}
+                                            data-press="none"
                                             onClick={() => joinSearch(s)}
                                             title={`Join ${s.hostName}'s party`}
-                                            className="room-join-row flex items-center gap-3 p-3 rounded-2xl border border-accent/40 bg-accent-soft/50 backdrop-blur-md transition-all text-left w-full hover:bg-accent-soft hover:border-accent/65 active:scale-[0.99] cursor-pointer"
+                                            className="room-join-row flex items-center gap-3 p-3 rounded-2xl border border-accent/40 bg-accent-soft/50 backdrop-blur-md transition-all text-left w-full hover:bg-accent-soft hover:border-accent/65 cursor-pointer"
                                         >
                                             <div className="w-10 h-10 rounded-full overflow-hidden bg-surface-recessed border border-line-soft shrink-0 flex items-center justify-center">
                                                 {s.avatar ? (

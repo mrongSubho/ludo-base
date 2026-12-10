@@ -84,7 +84,7 @@ export const HeaderNavPanel = ({
                 onClick={() => onOpenWallet?.()}
                 title={balanceTooltip}
                 aria-label={`${balanceTooltip} — Open wallet`}
-                className="hud-header-cluster min-w-[68px] max-w-[116px] flex-none h-[40px] sm:h-[44px] px-2.5 flex items-center gap-1.5 rounded-xl bg-surface-recessed border border-line-soft text-ink-strong hover:border-line-strong active:scale-[0.98] transition-[border-color,background-color,transform] cursor-pointer text-left"
+                className="hud-header-cluster min-w-[68px] max-w-[116px] flex-none h-[40px] sm:h-[44px] px-2.5 flex items-center gap-1.5 rounded-xl bg-surface-recessed border border-line-soft text-ink-strong hover:border-line-strong transition-[border-color,background-color,transform] cursor-pointer text-left"
             >
                 <span className="w-5 h-5 flex-shrink-0 text-accent">
                     <ChipsHexIcon className="w-full h-full" active />
@@ -100,7 +100,7 @@ export const HeaderNavPanel = ({
                 onClick={() => onOpenProfile?.()}
                 title="Open profile"
                 aria-label="Open profile"
-                className="hud-header-cluster flex-1 min-w-0 max-w-[208px] h-[40px] sm:h-[44px] px-2 sm:px-2.5 flex items-center gap-2 rounded-xl bg-surface-recessed border border-line-soft text-ink-strong hover:border-line-strong active:scale-[0.98] transition-[border-color,background-color,transform] cursor-pointer text-left"
+                className="hud-header-cluster flex-1 min-w-0 max-w-[208px] h-[40px] sm:h-[44px] px-2 sm:px-2.5 flex items-center gap-2 rounded-xl bg-surface-recessed border border-line-soft text-ink-strong hover:border-line-strong transition-[border-color,background-color,transform] cursor-pointer text-left"
             >
                 <div className="relative flex-shrink-0">
                     <div className="hud-avatar-frame w-7 h-7 sm:w-8 sm:h-8 rounded-lg overflow-hidden border border-line-strong bg-surface-panel flex items-center justify-center">
@@ -138,7 +138,7 @@ export const HeaderNavPanel = ({
             <div className="hud-header-cluster flex-none h-[40px] sm:h-[44px] px-1 sm:px-1.5 flex items-center gap-0.5 rounded-xl bg-surface-recessed border border-line-soft text-ink-strong">
                 <button
                     type="button"
-                    className="hud-header-action-3077 w-9 h-9 flex items-center justify-center rounded-lg text-ink-muted hover:text-ink-strong hover:bg-surface-hover active:scale-95 transition-[color,background-color,transform] relative cursor-pointer"
+                    className="hud-header-action-3077 w-9 h-9 flex items-center justify-center rounded-lg text-ink-muted hover:text-ink-strong hover:bg-surface-hover transition-[color,background-color,transform] relative cursor-pointer"
                     onClick={onMessagesClick}
                     title="Messages"
                     aria-label={unreadCount > 0 ? `Messages (${unreadCount} unread)` : 'Messages'}
@@ -158,7 +158,7 @@ export const HeaderNavPanel = ({
 
                 <button
                     type="button"
-                    className="hud-header-action-3077 w-9 h-9 flex items-center justify-center rounded-lg text-ink-muted hover:text-ink-strong hover:bg-surface-hover active:scale-95 transition-[color,background-color,transform] cursor-pointer"
+                    className="hud-header-action-3077 w-9 h-9 flex items-center justify-center rounded-lg text-ink-muted hover:text-ink-strong hover:bg-surface-hover transition-[color,background-color,transform] cursor-pointer"
                     onClick={onSettingsClick}
                     title="Settings"
                     aria-label="Settings"

@@ -3410,9 +3410,7 @@ body.theme-daybreak .cb-copy {
   color: var(--accent-ink);
   box-shadow: 0 8px 18px rgba(var(--accent-rgb), 0.28);
 }
-.cb-action:active .cb-action-circle {
-  transform: scale(0.96);
-}
+
 .cb-action-label {
   font-size: 11px;
   font-weight: 600;
@@ -4842,9 +4840,7 @@ body.theme-daybreak .settings-signout-addr {
   background: rgba(255, 255, 255, 0.09);
   border-color: rgba(255, 255, 255, 0.16);
 }
-.ludo-wallet-row:active {
-  transform: scale(0.99);
-}
+
 .ludo-wallet-row.primary {
   background: rgba(0, 82, 255, 0.18);
   border-color: rgba(0, 82, 255, 0.4);
@@ -4960,9 +4956,7 @@ body.theme-daybreak .ludo-wallet-row-hint {
 .ingame-social:hover {
   background: rgba(255, 255, 255, 0.12);
 }
-.ingame-social:active {
-  transform: scale(0.96);
-}
+
 body.theme-daybreak .ingame-social {
   background: #fff;
   border-color: rgba(23, 23, 23, 0.1);

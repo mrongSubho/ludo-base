@@ -415,3 +415,22 @@ body.motion-force-reduced .animate-knob-alert-blink {
 body.motion-force-reduced .animate-hud-boot-bar {
   transform: scaleX(1) !important;
 }
+
+/* ==========================================================================
+   Tactile Spring-Press Feedback
+   WAAPI animates standalone CSS `scale` (zero transition overrides, zero
+   will-change). CSS handles tap-highlight cleanup + reduced-motion dip.
+   ========================================================================== */
+:where(button, [role="button"], [role="tab"], [role="radio"], [data-press]:not([data-press="none"])) {
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body:not(.motion-force-full) [data-pressed="true"] {
+    opacity: 0.84;
+  }
+}
+
+body.motion-force-reduced [data-pressed="true"] {
+  opacity: 0.84;
+}

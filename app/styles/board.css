@@ -2793,9 +2793,7 @@ body.theme-daybreak .match-stats-claim-note {
   gap: 6px;
   padding: 0 12px;
 }
-.match-stats-cta:active:not(:disabled) {
-  transform: scale(0.98);
-}
+
 .match-stats-cta:disabled {
   cursor: not-allowed;
   opacity: 0.55;
@@ -4875,9 +4873,7 @@ body.theme-daybreak .chat-emoji-picker button {
     0 0 0 2px rgba(255, 255, 255, 0.18),
     0 0 16px var(--orb-glow);
 }
-.power-orb:active {
-  transform: scale(0.92);
-}
+
 .power-orb-armed,
 .power-orb.is-armed {
   border-color: #fbbf24 !important;
@@ -5140,9 +5136,7 @@ body.theme-daybreak .chat-emoji-picker button {
   color: var(--power-popover-ink);
   background: rgba(255, 255, 255, 0.1);
 }
-.power-dossier-close:active {
-  transform: scale(0.9);
-}
+
 .power-close-svg {
   width: 12px;
   height: 12px;
@@ -5315,9 +5309,7 @@ body.theme-daybreak .chat-emoji-picker button {
   box-shadow: 0 6px 16px color-mix(in srgb, var(--power-accent) 30%, transparent);
   transition: transform 0.14s ease, filter 0.14s ease;
 }
-.power-dossier-cta:active {
-  transform: scale(0.96);
-}
+
 .power-dossier-lock {
   display: inline-flex;
   align-items: center;
@@ -5597,9 +5589,7 @@ body.theme-3077 .match-status-connection-pill {
     inset 0 1px 0 rgba(255, 255, 255, 0.35);
   transition: transform 0.12s ease, filter 0.15s ease;
 }
-.emote-fab:active:not(:disabled) {
-  transform: scale(0.96);
-}
+
 .emote-fab:disabled {
   opacity: 0.55;
 }
@@ -5955,9 +5945,7 @@ body.theme-daybreak .chat-bubble {
   background: rgba(34, 211, 238, 0.16);
   border-color: rgba(34, 211, 238, 0.4);
 }
-.emote-sheet-option:active {
-  transform: scale(0.96);
-}
+
 /* Quick-reaction sheet tabs: the pack tabs share the row with the TEXT tab and
    are real pills, matching the emote sheet — previously they were bare 32px
    glyphs on a transparent track, so only the active one read as a tab. */
@@ -6324,9 +6312,7 @@ body.motion-force-reduced .match-chat-composer {
   cursor: pointer;
   box-shadow: 0 0 20px rgba(34, 211, 238, 0.35);
 }
-.landscape-guard-primary:active {
-  transform: scale(0.98);
-}
+
 .landscape-guard-ghost {
   width: 100%;
   padding: 12px;

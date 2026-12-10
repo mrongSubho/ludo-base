@@ -240,9 +240,10 @@ export function DaybreakStudioDeck({
                                 key={mode}
                                 type="button"
                                 role="radio"
+                                data-press="hero"
                                 aria-checked={selected}
                                 onClick={() => selectMode(mode)}
-                                className={`relative rounded-lg border ${transitionCls} cursor-pointer active:scale-[0.98] ${
+                                className={`relative rounded-lg border ${transitionCls} cursor-pointer ${
                                     isHeroRow
                                         ? 'col-span-3 min-h-[44px] px-3 flex items-center justify-center gap-2'
                                         : 'col-span-2 min-h-[54px] px-1.5 py-1.5 flex flex-col items-center justify-center gap-1'
@@ -333,11 +334,12 @@ export function DaybreakStudioDeck({
                                 key={type}
                                 type="button"
                                 role="radio"
+                                data-press="hero"
                                 aria-checked={active}
                                 aria-disabled={disabled}
                                 disabled={disabled}
                                 onClick={() => selectFormation(type)}
-                                className={`relative min-h-[52px] rounded-lg border flex flex-col items-center justify-center gap-1 transition-[background-color,border-color,transform] ${disabled ? 'opacity-35 cursor-not-allowed' : 'cursor-pointer active:scale-[0.98]'}`}
+                                className={`relative min-h-[52px] rounded-lg border flex flex-col items-center justify-center gap-1 transition-[background-color,border-color,transform] ${disabled ? 'opacity-35 cursor-not-allowed' : 'cursor-pointer'}`}
                                 style={{
                                     background: active
                                         ? 'linear-gradient(180deg, #FFFFFF 0%, #FBF9F5 100%)'

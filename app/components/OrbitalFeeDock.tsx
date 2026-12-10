@@ -102,7 +102,7 @@ export function OrbitalFeeDock({
                 className={`w-full flex items-center justify-between px-4 py-2 rounded-full transition-[background-color,transform,opacity] duration-150 ${
                     showFee && circular
                         ? 'opacity-0 pointer-events-none scale-95'
-                        : 'hover:bg-surface-hover active:scale-[0.99] cursor-pointer'
+                        : 'hover:bg-surface-hover cursor-pointer'
                 }`}
             >
                 <span
@@ -191,7 +191,7 @@ export function OrbitalFeeDock({
                                 type="button"
                                 onClick={onClose}
                                 aria-expanded={true}
-                                className="relative z-10 inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-surface-recessed/75 border border-line-soft hover:bg-surface-hover active:scale-95 transition-[background-color,transform] cursor-pointer shrink-0"
+                                className="relative z-10 inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-surface-recessed/75 border border-line-soft hover:bg-surface-hover transition-[background-color,transform] cursor-pointer shrink-0"
                             >
                                 <OrbitalSparkGlyph color={dialWager > 0 ? palette.bright : 'var(--ink-muted)'} />
                                 <span
@@ -268,7 +268,7 @@ export function OrbitalFeeDock({
                                 type="button"
                                 onClick={onClose}
                                 aria-expanded={true}
-                                className="relative z-10 w-full flex items-center justify-between px-4 py-2 rounded-t-2xl hover:bg-surface-hover active:scale-[0.99] transition-[background-color,transform] cursor-pointer"
+                                className="relative z-10 w-full flex items-center justify-between px-4 py-2 rounded-t-2xl hover:bg-surface-hover transition-[background-color,transform] cursor-pointer"
                             >
                                 <span
                                     className="inline-flex items-center gap-2 text-ludo-xs label-chrome font-bold uppercase tracking-[0.2em]"

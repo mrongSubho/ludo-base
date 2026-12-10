@@ -284,7 +284,7 @@ export const ActionDice: React.FC<ActionDiceProps> = ({
                                     ? { duration: 0.15 }
                                     : { repeat: Infinity, duration: 1.9, ease: 'easeInOut' }
                             }
-                            className="hud-header-cluster absolute top-1/2 -translate-y-1/2 -left-24 sm:-left-28 min-w-[44px] min-h-[44px] flex items-center justify-center hover:brightness-110 active:scale-95 transition-[color,border-color,transform] z-20 cursor-pointer"
+                            className="hud-header-cluster absolute top-1/2 -translate-y-1/2 -left-24 sm:-left-28 min-w-[44px] min-h-[44px] flex items-center justify-center hover:brightness-110 transition-[color,border-color,transform] z-20 cursor-pointer"
                             style={{
                                 borderColor: `${modeColorHex}88`,
                                 color: modeColorHex,
@@ -303,7 +303,7 @@ export const ActionDice: React.FC<ActionDiceProps> = ({
                                     ? { duration: 0.15 }
                                     : { repeat: Infinity, duration: 1.9, ease: 'easeInOut' }
                             }
-                            className="hud-header-cluster absolute top-1/2 -translate-y-1/2 -right-24 sm:-right-28 min-w-[44px] min-h-[44px] flex items-center justify-center hover:brightness-110 active:scale-95 transition-[color,border-color,transform] z-20 cursor-pointer"
+                            className="hud-header-cluster absolute top-1/2 -translate-y-1/2 -right-24 sm:-right-28 min-w-[44px] min-h-[44px] flex items-center justify-center hover:brightness-110 transition-[color,border-color,transform] z-20 cursor-pointer"
                             style={{
                                 borderColor: `${modeColorHex}88`,
                                 color: modeColorHex,
@@ -325,7 +325,7 @@ export const ActionDice: React.FC<ActionDiceProps> = ({
                                     ? { duration: 0.15 }
                                     : { repeat: Infinity, duration: 2.1, ease: 'easeInOut' }
                             }
-                            className="rounded-full border bg-surface-panel/85 backdrop-blur-md absolute top-1/2 -translate-y-1/2 -left-24 sm:-left-28 min-w-[44px] min-h-[44px] flex items-center justify-center hover:brightness-110 active:scale-95 transition-[color,border-color,transform] z-20 cursor-pointer"
+                            className="rounded-full border bg-surface-panel/85 backdrop-blur-md absolute top-1/2 -translate-y-1/2 -left-24 sm:-left-28 min-w-[44px] min-h-[44px] flex items-center justify-center hover:brightness-110 transition-[color,border-color,transform] z-20 cursor-pointer"
                             style={{
                                 borderColor: `${modeColorHex}66`,
                                 color: modeColorHex,
@@ -344,7 +344,7 @@ export const ActionDice: React.FC<ActionDiceProps> = ({
                                     ? { duration: 0.15 }
                                     : { repeat: Infinity, duration: 2.1, ease: 'easeInOut' }
                             }
-                            className="rounded-full border bg-surface-panel/85 backdrop-blur-md absolute top-1/2 -translate-y-1/2 -right-24 sm:-right-28 min-w-[44px] min-h-[44px] flex items-center justify-center hover:brightness-110 active:scale-95 transition-[color,border-color,transform] z-20 cursor-pointer"
+                            className="rounded-full border bg-surface-panel/85 backdrop-blur-md absolute top-1/2 -translate-y-1/2 -right-24 sm:-right-28 min-w-[44px] min-h-[44px] flex items-center justify-center hover:brightness-110 transition-[color,border-color,transform] z-20 cursor-pointer"
                             style={{
                                 borderColor: `${modeColorHex}66`,
                                 color: modeColorHex,
@@ -366,7 +366,7 @@ export const ActionDice: React.FC<ActionDiceProps> = ({
                                     ? { duration: 0.15 }
                                     : { repeat: Infinity, duration: 2.2, ease: 'easeInOut' }
                             }
-                            className="rounded-full border absolute top-1/2 -translate-y-1/2 -left-20 min-w-[44px] min-h-[44px] flex items-center justify-center active:scale-95 transition-[color,border-color,transform] z-20 cursor-pointer"
+                            className="rounded-full border absolute top-1/2 -translate-y-1/2 -left-20 min-w-[44px] min-h-[44px] flex items-center justify-center transition-[color,border-color,transform] z-20 cursor-pointer"
                             style={{
                                 background: '#FFFFFF',
                                 borderColor: 'rgba(28, 25, 23, 0.14)',
@@ -386,7 +386,7 @@ export const ActionDice: React.FC<ActionDiceProps> = ({
                                     ? { duration: 0.15 }
                                     : { repeat: Infinity, duration: 2.2, ease: 'easeInOut' }
                             }
-                            className="rounded-full border absolute top-1/2 -translate-y-1/2 -right-20 min-w-[44px] min-h-[44px] flex items-center justify-center active:scale-95 transition-[color,border-color,transform] z-20 cursor-pointer"
+                            className="rounded-full border absolute top-1/2 -translate-y-1/2 -right-20 min-w-[44px] min-h-[44px] flex items-center justify-center transition-[color,border-color,transform] z-20 cursor-pointer"
                             style={{
                                 background: '#FFFFFF',
                                 borderColor: 'rgba(28, 25, 23, 0.14)',
@@ -411,7 +411,7 @@ export const ActionDice: React.FC<ActionDiceProps> = ({
                 />
 
                 {/* TIER 2: The Tripod (Static Tilt) */}
-                <div style={{ transform: 'rotateX(-15deg) rotateY(-15deg)', transformStyle: 'preserve-3d' }} className="w-full h-full absolute inset-0">
+                <div data-press-scope="none" style={{ transform: 'rotateX(-15deg) rotateY(-15deg)', transformStyle: 'preserve-3d' }} className="w-full h-full absolute inset-0">
                     {/* TIER 3: The Motor (Animated Roll) */}
                     <motion.div
                         className="w-full h-full relative"

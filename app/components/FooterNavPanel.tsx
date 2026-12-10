@@ -169,6 +169,7 @@ export const FooterNavPanel = ({
         <nav
             ref={navRef}
             className="footer-nav ludo-footer-scope overflow-hidden"
+            data-press-drag-cancel={isRetro ? "horizontal" : undefined}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={(e) => handlePointerFinish(e, true)}

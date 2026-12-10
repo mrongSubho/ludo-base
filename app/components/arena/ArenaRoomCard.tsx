@@ -157,6 +157,7 @@ export function ArenaRoomCard({
         <div
             onClick={() => onInspect(room)}
             role="button"
+            data-press="none"
             tabIndex={0}
             onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
