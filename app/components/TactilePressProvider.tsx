@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { prefersReducedMotion } from "@/lib/motion";
+import { triggerPressHaptic } from "@/lib/haptics";
 import {
   DragCancelMode,
   TACTILE_PROFILES,
@@ -216,6 +217,7 @@ export function TactilePressProvider() {
       if (!result.target || !result.profile) return;
 
       if (result.effect === "spring-out") {
+        triggerPressHaptic(result.profile, result.target, e.pointerType);
         animateSpringOut(result.target, result.profile);
       } else if (result.effect === "spring-out-and-suppress-click") {
         animateSpringOut(result.target, result.profile);

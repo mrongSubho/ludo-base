@@ -623,6 +623,8 @@ export default function Board({
                 localGameState={localGameState}
                 handleRoll={handleRoll}
                 spectatorMode={spectatorMode}
+                isPassAndPlay={isPassAndPlay}
+                playerCount={playerCount}
                 myPlayerColor={myPlayer?.color}
                 canInteract={isPresentationSynced}
                 bustState={bustState}
@@ -679,6 +681,9 @@ export default function Board({
                             uiSlots={uiSlots}
                             gameState={localGameState}
                             myColor={myPlayer?.color}
+                            spectatorMode={spectatorMode}
+                            isPassAndPlay={isPassAndPlay}
+                            playerCount={playerCount}
                             canInteract={isPresentationSynced && !spectatorMode}
                             theme={(preferences?.theme === 'light' ? 'daybreak' : preferences?.theme === 'retro' ? 'retro' : '3077') as SnakesVisualTheme}
                             onTokenClick={(c, idx) => handleTokenClick(c, idx, localGameState.diceValue)}
@@ -773,6 +778,8 @@ export default function Board({
                             colorCorner={colorCorner}
                             address={address}
                             myColorOverride={myPlayer?.color}
+                            spectatorMode={spectatorMode}
+                            isPassAndPlay={isPassAndPlay}
                             canInteract={isPresentationSynced && !spectatorMode}
                             playerCount={playerCount}
                             handleTokenClick={(c, idx) => handleTokenClick(c, idx, localGameState.diceValue)}
@@ -875,6 +882,8 @@ export default function Board({
                 localGameState={localGameState}
                 handleRoll={handleRoll}
                 spectatorMode={spectatorMode}
+                isPassAndPlay={isPassAndPlay}
+                playerCount={playerCount}
                 myPlayerColor={myPlayer?.color}
                 canInteract={isPresentationSynced}
                 bustState={bustState}

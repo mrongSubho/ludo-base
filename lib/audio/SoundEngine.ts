@@ -1,5 +1,6 @@
 import { BinauralState, MusicDirector } from './MusicDirector';
 import { SFX_CATALOG } from './sfxCatalog';
+import { fireHaptic } from '@/lib/haptics';
 import {
     AudioPrefsSnapshot,
     AudioTheme,
@@ -221,23 +222,12 @@ export class SoundEngine {
 
     public triggerHaptic(pattern: number | number[] = 10): void {
         if (!this.prefs.haptics) return;
-        if (typeof window === 'undefined' || typeof navigator === 'undefined') return;
-        if (typeof navigator.vibrate === 'function') {
-            try {
-                navigator.vibrate(pattern);
-            } catch {
-                /* ignore unsupported vibration calls */
-            }
-        }
+        fireHaptic(pattern);
     }
 
     public play(id: SoundId, opts: SoundPlayOptions = {}): boolean {
         const recipe = SFX_CATALOG[id];
         if (!recipe) return false;
-
-        if (!opts.force && (!this.prefs.sfx || this.prefs.sfxVolume <= 0)) {
-            return false;
-        }
         if (this.isTabHidden && !opts.force) return false;
 
         const nowMs = Date.now();
@@ -245,6 +235,15 @@ export class SoundEngine {
         if (!opts.force && cooldown > 0) {
             const last = this.lastPlayedAt.get(id) ?? 0;
             if (nowMs - last < cooldown) return false;
+        }
+
+        // Fire haptics even if SFX are muted (when haptics are enabled and not suppressed per-call).
+        if (!opts.force && (!this.prefs.sfx || this.prefs.sfxVolume <= 0)) {
+            if (recipe.haptic !== undefined && opts.haptic !== false) {
+                this.lastPlayedAt.set(id, nowMs);
+                this.triggerHaptic(recipe.haptic);
+            }
+            return false;
         }
 
         const ctx = this.ensureContext();
@@ -261,7 +260,7 @@ export class SoundEngine {
         if (recipe.duckMusic) {
             this.duckMusic(recipe.duckMusic.factor, recipe.duckMusic.holdMs, recipe.duckMusic.releaseMs);
         }
-        if (recipe.haptic !== undefined) {
+        if (recipe.haptic !== undefined && opts.haptic !== false) {
             this.triggerHaptic(recipe.haptic);
         }
 

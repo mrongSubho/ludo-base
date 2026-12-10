@@ -35,11 +35,13 @@ export const useSoundEffects = () => {
     const playSelect = useCallback(() => getSoundEngine().play('ui_select'), []);
     const playCoin = useCallback(() => getSoundEngine().play('coin_chink'), []);
     const playDiceRoll = useCallback(
-        () => getSoundEngine().play('dice_roll', { diceStyle: preferences.diceStyle }),
+        (opts?: SoundPlayOptions) =>
+            getSoundEngine().play('dice_roll', { diceStyle: preferences.diceStyle, ...opts }),
         [preferences.diceStyle],
     );
     const playDiceLand = useCallback(
-        () => getSoundEngine().play('dice_land', { diceStyle: preferences.diceStyle }),
+        (opts?: SoundPlayOptions) =>
+            getSoundEngine().play('dice_land', { diceStyle: preferences.diceStyle, ...opts }),
         [preferences.diceStyle],
     );
 

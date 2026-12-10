@@ -25,6 +25,7 @@ interface LudoDiceProps {
     corner?: Corner;
     boostActive?: boolean;
     bustKey?: number;
+    hapticsEnabled?: boolean;
     onAirborneChange?: (airborne: boolean) => void;
 }
 
@@ -102,6 +103,7 @@ export default function LudoDice({
     corner = 'TL',
     boostActive = false,
     bustKey = 0,
+    hapticsEnabled = true,
     onAirborneChange,
 }: LudoDiceProps) {
     const { playDiceRoll, playDiceLand } = useSoundEffects();
@@ -213,7 +215,7 @@ export default function LudoDice({
 
             if (triggerFeedback) {
                 if (faceNum !== 6) {
-                    playDiceLand();
+                    playDiceLand({ haptic: hapticsEnabled });
                 }
                 if (!prefersReducedMotion()) {
                     setLandKey((k) => k + 1);
@@ -223,7 +225,7 @@ export default function LudoDice({
                 }
             }
         },
-        [stopSpinLoop, controls, arcControls, traj, playDiceLand],
+        [stopSpinLoop, controls, arcControls, traj, playDiceLand, hapticsEnabled],
     );
 
     // 1. Live Roll Start -> Continuous Non-Stop 3D Breakout Tumble (zero 860ms dead freeze)
@@ -235,8 +237,10 @@ export default function LudoDice({
             }
             pendingCritRef.current = true;
             setVisualRolling(true);
-            playDiceRoll();
-            triggerHaptic(40);
+            playDiceRoll({ haptic: hapticsEnabled });
+            if (hapticsEnabled) {
+                triggerHaptic(40);
+            }
 
             if (prefersReducedMotion()) {
                 const nextX = rotationRef.current.x + 180;
@@ -289,7 +293,9 @@ export default function LudoDice({
                 });
             }
         } else if (!isRolling && wasExternalRolling.current) {
-            triggerHaptic([30, 50, 30]);
+            if (hapticsEnabled) {
+                triggerHaptic([30, 50, 30]);
+            }
         }
         wasExternalRolling.current = isRolling;
     }, [
@@ -298,6 +304,7 @@ export default function LudoDice({
         arcControls,
         playDiceRoll,
         triggerHaptic,
+        hapticsEnabled,
         traj,
         is3077,
         stopSpinLoop,
@@ -353,7 +360,7 @@ export default function LudoDice({
 
         if (skippedRollPhase) {
             setVisualRolling(true);
-            playDiceRoll();
+            playDiceRoll({ haptic: hapticsEnabled });
             const targetX = rotationRef.current.x + 360 * traj.dirY + traj.cantDeg.rx;
             const targetY = rotationRef.current.y + 360 * traj.dirX + traj.cantDeg.ry;
             rotationRef.current = { x: targetX, y: targetY };
@@ -395,6 +402,7 @@ export default function LudoDice({
         playDiceRoll,
         runSettleAnimation,
         stopSpinLoop,
+        hapticsEnabled,
     ]);
 
     // Triple-6 bust micro-shake & crimson warning halo

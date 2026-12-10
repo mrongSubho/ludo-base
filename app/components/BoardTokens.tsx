@@ -15,6 +15,7 @@ import { computeStackPlacement } from '@/lib/stackLayout';
 import type { AnimationBarrier } from '@/lib/animationBarrier';
 import { Token, ShatterFX, FinishFX, RunHomeGhost, colorMapSafe } from './board/TokenVisual';
 import { TokenPiece } from './board/TokenPiece';
+import { isLocalControlledSeat } from '@/lib/audio/boardAudioState';
 
 export { Token, TokenPiece };
 
@@ -29,6 +30,8 @@ interface BoardTokensProps {
     colorCorner: ColorCorner;
     address: string | undefined;
     myColorOverride?: PlayerColor;
+    spectatorMode?: boolean;
+    isPassAndPlay?: boolean;
     canInteract?: boolean;
     playerCount: '1v1' | '4P' | '2v2';
     handleTokenClick: (color: PlayerColor, tokenIndex: number) => void;
@@ -120,6 +123,8 @@ export function BoardTokens({
     colorCorner,
     address,
     myColorOverride,
+    spectatorMode = false,
+    isPassAndPlay = false,
     canInteract = true,
     playerCount,
     handleTokenClick,
@@ -737,6 +742,14 @@ export function BoardTokens({
                         tokenCount={colorTokenCount}
                         isFlagCarrier={isFlagCarrier}
                         isFlagStarShielded={isFlagStarShielded}
+                        isLocalToken={isLocalControlledSeat(color, {
+                            myColor: myColorOverride,
+                            playerCount,
+                            spectatorMode,
+                            isPassAndPlay,
+                            botColors: new Set(players.filter((pl) => pl.isAi).map((pl) => pl.color)),
+                            state: localGameState,
+                        })}
                         onHoverChange={(hovering) => onTokenHover?.(hovering ? { color, index } : null)}
                         onClick={() => (targetable && onTargetToken ? onTargetToken(color, index) : handleTokenClick(color, index))}
                     />

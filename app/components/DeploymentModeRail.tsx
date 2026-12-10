@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { fireHaptic } from '@/lib/haptics';
 import {
     DeploymentModeId,
     MODE_RAIL_STOPS,
@@ -91,13 +92,7 @@ function playShuttleDetentClack(mode: DeploymentModeId, sfxEnabled: boolean): vo
 
 function triggerShuttleHaptic(enabled: boolean): void {
     if (!enabled) return;
-    try {
-        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-            navigator.vibrate(6);
-        }
-    } catch {
-        /* vibration unsupported */
-    }
+    fireHaptic(6);
 }
 
 /**

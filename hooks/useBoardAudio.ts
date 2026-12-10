@@ -77,6 +77,7 @@ export function useBoardAudio({
             playerCount,
             colorCorner,
             spectatorMode,
+            isPassAndPlay,
             botColors,
             themeId,
             reducedMotion,
@@ -94,7 +95,7 @@ export function useBoardAudio({
                 delayedPlayTimersRef.current.add(tid);
             }
         }
-    }, [gameState, myColor, playerCount, colorCorner, spectatorMode, botColors, themeId]);
+    }, [gameState, myColor, playerCount, colorCorner, spectatorMode, isPassAndPlay, botColors, themeId]);
 
     // 2. Adaptive BGM intensity + Final-moments Heartbeat mood
     useEffect(() => {

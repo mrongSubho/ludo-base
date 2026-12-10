@@ -27,6 +27,7 @@ interface AnchoredDiceBayProps {
     bustKey: number;
     turnRolls: TurnRollEntry[];
     dangerSixes: boolean;
+    hapticsEnabled?: boolean;
     onRoll: () => void;
 }
 
@@ -48,6 +49,7 @@ export function AnchoredDiceBay({
     bustKey,
     turnRolls,
     dangerSixes,
+    hapticsEnabled = true,
     onRoll,
 }: AnchoredDiceBayProps) {
     const { preferences } = usePreferences();
@@ -112,6 +114,7 @@ export function AnchoredDiceBay({
                     corner={corner}
                     boostActive={boostActive}
                     bustKey={bustKey}
+                    hapticsEnabled={hapticsEnabled}
                     onAirborneChange={setIsAirborne}
                 />
             </div>

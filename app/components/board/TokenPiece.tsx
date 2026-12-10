@@ -50,6 +50,7 @@ interface TokenPieceProps {
     tokenCount?: number;
     isFlagCarrier?: boolean;
     isFlagStarShielded?: boolean;
+    isLocalToken?: boolean;
     onClick: () => void;
     onHoverChange?: (hovering: boolean) => void;
 }
@@ -161,6 +162,7 @@ export function TokenPiece({
     tokenCount,
     isFlagCarrier = false,
     isFlagStarShielded = false,
+    isLocalToken = true,
     onClick,
     onHoverChange,
 }: TokenPieceProps) {
@@ -308,7 +310,7 @@ export function TokenPiece({
     }, [triggerShockwave]);
 
     const playDeploy = React.useCallback((destPt: Point, yardPt: Point) => {
-        getSoundEngine().play('token_spawn');
+        getSoundEngine().play('token_spawn', { haptic: isLocalToken });
         if (prefersReducedMotion()) {
             gsap.set(glideRef.current, { x: 0, y: 0 });
             gsap.set(hopRef.current, { y: 0, scaleX: 1, scaleY: 1, rotate: 0, opacity: 1 });
@@ -594,6 +596,7 @@ export function TokenPiece({
                                 step: i,
                                 totalSteps: n,
                                 boosted: isBoosted,
+                                haptic: isLocalToken,
                             });
                             if (crownRef.current) {
                                 gsap.fromTo(

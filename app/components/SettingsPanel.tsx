@@ -546,9 +546,38 @@ export function SettingsPanel({
                                 <PrefRow
                                     icon={<HapticIcon />} tint="bg-accent-soft text-accent"
                                     label="Haptics" hint="Vibration on key moments"
-                                    on={preferences.haptics} onToggle={() => updatePreference('ludo-haptic', preferences.haptics ? 'off' : 'on')}
-                                    last
+                                    on={preferences.haptics}
+                                    onToggle={() => {
+                                        const next = !preferences.haptics;
+                                        updatePreference('ludo-haptic', next ? 'on' : 'off');
+                                        getSoundEngine().updatePrefs({ haptics: next });
+                                    }}
                                 />
+                                <div
+                                    className={`px-3.5 py-2.5 pl-12 bg-surface-recessed/50 flex items-center justify-between gap-3 transition-opacity ${
+                                        preferences.haptics ? '' : 'opacity-45 pointer-events-none'
+                                    }`}
+                                    aria-disabled={!preferences.haptics}
+                                >
+                                    <div className="min-w-0">
+                                        <div className="text-ludo-sm font-bold text-ink-strong leading-tight">
+                                            Button Micro-Ticks
+                                        </div>
+                                        <div className="text-ludo-xs text-ink-muted leading-snug">
+                                            Crisp tick on touch button release
+                                        </div>
+                                    </div>
+                                    <Switch
+                                        on={preferences.haptics && preferences.pressHaptics}
+                                        onToggle={() =>
+                                            updatePreference(
+                                                'ludo-press-haptic',
+                                                preferences.pressHaptics ? 'off' : 'on',
+                                            )
+                                        }
+                                        label="Button Micro-Ticks"
+                                    />
+                                </div>
                             </div>
                         </section>
 

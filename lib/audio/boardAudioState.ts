@@ -26,9 +26,61 @@ export interface BoardAudioContext {
     playerCount: '1v1' | '4P' | '2v2';
     colorCorner: ColorCorner;
     spectatorMode?: boolean;
+    isPassAndPlay?: boolean;
     botColors?: ReadonlySet<PlayerColor>;
     themeId?: DiceThemeId;
     reducedMotion?: boolean;
+}
+
+export interface LocalSeatControlParams {
+    myColor?: PlayerColor;
+    playerCount: '1v1' | '4P' | '2v2';
+    spectatorMode?: boolean;
+    isPassAndPlay?: boolean;
+    botColors?: ReadonlySet<PlayerColor>;
+    state?: Pick<GameState, 'positions' | 'afkStats' | 'boardVariant'>;
+}
+
+/**
+ * Returns true iff `actorColor` is currently controlled by the local user on
+ * this device (so hardware haptics should fire for that seat's actions).
+ */
+export function isLocalControlledSeat(
+    actorColor: PlayerColor | null | undefined,
+    params: LocalSeatControlParams,
+): boolean {
+    if (!actorColor) return false;
+    if (params.spectatorMode) return false;
+    if (params.botColors?.has(actorColor)) return false;
+
+    const afkEntry = params.state?.afkStats?.[actorColor];
+    if (
+        afkEntry?.isAutoPlaying ||
+        afkEntry?.isKicked ||
+        afkEntry?.mode === 'afk_random_bot' ||
+        afkEntry?.mode === 'kicked_smart_bot' ||
+        afkEntry?.mode === 'left_forfeited'
+    ) {
+        return false;
+    }
+
+    if (params.isPassAndPlay) return true;
+    if (!params.myColor) return false;
+    if (actorColor === params.myColor) return true;
+
+    // 2v2 assist mode: local player finished all tokens and controls teammate
+    if (params.playerCount === '2v2' && params.state?.positions) {
+        const mate = getTeammateColor(params.myColor, '2v2');
+        if (mate && actorColor === mate) {
+            const profile = getBoardProfile(params.state.boardVariant);
+            const myPositions = params.state.positions[params.myColor] ?? [];
+            if (myPositions.length > 0 && myPositions.every((p) => Number(p) === profile.finishIndex)) {
+                return true;
+            }
+        }
+    }
+
+    return false;
 }
 
 export interface TransitionLandingDelays {
@@ -367,6 +419,27 @@ export function diffGameStateForAudio(
     const withDelay = (delayMs: number): { delayMs?: number } =>
         delayMs > 0 ? { delayMs } : {};
 
+    const isLocalActor = (
+        actor: PlayerColor | null | undefined,
+        stateForCheck: GameState = prev,
+    ): boolean =>
+        isLocalControlledSeat(actor, {
+            myColor,
+            playerCount: ctx.playerCount,
+            spectatorMode: ctx.spectatorMode,
+            isPassAndPlay: ctx.isPassAndPlay,
+            botColors: ctx.botColors,
+            state: stateForCheck,
+        });
+
+    const withHapticGate = (
+        allowHaptic: boolean,
+        baseOpts?: SoundPlayOptions,
+    ): { opts?: SoundPlayOptions } => {
+        if (allowHaptic) return baseOpts ? { opts: baseOpts } : {};
+        return { opts: { ...(baseOpts ?? {}), haptic: false } };
+    };
+
     // 1. Dice six & three-sixes bust
     const sixSettled =
         next.diceValue === 6 &&
@@ -374,7 +447,9 @@ export function diffGameStateForAudio(
     if (sixSettled) {
         events.push({
             id: 'dice_six',
-            opts: { streak: Math.max(1, next.consecutiveSixes || 1) },
+            ...withHapticGate(isLocalActor(next.currentPlayer, next), {
+                streak: Math.max(1, next.consecutiveSixes || 1),
+            }),
         });
     }
 
@@ -386,7 +461,10 @@ export function diffGameStateForAudio(
         next.currentPlayer !== prev.currentPlayer &&
         prev.gamePhase === 'rolling';
     if (bustByMsg || bustByStreak) {
-        events.push({ id: 'dice_three_sixes_bust' });
+        events.push({
+            id: 'dice_three_sixes_bust',
+            ...withHapticGate(isLocalActor(prev.currentPlayer, prev)),
+        });
     }
 
     // 1b. Snakes & Ladders climb / slide cues aligned to Phase 2 Bézier glide
@@ -408,12 +486,13 @@ export function diffGameStateForAudio(
                 : jump.fromPos <= 0
                     ? 300
                     : Math.max(1, jump.landedTile - jump.fromPos) * 145;
+            const jumpHaptic = isLocalActor(jump.color, prev);
             if (jump.kind === 'ladder') {
-                events.push({ id: 'snakes_ladder_climb', ...withDelay(walkMs) });
+                events.push({ id: 'snakes_ladder_climb', ...withHapticGate(jumpHaptic), ...withDelay(walkMs) });
             } else if (jump.kind === 'snake' && ctx.reducedMotion) {
                 // Full-motion GSAP timeline in SnakesTokenLayer triggers the 3-beat
                 // mouth-to-tail SFX (gulp -> digest -> spit) frame-locked to the visual.
-                events.push({ id: 'snakes_snake_slide', ...withDelay(walkMs) });
+                events.push({ id: 'snakes_snake_slide', ...withHapticGate(jumpHaptic), ...withDelay(walkMs) });
             }
         }
     }
@@ -424,14 +503,21 @@ export function diffGameStateForAudio(
         const prevSeq = prev.ctfState?.lastEvent?.seq ?? 0;
         if (ev.seq !== prevSeq) {
             const impactDelay = delays.maxMoverWalkMs;
+            const ctfActor = ev.actor ?? prev.currentPlayer;
+            const actorIsLocal = isLocalActor(ctfActor, prev);
+            const victimWasLocal = Boolean(
+                !ctx.spectatorMode &&
+                myColor &&
+                (ev.victim === myColor || prev.ctfState?.carrier === myColor),
+            );
             if (ev.kind === 'extract') {
-                events.push({ id: 'ctf_extract_win', ...withDelay(impactDelay) });
+                events.push({ id: 'ctf_extract_win', ...withHapticGate(actorIsLocal), ...withDelay(impactDelay) });
             } else if (ev.kind === 'steal') {
-                events.push({ id: 'ctf_flag_steal', ...withDelay(impactDelay) });
+                events.push({ id: 'ctf_flag_steal', ...withHapticGate(actorIsLocal || victimWasLocal), ...withDelay(impactDelay) });
             } else if (ev.kind === 'pickup' || ev.kind === 'handoff') {
-                events.push({ id: 'ctf_flag_pickup', ...withDelay(impactDelay) });
+                events.push({ id: 'ctf_flag_pickup', ...withHapticGate(actorIsLocal), ...withDelay(impactDelay) });
             } else if (ev.kind === 'star_shielded') {
-                events.push({ id: 'token_safe_star', ...withDelay(impactDelay) });
+                events.push({ id: 'token_safe_star', ...withHapticGate(actorIsLocal), ...withDelay(impactDelay) });
             }
         }
     }
@@ -444,6 +530,7 @@ export function diffGameStateForAudio(
     let enteredHomeLane = false;
     let landedSafeStar = false;
     let stackedWithAlly = false;
+    let moverColor: PlayerColor | null = null;
 
     const isSnakesBoard = next.gameMode === 'snakes' || boardVariant === 'snakes10';
     for (const color of seats) {
@@ -468,6 +555,7 @@ export function diffGameStateForAudio(
                 continue;
             }
 
+            moverColor = color;
             if (isSnakesBoard) continue;
 
             // Reached finish
@@ -510,18 +598,29 @@ export function diffGameStateForAudio(
         }
     }
 
-    if (iGotKicked) events.push({ id: 'capture_got_kicked', ...withDelay(delays.captureDelayMs) });
-    else if (teammateGotKicked) events.push({ id: 'capture_teammate_kicked', ...withDelay(delays.captureDelayMs) });
-    else if (capturedOpponent) events.push({ id: 'capture_kick', ...withDelay(delays.captureDelayMs) });
+    const effectiveMover = moverColor ?? prev.currentPlayer;
+    const moverIsLocal = isLocalActor(effectiveMover, prev);
+
+    if (iGotKicked) {
+        events.push({ id: 'capture_got_kicked', ...withHapticGate(!ctx.spectatorMode), ...withDelay(delays.captureDelayMs) });
+    } else if (teammateGotKicked) {
+        events.push({ id: 'capture_teammate_kicked', ...withHapticGate(false), ...withDelay(delays.captureDelayMs) });
+    } else if (capturedOpponent) {
+        events.push({ id: 'capture_kick', ...withHapticGate(moverIsLocal), ...withDelay(delays.captureDelayMs) });
+    }
 
     if (finishedCountForMover > 0) {
-        events.push({ id: 'token_finish_home', opts: { finishCount: finishedCountForMover }, ...withDelay(delays.finishDelayMs) });
+        events.push({
+            id: 'token_finish_home',
+            ...withHapticGate(moverIsLocal, { finishCount: finishedCountForMover }),
+            ...withDelay(delays.finishDelayMs),
+        });
     } else if (enteredHomeLane) {
-        events.push({ id: 'token_home_lane', ...withDelay(delays.homeLaneDelayMs) });
+        events.push({ id: 'token_home_lane', ...withHapticGate(moverIsLocal), ...withDelay(delays.homeLaneDelayMs) });
     } else if (landedSafeStar) {
-        events.push({ id: 'token_safe_star', ...withDelay(delays.safeStarDelayMs) });
+        events.push({ id: 'token_safe_star', ...withHapticGate(moverIsLocal), ...withDelay(delays.safeStarDelayMs) });
     } else if (stackedWithAlly) {
-        events.push({ id: 'token_stack_force', ...withDelay(delays.stackDelayMs) });
+        events.push({ id: 'token_stack_force', ...withHapticGate(moverIsLocal), ...withDelay(delays.stackDelayMs) });
     }
 
     // 2v2 Teammate Assist unlock: myColor just finished all tokens and partner still has unfinished tokens
@@ -530,12 +629,13 @@ export function diffGameStateForAudio(
         const nowDone = (next.positions?.[myColor] ?? []).every((p) => Number(p) === profile.finishIndex);
         const mateHasLeft = (next.positions?.[myTeammate] ?? []).some((p) => Number(p) < profile.finishIndex);
         if (!wasDone && nowDone && mateHasLeft) {
-            events.push({ id: 'turn_teammate_assist' });
+            events.push({ id: 'turn_teammate_assist', ...withHapticGate(!ctx.spectatorMode) });
         }
     }
 
     // 3. Power v3 events (pickup, activation, expiry)
     let pickedPower: PowerType | undefined;
+    let pickedPowerOwner: PlayerColor | null = null;
     let lostPowerUnspent = false;
     for (const c of seats) {
         const pHand = prev.playerPowers?.[c] ?? [];
@@ -543,14 +643,19 @@ export function diffGameStateForAudio(
         if (nHand.length > pHand.length) {
             const added = nHand[nHand.length - 1];
             pickedPower = added?.type ?? pickedPower ?? 'boost';
+            pickedPowerOwner = c;
         } else if (nHand.length < pHand.length && !next.powerSpentThisTurn && myColor === c) {
             lostPowerUnspent = true;
         }
     }
     if (pickedPower) {
-        events.push({ id: 'power_pickup', opts: { rarity: pickedPower }, ...withDelay(delays.maxMoverWalkMs) });
+        events.push({
+            id: 'power_pickup',
+            ...withHapticGate(isLocalActor(pickedPowerOwner ?? prev.currentPlayer, prev), { rarity: pickedPower }),
+            ...withDelay(delays.maxMoverWalkMs),
+        });
     } else if (lostPowerUnspent) {
-        events.push({ id: 'power_expired' });
+        events.push({ id: 'power_expired', ...withHapticGate(!ctx.spectatorMode) });
     }
 
     const nukeTriggered = (next.nukeFlash?.length ?? 0) > 0 && (prev.nukeFlash?.length ?? 0) === 0;
@@ -561,10 +666,18 @@ export function diffGameStateForAudio(
             next.captureMessage !== prev.captureMessage &&
             /TELEPORT!/i.test(next.captureMessage),
     );
-    if (nukeTriggered) events.push({ id: 'power_nuke' });
-    if (shieldTriggered) events.push({ id: 'power_shield' });
-    if (boostTriggered) events.push({ id: 'power_boost' });
-    if (teleportTriggered) events.push({ id: 'power_teleport' });
+    const powerActorIsLocal = isLocalActor(prev.currentPlayer, prev);
+    if (nukeTriggered) events.push({ id: 'power_nuke', ...withHapticGate(powerActorIsLocal) });
+    if (shieldTriggered) {
+        const newestShield = next.activeShields?.[next.activeShields.length - 1];
+        const shieldOwner = newestShield?.color ?? prev.currentPlayer;
+        events.push({ id: 'power_shield', ...withHapticGate(isLocalActor(shieldOwner, prev)) });
+    }
+    if (boostTriggered) {
+        const boostOwner = next.activeBoost ?? prev.currentPlayer;
+        events.push({ id: 'power_boost', ...withHapticGate(isLocalActor(boostOwner, prev)) });
+    }
+    if (teleportTriggered) events.push({ id: 'power_teleport', ...withHapticGate(powerActorIsLocal) });
 
     // 4. Turn change & no-valid-move fast pass
     if (!next.winner && prev.currentPlayer !== next.currentPlayer && next.gamePhase === 'rolling') {
@@ -574,7 +687,7 @@ export function diffGameStateForAudio(
                 (prev.positions?.[c] ?? []).some((v, idx) => Number(v) !== Number(next.positions?.[c]?.[idx])),
             );
             if (!prevMoved) {
-                events.push({ id: 'dice_toss_pass' });
+                events.push({ id: 'dice_toss_pass', ...withHapticGate(isLocalActor(prev.currentPlayer, prev)) });
             }
         }
         const nextIsBot = ctx.botColors?.has(next.currentPlayer) || next.afkStats?.[next.currentPlayer]?.isKicked;
@@ -619,9 +732,10 @@ export function diffGameStateForAudio(
     // 7. Match Winner
     if (next.winner && !prev.winner) {
         const outcome = didMySideWin(next.winner, next.winners ?? [], ctx.spectatorMode ? undefined : myColor, ctx.playerCount);
-        if (outcome === 'victory') events.push({ id: 'match_victory', ...withDelay(delays.maxMoverWalkMs) });
-        else if (outcome === 'runnerup') events.push({ id: 'match_runnerup', ...withDelay(delays.maxMoverWalkMs) });
-        else events.push({ id: 'match_defeat', ...withDelay(delays.maxMoverWalkMs) });
+        const resultHaptic = !ctx.spectatorMode;
+        if (outcome === 'victory') events.push({ id: 'match_victory', ...withHapticGate(resultHaptic), ...withDelay(delays.maxMoverWalkMs) });
+        else if (outcome === 'runnerup') events.push({ id: 'match_runnerup', ...withHapticGate(resultHaptic), ...withDelay(delays.maxMoverWalkMs) });
+        else events.push({ id: 'match_defeat', ...withHapticGate(resultHaptic), ...withDelay(delays.maxMoverWalkMs) });
     }
 
     return events;

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useId, useState } from 'react';
 import { onReducedMotionChange, prefersReducedMotion } from '@/lib/motion';
 import { type DeployModeId, useDeployTheme } from '@/lib/deployTheme';
+import { fireHaptic } from '@/lib/haptics';
 import type { LobbyGameMode, LobbyMatchType } from './LobbyCommandDeck';
 
 interface OrbitalCanopyDeckProps {
@@ -152,13 +153,7 @@ function playOrbitalClick(freq: number, sfxEnabled: boolean): void {
 
 function triggerOrbitalHaptic(enabled: boolean): void {
     if (!enabled) return;
-    try {
-        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-            navigator.vibrate(8);
-        }
-    } catch {
-        /* ignore */
-    }
+    fireHaptic(8);
 }
 
 /** Option B — Orbital Canopy Lobby Selector (supports 3077 & Retro palettes). */

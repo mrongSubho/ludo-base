@@ -17,11 +17,15 @@ import {
 } from '@/lib/engine/snakes';
 import { prefersReducedMotion } from '@/lib/motion';
 import { getSoundEngine } from '@/lib/audio/SoundEngine';
+import { isLocalControlledSeat } from '@/lib/audio/boardAudioState';
 
 interface SnakesTokenLayerProps {
     players: Player[];
     gameState: GameState;
     myColor?: PlayerColor;
+    spectatorMode?: boolean;
+    isPassAndPlay?: boolean;
+    playerCount?: '1v1' | '4P' | '2v2';
     canInteract: boolean;
     onTokenClick: (color: PlayerColor, tokenIndex: number) => void;
     onActiveLinkChange?: (linkId: string | null) => void;
@@ -68,6 +72,9 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
     players,
     gameState,
     myColor,
+    spectatorMode = false,
+    isPassAndPlay = false,
+    playerCount = '4P',
     canInteract,
     onTokenClick,
     onActiveLinkChange,
@@ -168,12 +175,21 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
 
         if (!movedColor || toPos <= 0) return;
 
+        const isLocalActor = isLocalControlledSeat(movedColor, {
+            myColor,
+            playerCount,
+            spectatorMode,
+            isPassAndPlay,
+            botColors: new Set(players.filter((pl) => pl.isAi).map((pl) => pl.color)),
+            state: gameState,
+        });
+
         const nearSnakeHead = SNAKES_SERPENTS.some((s) => s.from - toPos >= 1 && s.from - toPos <= 3);
         const el = tokenElsRef.current[movedColor];
         if (!el || prefersReducedMotion()) {
             resetConsumeVfx();
             onActiveLinkChange?.(null);
-            if (nearSnakeHead) getSoundEngine().play('snakes_snake_hiss');
+            if (nearSnakeHead) getSoundEngine().play('snakes_snake_hiss', { haptic: isLocalActor });
             return;
         }
 
@@ -248,7 +264,7 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
                 duration: hopSec,
                 ease: 'power1.inOut',
                 onStart: () => {
-                    getSoundEngine().play('token_hop', { step: idx, totalSteps: waypoints.length });
+                    getSoundEngine().play('token_hop', { step: idx, totalSteps: waypoints.length, haptic: isLocalActor });
                 },
                 onUpdate: () => {
                     const p = proxy.p;
@@ -298,7 +314,7 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
                 ease: 'power2.in',
                 onStart: () => {
                     onActiveLinkChange?.(link.id);
-                    getSoundEngine().play('snakes_snake_gulp');
+                    getSoundEngine().play('snakes_snake_gulp', { haptic: isLocalActor });
                     if (mouthElRef.current) {
                         mouthElRef.current.style.left = `${((headPt.x / SNAKES_SVG_SIZE) * 100).toFixed(3)}%`;
                         mouthElRef.current.style.top = `${((headPt.y / SNAKES_SVG_SIZE) * 100).toFixed(3)}%`;
@@ -344,7 +360,7 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
                 duration: 0.66,
                 ease: 'sine.inOut',
                 onStart: () => {
-                    getSoundEngine().play('snakes_snake_digest');
+                    getSoundEngine().play('snakes_snake_digest', { haptic: isLocalActor });
                 },
                 onUpdate: () => {
                     const t = digestProxy.t;
@@ -378,7 +394,7 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
                 duration: 0.24,
                 ease: 'back.out(1.7)',
                 onStart: () => {
-                    getSoundEngine().play('snakes_snake_spit');
+                    getSoundEngine().play('snakes_snake_spit', { haptic: isLocalActor });
                 },
                 onUpdate: () => {
                     const p = spitProxy.p;
@@ -405,7 +421,7 @@ export const SnakesTokenLayer: React.FC<SnakesTokenLayerProps> = ({
         // Trigger menacing angry hiss when a token lands 1..3 tiles in front of any snake head
         if (nearSnakeHead && jumpKind === 'walk') {
             tl.call(() => {
-                getSoundEngine().play('snakes_snake_hiss');
+                getSoundEngine().play('snakes_snake_hiss', { haptic: isLocalActor });
             });
         }
 

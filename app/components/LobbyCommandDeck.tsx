@@ -5,6 +5,7 @@ import { TEAM_PAIRINGS } from '@/lib/constants';
 import { seatedColorsFor } from '@/lib/engine/core';
 import { onReducedMotionChange, prefersReducedMotion } from '@/lib/motion';
 import { useDeployTheme } from '@/lib/deployTheme';
+import { fireHaptic } from '@/lib/haptics';
 import { ClassicGridIcon, CtfFlagBeaconIcon, OverdriveBoltIcon, QuickDeployIcon, SnakesLadderIcon } from './icons';
 import { TerminalTypeText } from './TerminalTypeText';
 
@@ -110,13 +111,7 @@ function playDeckClick(freq: number, bodyFreq: number, sfxEnabled: boolean): voi
 
 function triggerDeckHaptic(ms: number, enabled: boolean): void {
     if (!enabled) return;
-    try {
-        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-            navigator.vibrate(ms);
-        }
-    } catch {
-        /* vibration unsupported */
-    }
+    fireHaptic(ms);
 }
 
 /** Mini holographic tactical board schematic faithfully reflecting seatedColorsFor & TEAM_PAIRINGS. */

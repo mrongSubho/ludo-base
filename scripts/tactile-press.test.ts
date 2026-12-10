@@ -11,6 +11,14 @@ import {
   parseComputedScale,
   resolveTactileProfile,
 } from "../lib/tactilePress";
+import {
+  HAPTIC_COOLDOWN_MS,
+  fireHaptic,
+  resetHapticCooldownForTest,
+  resolvePressHapticMs,
+  triggerPressHaptic,
+} from "../lib/haptics";
+import { SoundEngine } from "../lib/audio/SoundEngine";
 
 const ROOT = process.cwd();
 
@@ -197,5 +205,107 @@ describe("tactile press codebase invariants", () => {
     const buttonSrc = fs.readFileSync(path.join(ROOT, "app/components/Button.tsx"), "utf8");
     assert.doesNotMatch(buttonSrc, /active:scale-\[0\.98\]/);
     assert.match(buttonSrc, /data-press=\{press \?\? defaultPress\}/);
+  });
+});
+
+describe("release haptic micro-ticks & 50ms unified cooldown", () => {
+  function withMockEnv(
+    prefs: Record<string, string>,
+    fn: (calls: Array<number | number[]>) => void,
+  ) {
+    const calls: Array<number | number[]> = [];
+    const origNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    const origLocalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    const origDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: { vibrate: (p: number | number[]) => { calls.push(p); return true; } },
+    });
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (k: string) => prefs[k] ?? null,
+      },
+    });
+    Object.defineProperty(globalThis, "document", {
+      configurable: true,
+      value: { visibilityState: "visible", cookie: "" },
+    });
+    resetHapticCooldownForTest();
+
+    try {
+      fn(calls);
+    } finally {
+      resetHapticCooldownForTest();
+      if (origNavigator) Object.defineProperty(globalThis, "navigator", origNavigator);
+      else delete (globalThis as Record<string, unknown>).navigator;
+      if (origLocalStorage) Object.defineProperty(globalThis, "localStorage", origLocalStorage);
+      else delete (globalThis as Record<string, unknown>).localStorage;
+      if (origDocument) Object.defineProperty(globalThis, "document", origDocument);
+      else delete (globalThis as Record<string, unknown>).document;
+    }
+  }
+
+  it("maps hero -> 10ms, tactile -> 5ms, subtle/none -> 0ms and honors data-haptic overrides", () => {
+    assert.equal(resolvePressHapticMs("hero"), 10);
+    assert.equal(resolvePressHapticMs("tactile"), 5);
+    assert.equal(resolvePressHapticMs("subtle"), 0);
+    assert.equal(resolvePressHapticMs("none"), 0);
+    assert.equal(resolvePressHapticMs("hero", "off"), 0);
+    assert.equal(resolvePressHapticMs("subtle", "tick"), 5);
+    assert.equal(resolvePressHapticMs("tactile", "pulse"), 10);
+  });
+
+  it("fires only for touch/stylus, stays silent for mouse and drag-out/scroll cancels", () => {
+    withMockEnv({ "ludo-haptic": "on", "ludo-press-haptic": "on" }, (calls) => {
+      assert.equal(triggerPressHaptic("hero", null, "mouse", { nowMs: 1000 }), false);
+      assert.equal(calls.length, 0);
+
+      assert.equal(triggerPressHaptic("hero", null, "touch", { nowMs: 1000 }), true);
+      assert.deepEqual(calls, [10]);
+
+      assert.equal(triggerPressHaptic("tactile", null, "pen", { nowMs: 1100 }), true);
+      assert.deepEqual(calls, [10, 5]);
+
+      assert.equal(triggerPressHaptic("subtle", null, "touch", { nowMs: 1200 }), false);
+      assert.equal(triggerPressHaptic("none", null, "touch", { nowMs: 1300 }), false);
+      assert.deepEqual(calls, [10, 5]);
+    });
+  });
+
+  it("respects ludo-haptic=off and ludo-press-haptic=off, and still fires when ludo-sfx=off", () => {
+    withMockEnv({ "ludo-haptic": "off", "ludo-press-haptic": "on" }, (calls) => {
+      assert.equal(triggerPressHaptic("hero", null, "touch", { nowMs: 1000 }), false);
+      assert.equal(calls.length, 0);
+    });
+
+    withMockEnv({ "ludo-haptic": "on", "ludo-press-haptic": "off" }, (calls) => {
+      assert.equal(triggerPressHaptic("hero", null, "touch", { nowMs: 1000 }), false);
+      assert.equal(calls.length, 0);
+    });
+
+    withMockEnv({ "ludo-haptic": "on", "ludo-press-haptic": "on", "ludo-sfx": "off" }, (calls) => {
+      assert.equal(triggerPressHaptic("tactile", null, "touch", { nowMs: 1000 }), true);
+      assert.deepEqual(calls, [5]);
+    });
+  });
+
+  it("enforces 50ms unified cooldown against follow-up SoundEngine.play(ui_select)", () => {
+    withMockEnv({ "ludo-haptic": "on", "ludo-press-haptic": "on" }, (calls) => {
+      const now = Date.now();
+      assert.equal(triggerPressHaptic("hero", null, "touch", { nowMs: now }), true);
+      assert.deepEqual(calls, [10]);
+
+      // Immediate follow-up inside 50ms window (e.g. click handler -> ui_select) is deduplicated
+      const engine = new SoundEngine();
+      engine.updatePrefs({ sfx: false, haptics: true });
+      engine.play("ui_select");
+      assert.deepEqual(calls, [10]);
+
+      // After cooldown window elapses, next haptic fires normally
+      assert.equal(fireHaptic(6, { nowMs: now + HAPTIC_COOLDOWN_MS + 1 }), true);
+      assert.deepEqual(calls, [10, 6]);
+    });
   });
 });

@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- lint burn-down quarantine 2026-09-23 */
 import React, { useState, useEffect, useRef } from 'react';
 import { AnchoredDiceBay } from './AnchoredDiceBay';
+import { isLocalControlledSeat } from '@/lib/audio/boardAudioState';
 import { Player } from '@/hooks/useGameEngine';
 import { PlayerColor } from '@/lib/types';
 import { Corner } from '@/lib/boardLayout';
@@ -220,6 +221,8 @@ interface PlayerRowProps {
     // No face argument: the engine rolls, the UI never supplies the value.
     handleRoll: () => void;
     spectatorMode: boolean;
+    isPassAndPlay?: boolean;
+    playerCount?: '1v1' | '4P' | '2v2';
     myPlayerColor: PlayerColor | undefined;
     canInteract?: boolean;
     bustState?: { color: PlayerColor; key: number } | null;
@@ -236,6 +239,8 @@ export function PlayerRow({
     localGameState,
     handleRoll,
     spectatorMode,
+    isPassAndPlay = false,
+    playerCount = '4P',
     myPlayerColor,
     canInteract = true,
     bustState = null,
@@ -311,6 +316,14 @@ export function PlayerRow({
                         bustKey={bustState?.color === p.color ? bustState.key : 0}
                         turnRolls={turnRolls}
                         dangerSixes={consecutiveSixes >= 2}
+                        hapticsEnabled={isLocalControlledSeat(p.color, {
+                            myColor: myPlayerColor,
+                            playerCount,
+                            spectatorMode,
+                            isPassAndPlay,
+                            botColors: new Set(players.filter((pl) => pl.isAi).map((pl) => pl.color)),
+                            state: localGameState,
+                        })}
                         onRoll={handleRoll}
                     />
                 )}

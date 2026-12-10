@@ -12,6 +12,7 @@ export interface Preferences {
     sfxVolume: number;
     musicVolume: number;
     haptics: boolean;
+    pressHaptics: boolean;
     tokenStyle: string;
     diceStyle: string;
     motion: MotionPreference;
@@ -24,6 +25,7 @@ const DEFAULTS: Preferences = {
     sfxVolume: 80,
     musicVolume: 70,
     haptics: true,
+    pressHaptics: true,
     tokenStyle: 'orb',
     diceStyle: 'classic',
     motion: 'system',
@@ -91,6 +93,7 @@ function snapshot(): Preferences {
         getVal('ludo-sfx-vol', '80'),
         getVal('ludo-music-vol', '70'),
         getVal('ludo-motion', 'system'),
+        getVal('ludo-press-haptic', 'on'),
     ].join('|');
     if (cachedSnapshot && cachedRaw === raw) return cachedSnapshot;
 
@@ -118,9 +121,10 @@ function snapshot(): Preferences {
     const motionRaw = parts[8] ?? 'system';
     const motion: MotionPreference =
         motionRaw === 'full' || motionRaw === 'reduced' ? motionRaw : 'system';
+    const pressHaptics = (parts[9] ?? 'on') === 'on';
 
     cachedRaw = raw;
-    cachedSnapshot = { theme, sfx, music, sfxVolume, musicVolume, haptics, tokenStyle, diceStyle, motion };
+    cachedSnapshot = { theme, sfx, music, sfxVolume, musicVolume, haptics, pressHaptics, tokenStyle, diceStyle, motion };
     return cachedSnapshot;
 }
 

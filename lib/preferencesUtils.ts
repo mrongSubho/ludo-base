@@ -12,6 +12,7 @@ export type PreferenceKey =
     | 'ludo-sfx-vol'
     | 'ludo-music-vol'
     | 'ludo-haptic'
+    | 'ludo-press-haptic'
     | 'token-style'
     | 'dice-style'
     | 'ludo-motion';

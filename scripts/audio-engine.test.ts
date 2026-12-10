@@ -8,7 +8,9 @@ import {
     computeMatchAudioMood,
     diffGameStateForAudio,
     emoteSoundIdFor,
+    isLocalControlledSeat,
 } from '../lib/audio/boardAudioState';
+import { resetHapticCooldownForTest } from '../lib/haptics';
 import { INITIAL_GAME_STATE } from '../lib/gameLogic';
 import type { AudioTheme, SoundId } from '../lib/audio/types';
 import type { ColorCorner } from '../lib/boardLayout';
@@ -564,4 +566,103 @@ test('Audio wiring invariants: volume sliders, shared engine, and zero rogue Aud
     const knobSrc = read('app/components/EntryFeeKnob.tsx');
     assert.doesNotMatch(knobSrc, /sharedAudioCtx/);
     assert.match(knobSrc, /getSoundEngine/);
+});
+
+test('Local-only match haptics: isLocalControlledSeat & diffGameStateForAudio gate opponent/spectator vibrations while keeping audio', () => {
+    const corner: ColorCorner = { green: 'TL', red: 'TR', yellow: 'BR', blue: 'BL' };
+    const ctx = {
+        myColor: 'green' as const,
+        playerCount: '4P' as const,
+        colorCorner: corner,
+        botColors: new Set<'red'>(['red']),
+        reducedMotion: true,
+    };
+
+    // Seat ownership helper
+    assert.equal(isLocalControlledSeat('green', ctx), true);
+    assert.equal(isLocalControlledSeat('yellow', ctx), false);
+    assert.equal(isLocalControlledSeat('red', ctx), false, 'bot seat never triggers haptics');
+    assert.equal(isLocalControlledSeat('green', { ...ctx, spectatorMode: true }), false);
+    assert.equal(isLocalControlledSeat('yellow', { ...ctx, isPassAndPlay: true }), true);
+    assert.equal(isLocalControlledSeat('red', { ...ctx, isPassAndPlay: true }), false, 'bot in pass-and-play stays silent');
+
+    // 2v2 assist mode: green finished all 4 tokens -> controlling teammate blue
+    const assistState = cloneState({
+        playerCount: '2v2',
+        positions: { green: [57, 57, 57, 57], blue: [10, -1, -1, -1], red: [-1, -1, -1, -1], yellow: [-1, -1, -1, -1] },
+    });
+    assert.equal(
+        isLocalControlledSeat('blue', { myColor: 'green', playerCount: '2v2', state: assistState }),
+        true,
+    );
+
+    // 1. Opponent rolls a 6 -> dice_six audio plays, haptic === false
+    const oppRoll0 = cloneState({ currentPlayer: 'yellow', isRolling: true, diceValue: null });
+    const oppRoll1 = cloneState({ currentPlayer: 'yellow', isRolling: false, diceValue: 6, consecutiveSixes: 1 });
+    const oppSix = diffGameStateForAudio(oppRoll0, oppRoll1, ctx).find((e) => e.id === 'dice_six');
+    assert.ok(oppSix, 'opponent dice_six audio still emitted');
+    assert.equal(oppSix.opts?.haptic, false);
+
+    // Local player rolls a 6 -> haptic NOT suppressed
+    const myRoll0 = cloneState({ currentPlayer: 'green', isRolling: true, diceValue: null });
+    const myRoll1 = cloneState({ currentPlayer: 'green', isRolling: false, diceValue: 6, consecutiveSixes: 1 });
+    const mySix = diffGameStateForAudio(myRoll0, myRoll1, ctx).find((e) => e.id === 'dice_six');
+    assert.ok(mySix);
+    assert.notEqual(mySix.opts?.haptic, false);
+
+    // 2. Opponent finishes a token -> token_finish_home audio plays, haptic === false
+    const oppFin0 = cloneState({
+        currentPlayer: 'yellow',
+        positions: { green: [-1, -1, -1, -1], red: [-1, -1, -1, -1], yellow: [55, -1, -1, -1], blue: [-1, -1, -1, -1] },
+    });
+    const oppFin1 = cloneState({
+        currentPlayer: 'yellow',
+        positions: { green: [-1, -1, -1, -1], red: [-1, -1, -1, -1], yellow: [57, -1, -1, -1], blue: [-1, -1, -1, -1] },
+    });
+    const oppFinEv = diffGameStateForAudio(oppFin0, oppFin1, ctx).find((e) => e.id === 'token_finish_home');
+    assert.ok(oppFinEv);
+    assert.equal(oppFinEv.opts?.haptic, false);
+
+    // 3. Opponent triggers power_boost & power_nuke -> haptic === false
+    const oppPow0 = cloneState({ currentPlayer: 'yellow', activeBoost: null, nukeFlash: [] });
+    const oppPow1 = cloneState({ currentPlayer: 'yellow', activeBoost: 'yellow', nukeFlash: [{ r: 6, c: 6 }] as GameState['nukeFlash'] });
+    const oppPowEvs = diffGameStateForAudio(oppPow0, oppPow1, ctx);
+    assert.equal(oppPowEvs.find((e) => e.id === 'power_boost')?.opts?.haptic, false);
+    assert.equal(oppPowEvs.find((e) => e.id === 'power_nuke')?.opts?.haptic, false);
+
+    // 4. Spectator match victory -> haptic === false
+    const spec0 = cloneState({ winner: null });
+    const spec1 = cloneState({ winner: 'green' });
+    const specWin = diffGameStateForAudio(spec0, spec1, { ...ctx, spectatorMode: true }).find((e) => e.id === 'match_victory');
+    assert.ok(specWin);
+    assert.equal(specWin.opts?.haptic, false);
+});
+
+test('SoundEngine.play(id, { haptic: false }) renders audio without calling navigator.vibrate', () => {
+    const vibrateCalls: Array<number | number[]> = [];
+    const origNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: { vibrate: (p: number | number[]) => { vibrateCalls.push(p); return true; } },
+    });
+    resetHapticCooldownForTest();
+
+    try {
+        const mock = createMockAudioContext();
+        const engine = new SoundEngine({ createContext: () => mock.ctx });
+        engine.updatePrefs({ sfx: true, sfxVolume: 80, haptics: true });
+
+        const playedMutedHaptic = engine.play('token_hop', { haptic: false });
+        assert.equal(playedMutedHaptic, true, 'audio still renders when haptic is false');
+        assert.equal(vibrateCalls.length, 0, 'navigator.vibrate must not be called when haptic: false');
+
+        const playedWithHaptic = engine.play('dice_six');
+        assert.equal(playedWithHaptic, true);
+        assert.equal(vibrateCalls.length, 1, 'navigator.vibrate fires when haptic is not false');
+        engine.dispose();
+    } finally {
+        resetHapticCooldownForTest();
+        if (origNav) Object.defineProperty(globalThis, 'navigator', origNav);
+        else delete (globalThis as Record<string, unknown>).navigator;
+    }
 });

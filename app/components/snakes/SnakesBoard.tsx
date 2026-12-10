@@ -15,6 +15,9 @@ interface SnakesBoardProps {
     uiSlots: Record<string, PlayerColor | null>;
     gameState: GameState;
     myColor?: PlayerColor;
+    spectatorMode?: boolean;
+    isPassAndPlay?: boolean;
+    playerCount?: '1v1' | '4P' | '2v2';
     canInteract: boolean;
     theme: SnakesVisualTheme;
     onTokenClick: (color: PlayerColor, tokenIndex: number) => void;
@@ -27,6 +30,9 @@ export const SnakesBoard: React.FC<SnakesBoardProps> = ({
     uiSlots,
     gameState,
     myColor,
+    spectatorMode = false,
+    isPassAndPlay = false,
+    playerCount = '4P',
     canInteract,
     theme,
     onTokenClick,
@@ -139,6 +145,9 @@ export const SnakesBoard: React.FC<SnakesBoardProps> = ({
                         players={players}
                         gameState={gameState}
                         myColor={myColor}
+                        spectatorMode={spectatorMode}
+                        isPassAndPlay={isPassAndPlay}
+                        playerCount={playerCount}
                         canInteract={canInteract}
                         onTokenClick={onTokenClick}
                         onActiveLinkChange={setActiveLinkId}

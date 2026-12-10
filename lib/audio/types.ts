@@ -169,6 +169,8 @@ export interface SoundPlayOptions {
     volume?: number;
     /** Bypass sfx-off mute check (used for explicit SFX-enable preview) */
     force?: boolean;
+    /** Per-call haptic override. Defaults to true; pass false to mute vibration while keeping audio. */
+    haptic?: boolean;
 }
 
 export interface AudioPrefsSnapshot {
