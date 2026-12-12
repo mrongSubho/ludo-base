@@ -862,3 +862,61 @@ Coins are frozen (`202609300001`) and CHIPS became the only money. Rewards had b
   - Upgraded `LiveArenaDirectory` to subscribe-before-fetch on `live-arena-directory` (`directory-delta`), apply instant in-memory patches via `applyArenaDirectoryDelta` with coalesced `300ms` hydration, include open `'forming'` TeamUp rooms, and filter live matches strictly to `lifecycle_status IN ('joining', 'active')`.
   - Applied `202612020006` remotely (`65` migrations), verified with `scripts/realtime-latency.test.ts` and `npm run build` (`next build --webpack`).
 
+---
+
+## Part XIV — Infra, `Quicky` `11×11`, `Snakes & Ladders`, `CTF`, & Turn Nudges (`a10fca1f`..`ff5459d6`)
+
+- **Reliability, Queues & Auth Hardening (`202612030001`–`202612040001`, `37f37ebe`, `a10fca1f`):**
+  - Added circuit breaker (`lib/circuitBreaker.ts`), batched WAL checkpointing (`match_commit_checkpoint`), Cloudflare Queues (`ludo-outbox`, `ludo-outbox-dlq`) + R2 replay archival, read-only `solvency_snapshot()` RPC, and Wave 1 auth hardening (`siwe_used_nonces`, `auth_challenges` domain & `chain_id` binding).
+- **Quicky `11×11` (`mini11_1v1`), `Snakes & Ladders` (`snakes10`) & `CTF` (`ctf`) (`202612060001`, `202612070001`, `001f04b7`, `3334500c`, `ff5459d6`):**
+  - Shipped `mini11_1v1` (`11×11` compact cross with `DiaryCornerPlate` folios, 4 safe stars, and `0/3` Quicky scoring).
+  - Shipped `snakes10` (`10×10` serpentine grid, 7 ladders + 7 WebGL traveling-wave 3D serpents, 3-beat mouth-to-tail consumption VFX, token kicks to Tile `1`, and 4P top-2 podium continuation with immediate 1st-place XP credit).
+  - Shipped `ctf` (neutral ground pickup on pass-over/landing, `+3` pass-over flag steal, Safe Star shield, 2v2 handoff, and instant extraction win).
+- **Local Rolling-Turn Nudges (`fd9d1be0`, `lib/audio/rollTurnNudge.ts`):**
+  - Added `4s` (audio + buzz), `7s` (audio-only), and `10s` (urgent audio + double-buzz) reminders gated strictly to local human rolling turns.
+
+---
+
+## Part XV — 6-Pillar Smart AFK & Zero-False-Strike Redesign (`5649937d`)
+
+- Added boot grace + `TURN_TIMERS.rollAnimPaddingMs` so players are never penalized while dice/hop animations settle.
+- Added off-turn disconnect grace, forced single-legal-move auto-execution without strike, and Soft Nudge before Tier-1 strike when the player's tab is `active` and visible (immediate strike when `tab_hidden` or `disconnected`).
+- Added clean-turn strike forgiveness (`recordCleanHumanTurn`: forgives `1` strike every `6` consecutive clean human turns, max `2` forgiven, never at `>= 4` strikes, preserving monotonic `lifetimeAfkEvents`).
+- Synced `NEUTRAL_WIRE_AFK_MASK` across wire masking (`lib/engine/core.ts`, `lib/wireSanitize.ts`) so opponent `afkStats` stay masked.
+
+---
+
+## Part XVI — Mainnet-Readiness Audit & Remediation (Tiers 1–4 + Base Sepolia Redeploy)
+
+- **Tier 1 & Smart Contracts (`20666e29`, `e2e9f9b4`, `202612080001`):**
+  - Hardened and redeployed all 8 contracts on Base Sepolia (`84532`) and updated `wrangler.jsonc`, `.env.local`, and `contracts/.env`:
+    - `MatchPool`: `0xda52c9a94206d71c9cf3eF46A132038AABa5B264` (`setClaimHub` wired)
+    - `ClaimHub`: `0x3743FB369905D47895759737a3A6b3fba2168C6F` (`MissionClaim.setClaimRelayer` wired)
+    - `ArenaVault`: `0x18Bc691a2336140f653BC2918ae72fB041F404c5` (fixed `accrueRake` balance-cap math)
+    - `ClanClaim`: `0xf2B722bfBe6A8829d4f24880E888ca273BEa3eEa`
+    - `MissionSystem`: `0x1fbD68923A4f4036D80594AadADE01C87C8369A2` (23 missions initialized, funded `10,000` CHIPS)
+    - `MissionClaim`: `0x31f3b2c96c6140500ec5ab45001BE6f1161852EF` (23 missions initialized, funded `5,000` CHIPS)
+    - `SeasonClaim`: `0x34b6BaEd7627FC3Fd43C84257251A3033d36dBa4`
+    - `LegacyClaim`: `0x6fa828260f6de7F15c93c31A62cCA25F89993713`
+  - Added `simulateContract` pre-simulation in `hooks/useMissionVoucher.ts` and `app/components/OnboardingPanel.tsx` plus 4-byte custom error selector decoding in `lib/web3Error.ts` (`formatWeb3Error`).
+- **Tier 2 & Tier 3 (`04627781`, `202612080002`, `202612080003`):**
+  - Hardened MatchRoom DO, matchmaking/lobby RPCs (`arena_vault_commit_participants`, `match_id::text` casts), 5-mode engine/wire privacy, AI parity, Auth/SIWE/Sessions v2, WalletGuard/Pre-Flight Simulator/ChainGate, Geo/Compliance/RateLimitDO/CircuitBreaker, `galxe_processed_events`, `service_role` lockdown on 9 `SECURITY DEFINER` RPCs (including `clan_create_with_escrow`), and `match_room_events` `anon` revoke.
+- **Tier 4 (`e60db0f0`, `2bac7d02`, `202612080004`):**
+  - Enforced exact `member_fee` & `total_stake` matching in `clan_match_war_calls` & `lib/clan/clanWarService.ts`, atomic CAS fixture scoring & on-chain-first settlement ordering in `lib/clan/clanScorer.ts`, bidirectional block enforcement (`profile/public`, `lobby/join`, `LiveChatPanel`), avatar/emote URL allowlists, profanity normalization, AnimationBarrier, Board presentation, Audio, modal z-index layering, Worker `env` binding, Indexer, and deploy scripts.
+
+---
+
+## Part XVII — Tactile Spring-Press Feedback & Seat-Local Haptics (`232f136c`, `a9149fc6`)
+
+- **Tactile Spring-Press (`app/components/TactilePressProvider.tsx`, `app/styles/motion.css`, `app/components/Button.tsx`):**
+  - Mounted zero-rerender capture-phase pointer FSM + WAAPI standalone `scale` spring-press (`hero` `0.94`, `tactile` `0.95`, `subtle` `0.97`, `none`, and `data-press-scope="none"` board opt-out) with Touch-Up-Inside click suppression, scroll/drag cancellation, keyboard parity, and `prefers-reduced-motion` opacity-dip fallback.
+- **Unified & Seat-Local Haptics (`lib/haptics.ts`, `lib/audio/SoundEngine.ts`, `lib/audio/boardAudioState.ts`, `LudoDice.tsx`, `AnchoredDiceBay.tsx`, `TokenPiece.tsx`, `SnakesTokenLayer.tsx`):**
+  - Added `50ms` cooldown-guarded release micro-ticks (`10ms`/`5ms`, `ludo-press-haptic` preference) and `SoundPlayOptions.haptic?: boolean` + `isLocalControlledSeat` gating so opponent, bot, and spectator actions keep full match audio without vibrating the local user's device.
+
+---
+
+### Current Schema & Gate Totals (`76` Migrations)
+- `supabase/schema_list.md`: **`76` canonical migrations**, **`76` managed tables** (`75` in `public` + `realtime.messages`), **`151` function defs**, all `76` applied remotely (`npm run check:migrations`).
+- `npm run check:routes`: **`82` API routes** verified.
+
+

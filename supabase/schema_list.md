@@ -2,9 +2,9 @@
 
 **Authoritative schema inventory, security model, and migration register for Ludo 3077.**
 
-- **Canonical migration count:** 66 migrations (`supabase/migrations/`)
-- **Total managed tables:** 73 tables (`72` in `public`, `1` in `realtime`)
-- **Schema verification status:** Clean across static & remote contract gates (`npm run check:schema` — 66 migrations / 101 function defs, `npm run check:rls` — 66 migrations, `npm run check:migrations` — 66 local migrations, all applied remotely); live Postgres constraint tests run with `LUDO_SCHEMA_DB_URL` via `npm run db:migrate:verify`.
+- **Canonical migration count:** 76 migrations (`supabase/migrations/`)
+- **Total managed tables:** 76 tables (`75` in `public`, `1` in `realtime`)
+- **Schema verification status:** Clean across static & remote contract gates (`npm run check:schema` — 76 migrations / 151 function defs, `npm run check:fn-signatures` — 76 migrations, `npm run check:rls` — 76 migrations, `npm run check:migrations` — 76 local migrations, all applied remotely); live Postgres constraint tests run with `LUDO_SCHEMA_DB_URL` via `npm run db:migrate:verify`.
 
 ---
 
@@ -18,14 +18,15 @@
 
 ---
 
-## 2. Table Inventory (73 Tables)
+## 2. Table Inventory (76 Tables)
 
 ### 2.1 Identity, Authentication & Sessions
 | Table | Origin Migration | Purpose | RLS & Grants / Notes |
 |---|---|---|---|
 | `public.players` | `00000000000000_baseline` | Wallet-bound player profile, username, stats, ECDH pubkey, `is_public`, `allow_requests`, random pilot avatar default | RLS enabled; narrow column-scoped SELECT; `coins` mutation blocked; privacy cols `202611200001`; avatar default/trigger `202611220001` |
 | `public.sessions` | `202610180001_session_v2` | Session v2: SHA-256 hashed session tokens, scopes (`app`, `match`, `spectator`), optional `seat_color` (`202610220003`), expirations | RLS enabled; service-role only |
-| `public.auth_challenges` | `202610180001_session_v2` | Server-issued single-use cryptographic auth nonces for SIWE / wallet authentication | RLS enabled; service-role only |
+| `public.auth_challenges` | `202610180001_session_v2` | Server-issued single-use cryptographic auth nonces for SIWE / wallet authentication (domain & chain_id bound in `202612030001`) | RLS enabled; service-role only |
+| `public.siwe_used_nonces` | `202612030001_auth_hardening` | Atomic replay-protection table for consumed SIWE nonces | RLS enabled; service-role only |
 | `public.wallet_links` | `202609250001_wallet_links` | Multi-wallet links and primary wallet mappings | RLS enabled; service-role only |
 | `public.push_subscriptions` | `202609280001_push_subscriptions` | Web push notification subscription endpoints and auth keys | RLS enabled; service-role only |
 | `public.app_sessions` | `00000000000000_baseline` | Legacy v1 app sessions (kept for dual-read backwards compatibility) | RLS enabled; service-role only |
@@ -93,6 +94,7 @@
 | `public.player_free_matches` | `202610270001_free_match_sync_queue` | Queue tracking unsynced free matches for batch `MissionSystem` on-chain telemetry sync | Client SELECT allowed; writes revoked to `service_role`; unique `(player_id, match_id)` |
 | `public.onboarding_progress` | `202609230001_onboarding_referral` | Beginner onboarding step tracking and game track unlocks | Verified server-side against completed matches |
 | `public.referral_links` | `202609230001_onboarding_referral` | Referral codes and referee associations | Service-role only |
+| `public.galxe_processed_events` | `202612080003_tier3_mainnet_security` | Idempotent replay-guard table for processed Galxe webhook events | RLS enabled; service-role only |
 
 ### 2.7 Tournaments
 | Table | Origin Migration | Purpose | RLS & Grants |
@@ -123,6 +125,7 @@
 | Table | Origin Migration | Purpose | Guarantees |
 |---|---|---|---|
 | `public.chain_indexer_cursors` | `202610180006_indexer_cursor` | Durable block height cursor per chain ID (P16/G8) | Reorg-safe atomic progression |
+| `public.chain_indexer_contract_cursors` | `202612080001_tier1_mainnet_security` | Per-contract durable block height cursor keyed by `(chain_id, contract_address)` | RLS enabled; service-role only |
 | `public.chips_events` | `202609230002_chips_indexer_tables` | Ingested contract logs & txHash replay prevention (Deposits, Withdrawals, Settles, Clan create, War buy-in) | Unique `(chain_id, tx_hash, log_index)` |
 | `public.chips_pools` | `202609230002_chips_indexer_tables` | On-chain match pools indexed from `MatchPool` | Unique pool ID |
 | `public.chips_pool_seats` | `202609230002_chips_indexer_tables` | Seated players in on-chain match pools | Unique `(pool_id, seat_index)` |
@@ -131,22 +134,24 @@
 
 ---
 
-## 3. Stored Functions Inventory (47 Distinct Functions)
+## 3. Stored Functions Inventory (151 Function Defs Across Migrations)
 
 ### 3.1 Match Lifecycle, Seating & Rules
-- `public.assign_match_seats(p_match_id, p_match_shape, p_participants)`: Deterministically sorts participant wallets under explicit Postgres `"C"` collation and persists color/seat assignments into `match_seats` (`202610220002`).
-- `public.match_commit_action(p_match_id, p_expected_seq, p_new_state, p_event_type, p_event_payload)`: Single atomic CAS RPC for MatchRoom state commits & S0 initial seed persistence (casts `match_states.match_id = p_match_id::text`, derives `room_code`/`host_address` from `matches`/`match_seats` as of `202610230005`).
+- `public.assign_match_seats(p_match_id, p_match_shape, p_participants)`: Deterministically sorts participant wallets under explicit Postgres `"C"` collation and persists color/seat assignments into `match_seats` (`202610220002`; hardened `202612080002`).
+- `public.match_commit_action(p_match_id, p_expected_seq, p_new_state, p_event_type, p_event_payload)`: Single atomic CAS RPC for MatchRoom state commits & S0 initial seed persistence (casts `match_states.match_id = p_match_id::text`, derives `room_code`/`host_address` from `matches`/`match_seats` as of `202610230005`; restricted to `service_role` in `202612080003`).
+- `public.match_commit_checkpoint(...)`: Batched WAL checkpoint commit RPC for `MatchRoom` DO (`202612030002`).
 
 ### 3.2 ArenaVault (Quick Match, TeamUp & Spectator Pari-Mutuel)
 - `public.arena_vault_credit_deposit(p_wallet, p_amount, p_tx_hash)`: Advisory-locked idempotent vault deposit credit.
-- `public.arena_vault_reserve(p_match_key, p_wallet, p_amount)`: Atomically reserves reusable vault balance for queuing/lobby entry (0 gas when covered).
+- `public.arena_vault_reserve(p_match_key, p_wallet, p_amount)`: Atomically reserves reusable vault balance for queuing/lobby entry (0 gas when covered; hardened `202612080001`).
 - `public.arena_vault_release(p_match_key, p_wallet)`: Returns unused reserved stake on search cancel / lobby close / stake step-down (0 gas).
-- `public.arena_vault_commit_match(p_match_keys, p_match_id)`: Commits reserved stakes on match start.
+- `public.arena_vault_commit_match(p_match_keys, p_match_id)` & `public.arena_vault_commit_participants(p_match_id, p_wallets)`: Commit reserved stakes on match start (`202612080001`, `202612080002`).
 - `public.arena_vault_request_withdraw(p_wallet, p_amount)`: Converts vault balance into a claimable EIP-712 `vault_withdraw` voucher in `arena_vault_claims`.
-- `public.arena_vault_roll_prize(p_wallet, p_claim_id)`: Rolls a claimable prize straight into `arena_vault_accounts` at 0 gas.
+- `public.arena_vault_roll_prize(p_wallet, p_claim_id)`: Rolls a claimable prize straight into `arena_vault_accounts` at 0 gas (`202612080001`).
 - `public.arena_vault_settle_match(p_match_id, p_winners, p_shares_bps, p_rake_bps)`: Distributes committed wager pot (default 5% rake) to winner claim vouchers.
 - `public.arena_vault_place_spectator_bet(p_player, p_match_id, p_bet_type, p_bet_value, p_amount, p_action_id)`: Advisory-locked pari-mutuel spectator stake debit from `arena_vault_accounts` (`202611190001`), enforcing fixed window closure, anti-self-bet, and idempotency.
-- `public.arena_vault_refund_match(p_match_id)`: Advisory-locked atomic 100% CHIPS refund for committed stakes on dead/expired `'joining'` or aborted matches (`202611260002`).
+- `public.arena_vault_refund_match(p_match_id)`: Advisory-locked atomic 100% CHIPS refund for committed stakes & open `spectator_bets` on dead/expired `'joining'` or aborted matches (`202611260002`, hardened `202612080001` & `202612080003`).
+- `public.solvency_snapshot()`: Read-only Postgres solvency reconciliation RPC across `ArenaVault` accounts, committed stakes, claims, and escrow (`202612030003`, hardened `202612080001`).
 
 ### 3.3 Legacy CHIPS Escrow & Marketplace
 - `public.chips_escrow_touch(p_wallet)`
@@ -160,18 +165,20 @@
 - `public.purchase_marketplace(p_player_id, p_item_id, p_cost)` (Legacy stub)
 
 ### 3.4 Tactical Clans & Wars
-- `public.clan_create_with_escrow(p_leader_wallet, p_name, p_tag, p_bio, p_crest, p_request_id, p_fee_base)`: Escrow-based clan creation overload (note: `202611020002` adjusted tag check `2..5` chars and granted execute to `authenticated, service_role`; primary app flow also uses direct on-chain CHIPS transfer via `app/api/clans/route.ts`).
-- `public.increment_member_cxp_wp(p_clan_id, p_wallet, p_wp, p_cxp)`: Atomic increment of member `war_points`, `weekly_cxp`, and `total_cxp` (`202611180001`).
-- `public.increment_clan_cxp(p_clan_id, p_cxp_delta)`: Atomic clan CXP increment with automatic `clan_level_config` threshold level-up (`202611180001`).
-- `public.clan_adjust_member_count(p_clan_id, p_delta)`: Non-negative atomic member counter adjustment (`202611180001`).
-- `public.clan_credit_treasury_donation(p_clan_id, p_amount, p_reason, p_ref)`: Atomic clan treasury credit + ledger entry (`202611180001`).
-- `public.clan_match_war_calls(p_call_a_id, p_call_b_id)`: Advisory-locked matching of two searching clan war calls into `clan_wars` (`202611180001`).
+- `public.clan_create_with_escrow(p_leader_wallet, p_name, p_tag, p_bio, p_crest, p_request_id, p_fee_base)`: Escrow-based clan creation (`202611020002` adjusted tag check `2..5` chars; `202612080003` revoked `authenticated`/`anon`/`PUBLIC` execute so only `service_role` may invoke).
+- `public.search_active_clans(...)`: Indexed active clan directory search helper (`202612030001`).
+- `public.increment_member_cxp_wp(p_clan_id, p_wallet, p_wp, p_cxp)`: Atomic increment of member `war_points`, `weekly_cxp`, and `total_cxp` (`202611180001`; `service_role` locked `202612080003`).
+- `public.increment_clan_cxp(p_clan_id, p_cxp_delta)`: Atomic clan CXP increment with automatic `clan_level_config` threshold level-up (`202611180001`; `service_role` locked `202612080003`).
+- `public.clan_adjust_member_count(p_clan_id, p_delta)`: Non-negative atomic member counter adjustment (`202611180001`; `service_role` locked `202612080003`).
+- `public.clan_credit_treasury_donation(p_clan_id, p_amount, p_reason, p_ref)`: Atomic clan treasury credit + ledger entry (`202611180001`; `service_role` locked `202612080003`).
+- `public.clan_match_war_calls(p_call_a_id, p_call_b_id)`: Advisory-locked matching of two searching clan war calls into `clan_wars` (`202611180001`; exact `member_fee` & `total_stake` parity enforced `202612080004`; `service_role` locked `202612080003`).
 
 ### 3.5 Matchmaking, Unified Lobbies, Tournaments, Missions & Infrastructure
 - `public.mm_join_queue(...)`, `public.mm_join_hybrid(...)`, `public.mm_cancel_ticket(...)`, `public.mm_backfill_bots(...)`, `public.mm_ack_joining(...)`: Transactional matchmaking RPCs (`202612020002`, extended `202612020003`) enforcing strict free/paid isolation (`(p_wager = 0)`), exact wager parity, idempotency keys, one active ticket/seat per wallet, and DO room admission (`mm_ack_joining`). Legacy `join_matchmaking` / `join_matchmaking_hybrid` wrap `mm_*` for compatibility.
 - `public.lobby_shape_colors(p_match_shape)`, `public.lobby_shape_roles(p_match_shape)`, `public.lobby_build_state(p_match_id, p_include_secret)`, `public.lobby_create(...)`, `public.lobby_join(...)`, `public.lobby_leave(...)`, `public.lobby_kick(...)`, `public.lobby_update_options(...)`, `public.lobby_set_ready(...)`, `public.lobby_start_match(...)`, `public.clan_war_get_or_create_match(...)`: Server-owned `'forming'` TeamUp & Clan War lobby formation RPCs (`202612020003`) with `ArenaVault` escrow locking/releasing and atomic transition to `'joining'`.
 - `public.join_tournament(p_tournament_id, p_wallet)`
-- `public.get_chain_indexer_cursor(p_chain_id)` / `public.update_chain_indexer_cursor(p_chain_id, p_last_block)`
+- `public.get_chain_indexer_cursor(p_chain_id)` / `public.update_chain_indexer_cursor(p_chain_id, p_last_block)` & `public.get_contract_indexer_cursor(...)` / `public.update_contract_indexer_cursor(...)` (`202612080001`)
+- `public.claim_outbox_item(...)`, `public.complete_outbox_item(...)`, `public.list_due_outbox_items(...)` (`202612040001` Cloudflare Queues outbox lifecycle)
 - `public.next_mission_voucher_nonce(p_wallet)`
 - `public.rate_limit_hit(p_key, p_window_ms, p_limit)`: Shared fixed-window counter RPC (`202610200003`).
 - `public.mark_conversation_read(p_conversation_id, p_wallet)`
@@ -201,17 +208,18 @@
 
 ## 4. Grant & Security Posture (DB-09 + Extensions)
 
-1. **Default-Deny RLS:** Enabled across **100% of managed tables (`73/73`)**.
+1. **Default-Deny RLS:** Enabled across **100% of managed tables (`76/76`)**.
 2. **Narrow Client `SELECT` Grants:** Only **7 tables** allow `anon` / `authenticated` `SELECT`:
    - `players`: explicitly enumerated non-sensitive columns (including `is_public, allow_requests` from `202611200001`; excludes `coins`, `ecdh_pubkey`)
    - `live_matches`: narrow 6 public columns (`202609300015`; secret hashes excluded)
    - `matches`, `tournaments`, `live_chat`, `match_seats` (`202610220002`), `player_free_matches` (`202610270001`)
+   - `match_room_events` `anon` read policy/grant locked down (`202612080003`).
 3. **No Client Mutations:** `anon` and `authenticated` hold **0** direct `UPDATE` or `DELETE` privileges across public tables.
-4. **RPC Protection:** All `SECURITY DEFINER` RPCs are revoked from `PUBLIC` / `anon` / `authenticated` and restricted to `service_role` (only `clan_create_with_escrow` grants `authenticated, service_role` per `202611020002`).
+4. **RPC Protection:** All `SECURITY DEFINER` RPCs are revoked from `PUBLIC` / `anon` / `authenticated` and restricted strictly to `service_role` (including `clan_create_with_escrow`, `match_commit_action`, `lobby_set_ready`, `clan_war_get_or_create_match`, and all clan/cleanup RPCs as of `202612080003`).
 
 ---
 
-## 5. Chronological Migration Register (64 Migrations)
+## 5. Chronological Migration Register (76 Migrations)
 
 | # | Timestamp & Name | Category | Scope / Key Changes |
 |---|---|---|---|
@@ -281,3 +289,13 @@
 | 64 | `202612020005_fix_lobby_create_and_invites.sql` | Unified Lobby (Fix) | Fixes `lobby_create` & `clan_war_get_or_create_match` removing non-existent `validation_token` on `matches`, sets `room_owner`, and expires stale/orphaned pending invites |
 | 65 | `202612020006_realtime_latency_and_teamup_settings.sql` | Realtime & Lobby Privacy | Adds `live_chat` partial unique index + `live_chat_upsert_room_announce`, `lobby_update_privacy_settings` (`join_policy`, `allowInspect`, `allowBetting`), surfaces flags in `lobby_build_state`, and folds atomic stale-ticket cleanup into `mm_join_queue` & `mm_join_hybrid` |
 | 66 | `202612020007_rename_quicky_and_arena.sql` | Naming Alignment | Renames `game_mode` `'quick'` → `'quicky'` across existing rows & RPCs (`join_matchmaking*`, `mm_join_*`, `mm_backfill_bots`, `lobby_create`, `lobby_update_options`) and migrates `matches.origin` `'quickmatch'` → `'arena'` |
+| 67 | `202612030001_auth_hardening.sql` | Auth Hardening | Binds `domain` & `chain_id` on `auth_challenges`, adds `siwe_used_nonces`, unique `app_sessions.nonce`, and `search_active_clans` |
+| 68 | `202612030002_match_commit_checkpoint.sql` | Netcode (WAL) | Adds batched WAL checkpoint commit RPC `match_commit_checkpoint` for `MatchRoom` DO |
+| 69 | `202612030003_solvency_snapshot.sql` | Economy / Ops | Adds read-only `solvency_snapshot()` RPC reconciling `ArenaVault` accounts, stakes, claims & escrow |
+| 70 | `202612040001_outbox_queue_and_r2_replays.sql` | Infra (Queues/R2) | Adds `claim_outbox_item`, `complete_outbox_item`, & `list_due_outbox_items` for Cloudflare Queues outbox |
+| 71 | `202612060001_enable_snakes_mode.sql` | Game Modes | Enables `snakes` (`snakes10`) across matchmaking & unified lobby RPCs |
+| 72 | `202612070001_enable_ctf_mode.sql` | Game Modes | Enables `ctf` across matchmaking & unified lobby RPCs |
+| 73 | `202612080001_tier1_mainnet_security.sql` | Tier 1 Security | Adds `chain_indexer_contract_cursors`, per-contract cursor RPCs, hardens `arena_vault_*` & `solvency_snapshot()` |
+| 74 | `202612080002_tier2_mainnet_security.sql` | Tier 2 Security | Adds `arena_vault_commit_participants`, casts `match_id::text` in session updates, hardens lifecycle/lobby/matchmaking RPCs |
+| 75 | `202612080003_tier3_mainnet_security.sql` | Tier 3 Security | Adds `galxe_processed_events`, hardens `arena_vault_refund_match`, revokes `PUBLIC`/`anon`/`authenticated` on 9 `SECURITY DEFINER` RPCs (incl. `clan_create_with_escrow`), locks `match_room_events` from `anon` |
+| 76 | `202612080004_tier4_clans_and_social.sql` | Tier 4 Security | Enforces exact `member_fee` & `total_stake` matching in `clan_match_war_calls` so excess CHIPS cannot be trapped in `ClanClaim` |
