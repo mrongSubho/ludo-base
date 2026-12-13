@@ -6,6 +6,13 @@ import { getGuestId, isGuestActive, migrateGuestStash, subscribeGuest } from '@3
 import { useAppSession } from './useAppSession';
 import { useWalletMode } from './useWalletMode';
 
+// `useCurrentUser` mounts in dozens of components at once. Supabase's
+// `channel(topic)` returns the existing channel for a duplicate topic, and
+// adding callbacks after that channel is subscribed throws ("cannot add
+// `postgres_changes` callbacks ... after `subscribe()`"), so every
+// subscription needs its own topic.
+let profileSyncChannelSeq = 0;
+
 export function useCurrentUser() {
     const { address: wagmiAddress, isConnected: isWalletConnected, status: wagmiStatus } = useAccount();
     // In-game CDP smart account (dual-path). Never the owner EOA. Read the
@@ -115,7 +122,7 @@ export function useCurrentUser() {
         if ((isWalletConnected && wagmiAddress) || cdpAddress) {
             // Set up a Realtime listener to catch immediate updates from ProfileSyncer
             const channel = supabase
-                .channel('user-profile-sync')
+                .channel(`user-profile-sync:${(activeWallet ?? '').toLowerCase()}:${++profileSyncChannelSeq}`)
                 .on(
                     'postgres_changes',
                     {
