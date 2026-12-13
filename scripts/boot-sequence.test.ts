@@ -16,7 +16,7 @@ import {
     BOOT_VIDEO_BYTES,
     BOOT_VIDEO_SRC,
     getBootTelemetryForTime,
-} from '../lib/boot/bootTimeline';
+} from '@3077/tokens/boot/bootTimeline';
 
 function readRepoFile(relPath: string): string {
     return fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf8');
@@ -32,8 +32,8 @@ test('bootTimeline: v4 trimmed 7s video & poster assets match expected byte size
     assert.ok(BOOT_MAX_TIMEOUT_MS >= 20000);
     assert.deepEqual(BOOT_SUBSYSTEM_NODES, ['AUTH', 'SYNC', 'VAULT', 'ARENA', 'CORE']);
 
-    const videoDiskPath = path.resolve(process.cwd(), 'public', BOOT_VIDEO_SRC.replace(/^\//, ''));
-    const posterDiskPath = path.resolve(process.cwd(), 'public', BOOT_POSTER_SRC.replace(/^\//, ''));
+    const videoDiskPath = path.resolve(process.cwd(), 'apps/web/public', BOOT_VIDEO_SRC.replace(/^\//, ''));
+    const posterDiskPath = path.resolve(process.cwd(), 'apps/web/public', BOOT_POSTER_SRC.replace(/^\//, ''));
     assert.ok(fs.existsSync(videoDiskPath), 'boot MP4 v4 missing in public/boot/');
     assert.ok(fs.existsSync(posterDiskPath), 'boot poster JPEG v4 missing in public/boot/');
     const videoSize = fs.statSync(videoDiskPath).size;
@@ -55,7 +55,7 @@ test('bootTimeline: telemetry cues are sorted and getBootTelemetryForTime clamps
 });
 
 test('bootPhase1Audio: exports BootPhase1Synth with shutter reveal and REA-12 node cleanup', () => {
-    const synthSrc = readRepoFile('lib/boot/bootPhase1Audio.ts');
+    const synthSrc = readRepoFile('apps/web/lib/boot/bootPhase1Audio.ts');
     assert.match(synthSrc, /class BootPhase1Synth/);
     assert.match(synthSrc, /tryResume\s*\(/);
     assert.match(synthSrc, /playStepTick\s*\(/);
@@ -66,11 +66,11 @@ test('bootPhase1Audio: exports BootPhase1Synth with shutter reveal and REA-12 no
 });
 
 test('BootSequence & page.tsx: syncs twin cyber-shutter transition into pre-mounted lobby', () => {
-    const headers = readRepoFile('public/_headers');
+    const headers = readRepoFile('apps/web/public/_headers');
     assert.match(headers, /\/boot\/\*/);
     assert.match(headers, /Cache-Control:\s*public,max-age=31536000,immutable/);
 
-    const bootSrc = readRepoFile('app/components/BootSequence.tsx');
+    const bootSrc = readRepoFile('apps/web/app/components/BootSequence.tsx');
     assert.match(bootSrc, /URL\.createObjectURL/);
     assert.match(bootSrc, /calc\(100dvh \* 9 \/ 16\)/);
     assert.match(bootSrc, /'exit-close'/);
@@ -81,30 +81,30 @@ test('BootSequence & page.tsx: syncs twin cyber-shutter transition into pre-moun
     assert.doesNotMatch(bootSrc, /TAP FOR AUDIO/);
     assert.doesNotMatch(bootSrc, /SKIP/);
 
-    const pageSrc = readRepoFile('app/page.tsx');
+    const pageSrc = readRepoFile('apps/web/app/page.tsx');
     assert.match(pageSrc, /handleRevealLobby/);
     assert.match(pageSrc, /lobbyRevealing/);
     assert.match(pageSrc, /handleBootComplete/);
     assert.match(pageSrc, /BootSequence/);
-    assert.match(readRepoFile('app/components/SplashScreen.tsx'), /Ludo3077Emblem/);
+    assert.match(readRepoFile('apps/web/app/components/SplashScreen.tsx'), /Ludo3077Emblem/);
 });
 
 test('Ludo3077Emblem: official brand mark is wired across Sign-In, Boot, Splash, Navbar, Modal & SVG asset', () => {
-    const logoSrc = readRepoFile('app/components/Ludo3077Logo.tsx');
+    const logoSrc = readRepoFile('apps/web/app/components/Ludo3077Logo.tsx');
     assert.match(logoSrc, /export function Ludo3077Emblem/);
 
-    const walletCardSrc = readRepoFile('app/components/WalletConnectCard.tsx');
+    const walletCardSrc = readRepoFile('apps/web/app/components/WalletConnectCard.tsx');
     assert.match(walletCardSrc, /panel-shell-3077/);
     assert.match(walletCardSrc, /<Ludo3077Emblem/);
     assert.match(walletCardSrc, /LUDO\s*<span[^>]*>3077<\/span>/);
     assert.doesNotMatch(walletCardSrc, /DiceMark/);
     assert.doesNotMatch(walletCardSrc, /Ludo\s+<span[^>]*>Base<\/span>/);
 
-    assert.match(readRepoFile('app/components/BootSequence.tsx'), /<Ludo3077Emblem/);
-    assert.match(readRepoFile('app/components/landing/LandingNavbar.tsx'), /<Ludo3077Emblem/);
-    assert.match(readRepoFile('app/components/LudoWalletModal.tsx'), /<Ludo3077Emblem/);
+    assert.match(readRepoFile('apps/web/app/components/BootSequence.tsx'), /<Ludo3077Emblem/);
+    assert.match(readRepoFile('apps/web/app/components/landing/LandingNavbar.tsx'), /<Ludo3077Emblem/);
+    assert.match(readRepoFile('apps/web/app/components/LudoWalletModal.tsx'), /<Ludo3077Emblem/);
 
-    const publicLogoSvg = readRepoFile('public/ludo-base-logo.svg');
+    const publicLogoSvg = readRepoFile('apps/web/public/ludo-base-logo.svg');
     assert.match(publicLogoSvg, /#00E5FF/);
     assert.match(publicLogoSvg, /rotate\(45/);
 });

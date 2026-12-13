@@ -46,7 +46,7 @@ const violations = [];
 let checked = 0;
 let allowed = 0;
 
-for (const file of walk(join(ROOT, "app")).filter((f) => f.endsWith(".tsx"))) {
+for (const file of walk(join(ROOT, "apps/web/app")).filter((f) => f.endsWith(".tsx"))) {
     const src = readFileSync(file, "utf8");
     const re = /<(input|textarea)\b/g;
     let m;

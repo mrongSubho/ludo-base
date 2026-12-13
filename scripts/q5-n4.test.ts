@@ -3,7 +3,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { friendlyError, friendlyErrorFromMessage } from '../lib/errorCopy';
+import { friendlyError, friendlyErrorFromMessage } from '@3077/protocol/errorCopy';
 import {
     parseGameActionEnvelope,
     parseGameIntent,
@@ -11,9 +11,9 @@ import {
     withinSizeCap,
     PROTOCOL_VERSION,
     MAX_MESSAGE_BYTES,
-} from '../lib/protocol';
-import { createDedupStore, rememberIntent } from '../lib/netcode/dedup';
-import { resetNetCounters, getNetCounters } from '../lib/netcode/counters';
+} from '@3077/protocol/protocol';
+import { createDedupStore, rememberIntent } from '@3077/protocol/netcode/dedup';
+import { resetNetCounters, getNetCounters } from '@3077/protocol/netcode/counters';
 
 test('Q5 friendly copy for match action codes', () => {
     const expired = friendlyError('SESSION_EXPIRED');

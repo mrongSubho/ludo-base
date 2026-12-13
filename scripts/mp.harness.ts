@@ -16,14 +16,14 @@ import {
     calculateNextPosition,
     handleThreeSixes,
     emptyMatchStats,
-} from '../lib/gameLogic';
-import { hashGameState } from '../lib/replay/hash';
-import { createMatchFsm } from '../lib/matchFsm';
-import { buildResyncRequest, isResyncRequest } from '../lib/netcode/resyncProof';
-import { parseGameIntent, parseJoinRequest, parseGameActionEnvelope } from '../lib/protocol';
-import { bumpNet, getNetCounters, resetNetCounters } from '../lib/netcode/counters';
-import { resyncMatch } from '../lib/netcode/resync';
-import type { ColorCorner, GameState, PlayerColor } from '../lib/types';
+} from '@3077/engine/gameLogic';
+import { hashGameState } from '@3077/engine/replay/hash';
+import { createMatchFsm } from '@3077/engine/matchFsm';
+import { buildResyncRequest, isResyncRequest } from '@3077/protocol/netcode/resyncProof';
+import { parseGameIntent, parseJoinRequest, parseGameActionEnvelope } from '@3077/protocol/protocol';
+import { bumpNet, getNetCounters, resetNetCounters } from '@3077/protocol/netcode/counters';
+import { resyncMatch } from '@3077/client/netcode/resync';
+import type { ColorCorner, GameState, PlayerColor } from '@3077/engine/types';
 
 const CC: ColorCorner = { green: 'BL', red: 'BR', yellow: 'TR', blue: 'TL' };
 

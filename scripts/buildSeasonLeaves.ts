@@ -6,7 +6,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { encodePacked, keccak256, type Address, type Hex } from "viem";
-import { ACTIVE_CHAIN_ID, parseChainId } from "../lib/chains";
+import { ACTIVE_CHAIN_ID, parseChainId } from "@3077/web3/chains";
 
 function leaf(chainId: number, claim: Address, epoch: bigint, wallet: Address, amount: bigint): Hex {
     return keccak256(

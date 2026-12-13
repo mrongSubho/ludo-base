@@ -8,8 +8,8 @@
  */
 
 import { readFileSync, writeFileSync } from 'node:fs';
-import { parseReplay, serializeReplay, replayFingerprint } from '../lib/replay/log';
-import { hashString } from '../lib/replay/hash';
+import { parseReplay, serializeReplay, replayFingerprint } from '@3077/engine/replay/log';
+import { hashString } from '@3077/engine/replay/hash';
 
 function usage(): never {
     console.error(`Usage:

@@ -12,7 +12,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { SESSION_GATED, RATE_LIMITS } from '../lib/rateLimitRoutes';
+import { SESSION_GATED, RATE_LIMITS } from '@3077/protocol/rateLimitRoutes';
 import { join } from 'node:path';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
@@ -23,8 +23,8 @@ const code = (p: string) =>
         .filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*') && !l.trim().startsWith('/*'))
         .join('\n');
 
-const policyRoute = code('app/api/lobby/policy/route.ts');
-const joinRoute = code('app/api/lobby/join/route.ts');
+const policyRoute = code('apps/web/app/api/lobby/policy/route.ts');
+const joinRoute = code('apps/web/app/api/lobby/join/route.ts');
 const s3Sql = read('supabase/migrations/202612020003_unified_lobby_rpcs.sql');
 const s1Sql = read('supabase/migrations/202612020001_durable_matchmaking_lifecycle.sql');
 
@@ -35,7 +35,7 @@ test('S3 schema defines explicit join_policy doors on public.matches', () => {
 });
 
 test('legacy /api/lobby/policy is cleanly retired (410 Gone)', () => {
-    assert.ok(existsSync(at('app/api/lobby/policy/route.ts')));
+    assert.ok(existsSync(at('apps/web/app/api/lobby/policy/route.ts')));
     assert.match(policyRoute, /status:\s*410/);
     assert.match(policyRoute, /RETIRED_ENDPOINT/);
     assert.ok(SESSION_GATED.has('lobby/policy'));
@@ -62,7 +62,7 @@ test('invite secret is minted server-side in lobby_create', () => {
 });
 
 test('MM-14: legacy P2P host REST poll and door deadlock are retired from TeamUpContext', () => {
-    const teamUp = read('hooks/TeamUpContext.tsx');
+    const teamUp = read('apps/web/hooks/TeamUpContext.tsx');
     assert.doesNotMatch(teamUp, /lobbyDoorReady/, 'lobbyDoorReady retired from TeamUpContext');
     assert.doesNotMatch(teamUp, /doorGraceElapsed/, 'doorGraceElapsed retired from TeamUpContext');
 });

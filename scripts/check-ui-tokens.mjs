@@ -52,7 +52,7 @@ if (!base) {
 
 let files;
 try {
-    files = git(["diff", "--name-only", "--diff-filter=d", `${base}...HEAD`, "--", "app"])
+    files = git(["diff", "--name-only", "--diff-filter=d", `${base}...HEAD`, "--", "apps/web/app"])
         .split("\n")
         .filter((f) => f && /\.(tsx|ts)$/.test(f) && !f.endsWith("globals.css"));
 } catch {

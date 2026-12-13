@@ -26,8 +26,8 @@ function walk(dir, out = []) {
     return out;
 }
 
-const cssFiles = walk(join(root, 'app')).filter((f) => extname(f) === '.css');
-const tsxFiles = walk(join(root, 'app')).filter((f) => extname(f) === '.tsx');
+const cssFiles = walk(join(root, 'apps/web/app')).filter((f) => extname(f) === '.css');
+const tsxFiles = walk(join(root, 'apps/web/app')).filter((f) => extname(f) === '.tsx');
 
 let totalBytes = 0;
 let totalGzip = 0;
@@ -40,7 +40,7 @@ for (const f of cssFiles) {
 }
 perFile.sort((a, b) => b.bytes - a.bytes);
 
-const globals = readFileSync(join(root, 'app/globals.css'), 'utf8');
+const globals = readFileSync(join(root, 'apps/web/app/globals.css'), 'utf8');
 const allCss = cssFiles.map((f) => readFileSync(f, 'utf8')).join('\n');
 const count = (re) => (allCss.match(re) || []).length;
 

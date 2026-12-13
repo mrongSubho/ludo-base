@@ -19,8 +19,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { GAME_MODE_CODE, MATCH_SHAPE, shapeCodeFromText } from '@/lib/constants';
-import { POOL_SHAPE } from '@/lib/poolAuthority';
+import { GAME_MODE_CODE, MATCH_SHAPE, shapeCodeFromText } from '@3077/engine/constants';
+import { POOL_SHAPE } from '@3077/server/poolAuthority';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
@@ -65,7 +65,7 @@ test('the lobby ticket signs the shape, so it cannot be swapped after issuance',
     // Both sides must name `shape` in the same position of the pre-image, or the
     // digests diverge and every ticket fails verification on-chain.
     const sol = read('contracts/src/MatchPool.sol');
-    const ts = read('lib/chipsSettle.ts');
+    const ts = read('packages/web3/src/chipsSettle.ts');
     const preimage = /LobbyTicket\(([^)]*)\)/;
     const solFields = sol.match(preimage)![1]!.split(',').map((f) => f.trim());
     const tsFields = ts.match(preimage)![1]!.split(',').map((f) => f.trim());
@@ -89,7 +89,7 @@ test('the lobby ticket signs the shape, so it cannot be swapped after issuance',
 // ── static guards against the exact regressions ─────────────────────────────
 
 test('S5: retired chips/lobby-ticket returns 410 RETIRED_ENDPOINT', () => {
-    const route = read('app/api/chips/lobby-ticket/route.ts');
+    const route = read('apps/web/app/api/chips/lobby-ticket/route.ts');
     assert.match(route, /RETIRED_ENDPOINT/);
     assert.match(route, /status:\s*410/);
     assert.doesNotMatch(route, /gameMode:\s*0/, 'must not contain legacy ticket minting');
@@ -107,7 +107,7 @@ test('MatchPool branches settlement on the declared shape, not on colours', () =
 });
 
 test('poolAuthority derives the split from the chain-read shape', () => {
-    const src = read('lib/poolAuthority.ts');
+    const src = read('packages/server/src/poolAuthority.ts');
     assert.match(src, /const teamShape = shape === POOL_SHAPE\.TwoVsTwo;/);
     assert.doesNotMatch(src, /split === "auto" \? "team"/, 'auto must not hardcode team');
 });
@@ -132,7 +132,7 @@ test('migration 009 records shape + numeric mode with fail-closed backfill', () 
 });
 
 test('match/start persists the shape and validates the value', () => {
-    const src = read('app/api/match/start/route.ts');
+    const src = read('apps/web/app/api/match/start/route.ts');
     assert.match(src, /match_shape: matchShape \?\? null/);
     assert.match(src, /game_mode_code: gameModeCode/);
     assert.match(src, /matchShape must be 1v1, 2v2 or 4P/);

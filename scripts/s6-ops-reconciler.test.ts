@@ -24,7 +24,7 @@ import {
   RECONCILE_BATCH_LIMIT,
   handleScheduledTrigger,
   shouldEdgeRateLimitMutation,
-} from '../src/reconciler';
+} from '../apps/web/src/reconciler';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
 const read = (rel: string) => readFileSync(join(root, rel), 'utf8');
@@ -64,7 +64,7 @@ function stripJsonc(raw: string): string {
 }
 
 test('S6 config: wrangler.jsonc schedules both 2-minute reconciler and hourly cleanup crons', () => {
-  const parsed = JSON.parse(stripJsonc(read('wrangler.jsonc'))) as {
+  const parsed = JSON.parse(stripJsonc(read('apps/web/wrangler.jsonc'))) as {
     triggers?: { crons?: string[] };
   };
   const crons = parsed.triggers?.crons ?? [];
@@ -84,12 +84,12 @@ test('S6 migration: reconcile_match_lifecycle is bounded, locked down to service
   assert.match(sql, /REVOKE ALL ON FUNCTION public\.reconcile_match_lifecycle\(integer\) FROM PUBLIC, anon, authenticated;/i);
   assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.reconcile_match_lifecycle\(integer\) TO service_role;/i);
 
-  const dbTypes = read('types/database.types.ts');
+  const dbTypes = read('packages/protocol/src/database.types.ts');
   assert.match(dbTypes, /reconcile_match_lifecycle:\s*\{/);
 });
 
 test('S6 RateLimitDO (Wave 7.1): enforces strict_do routes with exact budgets and zero overlap with native RL_MUT*', () => {
-  const workerSrc = read('src/worker.ts');
+  const workerSrc = read('apps/web/src/worker.ts');
   assert.match(workerSrc, /edgeRateLimitRuleFor/);
   assert.match(workerSrc, /handleScheduledTrigger/);
 

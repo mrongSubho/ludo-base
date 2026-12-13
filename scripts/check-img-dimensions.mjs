@@ -40,7 +40,7 @@ function walk(dir, out = []) {
     return out;
 }
 
-const tsxFiles = walk(join(root, 'app')).filter((f) => extname(f) === '.tsx');
+const tsxFiles = walk(join(root, 'apps/web/app')).filter((f) => extname(f) === '.tsx');
 
 /**
  * Extract raw <img …> tags. A naive /<img\b[^>]*>/ breaks on arrow functions

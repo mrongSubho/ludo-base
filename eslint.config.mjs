@@ -1,21 +1,17 @@
 // Flat ESLint config — Next 16 removed `next lint`; this is the honest lint
-// gate. Avoid FlatCompat + eslint-config-next (circular plugin graph on ESLint
-// 9 / Next 16) — but do NOT regress to stubbing the react-hooks rules while
-// avoiding it: the stub let a `useRef` inside a `useEffect` ship in 881902d
-// (React #321, every match start dead) through lint, tests, and the visual
-// harness. The plugin is a direct devDependency for exactly this reason.
+// gate across the `@3077/*` monorepo (`packages/*`, `apps/web`, `apps/mobile`, `scripts`).
 import tseslint from 'typescript-eslint';
 import reactHooks from 'eslint-plugin-react-hooks';
 
 export default tseslint.config(
     {
         ignores: [
-            '.next/**',
-            // REA-30 (unfiled): `.open-next/` is opennextjs-cloudflare build
-            // output. It appeared in the tree and lint walked 400+ generated
-            // files (214k errors); like `.next/`, it is never source.
-            '.open-next/**',
-            'node_modules/**',
+            '**/.next/**',
+            '**/.open-next/**',
+            '**/.turbo/**',
+            '**/.expo/**',
+            '**/node_modules/**',
+            '**/dist/**',
             'contracts/**',
             'supabase/functions/**',
             '.agent/**',
@@ -25,13 +21,15 @@ export default tseslint.config(
             '.workbuddy-ai/**',
             '.playwright-cli/**',
             '.impeccable/**',
-            '.wrangler/**',
+            '**/.wrangler/**',
             'research/**',
             'docs/**',
-            'public/**',
+            '**/public/**',
             'coverage/**',
             'run_migration.js',
-            'src/cloudflare-env.d.ts',
+            'apps/web/src/cloudflare-env.d.ts',
+            'apps/web/next-env.d.ts',
+            'apps/mobile/metro.config.js',
         ],
     },
     ...tseslint.configs.recommended,
@@ -40,17 +38,13 @@ export default tseslint.config(
             'react-hooks': reactHooks,
         },
         rules: {
-            // Correctness — this rule is why the #321 regression shipped. Hard error.
             'react-hooks/rules-of-hooks': 'error',
-            // Style/policy — several run-once effects deliberately omit deps.
-            // Surface it, never gate on it.
             'react-hooks/exhaustive-deps': 'warn',
         },
     },
     {
         rules: {
             'no-unused-vars': 'off',
-            // Burned down 2026-09-23 — style gates are errors again.
             '@typescript-eslint/no-unused-vars': [
                 'error',
                 {
@@ -67,5 +61,31 @@ export default tseslint.config(
             'prefer-const': 'error',
             eqeqeq: ['error', 'smart'],
         },
-    }
+    },
+    {
+        files: [
+            'packages/engine/**/*.{ts,tsx}',
+            'packages/design-tokens/**/*.{ts,tsx}',
+            'packages/protocol/**/*.{ts,tsx}',
+            'packages/web3/**/*.{ts,tsx}',
+            'packages/client/**/*.{ts,tsx}',
+            'apps/mobile/**/*.{ts,tsx}',
+            'apps/web/app/components/**/*.{ts,tsx}',
+            'apps/web/hooks/**/*.{ts,tsx}',
+        ],
+        rules: {
+            'no-restricted-imports': [
+                'error',
+                {
+                    patterns: [
+                        {
+                            group: ['@3077/server', '@3077/server/*'],
+                            message:
+                                '@3077/server contains authority DB/signer modules and must never be imported into client packages, mobile, or UI components/hooks.',
+                        },
+                    ],
+                },
+            ],
+        },
+    },
 );

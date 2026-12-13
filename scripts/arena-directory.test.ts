@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { formatArenaChips, getArenaWagerTier, ARENA_WAGER_PRESETS } from '../lib/arena/types';
-import { buildArenaDirectoryResponse } from '../lib/arena/directoryService';
-import { buildDemoArenaRooms, getDemoExhibitionByRoomCode } from '../lib/arena/demoArenas';
+import { formatArenaChips, getArenaWagerTier, ARENA_WAGER_PRESETS } from '@3077/protocol/arena/types';
+import { buildArenaDirectoryResponse } from '@3077/server/arena/directoryService';
+import { buildDemoArenaRooms, getDemoExhibitionByRoomCode } from '@3077/protocol/arena/demoArenas';
 
 test('arena directory: full-spectrum wager tiers cover Free through 10M without level gating', () => {
     assert.deepEqual(
@@ -132,7 +132,7 @@ test('arena directory: builds open pools, room shouts, and live matches with hyd
 
     // Ensure directory route source never selects validation_token or join_secret_hash
     const routeSrc = readFileSync(
-        join(process.cwd(), 'lib/arena/directoryService.ts'),
+        join(process.cwd(), 'packages/server/src/arena/directoryService.ts'),
         'utf8',
     );
     assert.equal(routeSrc.includes('validation_token'), false);
@@ -182,7 +182,7 @@ test('arena directory: functional demo AI cards include joinable tables and watc
     assert.equal(withDbRow.filter((r) => r.joinMode === 'watch').length, 3);
 
     const arenaRouteSrc = readFileSync(
-        join(process.cwd(), 'app/api/live-arena/power4p/route.ts'),
+        join(process.cwd(), 'apps/web/app/api/live-arena/power4p/route.ts'),
         'utf8',
     );
     assert.equal(arenaRouteSrc.includes('validation_token'), false);

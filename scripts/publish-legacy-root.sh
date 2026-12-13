@@ -2,7 +2,7 @@
 # Legacy snapshot publish + challenge + setSnapshotRoot runbook.
 #
 # Timeline (current snapshot):
-#   publishedAt    from public/legacy-snapshot.json
+#   publishedAt    from apps/web/public/legacy-snapshot.json
 #   challengeEnds  publishedAt + 7d  (currently 2026-10-02T05:03:46Z)
 #   set-root       ONLY after challenge ends
 #   claim window   90 days from set-root
@@ -95,10 +95,10 @@ else
 fi
 
 # 6. Public file hosted
-if [[ -f "$ROOT/public/legacy-snapshot.json" ]]; then
-  check "public/legacy-snapshot.json present" 0 "copy to IPFS / https://ludobase.xyz/legacy-snapshot.json"
+if [[ -f "$ROOT/apps/web/public/legacy-snapshot.json" ]]; then
+  check "apps/web/public/legacy-snapshot.json present" 0 "copy to IPFS / https://ludobase.xyz/legacy-snapshot.json"
 else
-  check "public/legacy-snapshot.json present" 1
+  check "apps/web/public/legacy-snapshot.json present" 1
 fi
 
 echo ""

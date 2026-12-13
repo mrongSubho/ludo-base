@@ -6,25 +6,25 @@ import {
     RETRO_SYNTH_LABELS,
     RETRO_SYNTH_TIERS,
     nearestSynthTierIndex,
-} from '../app/components/RetroSynthFeeFader';
+} from '../apps/web/app/components/RetroSynthFeeFader';
 import {
     buildArcStadiumPath,
     computeArcStrokeWidth,
     stepArcSprings,
-} from '../app/components/RetroArcLight';
+} from '../apps/web/app/components/RetroArcLight';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
 
 describe('Retro Theme Redesign & Swapped Lobby Setup Decks', () => {
     it('isolates body.theme-retro-futurism into app/styles/themes/retro.css and imports it in globals.css', () => {
-        const globals = read('app/globals.css');
+        const globals = read('apps/web/app/globals.css');
         assert.match(globals, /@import\s+"\.\/styles\/themes\/retro\.css";/);
 
-        const panels = read('app/styles/panels.css');
+        const panels = read('apps/web/app/styles/panels.css');
         assert.doesNotMatch(panels, /body\.theme-retro-futurism\s*\{/);
 
-        const retro = read('app/styles/themes/retro.css');
+        const retro = read('apps/web/app/styles/themes/retro.css');
         assert.match(retro, /body\.theme-retro-futurism\s*\{/);
         assert.match(retro, /body\.theme-retro-futurism\[data-deploy-mode="team"\]/);
         assert.match(retro, /body\.theme-retro-futurism\[data-deploy-mode="offline"\]/);
@@ -37,7 +37,7 @@ describe('Retro Theme Redesign & Swapped Lobby Setup Decks', () => {
     });
 
     it('implements OrbitalCanopyDeck with themeVariant support (3077 & retro) and ARIA radiogroups', () => {
-        const canopy = read('app/components/OrbitalCanopyDeck.tsx');
+        const canopy = read('apps/web/app/components/OrbitalCanopyDeck.tsx');
         assert.match(canopy, /export function OrbitalCanopyDeck/);
         assert.match(canopy, /themeVariant\s*=\s*'3077'/);
         assert.match(canopy, /deployTheme\.hex/);
@@ -63,7 +63,7 @@ describe('Retro Theme Redesign & Swapped Lobby Setup Decks', () => {
         assert.equal(nearestSynthTierIndex(100_000), 4);
         assert.equal(nearestSynthTierIndex(10_000_000), 6);
 
-        const fader = read('app/components/RetroSynthFeeFader.tsx');
+        const fader = read('apps/web/app/components/RetroSynthFeeFader.tsx');
         assert.match(fader, /export function RetroSynthFeeFader/);
         assert.match(fader, /getSoundEngine\(\)/);
         assert.doesNotMatch(fader, /new\s+(window\.)?(AudioContext|webkitAudioContext)/);
@@ -73,12 +73,12 @@ describe('Retro Theme Redesign & Swapped Lobby Setup Decks', () => {
     });
 
     it('keeps OrbitalFeeDock capsule and circular pod pill-shaped in 3077 and expands to EntryFeeKnob', () => {
-        const css3077 = read('app/styles/themes/theme-3077.css');
+        const css3077 = read('apps/web/app/styles/themes/theme-3077.css');
         assert.match(css3077, /\.fee-tier\.fee-tier-orbital-capsule/);
         assert.match(css3077, /\.fee-tier\.fee-tier-orbital-pod/);
         assert.match(css3077, /border-radius:\s*9999px\s*!important/);
 
-        const dock = read('app/components/OrbitalFeeDock.tsx');
+        const dock = read('apps/web/app/components/OrbitalFeeDock.tsx');
         assert.match(dock, /fee-tier-orbital-pod/);
         assert.match(dock, /-top-10/);
         assert.match(dock, /w-\[292px\]/);
@@ -86,10 +86,10 @@ describe('Retro Theme Redesign & Swapped Lobby Setup Decks', () => {
         assert.match(dock, /prefersReducedMotion/);
         assert.match(dock, /rotate:/);
 
-        const knob = read('app/components/EntryFeeKnob.tsx');
+        const knob = read('apps/web/app/components/EntryFeeKnob.tsx');
         assert.match(knob, /circular\s*=\s*false/);
 
-        const lobby = read('app/components/GameLobby.tsx');
+        const lobby = read('apps/web/app/components/GameLobby.tsx');
         assert.match(lobby, /const isRetro = preferences\.theme === 'retro'/);
         assert.match(lobby, /<OrbitalCanopyDeck/);
         assert.match(lobby, /<OrbitalFeeDock[\s\S]*circular/);
@@ -97,7 +97,7 @@ describe('Retro Theme Redesign & Swapped Lobby Setup Decks', () => {
         assert.match(lobby, /<LobbyCommandDeck/);
         assert.match(lobby, /<RetroSynthFeeFader/);
 
-        const deck = read('app/components/LobbyCommandDeck.tsx');
+        const deck = read('apps/web/app/components/LobbyCommandDeck.tsx');
         assert.match(deck, /grid-cols-5/);
         assert.match(deck, /translateX\(/);
         assert.doesNotMatch(deck, /backdrop-blur-md/);
@@ -106,16 +106,16 @@ describe('Retro Theme Redesign & Swapped Lobby Setup Decks', () => {
         assert.match(lobby, /relative z-50/);
         assert.match(lobby, /isolate z-10/);
 
-        const panels = read('app/styles/panels.css');
+        const panels = read('apps/web/app/styles/panels.css');
         assert.match(panels, /\.ludo-lobby-scope\.fee-open[\s\S]*overflow:\s*visible\s*!important/);
 
-        const retroCss = read('app/styles/themes/retro.css');
+        const retroCss = read('apps/web/app/styles/themes/retro.css');
         assert.match(retroCss, /body\.theme-retro-futurism \.dash-main[\s\S]*padding-left:\s*8px/);
     });
 
     it('renders dotted orbital floor ring and OrbitalModeDock in ActionDice when retro is active', () => {
-        const dice = read('app/components/ActionDice.tsx');
-        const modeDock = read('app/components/OrbitalModeDock.tsx');
+        const dice = read('apps/web/app/components/ActionDice.tsx');
+        const modeDock = read('apps/web/app/components/OrbitalModeDock.tsx');
         assert.match(dice, /const isRetro = preferences\.theme === 'retro'/);
         assert.match(dice, /orbital-dice-ring/);
         assert.match(dice, /<OrbitalModeDock/);
@@ -125,13 +125,13 @@ describe('Retro Theme Redesign & Swapped Lobby Setup Decks', () => {
     });
 
     it('upgrades Retro game board recessed bays and orbital in-match LudoDice without altering 3077/Daybreak', () => {
-        const board = read('app/styles/board.css');
+        const board = read('apps/web/app/styles/board.css');
         assert.match(board, /body\.theme-retro-futurism \.board-home\.green[\s\S]*#071110/);
         assert.match(board, /body\.theme-retro-futurism \.finish-core/);
         assert.match(board, /body\.theme-3077 \.board-home\.green/);
         assert.match(board, /body\.theme-daybreak \.board-grid/);
 
-        const ludoDice = read('app/components/LudoDice.tsx');
+        const ludoDice = read('apps/web/app/components/LudoDice.tsx');
         assert.match(ludoDice, /const isRetro = preferences\.theme === 'retro'/);
         assert.match(ludoDice, /DICE_RETRO_SKIN/);
         assert.match(ludoDice, /COLOR_MAP_RETRO/);
@@ -163,17 +163,17 @@ describe('Retro Theme Redesign & Swapped Lobby Setup Decks', () => {
         assert.equal(sim.hx, 260);
         assert.equal(sim.bx, 260);
 
-        const retroCss = read('app/styles/themes/retro.css');
+        const retroCss = read('apps/web/app/styles/themes/retro.css');
         assert.match(retroCss, /body\.theme-retro-futurism \.footer-nav\s*\{[\s\S]*border-radius:\s*9999px !important/);
         assert.doesNotMatch(retroCss, /\.footer-nav::after/);
 
-        const footerPanel = read('app/components/FooterNavPanel.tsx');
+        const footerPanel = read('apps/web/app/components/FooterNavPanel.tsx');
         for (const iconName of ['SquadLinkIcon', 'ApexRankIcon', 'SyndicateShieldIcon', 'DirectiveTargetIcon', 'ArmoryCrateIcon']) {
             assert.match(footerPanel, new RegExp(iconName));
         }
         assert.match(footerPanel, /<RetroArcLight/);
 
-        const arcSrc = read('app/components/RetroArcLight.tsx');
+        const arcSrc = read('apps/web/app/components/RetroArcLight.tsx');
         assert.match(arcSrc, /prefersReducedMotion/);
         assert.match(arcSrc, /onReducedMotionChange/);
     });

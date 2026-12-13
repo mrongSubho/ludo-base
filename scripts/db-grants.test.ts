@@ -52,7 +52,7 @@ const NOT_GRANTED: Record<string, string> = {
  * the service role, which bypasses RLS and needs no grant. Getting this boundary
  * wrong is how a server-only table ends up in the allowlist.
  */
-const CLIENT_DIRS = ['app', 'hooks', 'lib'];
+const CLIENT_DIRS = ['apps/web/app', 'apps/web/hooks', 'apps/web/lib', 'packages/client/src', 'apps/mobile/src', 'apps/mobile/app'];
 
 function clientFiles(): string[] {
     const out: string[] = [];
@@ -72,8 +72,8 @@ function clientFiles(): string[] {
         }
     }
     return out
-        .filter((f) => !f.startsWith('app/api/'))
-        .filter((f) => f !== 'lib/serverAuth.ts');
+        .filter((f) => !f.startsWith('apps/web/app/api/'))
+        ;
 }
 
 /** Tables a client-side file reaches through a client supabase instance. */
@@ -85,7 +85,7 @@ function clientDirectTables(): Map<string, Set<string>> {
         // is not enough — the server files import it too and pass in a
         // service-role client.
         const importsClient =
-            /from ['"]@\/lib\/supabase['"]/.test(src) ||
+            /from ['"]@3077\/client(\/supabase)?['"]/.test(src) || /from ['"]@\/lib\/supabase['"]/.test(src) ||
             (/from ['"]@supabase\/supabase-js['"]/.test(src) && /createClient\(/.test(src));
         if (!importsClient) continue;
         // Both direct queries and realtime subscriptions: `postgres_changes` on a

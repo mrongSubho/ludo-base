@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { handleOutboxBatch, type QueueMessageLike } from '../src/outboxQueue';
-import type { OutboxQueueMessage } from '../lib/outboxEnqueue';
-import { resetOpsAlertCooldownsForTest } from '../src/opsAlert';
+import { handleOutboxBatch, type QueueMessageLike } from '../apps/web/src/outboxQueue';
+import type { OutboxQueueMessage } from '@3077/server/outboxEnqueue';
+import { resetOpsAlertCooldownsForTest } from '../apps/web/src/opsAlert';
 import { stripJsonc } from './lib-wrangler-guard.mjs';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
@@ -33,7 +33,7 @@ function makeMsg(body: OutboxQueueMessage, attempts = 1): {
 }
 
 test('wrangler.jsonc configures OUTBOX_QUEUE, ludo-outbox-dlq, and LUDO_ASSETS R2 bucket', () => {
-    const raw = readFileSync(join(root, 'wrangler.jsonc'), 'utf8');
+    const raw = readFileSync(join(root, 'apps/web/wrangler.jsonc'), 'utf8');
     const cfg = JSON.parse(stripJsonc(raw)) as {
         queues?: {
             producers?: Array<{ binding: string; queue: string }>;
@@ -182,7 +182,7 @@ test('handleOutboxBatch: retries with exponential backoff on transient error and
 });
 
 test('enqueueReplayArchive: inserts idempotent match_outbox row and pushes to OUTBOX_QUEUE', async () => {
-    const { enqueueReplayArchive } = await import('../src/room/roomPersistence');
+    const { enqueueReplayArchive } = await import('../apps/web/src/room/roomPersistence');
     const matchId = '33333333-3333-4333-8333-333333333333';
     const fetchCalls: Array<{ url: string; body: Record<string, unknown> }> = [];
     const queuedMsgs: OutboxQueueMessage[] = [];
@@ -211,7 +211,7 @@ test('enqueueReplayArchive: inserts idempotent match_outbox row and pushes to OU
             gameMode: 'power',
             playerCount: '1v1',
             roomId: 'QM-ARC01',
-        } as unknown as import('../lib/types').GameState,
+        } as unknown as import('@3077/engine/types').GameState,
         42,
         fakeFetch,
     );

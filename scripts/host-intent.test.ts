@@ -13,7 +13,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hostActionForIntent } from '../lib/hostIntent';
+import { hostActionForIntent } from '@3077/protocol/hostIntent';
 
 const forgedRoll = (value: unknown) => ({
     type: 'REQUEST_ROLL',

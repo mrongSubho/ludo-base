@@ -4,14 +4,14 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resyncMatch, shouldPauseLocalOrchestration } from '../lib/netcode/resync';
-import { getBestMoveAsync, getBestPowerUsageAsync, resetAiClientForTests } from '../lib/ai/client';
-import { measureHop, assertWithinBudget, recordHopSample, hopSampleSummary, resetHopSamples, PERF_BUDGET } from '../lib/perf/budget';
-import { buildMatchReceipt, renderReceiptMarkdown } from '../lib/receipt/buildMatchReceipt';
-import { afkHonestyView, classifyAbandon, abandonGraceRemainingMs, ABANDON_GRACE_MS } from '../lib/netcode/abandon';
-import { hashGameState } from '../lib/replay/hash';
-import { createMatchFsm } from '../lib/matchFsm';
-import type { GameState, BoardPlayer } from '../lib/types';
+import { resyncMatch, shouldPauseLocalOrchestration } from '@3077/client/netcode/resync';
+import { getBestMoveAsync, getBestPowerUsageAsync, resetAiClientForTests } from '../apps/web/lib/ai/client';
+import { measureHop, assertWithinBudget, recordHopSample, hopSampleSummary, resetHopSamples, PERF_BUDGET } from '@3077/client/perf/budget';
+import { buildMatchReceipt, renderReceiptMarkdown } from '@3077/client/receipt/buildMatchReceipt';
+import { afkHonestyView, classifyAbandon, abandonGraceRemainingMs, ABANDON_GRACE_MS } from '@3077/client/netcode/abandon';
+import { hashGameState } from '@3077/engine/replay/hash';
+import { createMatchFsm } from '@3077/engine/matchFsm';
+import type { GameState, BoardPlayer } from '@3077/engine/types';
 
 function stubState(): GameState {
     return {

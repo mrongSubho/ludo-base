@@ -14,7 +14,7 @@ import {
     pointerToRailAngle,
     railArcPoint,
     stepRailMode,
-} from '../lib/modeRail';
+} from '@3077/engine/modeRail';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
@@ -74,17 +74,17 @@ describe('Curved Magnetic Deployment Mode Rail', () => {
     });
 
     it('wires DeploymentModeRail in 3077, OrbitalModeDock in Retro, and DaybreakModeDock in Daybreak', () => {
-        const diceSrc = read('app/components/ActionDice.tsx');
+        const diceSrc = read('apps/web/app/components/ActionDice.tsx');
         assert.match(diceSrc, /import \{ DeploymentModeRail \} from '\.\/DeploymentModeRail'/);
         assert.match(diceSrc, /<DeploymentModeRail/);
         assert.match(diceSrc, /<OrbitalModeDock/);
         assert.match(diceSrc, /<DaybreakModeDock/);
         assert.match(diceSrc, /MODE_HEX_DAYBREAK/);
 
-        const daybreakDockSrc = read('app/components/DaybreakModeDock.tsx');
+        const daybreakDockSrc = read('apps/web/app/components/DaybreakModeDock.tsx');
         assert.match(daybreakDockSrc, /aria-label="Deployment Mode Switcher"/);
 
-        const railSrc = read('app/components/DeploymentModeRail.tsx');
+        const railSrc = read('apps/web/app/components/DeploymentModeRail.tsx');
         assert.match(railSrc, /role="radiogroup"/);
         assert.match(railSrc, /role="radio"/);
         assert.match(railSrc, /prefersReducedMotion/);

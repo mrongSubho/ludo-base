@@ -12,14 +12,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { assignCornersForShape } from '../lib/boardLayout';
+import { assignCornersForShape } from '@3077/engine/boardLayout';
 import {
   isAuthV2Enabled,
   isRoomV2Enabled,
   isServerLifecycleEnabled,
   resolveRoomVersion,
   activeMigrationFlags,
-} from '../lib/serverAuthority';
+} from '@3077/server/serverAuthority';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
 
@@ -120,7 +120,7 @@ function stripJsonc(raw: string): string {
 }
 
 test('P0-4 & P0-5: wrangler.jsonc configures src/worker.ts, DO bindings, and migrations', () => {
-  const wranglerPath = join(root, 'wrangler.jsonc');
+  const wranglerPath = join(root, 'apps/web/wrangler.jsonc');
   assert.ok(existsSync(wranglerPath), 'wrangler.jsonc must exist');
 
   const raw = readFileSync(wranglerPath, 'utf8');
@@ -158,7 +158,7 @@ test('P0-4 & P0-5: wrangler.jsonc configures src/worker.ts, DO bindings, and mig
 // observable on the deployed Worker — so it is asserted here instead.
 
 test('P0-6: wrangler.jsonc declares the public Supabase URL the room requires', () => {
-  const raw = readFileSync(join(root, 'wrangler.jsonc'), 'utf8');
+  const raw = readFileSync(join(root, 'apps/web/wrangler.jsonc'), 'utf8');
   const config = JSON.parse(stripJsonc(raw));
 
   assert.equal(
@@ -171,7 +171,7 @@ test('P0-6: wrangler.jsonc declares the public Supabase URL the room requires', 
 });
 
 test('P0-7: wrangler.jsonc serves the app on a custom domain, not *.workers.dev', () => {
-  const raw = readFileSync(join(root, 'wrangler.jsonc'), 'utf8');
+  const raw = readFileSync(join(root, 'apps/web/wrangler.jsonc'), 'utf8');
   // Wallet sign-in requires a domain we own: MetaMask and Coinbase Wallet block
   // *.workers.dev at the domain level, before connect() runs.
   assert.match(raw, /custom_domain/);
@@ -230,7 +230,7 @@ test('P0-8: the build guard covers every NEXT_PUBLIC_* var the app reads', () =>
   assert.match(src, /\.env\.production/);
 
   // And wrangler.jsonc must actually carry the economy vars.
-  const cfg = JSON.parse(stripJsonc(readFileSync(join(root, 'wrangler.jsonc'), 'utf8')));
+  const cfg = JSON.parse(stripJsonc(readFileSync(join(root, 'apps/web/wrangler.jsonc'), 'utf8')));
   for (const v of [
     'NEXT_PUBLIC_SUPABASE_URL',
     'NEXT_PUBLIC_CDP_PROJECT_ID',
@@ -271,7 +271,7 @@ test('P0-8: the build guard covers every NEXT_PUBLIC_* var the app reads', () =>
 const FK_TABLES = ['live_chat', 'messages', 'conversations'];
 
 test('P0-9: every route inserting into an FK-bound table provisions the address first', () => {
-  const apiDir = join(root, 'app', 'api');
+  const apiDir = join(root, 'apps', 'web', 'app', 'api');
   const offenders: string[] = [];
 
   const walk = (dir: string): string[] => {
@@ -298,7 +298,7 @@ test('P0-9: every route inserting into an FK-bound table provisions the address 
 });
 
 test('P0-9b: ensurePlayerRow is idempotent and accepts the app identity shapes', () => {
-  const src = readFileSync(join(root, 'lib', 'serverAuth.ts'), 'utf8');
+  const src = readFileSync(join(root, 'packages', 'server', 'src', 'serverAuth.ts'), 'utf8');
   const fn = src.slice(src.indexOf('export async function ensurePlayerRow'));
   assert.match(fn, /ignoreDuplicates: true/, 'must be idempotent');
   assert.match(fn, /guest_/, 'guest ids are valid chat senders');
@@ -323,8 +323,8 @@ test('P0-9b: ensurePlayerRow is idempotent and accepts the app identity shapes',
 // disagreed with its own doc, and the implementation was wrong.
 
 test('P0-10: requireSession reads the table the sign-in route writes', () => {
-  const serverAuth = readFileSync(join(root, 'lib', 'serverAuth.ts'), 'utf8');
-  const verify = readFileSync(join(root, 'app', 'api', 'siwe', 'verify', 'route.ts'), 'utf8');
+  const serverAuth = readFileSync(join(root, 'packages', 'server', 'src', 'serverAuth.ts'), 'utf8');
+  const verify = readFileSync(join(root, 'apps', 'web', 'app', 'api', 'siwe', 'verify', 'route.ts'), 'utf8');
 
   // M6: siwe/verify is unified onto Session v2 (sessions table via issueAppSession).
   assert.match(verify, /issueAppSession\(/, 'siwe/verify must issue unified Session v2 tokens');
@@ -354,7 +354,7 @@ test('P0-10b: a legacy session authenticates for app scope and is refused for ma
   process.env.SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || svc;
   process.env.NEXT_PUBLIC_SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || url;
 
-  const { requireSession } = await import('../lib/serverAuth');
+  const { requireSession } = await import('@3077/server/serverAuth');
   const H = { apikey: svc, Authorization: `Bearer ${svc}`, 'Content-Type': 'application/json' };
 
   const players = await (await fetch(`${url}/rest/v1/players?select=wallet_address&limit=1`, { headers: H })).json();
@@ -410,7 +410,7 @@ test('P0-10b: a legacy session authenticates for app scope and is refused for ma
 const AUTHED_CLIENT_ROUTES = ['/api/live-chat', '/api/messages', '/api/missions/'];
 
 test('P0-11: client fetches to authenticated routes carry a session', () => {
-  const dirs = ['app/components', 'hooks', 'app/hooks'].filter((d) => existsSync(join(root, d)));
+  const dirs = ['apps/web/app/components', 'apps/web/hooks'].filter((d) => existsSync(join(root, d)));
   const offenders: string[] = [];
 
   const walk = (dir: string): string[] => {
@@ -447,7 +447,7 @@ test('P0-11: client fetches to authenticated routes carry a session', () => {
 });
 
 test('P0-11b: the missions client sends its session as a header, not a query param', () => {
-  const panel = readFileSync(join(root, 'app', 'components', 'MissionPanel.tsx'), 'utf8');
+  const panel = readFileSync(join(root, 'apps', 'web', 'app', 'components', 'MissionPanel.tsx'), 'utf8');
   // The session must travel in a header. It used to be appended to the URL, where
   // the route could not see it — every signed-in panel 401'd and rendered an empty
   // list with no error.
@@ -457,7 +457,7 @@ test('P0-11b: the missions client sends its session as a header, not a query par
   // because a URL is logged by proxies and leaks via Referer.
   assert.doesNotMatch(panel, /sessionId=\$\{encodeURIComponent/, 'the session must not go in the query string');
 
-  const route = readFileSync(join(root, 'app', 'api', 'missions', 'list', 'route.ts'), 'utf8');
+  const route = readFileSync(join(root, 'apps', 'web', 'app', 'api', 'missions', 'list', 'route.ts'), 'utf8');
   assert.doesNotMatch(route, /searchParams\.get\(\s*['"`]sessionId['"`]\s*\)/,
     'no route may read a session from the query string');
 });
@@ -473,14 +473,14 @@ test('P0-11b: the missions client sends its session as a header, not a query par
 // tell the user whether to check their connection, sign in again, or wait — and it
 // does not tell an operator whether the DB, the config or the network broke.
 
-const SEND_ROUTES = ['app/api/live-chat/route.ts', 'app/api/messages/route.ts'];
+const SEND_ROUTES = ['apps/web/app/api/live-chat/route.ts', 'apps/web/app/api/messages/route.ts'];
 
 test('P0-12: every send-route failure carries a classified code, never a bare message', () => {
   for (const rel of SEND_ROUTES) {
     const src = readFileSync(join(root, rel), 'utf8');
 
     // It must use the shared taxonomy…
-    assert.match(src, /from '@\/lib\/sendErrors'/,
+    assert.match(src, /from '@3077\/web3(\/sendErrors)?'/,
       `${rel} must import the send-error taxonomy`);
 
     // …and must not hand-roll a generic failure string anywhere.
@@ -502,7 +502,7 @@ test('P0-12: every send-route failure carries a classified code, never a bare me
 });
 
 test('P0-12b: the taxonomy covers the failure classes the user must be able to tell apart', () => {
-  const src = readFileSync(join(root, 'lib', 'sendErrors.ts'), 'utf8');
+  const src = readFileSync(join(root, 'packages', 'web3', 'src', 'sendErrors.ts'), 'utf8');
   // The user's question is "is it my network, your system, or the database?" —
   // each of those must be its own code with its own copy.
   for (const code of ['network', 'auth', 'validation', 'rate_limited', 'db_write', 'db_read', 'config', 'server']) {
@@ -539,8 +539,8 @@ test('P0-12b: the taxonomy covers the failure classes the user must be able to t
 // answered 426, and the only symptom was a UI string that never changed.
 
 test('P0-13: the room acknowledges a join with the frame the client waits for', () => {
-  const core = readFileSync(join(root, 'src', 'room', 'MatchRoomCore.ts'), 'utf8');
-  const client = readFileSync(join(root, 'lib', 'netcode', 'roomClient.ts'), 'utf8');
+  const core = readFileSync(join(root, 'apps', 'web', 'src', 'room', 'MatchRoomCore.ts'), 'utf8');
+  const client = readFileSync(join(root, 'packages', 'client', 'src', 'netcode', 'roomClient.ts'), 'utf8');
 
   // The client's contract: 'connected' is reachable only via `t: 'joined'`.
   assert.match(client, /if \(type === 'joined'\)[\s\S]*?setStatus\('connected'\)/,
@@ -560,7 +560,7 @@ test('P0-13: the room acknowledges a join with the frame the client waits for', 
 });
 
 test('P0-14: the first server frame is accepted whatever its seq — the seed is seq 0', () => {
-  const ctx = readFileSync(join(root, 'hooks', 'TeamUpContext.tsx'), 'utf8');
+  const ctx = readFileSync(join(root, 'apps', 'web', 'hooks', 'TeamUpContext.tsx'), 'utf8');
   const fn = ctx.slice(ctx.indexOf('const applyServerState = useCallback'));
   const body = fn.slice(0, fn.indexOf('\n    }, [sendMatchEvent])'));
 
@@ -571,12 +571,12 @@ test('P0-14: the first server frame is accepted whatever its seq — the seed is
   assert.match(body, /!isFirstSnapshot &&/, 'and only the first frame');
 
   // The room really does seed at 0 — pin the other half of the invariant.
-  const core = readFileSync(join(root, 'src', 'room', 'MatchRoomCore.ts'), 'utf8');
+  const core = readFileSync(join(root, 'apps', 'web', 'src', 'room', 'MatchRoomCore.ts'), 'utf8');
   assert.match(core, /this\.seq = 0;/, 'MatchRoomCore must still self-seed at seq 0');
 });
 
 test('P0-15: issueMatchSession reads the table sign-in actually writes', () => {
-  const v2 = readFileSync(join(root, 'lib', 'sessionV2.ts'), 'utf8');
+  const v2 = readFileSync(join(root, 'packages', 'server', 'src', 'sessionV2.ts'), 'utf8');
   const fn = v2.slice(v2.indexOf('export async function issueMatchSession'));
   // End at the next top-level declaration — the params object literal closes at
   // column 0, so `\n}` would stop 130 characters in.
@@ -584,7 +584,7 @@ test('P0-15: issueMatchSession reads the table sign-in actually writes', () => {
   const body = nextTop === -1 ? fn : fn.slice(0, nextTop + 1);
 
   // M6: `/api/siwe/verify` now writes unified Session v2 rows via issueAppSession.
-  const verify = readFileSync(join(root, 'app', 'api', 'siwe', 'verify', 'route.ts'), 'utf8');
+  const verify = readFileSync(join(root, 'apps', 'web', 'app', 'api', 'siwe', 'verify', 'route.ts'), 'utf8');
   assert.match(verify, /issueAppSession\(/, 'siwe/verify must issue unified Session v2 tokens');
 
   // And the parent lookup still falls back to app_sessions for legacy sessions, keyed on id.
@@ -593,7 +593,7 @@ test('P0-15: issueMatchSession reads the table sign-in actually writes', () => {
   assert.match(body, /!legacy\.revoked_at/, 'and a revoked legacy session must not pass');
 
   // And the ticket route must still scope the seat from the DB, not the client.
-  const route = readFileSync(join(root, 'app', 'api', 'auth', 'match', 'route.ts'), 'utf8');
+  const route = readFileSync(join(root, 'apps', 'web', 'app', 'api', 'auth', 'match', 'route.ts'), 'utf8');
   assert.match(route, /issueMatchSession\(/, 'the route must go through issueMatchSession');
 });
 
@@ -615,7 +615,7 @@ test('P0-15: issueMatchSession reads the table sign-in actually writes', () => {
 // AND the P2P host is gone.
 
 test('P0-16: the host-migration panel is suppressed while the room is authoritative', () => {
-  const page = readFileSync(join(root, 'app', 'page.tsx'), 'utf8');
+  const page = readFileSync(join(root, 'apps', 'web', 'app', 'page.tsx'), 'utf8');
 
   // The panel's guard must include !roomAuthority.
   const guard = page.slice(page.indexOf('Host Migration Overlay'));
@@ -632,7 +632,7 @@ test('P0-16: the host-migration panel is suppressed while the room is authoritat
     'page.tsx must destructure roomAuthority from useTeamUp()');
 
   // The context must still export it, or the guard is meaningless.
-  const ctx = readFileSync(join(root, 'hooks', 'TeamUpContext.tsx'), 'utf8');
+  const ctx = readFileSync(join(root, 'apps', 'web', 'hooks', 'TeamUpContext.tsx'), 'utf8');
   const value = ctx.slice(ctx.lastIndexOf('roomAuthority, roomStatus, roomError, retryRoom'));
   assert.ok(value.length > 0, 'TeamUpContext must expose roomAuthority in its value');
 });
@@ -647,7 +647,7 @@ test('P0-16: the host-migration panel is suppressed while the room is authoritat
 // disagreed about where a player sits.
 
 test('P0-17: the room seats players through the shared rule, never a local map', () => {
-  const core = readFileSync(join(root, 'src', 'room', 'MatchRoomCore.ts'), 'utf8');
+  const core = readFileSync(join(root, 'apps', 'web', 'src', 'room', 'MatchRoomCore.ts'), 'utf8');
   assert.match(core, /assignCornersForShape\(matchShape,\s*gameMode\)/,
     'the room self-seed must use the shared seating rule');
   // The hand-rolled map must not come back.
@@ -656,7 +656,7 @@ test('P0-17: the room seats players through the shared rule, never a local map',
 
   // And every client path must use the same rule, or the board and the room
   // disagree about seating again.
-  for (const rel of ['app/page.tsx', 'app/components/Board.tsx']) {
+  for (const rel of ['apps/web/app/page.tsx', 'apps/web/app/components/Board.tsx']) {
     const src = readFileSync(join(root, rel), 'utf8');
     assert.match(src, /assignCornersForShape\(/, `${rel} must use the shared seating rule`);
     assert.doesNotMatch(src, /assignCorners2v2\(\)\s*\?/, `${rel} must not fork its own shape branch`);
@@ -664,7 +664,7 @@ test('P0-17: the room seats players through the shared rule, never a local map',
 
   // The rule itself must honour the owner's spec (updated 2026-10-24):
   // 1v1 handled explicitly with diagonal opposition.
-  const layout = readFileSync(join(root, 'lib', 'boardLayout.ts'), 'utf8');
+  const layout = readFileSync(join(root, 'packages', 'engine', 'src', 'boardLayout.ts'), 'utf8');
   const fn = layout.slice(layout.indexOf('export function assignCornersForShape'));
   const body = fn.slice(0, fn.indexOf('\n}'));
   assert.match(body, /'2v2'/, '2v2 must be handled explicitly');
@@ -688,7 +688,7 @@ test('P0-17: the room seats players through the shared rule, never a local map',
 // seen. That is the "stalls just after a dice move" report.
 
 test('P0-18: the engine adopts the room state instead of keeping a private copy', () => {
-  const engine = readFileSync(join(root, 'hooks', 'useGameEngine.ts'), 'utf8');
+  const engine = readFileSync(join(root, 'apps', 'web', 'hooks', 'useGameEngine.ts'), 'utf8');
 
   // There must be a sync from the authoritative state into localGameState.
   assert.match(engine, /setLocalGameState\(prev => \(\{[\s\S]*?\.\.\.networkGameState/,
@@ -706,7 +706,7 @@ test('P0-18: the engine adopts the room state instead of keeping a private copy'
 });
 
 test('P0-19: SV-01 — useGameActions includes roomAuthority and sendRoomIntent in useCallback dependency arrays', () => {
-  const actions = readFileSync(join(root, 'hooks', 'useGameActions.ts'), 'utf8');
+  const actions = readFileSync(join(root, 'apps', 'web', 'hooks', 'useGameActions.ts'), 'utf8');
   assert.match(
     actions,
     /\}, \[isLobbyConnected, roomAuthority, sendRoomIntent, sendIntent, broadcastAction, audio/,
@@ -730,10 +730,10 @@ test('P0-19: SV-01 — useGameActions includes roomAuthority and sendRoomIntent 
 });
 
 test('P0-20: SV-02, SV-05A, SV-12, SV-16 — room connection status, useAIBrain guard, timer turnKey, snapshot reset, and rejection codes', () => {
-  const engine = readFileSync(join(root, 'hooks', 'useGameEngine.ts'), 'utf8');
-  const timer = readFileSync(join(root, 'hooks', 'useGameTimer.ts'), 'utf8');
-  const ctx = readFileSync(join(root, 'hooks', 'TeamUpContext.tsx'), 'utf8');
-  const roomClient = readFileSync(join(root, 'lib', 'netcode', 'roomClient.ts'), 'utf8');
+  const engine = readFileSync(join(root, 'apps', 'web', 'hooks', 'useGameEngine.ts'), 'utf8');
+  const timer = readFileSync(join(root, 'apps', 'web', 'hooks', 'useGameTimer.ts'), 'utf8');
+  const ctx = readFileSync(join(root, 'apps', 'web', 'hooks', 'TeamUpContext.tsx'), 'utf8');
+  const roomClient = readFileSync(join(root, 'packages', 'client', 'src', 'netcode', 'roomClient.ts'), 'utf8');
 
   assert.match(
     engine,
@@ -788,7 +788,7 @@ test('P0-21: SV-13 — matchmaking RPCs filter expired tickets and status route 
     'utf8',
   );
   const statusRoute = readFileSync(
-    join(root, 'app', 'api', 'matchmaking', 'status', 'route.ts'),
+    join(root, 'apps', 'web', 'app', 'api', 'matchmaking', 'status', 'route.ts'),
     'utf8',
   );
 

@@ -13,7 +13,7 @@ import {
     runGoldenMatch,
     lcg,
 } from './golden-replay';
-import { hashGameState } from '../lib/replay/hash';
+import { hashGameState } from '@3077/engine/replay/hash';
 
 test('golden corpus ≥50 matches is deterministic (double-run)', () => {
     const summary = assertDeterministicCorpus(GOLDEN_MATCH_COUNT);

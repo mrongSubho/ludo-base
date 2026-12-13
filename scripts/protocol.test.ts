@@ -11,7 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isGameIntent } from '../lib/gameProtocol';
+import { isGameIntent } from '@3077/protocol/gameProtocol';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
@@ -24,7 +24,7 @@ const code = (p: string) =>
 const good = (type: string, payload: unknown, intentId = 'i-1') => ({ type, payload, intentId });
 
 test('S5: PeerJS and Supabase GAME_INTENT transports are retired; intents go to MatchRoom via roomClient', () => {
-    const ctx = code('hooks/TeamUpContext.tsx');
+    const ctx = code('apps/web/hooks/TeamUpContext.tsx');
     assert.doesNotMatch(ctx, /handleGuestData|peerjs|from 'peerjs'/);
     assert.match(ctx, /roomClientRef\.current\.sendIntent\(type, payload\)/);
     assert.match(ctx, /STATE_VERBS\.has\(type\)/);

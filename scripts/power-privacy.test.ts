@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { stripPowerTypesForWire } from '../lib/engine/core';
+import { stripPowerTypesForWire } from '@3077/engine/core';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
@@ -31,13 +31,13 @@ test('PW-1: stripPowerTypesForWire masks opponent power types and powerTileSeed'
 });
 
 test('PW-1: MatchRoomCore sanitizes outbound WS state per socket', () => {
-    const core = read('src/room/MatchRoomCore.ts');
+    const core = read('apps/web/src/room/MatchRoomCore.ts');
     assert.match(core, /stripPowerTypesForWire/);
     assert.match(core, /sanitizeForSocket\(/);
 });
 
 test('PW-1: /api/match/state resolves viewer session and redacts opponent power inventory', () => {
-    const src = read('app/api/match/state/route.ts');
+    const src = read('apps/web/app/api/match/state/route.ts');
     
     // Checks that session is resolved from matchId
     assert.match(src, /requireSession\(request,\s*\{\s*scope:\s*'match',\s*matchId\s*\}\)/);

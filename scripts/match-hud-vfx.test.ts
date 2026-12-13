@@ -2,12 +2,12 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { assignCornersForShape } from '../lib/boardLayout';
-import { getIntermediatePathCoords, INITIAL_GAME_STATE } from '../lib/gameLogic';
-import type { GameState } from '../lib/types';
-import { deriveMatchFeedEvent, formatColorList, formatPrimaryTurnLine } from '../lib/matchFeed';
-import { computeNukeBlastCorridor, derivePowerVfxEvents } from '../lib/powerVfx';
-import { computeMovePreview, computeSingleLegalMovePreview } from '../lib/movePreview';
+import { assignCornersForShape } from '@3077/engine/boardLayout';
+import { getIntermediatePathCoords, INITIAL_GAME_STATE } from '@3077/engine/gameLogic';
+import type { GameState } from '@3077/engine/types';
+import { deriveMatchFeedEvent, formatColorList, formatPrimaryTurnLine } from '@3077/engine/matchFeed';
+import { computeNukeBlastCorridor, derivePowerVfxEvents } from '@3077/engine/powerVfx';
+import { computeMovePreview, computeSingleLegalMovePreview } from '@3077/engine/movePreview';
 import {
     classifyTokenTransition,
     computeHopCadence,
@@ -15,14 +15,14 @@ import {
     computeReverseTrackCoords,
     computeScreenSpaceLeanDeg,
     computeYardSlotCoord,
-} from '../lib/tokenMovement';
+} from '@3077/engine/tokenMovement';
 import {
     computeBreakoutTrajectory,
     resolveDisplayedTurnRolls,
     resolveDiceThemeId,
     updateTurnRollHistory,
     type TurnRollHistoryState,
-} from '../lib/diceVisuals';
+} from '@3077/tokens/diceVisuals';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
@@ -232,16 +232,16 @@ describe('Two-Line Terminal HUD, Match Presets, Typewriter & Cinematic Power/Dic
     });
 
     it('wires readable ...| typewriter, above-board 2-line HUD, PowerVfxOverlay, and upgraded Dice', () => {
-        const typeText = read('app/components/TerminalTypeText.tsx');
+        const typeText = read('apps/web/app/components/TerminalTypeText.tsx');
         assert.match(typeText, /trailingEllipsis/);
         assert.match(typeText, /pr-\[1\.15ch\]/);
 
-        const board = read('app/components/Board.tsx');
+        const board = read('apps/web/app/components/Board.tsx');
         assert.match(board, /<BoardTerminalHud/);
         assert.doesNotMatch(board, /<StatusNotification/);
         assert.doesNotMatch(board, /centerPrompt=/);
 
-        const vfxOverlay = read('app/components/PowerVfxOverlay.tsx');
+        const vfxOverlay = read('apps/web/app/components/PowerVfxOverlay.tsx');
         assert.match(vfxOverlay, /power-nuke-board-tint/);
         assert.match(vfxOverlay, /power-nuke-blood-cell/);
         assert.match(vfxOverlay, /power-shield-deflect/);
@@ -249,7 +249,7 @@ describe('Two-Line Terminal HUD, Match Presets, Typewriter & Cinematic Power/Dic
         assert.match(vfxOverlay, /power-tp-column/);
         assert.match(vfxOverlay, /prefersReducedMotion/);
 
-        const dice = read('app/components/LudoDice.tsx');
+        const dice = read('apps/web/app/components/LudoDice.tsx');
         assert.match(dice, /boostActive/);
         assert.match(dice, /arcControls/);
         assert.match(dice, /dice-crit-spark/);
@@ -261,30 +261,30 @@ describe('Two-Line Terminal HUD, Match Presets, Typewriter & Cinematic Power/Dic
         assert.match(dice, /skippedRollPhase/);
         assert.doesNotMatch(dice, /y:\s*\[0,\s*3,\s*-18/);
 
-        const hud = read('app/components/board/BoardTerminalHud.tsx');
+        const hud = read('apps/web/app/components/board/BoardTerminalHud.tsx');
         assert.match(hud, /is-line2-promoted/);
 
-        const bay = read('app/components/AnchoredDiceBay.tsx');
+        const bay = read('apps/web/app/components/AnchoredDiceBay.tsx');
         assert.match(bay, /dice-bay-tether/);
         assert.match(bay, /dice-bay-well/);
         assert.match(bay, /dice-bay-overdrive/);
         assert.match(bay, /boostPendingDice/);
         assert.match(bay, /dice-streak-strip/);
 
-        const row = read('app/components/PlayerInfoRow.tsx');
+        const row = read('apps/web/app/components/PlayerInfoRow.tsx');
         assert.match(row, /<AnchoredDiceBay/);
 
-        const actions = read('hooks/useGameActions.ts');
+        const actions = read('apps/web/hooks/useGameActions.ts');
         assert.match(actions, /ROLL_TUMBLE_MS = 440/);
         assert.doesNotMatch(actions, /setTimeout\(r, 1200\)/);
 
-        const piece = read('app/components/board/TokenPiece.tsx');
+        const piece = read('apps/web/app/components/board/TokenPiece.tsx');
         assert.match(piece, /classifyTokenTransition/);
         assert.match(piece, /computeHopCadence/);
         assert.match(piece, /TokenStepCrown/);
         assert.match(piece, /onHoverChange/);
 
-        const visual = read('app/components/board/TokenVisual.tsx');
+        const visual = read('apps/web/app/components/board/TokenVisual.tsx');
         assert.match(visual, /showValid \? 'ludo-token-pulse ' : ''/);
         assert.match(visual, /token-valid-halo/);
         assert.match(visual, /token-valid-ring/);
@@ -292,20 +292,20 @@ describe('Two-Line Terminal HUD, Match Presets, Typewriter & Cinematic Power/Dic
         assert.match(visual, /token-shield-badge/);
         assert.match(visual, /computeReverseTrackCoords/);
 
-        const tokens = read('app/components/BoardTokens.tsx');
+        const tokens = read('apps/web/app/components/BoardTokens.tsx');
         assert.match(tokens, /stepRipples/);
         assert.match(tokens, /finishingKeys/);
         assert.match(tokens, /victimHolds/);
         assert.match(tokens, /justDeployed/);
 
-        const boardSrc = read('app/components/Board.tsx');
+        const boardSrc = read('apps/web/app/components/Board.tsx');
         assert.match(boardSrc, /onTransitStatusChange=\{setTransitStatus\}/);
 
-        const home = read('app/components/BoardHome.tsx');
+        const home = read('apps/web/app/components/BoardHome.tsx');
         assert.match(home, /w-\[74%\] h-\[74%\]/);
         assert.match(home, /const r = 21;/);
 
-        const boardCss = read('app/styles/board.css');
+        const boardCss = read('apps/web/app/styles/board.css');
         assert.match(boardCss, /\.board-terminal-hud\s*\{[^}]*position:\s*absolute;/);
         assert.match(boardCss, /\.move-dest-reticle/);
         assert.match(boardCss, /\.player-wrapper\.active-turn/);

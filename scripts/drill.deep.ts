@@ -8,13 +8,13 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bumpNet, getNetCounters, resetNetCounters } from '../lib/netcode/counters';
-import { createDedupStore, rememberIntent } from '../lib/netcode/dedup';
-import { resyncMatch, shouldPauseLocalOrchestration } from '../lib/netcode/resync';
-import { classifyAbandon, ABANDON_GRACE_MS, abandonGraceRemainingMs } from '../lib/netcode/abandon';
-import { createMatchFsm } from '../lib/matchFsm';
-import { parseGameIntent, parseJoinRequest } from '../lib/protocol';
-import type { GameState, GameActionType } from '../lib/types';
+import { bumpNet, getNetCounters, resetNetCounters } from '@3077/protocol/netcode/counters';
+import { createDedupStore, rememberIntent } from '@3077/protocol/netcode/dedup';
+import { resyncMatch, shouldPauseLocalOrchestration } from '@3077/client/netcode/resync';
+import { classifyAbandon, ABANDON_GRACE_MS, abandonGraceRemainingMs } from '@3077/client/netcode/abandon';
+import { createMatchFsm } from '@3077/engine/matchFsm';
+import { parseGameIntent, parseJoinRequest } from '@3077/protocol/protocol';
+import type { GameState, GameActionType } from '@3077/engine/types';
 
 type WireMsg = { type: string; actionId?: string; intentId?: string; payload?: unknown; action?: unknown };
 

@@ -14,10 +14,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import * as engine from '../lib/engine/core';
-import * as constants from '../lib/constants';
-import * as boardLayout from '../lib/boardLayout';
-import { calculateNextPosition as glNextPosition } from '../lib/gameLogic';
+import * as engine from '@3077/engine/core';
+import * as constants from '@3077/engine/constants';
+import * as boardLayout from '@3077/engine/boardLayout';
+import { calculateNextPosition as glNextPosition } from '@3077/engine/gameLogic';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
 
@@ -47,7 +47,7 @@ test('TU-6: the seated-colour table is one list, not two', () => {
 });
 
 test('TU-6: gameLogic derives its 1v1 seat set from the authority table', () => {
-    const src = readFileSync(join(root, 'lib/gameLogic.ts'), 'utf8');
+    const src = readFileSync(join(root, 'packages/engine/src/gameLogic.ts'), 'utf8');
     assert.match(
         src,
         /'1v1':\s*\[\.\.\.seatedColorsFor\('1v1'\)\]/,
@@ -120,7 +120,7 @@ test('calculateNextPosition agrees between the engine and gameLogic', () => {
 test('the authority rules are single-sourced, not reimplemented in hooks', () => {
     // The active-colour rule lived in three places and each could drift from the
     // others (ENG-04). Pin that the hooks call the engine instead.
-    for (const f of ['hooks/useGameActions.ts', 'hooks/useGameEngine.ts']) {
+    for (const f of ['apps/web/hooks/useGameActions.ts', 'apps/web/hooks/useGameEngine.ts']) {
         const src = readFileSync(join(root, f), 'utf8')
             .split('\n')
             .filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*'))
@@ -157,12 +157,12 @@ test('getBoardCoordinate & calculateNextPosition agree for mini11_1v1', () => {
 });
 
 test('the engine has a single source of truth — src/room/engine.ts duplicate is retired (Wave 6.3)', () => {
-    const retiredPath = join(root, 'src/room/engine.ts');
+    const retiredPath = join(root, 'apps/web/src/room/engine.ts');
     assert.equal(
         existsSync(retiredPath),
         false,
-        'src/room/engine.ts must stay deleted; src/room/* imports lib/engine/core.ts directly',
+        'src/room/engine.ts must stay deleted; src/room/* imports @3077/engine/core directly',
     );
-    const coreRoom = readFileSync(join(root, 'src/room/MatchRoomCore.ts'), 'utf8');
-    assert.match(coreRoom, /from ['"]\.\.\/\.\.\/lib\/engine\/core['"]/);
+    const coreRoom = readFileSync(join(root, 'apps/web/src/room/MatchRoomCore.ts'), 'utf8');
+    assert.match(coreRoom, /from ['"]@3077\/engine\/core['"]/);
 });

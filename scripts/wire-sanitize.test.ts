@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sanitizeGameStateForWire } from '../lib/wireSanitize';
+import { sanitizeGameStateForWire } from '@3077/engine/wireSanitize';
 
 test('PW-1/PW-2: sanitizeGameStateForWire strips board power tiles, powerTileSeed, and masks opponent hands', () => {
     const rawState = {

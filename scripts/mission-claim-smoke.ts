@@ -3,8 +3,8 @@
  * Requires: MISSION_OP_PRIVATE_KEY (matches on-chain opKey), NEXT_PUBLIC_MISSION_CLAIM_ADDRESS
  * Optional live check: npx tsx scripts/mission-claim-smoke.ts
  */
-import { missionVoucherDigest, periodIdDay, type MissionVoucher } from "../lib/missionVoucher";
-import { parseChainId } from "../lib/chains";
+import { missionVoucherDigest, periodIdDay, type MissionVoucher } from "@3077/web3/missionVoucher";
+import { parseChainId } from "@3077/web3/chains";
 import {
     createPublicClient,
     createWalletClient,
@@ -15,7 +15,7 @@ import {
     type Hex,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { viemChainFor } from "../lib/chains";
+import { viemChainFor } from "@3077/web3/chains";
 
 const MISSION_CLAIM_ABI = [
     {

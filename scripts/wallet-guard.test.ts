@@ -6,13 +6,13 @@ import {
     guardAsyncSignature,
     guardAsyncTransaction,
     type Eip1193Provider,
-} from '../lib/walletGuard';
+} from '../apps/web/lib/walletGuard';
 import {
     isAuthPromptOpen,
     getAuthPromptState,
     showAuthPrompt,
     hideAuthPrompt,
-} from '../hooks/useAuthPrompt';
+} from '../apps/web/hooks/useAuthPrompt';
 
 test('walletGuard: personal_sign triggers signature modal and cleans up', async () => {
     hideAuthPrompt();

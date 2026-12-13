@@ -153,7 +153,7 @@ function checkCreateOrReplace(defs) {
 
 function collectRpcCallSites() {
     const sites = [];
-    for (const dir of ['app', 'lib', 'hooks', 'supabase/functions']) {
+    for (const dir of ['apps/web/app', 'apps/web/lib', 'apps/web/hooks', 'packages', 'supabase/functions']) {
         const abs = join(root, dir);
         if (!existsSync(abs)) continue;
         for (const p of walk(abs)) {

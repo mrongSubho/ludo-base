@@ -19,7 +19,7 @@ import {
     staleSeqValue,
     withStaleSeqRetry,
     type MoveAuthCall,
-} from '../lib/netcode/staleSeq';
+} from '@3077/protocol/netcode/staleSeq';
 
 const ok = (seq: number): MoveAuthCall => ({ ok: true, status: 200, data: { seq, state: {} } });
 const stale = (seq: number, rollId: string, code: string | undefined = 'STALE_SEQ'): MoveAuthCall => ({

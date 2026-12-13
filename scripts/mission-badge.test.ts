@@ -19,7 +19,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { missionBadgeFor, SEEDED_MISSION_IDS } from '../lib/missionBadge';
+import { missionBadgeFor, SEEDED_MISSION_IDS } from '@3077/engine/missionBadge';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
@@ -29,8 +29,8 @@ const code = (p: string) =>
         .filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*') && !l.trim().startsWith('/*'))
         .join('\n');
 
-const panel = code('app/components/MissionPanel.tsx');
-const route = code('app/api/missions/list/route.ts');
+const panel = code('apps/web/app/components/MissionPanel.tsx');
+const route = code('apps/web/app/api/missions/list/route.ts');
 
 // ── the mapper is total ────────────────────────────────────────────────────
 

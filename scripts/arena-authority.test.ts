@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { RATE_LIMITS, ruleAppliesTo, ruleFor } from '../lib/rateLimitRoutes';
+import { RATE_LIMITS, ruleAppliesTo, ruleFor } from '@3077/protocol/rateLimitRoutes';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
@@ -23,8 +23,8 @@ const code = (p: string) =>
         .filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*') && !l.trim().startsWith('/*'))
         .join('\n');
 
-const route = code('app/api/live-arena/power4p/route.ts');
-const page = code('hooks/useSpectatorController.ts');
+const route = code('apps/web/app/api/live-arena/power4p/route.ts');
+const page = code('apps/web/hooks/useSpectatorController.ts');
 
 // ── requestedMatchId must be gone ───────────────────────────────────────────
 

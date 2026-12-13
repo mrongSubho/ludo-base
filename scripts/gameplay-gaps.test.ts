@@ -9,21 +9,21 @@ import {
     passToCopy,
     buildLocalShareUrl,
     buildPassPlayRoster,
-} from '../lib/localRoom';
+} from '../apps/web/lib/localRoom';
 import {
     buildNoticeMessage,
     filterActiveNotices,
     parseNoticeBundle,
     isNoticeActive,
     defaultSeedNotices,
-} from '../lib/notices';
+} from '@3077/protocol/notices';
 import {
     PRESET_EMOTES,
     isEmoteId,
     createEmoteEvent,
     emoteById,
-} from '../lib/emotes';
-import { parseEmotePayload } from '../app/components/EmoteTray';
+} from '@3077/tokens/emotes';
+import { parseEmotePayload } from '../apps/web/app/components/EmoteTray';
 
 test('G2 pass-and-play roster is all-human', () => {
     assert.equal(seatCount('1v1'), 2);

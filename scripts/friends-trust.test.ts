@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isWalletAddress, normalizeWallet, sanitizeWalletList } from '../lib/validation/wallet';
+import { isWalletAddress, normalizeWallet, sanitizeWalletList } from '@3077/protocol/validation/wallet';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
@@ -94,7 +94,7 @@ test('sanitizeWalletList drops junk, dedupes, and preserves order', () => {
 // ── friends/route.ts shape ──────────────────────────────────────────────────
 
 test('SEC-08: the route validates before it queries', () => {
-    const src = code('app/api/friends/route.ts');
+    const src = code('apps/web/app/api/friends/route.ts');
     const validateAt = src.indexOf('isWalletAddress(wallet)');
     const firstQueryAt = Math.min(
         ...['serviceDb()', 'supabase\n', '.from('].map((n) => {
@@ -111,7 +111,7 @@ test('SEC-08: the route validates before it queries', () => {
 });
 
 test('SEC-08: no wallet is interpolated into a PostgREST .or() filter', () => {
-    const src = code('app/api/friends/route.ts');
+    const src = code('apps/web/app/api/friends/route.ts');
     // The friendships lookup must be two .eq() queries merged in JS.
     assert.doesNotMatch(
         src,
@@ -124,7 +124,7 @@ test('SEC-08: no wallet is interpolated into a PostgREST .or() filter', () => {
 });
 
 test('SEC-08: the route requires a session for the caller own wallet', () => {
-    const src = code('app/api/friends/route.ts');
+    const src = code('apps/web/app/api/friends/route.ts');
     assert.match(src, /requireAppSession\(|requireSessionWallet\(/, 'a session is required');
     assert.match(src, /session !== wallet/, 'and it must be the caller own wallet');
     // Defence in depth on the remaining interpolation: the Neynar-sourced
@@ -135,9 +135,9 @@ test('SEC-08: the route requires a session for the caller own wallet', () => {
 
 test('every friends caller passes a session and encodes the wallet', () => {
     for (const f of [
-        'hooks/useDataBoot.ts',
-        'app/components/RankingsPanel.tsx',
-        'app/components/PublicProfileModal.tsx',
+        'apps/web/hooks/useDataBoot.ts',
+        'apps/web/app/components/RankingsPanel.tsx',
+        'apps/web/app/components/PublicProfileModal.tsx',
     ]) {
         const src = code(f);
         for (const m of src.matchAll(/`\/api\/friends\?[^`]*`/g)) {
@@ -153,5 +153,5 @@ test('every friends caller passes a session and encodes the wallet', () => {
         }
     }
     // A 401 is not data: the boot path must degrade, not poison the panel.
-    assert.match(code('hooks/useDataBoot.ts'), /res\.ok \? res\.json\(\)/);
+    assert.match(code('apps/web/hooks/useDataBoot.ts'), /res\.ok \? res\.json\(\)/);
 });

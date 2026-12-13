@@ -12,7 +12,7 @@ import {
     computeSpectatorPoolSummary,
     isBetWindowOpen,
     resolveWinningBetValues,
-} from '../lib/spectatorBetting';
+} from '@3077/server/spectatorBetting';
 
 test('spectator betting presets & fixed timeframe bounds (30s..180s, default 90s)', () => {
     assert.deepEqual([...SPECTATOR_BET_PRESETS], [100, 500, 1_000, 10_000, 100_000]);

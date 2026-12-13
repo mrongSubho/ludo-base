@@ -18,8 +18,8 @@ const code = (p: string) =>
         .filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*') && !l.trim().startsWith('/*'))
         .join('\n');
 
-const route = code('app/api/lobby/join/route.ts');
-const teamUp = code('hooks/TeamUpContext.tsx');
+const route = code('apps/web/app/api/lobby/join/route.ts');
+const teamUp = code('apps/web/hooks/TeamUpContext.tsx');
 const s3Sql = read('supabase/migrations/202612020003_unified_lobby_rpcs.sql');
 
 test('SEC-12 / S3: caller wallet comes from verified session, never unverified body.wallet', () => {
@@ -43,6 +43,6 @@ test('SEC-12 / S3: joining is rate-limited per wallet via shared rate limiter', 
 
 test('S3: TeamUpContext never polls GET /api/lobby/join and quick match uses room DO', () => {
     assert.doesNotMatch(teamUp, /fetch\(['"`]\/api\/lobby\/join\?/);
-    const quick = code('app/components/QuickMatchPanel.tsx');
+    const quick = code('apps/web/app/components/QuickMatchPanel.tsx');
     assert.match(quick, /connectRoom/, 'quick match connects to server room DO');
 });

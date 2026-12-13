@@ -43,7 +43,7 @@ import {
     type EngineGameState,
     type PlayerColor,
     type PowerType,
-} from '../lib/engine/core';
+} from '@3077/engine/core';
 
 /**
  * FIXED corner maps.

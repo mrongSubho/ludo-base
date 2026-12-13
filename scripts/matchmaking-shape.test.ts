@@ -22,7 +22,7 @@ test('MM-1: migration SQL implements shape-aware table formation and caller tick
 });
 
 test('MM-4: /api/matchmaking/join enforces runtime whitelist boundary on mode and shape', () => {
-    const routeSrc = read('app/api/matchmaking/join/route.ts');
+    const routeSrc = read('apps/web/app/api/matchmaking/join/route.ts');
     
     // Asserts route defines ALLOWED_MODES and ALLOWED_TYPES sets
     assert.match(routeSrc, /const\s+ALLOWED_MODES\s*=\s*new\s+Set\(\['classic',\s*'power',\s*'quicky',\s*'snakes',\s*'ctf'\]\)/);
@@ -33,7 +33,7 @@ test('MM-4: /api/matchmaking/join enforces runtime whitelist boundary on mode an
 });
 
 test('MM-2: useMatchmaking cancel includes sessionId for authentication', () => {
-    const hookSrc = read('hooks/useMatchmaking.ts');
+    const hookSrc = read('apps/web/hooks/useMatchmaking.ts');
 
     // The queue cancel must resolve an app session and carry it, or the route's
     // requireAppSession() 401s and the ticket is never cancelled (it only expires).
@@ -46,7 +46,7 @@ test('MM-2: useMatchmaking cancel includes sessionId for authentication', () => 
 });
 
 test('MO-2: spectator view derives dynamic shape and mode from loaded match record', () => {
-    const pageSrc = read('app/page.tsx');
+    const pageSrc = read('apps/web/app/page.tsx');
     
     // Asserts dynamic player count
     assert.match(pageSrc, /playerCount=\{spectatorGameState\?\.playerCount\s*\|\|\s*"4P"\}/);
@@ -55,8 +55,8 @@ test('MO-2: spectator view derives dynamic shape and mode from loaded match reco
 });
 
 test('MM-6: validation_token is shared across participants in join and status routes', () => {
-    const statusSrc = read('app/api/matchmaking/status/route.ts');
-    const joinSrc = read('app/api/matchmaking/join/route.ts');
+    const statusSrc = read('apps/web/app/api/matchmaking/status/route.ts');
+    const joinSrc = read('apps/web/app/api/matchmaking/join/route.ts');
 
     // Asserts status route looks up sibling token on matched ticket
     assert.match(statusSrc, /ticket\.status\s*===\s*'matched'/);
@@ -69,7 +69,7 @@ test('MM-6: validation_token is shared across participants in join and status ro
 });
 
 test('MM-7: heartbeat polls ticket status without re-invoking join RPC', () => {
-    const hookSrc = read('hooks/useMatchmaking.ts');
+    const hookSrc = read('apps/web/hooks/useMatchmaking.ts');
 
     // Heartbeat tick checks current ticket status without calling joinSupabase
     assert.match(hookSrc, /const\s+heartbeatTick\s*=\s*useCallback\(async\s*\(\)\s*=>\s*\{/);
@@ -87,7 +87,7 @@ test('MM-8: hybrid matchmaking migration advertises party ticket and hunts waite
 });
 
 test('MM-9: TeamUpContext exposes room-owned matchmaking transport cleanly without dead startQuickMatch/useMoveAuth', () => {
-    const contextSrc = read('hooks/TeamUpContext.tsx');
+    const contextSrc = read('apps/web/hooks/TeamUpContext.tsx');
 
     assert.doesNotMatch(contextSrc, /\bstartQuickMatch\b/);
     assert.doesNotMatch(contextSrc, /\buseMoveAuth\b/);
@@ -96,9 +96,9 @@ test('MM-9: TeamUpContext exposes room-owned matchmaking transport cleanly witho
 });
 
 test('MM-10: status route takes the session from a header only, and the hook never puts it in a URL', () => {
-    const statusSrc = read('app/api/matchmaking/status/route.ts');
-    const hookSrc = read('hooks/useMatchmaking.ts');
-    const authSrc = read('lib/serverAuth.ts');
+    const statusSrc = read('apps/web/app/api/matchmaking/status/route.ts');
+    const hookSrc = read('apps/web/hooks/useMatchmaking.ts');
+    const authSrc = read('packages/server/src/serverAuth.ts');
 
     // P3: the session is a bearer credential. The query-string form was removed
     // (it leaked into access logs, browser history and `Referer`), so the only
@@ -133,7 +133,7 @@ test('MM-10: status route takes the session from a header only, and the hook nev
 test('P3: no route anywhere reads sessionId from the query string', () => {
     // The same invariant `scripts/check-routes.mjs` enforces across all 53
     // routes, kept here so a regression fails the suite and not just CI.
-    const apiDir = join(root, 'app/api');
+    const apiDir = join(root, 'apps/web/app/api');
     const offenders: string[] = [];
     const walk = (dir: string, prefix: string) => {
         for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -152,8 +152,8 @@ test('P3: no route anywhere reads sessionId from the query string', () => {
 });
 
 test('P3 / S3: TeamUpContext never polls GET /api/lobby/join and route is POST-only', () => {
-    const ctx = read('hooks/TeamUpContext.tsx');
-    const joinRoute = read('app/api/lobby/join/route.ts');
+    const ctx = read('apps/web/hooks/TeamUpContext.tsx');
+    const joinRoute = read('apps/web/app/api/lobby/join/route.ts');
     assert.doesNotMatch(
         ctx,
         /method:\s*['"]GET['"][\s\S]{0,120}\/api\/lobby\/join|\/api\/lobby\/join\?/,
@@ -181,7 +181,7 @@ test('P3 / S3: TeamUpContext never polls GET /api/lobby/join and route is POST-o
 //      credential never reached `seatGuestPlayer`.
 
 test('MM-12 / S2: useMatchmaking dispatches caller-scoped server assignment without client resolveIsHost election', () => {
-    const src = read('hooks/useMatchmaking.ts');
+    const src = read('apps/web/hooks/useMatchmaking.ts');
     assert.doesNotMatch(src, /\bresolveIsHost\b/, 'client host election must stay retired in S2');
     assert.match(
         src,
@@ -196,13 +196,13 @@ test('MM-12 / S2: useMatchmaking dispatches caller-scoped server assignment with
 });
 
 test('MM-12 / S3: server-owned POST /api/lobby/join persists membership atomically via lobby_join RPC', () => {
-    const src = read('app/api/lobby/join/route.ts');
+    const src = read('apps/web/app/api/lobby/join/route.ts');
     assert.match(src, /runLobbyRpc\('lobby_join'/, 'POST /api/lobby/join delegates to transactional lobby_join RPC');
     assert.doesNotMatch(src, /lobby_join_requests/, 'legacy lobby_join_requests queue table is retired');
 });
 
 test('MM-12: P2P seatGuestPlayer formation is retired from client in Phase S4', () => {
-    const ctx = read('hooks/TeamUpContext.tsx');
+    const ctx = read('apps/web/hooks/TeamUpContext.tsx');
     assert.ok(
         !ctx.includes('seatGuestPlayer'),
         'seatGuestPlayer must not exist in client TeamUpContext; seating is server-authoritative via assign_match_seats',
@@ -228,7 +228,7 @@ test('MM-12: P2P seatGuestPlayer formation is retired from client in Phase S4', 
 // room DO is the sole authority for roster, seats, and seeding.
 
 test('MM-13: handlePlayNow uses server-owned total predicate (§6.7)', () => {
-    const src = read('app/page.tsx');
+    const src = read('apps/web/app/page.tsx');
     assert.match(src, /const isLocalMatch =\s*effectiveIsBotMatch \|\|\s*!currentMatchId \|\|\s*currentMatchId === 'local' \|\|\s*currentMatchId\.startsWith\('local-'\);/);
     assert.match(src, /ARM 1: OFFLINE \/ BOT \/ LOCAL MATCH/);
     assert.match(src, /ARM 2: NETWORKED MATCH \(Server room DO is sole authority\)/);
@@ -250,7 +250,7 @@ test('MM-13: handlePlayNow uses server-owned total predicate (§6.7)', () => {
 // START_GAME.
 
 test('MM-15: the game-start recovery effect gates the guest on the host roster', () => {
-    const src = read('app/page.tsx');
+    const src = read('apps/web/app/page.tsx');
     // Locate the effect by its recovery-path comment, then check the guard.
     const at = src.indexOf('TeamUp Game Start Sync');
     assert.ok(at > 0, 'the game-start sync effect must exist');
@@ -271,7 +271,7 @@ test('MM-15: the game-start recovery effect gates the guest on the host roster',
 });
 
 test('MM-15: Board announces rather than silently inventing a networked roster', () => {
-    const src = read('app/components/Board.tsx');
+    const src = read('apps/web/app/components/Board.tsx');
     assert.match(src, /no roster supplied — seeding a local table/);
     assert.match(src, /In a networked match this means START_GAME arrived without initialBoardConfig/);
 });
@@ -292,7 +292,7 @@ test('D2: connectRoom surfaces a failed room instead of reverting to host author
     // Strip comments first: the removal is documented in place, so a raw grep for
     // the old wording matches its own explanation and the assertion becomes a
     // tautology. Same trap as the relay gate — see relay-hardening.test.ts.
-    const ctx = read('hooks/TeamUpContext.tsx')
+    const ctx = read('apps/web/hooks/TeamUpContext.tsx')
         .split('\n')
         .filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*') && !l.trim().startsWith('/*'))
         .join('\n');
@@ -307,9 +307,9 @@ test('D2: connectRoom surfaces a failed room instead of reverting to host author
 });
 
 test('D2: the room retries with bounded RoomClient ladder and gives up visibly', () => {
-    const ctx = read('hooks/TeamUpContext.tsx');
-    const client = read('lib/netcode/roomClient.ts');
-    const proto = read('lib/roomProtocol.ts');
+    const ctx = read('apps/web/hooks/TeamUpContext.tsx');
+    const client = read('packages/client/src/netcode/roomClient.ts');
+    const proto = read('packages/protocol/src/roomProtocol.ts');
     assert.match(ctx, /const retryRoom = useCallback/, 'a manual retry entry point must exist');
     assert.match(ctx, /roomClientRef\.current\?\.disconnect\(\)/, 'a failed client must be torn down before retrying');
     assert.doesNotMatch(ctx, /roomAttemptsRef/, 'TeamUpContext must not run a competing outer retry loop');
@@ -318,7 +318,7 @@ test('D2: the room retries with bounded RoomClient ladder and gives up visibly',
 });
 
 test('D2: the panel shows the room error, not a generic wait', () => {
-    const panel = read('app/components/QuickMatchPanel.tsx');
+    const panel = read('apps/web/app/components/QuickMatchPanel.tsx');
     assert.match(panel, /Unable to connect to game room — retrying/);
     // It must win over the p2pHost branch, or the host still reads "opponent hasn't linked".
     const idx = panel.indexOf("roomStatus === 'failed'");
@@ -341,7 +341,7 @@ test('D2: the panel shows the room error, not a generic wait', () => {
 //   426  → the Durable Object is there; something else is wrong.
 
 test('D2 preflight distinguishes a missing endpoint from an unreachable one', () => {
-    const ctx = read('hooks/TeamUpContext.tsx');
+    const ctx = read('apps/web/hooks/TeamUpContext.tsx');
     assert.match(ctx, /const probe = await fetch\(`\/api\/room\/\$\{encodeURIComponent\(matchId\)\}\/ws`\)/);
     assert.match(ctx, /if \(probe\.status === 404\) \{/);
     assert.match(ctx, /setRoomError\('not-deployed'\)/);
@@ -350,7 +350,7 @@ test('D2 preflight distinguishes a missing endpoint from an unreachable one', ()
 });
 
 test('D2 preflight runs lazily on reconnect/failure without blocking happy-path WS connect', () => {
-    const ctx = read('hooks/TeamUpContext.tsx');
+    const ctx = read('apps/web/hooks/TeamUpContext.tsx');
     const preflightAt = ctx.indexOf('const probe = await fetch(`/api/room/${encodeURIComponent(matchId)}/ws`)');
     assert.ok(preflightAt > 0, 'the lazy D2 preflight probe must exist');
     assert.match(ctx, /onReconnectAttempt|onReconnectExhausted/, 'preflight must hook into reconnect/failure path');
@@ -358,7 +358,7 @@ test('D2 preflight runs lazily on reconnect/failure without blocking happy-path 
 });
 
 test('D2 panel names the cause when the endpoint is missing', () => {
-    const panel = read('app/components/QuickMatchPanel.tsx');
+    const panel = read('apps/web/app/components/QuickMatchPanel.tsx');
     assert.match(panel, /Game room unavailable on this deployment/);
     assert.match(panel, /roomError === 'not-deployed'/);
     // roomError must be destructured, or the branch is dead code.
@@ -378,7 +378,7 @@ test('D2 panel names the cause when the endpoint is missing', () => {
 // as a check but behaves as a silent skip.
 
 test('the room logs loudly instead of silently skipping Postgres', () => {
-    const core = read('src/room/MatchRoomCore.ts');
+    const core = read('apps/web/src/room/MatchRoomCore.ts');
     // The restore site and the seed site both need the guard.
     assert.match(core, /cannot reach Postgres — missing NEXT_PUBLIC_SUPABASE_URL/);
     assert.match(core, /cannot self-seed — NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY/);
@@ -395,7 +395,7 @@ test('the room logs loudly instead of silently skipping Postgres', () => {
 });
 
 test('wrangler.jsonc declares the public config the room needs', () => {
-    const raw = read('wrangler.jsonc');
+    const raw = read('apps/web/wrangler.jsonc');
     // Strip // comments so JSONC parses.
     const stripped = raw.replace(/^\s*\/\/.*$/gm, '');
     const cfg = JSON.parse(stripped);

@@ -11,9 +11,9 @@ import {
     isSupportedChainId,
     extractMessageChainId,
     DEFAULT_CHAIN_ID,
-} from '../lib/chains';
-import { buildSiweMessage, buildSessionDomain } from '../lib/sessionProof';
-import { verifyPersonalSign } from '../lib/walletVerify';
+} from '@3077/web3/chains';
+import { buildSiweMessage, buildSessionDomain } from '@3077/web3/sessionProof';
+import { verifyPersonalSign } from '@3077/web3/walletVerify';
 
 test('parseChainId allowlists exactly 84532 (Base Sepolia only)', () => {
     assert.equal(parseChainId(84532), 84532);

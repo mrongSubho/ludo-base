@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { rollUnbiasedDie } from '../lib/engine/core';
+import { rollUnbiasedDie } from '@3077/engine/core';
 
 test('rollUnbiasedDie rejects bytes >= 252 and maps 0..251 uniformly to 1..6', () => {
     const seq = [252, 253, 254, 255, 0];

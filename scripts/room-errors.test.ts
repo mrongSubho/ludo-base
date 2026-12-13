@@ -3,11 +3,11 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { hashToken } from '../lib/sessionV2';
-import { RoomError, isRoomError, ROOM_ERROR_CODES, DisconnectReason } from '../lib/roomCodes';
-import { friendlyError } from '../lib/errorCopy';
-import { ROOM_PROTOCOL_VERSION, MAX_ROOM_FRAME_BYTES } from '../lib/roomProtocol';
-import { MatchRoomCore } from '../src/room/MatchRoomCore';
+import { hashToken } from '@3077/server/sessionV2';
+import { RoomError, isRoomError, ROOM_ERROR_CODES, DisconnectReason } from '@3077/protocol/roomCodes';
+import { friendlyError } from '@3077/protocol/errorCopy';
+import { ROOM_PROTOCOL_VERSION, MAX_ROOM_FRAME_BYTES } from '@3077/protocol/roomProtocol';
+import { MatchRoomCore } from '../apps/web/src/room/MatchRoomCore';
 
 class MockWebSocket {
   public messages: string[] = [];

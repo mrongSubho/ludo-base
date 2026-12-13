@@ -34,7 +34,7 @@ const BASE = baseArg !== -1 ? args[baseArg + 1] : "origin/main";
 const RADIUS_OK = new Set([10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 32, 100, 999, 9999]);
 
 /** The only file allowed to carry the retired brand hex. */
-const BRAND_ALLOWED = ["app/components/Button.tsx"];
+const BRAND_ALLOWED = ["apps/web/app/components/Button.tsx"];
 
 const RULES = [
     { name: "sub-10px text", re: /text-\[[6-9]px\]/, hint: "the type floor is 10px (DESIGN.md §4)" },
@@ -68,7 +68,7 @@ if (!base) {
 
 let files;
 try {
-    files = git(["diff", "--name-only", "--diff-filter=d", `${base}...HEAD`, "--", "app"])
+    files = git(["diff", "--name-only", "--diff-filter=d", `${base}...HEAD`, "--", "apps/web/app"])
         .split("\n")
         .filter((f) => f && /\.(tsx|ts)$/.test(f) && !f.endsWith("globals.css"));
 } catch {

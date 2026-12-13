@@ -35,99 +35,116 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.6.5
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
+          cache: pnpm
       - name: Install
-        run: npm ci
+        run: pnpm install --frozen-lockfile
       - name: Install foundry (for scripts/deploy-guardrails.test.ts)
         uses: foundry-rs/foundry-toolchain@v1
       - name: Full TypeScript test suite
-        run: npm test
+        run: pnpm test
       - name: Single-source engine structural gate
-        run: npm run check:engine
+        run: pnpm run check:engine
       - name: Drift gate
-        run: npm run check:drift
+        run: pnpm run check:drift
       - name: No-P2P formation gate
-        run: npm run check:no-p2p
+        run: pnpm run check:no-p2p
       - name: RLS static gate
-        run: npm run check:rls
+        run: pnpm run check:rls
       - name: Wrangler secret-leak gate
-        run: npm run check:wrangler-guard
+        run: pnpm run check:wrangler-guard
       - name: Concurrency gate (parallel claim / bet / settle)
-        run: npm run test:concurrency
+        run: pnpm run test:concurrency
       - name: Route authorization matrix
-        run: npm run check:routes
+        run: pnpm run check:routes
       - name: Motion gate (compositor-only + reduced-motion census)
-        run: npm run check:motion
+        run: pnpm run check:motion
       - name: Image dimensions gate (no CLS-prone raw <img>)
-        run: npm run check:img
+        run: pnpm run check:img
       - name: Text-field contract gate (DESIGN.md §6.6)
-        run: npm run check:fields
+        run: pnpm run check:fields
       - name: Type scale gate
-        run: npm run check:type-scale
+        run: pnpm run check:type-scale
       - name: UI token guard (warn mode)
-        run: npm run check:ui-tokens || true
+        run: pnpm run check:ui-tokens || true
       - name: UI contract guard (warn mode)
-        run: npm run check:ui-contract || true
+        run: pnpm run check:ui-contract || true
       - name: CSS budget baseline (advisory)
-        run: npm run bench:css
+        run: pnpm run bench:css
       - name: Schema contract gate (static A1-A4 + DB-mode grants/defaults)
-        run: npm run check:schema
+        run: pnpm run check:schema
 
   typecheck:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.6.5
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
+          cache: pnpm
       - name: Install
-        run: npm ci
-      - name: Full project typecheck
-        run: npm run typecheck
+        run: pnpm install --frozen-lockfile
+      - name: Full workspace typecheck
+        run: pnpm turbo run typecheck
+      - name: Cloudflare Worker typecheck
+        run: pnpm --filter @3077/web exec tsc -p tsconfig.worker.json --noEmit
 
   lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.6.5
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
+          cache: pnpm
       - name: Install
-        run: npm ci
+        run: pnpm install --frozen-lockfile
       - name: ESLint
-        run: npm run lint
+        run: pnpm turbo run lint && pnpm run lint
 
   auth-gate:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.6.5
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
+          cache: pnpm
       - name: Install
-        run: npm ci
+        run: pnpm install --frozen-lockfile
       - name: 6492 verification gate (static, no network)
         run: node scripts/verify-6492-gate.mjs
       - name: Session-guard reprompt policy (deterministic replay)
-        run: npx --no-install tsx scripts/session-guard-sim.ts
+        run: pnpm exec tsx scripts/session-guard-sim.ts
 
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.6.5
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
+          cache: pnpm
       - name: Install
-        run: npm ci
-      - name: Production Next.js build (webpack + build-env guard)
-        run: npm run build
+        run: pnpm install --frozen-lockfile
+      - name: Production monorepo build (Turbo + Next.js webpack + build-env guard)
+        run: pnpm turbo run build
       - name: Cloudflare Worker / OpenNext bundle dry-run
-        run: npx opennextjs-cloudflare build && npx wrangler deploy --dry-run --outdir .wrangler/dry-run
+        run: pnpm --filter @3077/web exec opennextjs-cloudflare build && pnpm --filter @3077/web exec wrangler deploy --dry-run --outdir .wrangler/dry-run

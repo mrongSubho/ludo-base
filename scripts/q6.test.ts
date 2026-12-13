@@ -9,7 +9,7 @@ import {
     shouldDegrade,
     EDGE_API_VERSION,
     REALTIME_LOAD_TARGETS,
-} from '../lib/edgeOps';
+} from '@3077/server/edgeOps';
 
 test('Q6 edge version check fails closed on missing/stale/mismatch', () => {
     assert.equal(checkEdgeVersion(EDGE_API_VERSION, EDGE_API_VERSION).ok, true);

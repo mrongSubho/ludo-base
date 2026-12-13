@@ -27,7 +27,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const apiDir = join(root, 'app', 'api');
+const apiDir = join(root, 'apps', 'web', 'app', 'api');
 
 /**
  * method: HTTP methods the file exports.

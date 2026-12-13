@@ -3,10 +3,10 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDevicePassReport, formatDevicePassMarkdown } from '../lib/perf/report';
-import { parseSentryDsn, sentryStoreUrl, createSentryTransport } from '../lib/telemetrySentry';
-import { setTelemetryTransport, track, captureException, initTelemetry, setTelemetrySampleRate } from '../lib/telemetry';
-import type { HopMetrics } from '../lib/perf/budget';
+import { buildDevicePassReport, formatDevicePassMarkdown } from '@3077/client/perf/report';
+import { parseSentryDsn, sentryStoreUrl, createSentryTransport } from '@3077/client/telemetrySentry';
+import { setTelemetryTransport, track, captureException, initTelemetry, setTelemetrySampleRate } from '@3077/client/telemetry';
+import type { HopMetrics } from '@3077/client/perf/budget';
 
 function hop(ms: number, ok = true): HopMetrics {
     return {

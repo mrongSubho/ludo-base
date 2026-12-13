@@ -17,8 +17,8 @@ import {
     rateKey,
     rateLimitHeaders,
     resetRateLimits,
-} from '../lib/rateLimit';
-import { NEVER_LIMIT, RATE_LIMITS, SESSION_GATED, ruleAppliesTo, ruleFor, NATIVE_BINDING_FOR_LIMIT, nativeBindingFor } from '../lib/rateLimitRoutes';
+} from '@3077/server/rateLimit';
+import { NEVER_LIMIT, RATE_LIMITS, SESSION_GATED, ruleAppliesTo, ruleFor, NATIVE_BINDING_FOR_LIMIT, nativeBindingFor } from '@3077/protocol/rateLimitRoutes';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
@@ -112,7 +112,7 @@ test('a request with no IP at all still gets a stable bucket', () => {
 test('every listed route is a real route file', () => {
     for (const key of Object.keys(RATE_LIMITS)) {
         assert.ok(
-            existsSync(join(root, 'app', 'api', key, 'route.ts')),
+            existsSync(join(root, 'apps', 'web', 'app', 'api', key, 'route.ts')),
             `RATE_LIMITS names "${key}" but app/api/${key}/route.ts does not exist`,
         );
     }
@@ -121,7 +121,7 @@ test('every listed route is a real route file', () => {
 test('every real /api route is either limited or explicitly exempt', () => {
     // This is the SEC-34 property: no unauthenticated route is unlimited by
     // accident. A new route must be classified, deliberately.
-    const dir = join(root, 'app', 'api');
+    const dir = join(root, 'apps', 'web', 'app', 'api');
     const routes: string[] = [];
     const walk = (d: string, prefix = '') => {
         for (const e of readdirSync(d, { withFileTypes: true })) {
@@ -147,7 +147,7 @@ test('a route in SESSION_GATED really does authenticate itself', () => {
     // Otherwise the set is a hole: drop a route in here, delete its auth call,
     // and the test suite still passes.
     for (const key of SESSION_GATED) {
-        const src = code(join('app', 'api', key, 'route.ts'));
+        const src = code(join('apps', 'web', 'app', 'api', key, 'route.ts'));
         const selfAuthenticating =
             /requireAppSession|requireSession|requireSessionWallet|verifyPersonalSign|verifyTypedData|verifyGalxeHmac|buildMatchRecordMessage|verifyAndConsumeChallenge/.test(src)
             // A retired 410 that reads no input cannot be abused.
@@ -212,14 +212,14 @@ test('unlisted and malformed paths are unlimited rather than blocked', () => {
 // ── Wiring ──────────────────────────────────────────────────────────────────
 
 test('middleware.ts exists and matches /api broadly', () => {
-    const src = read('middleware.ts');
+    const src = read('apps/web/middleware.ts');
     assert.match(src, /export async function middleware/, 'A2: the native layer is async');
     assert.match(src, /pathname\.startsWith\('\/api\/'\)/);
     assert.match(src, /429/);
     assert.match(src, /Retry-After/);
     // It must consult the shared table rather than hardcoding limits.
-    assert.match(src, /from '@\/lib\/rateLimitRoutes'/);
-    assert.match(src, /from '@\/lib\/rateLimit'/);
+    assert.match(src, /from '@3077\/protocol(\/rateLimitRoutes)?'/);
+    assert.match(src, /from '@3077\/server(\/rateLimit)?'/);
     assert.doesNotMatch(src, /limit:\s*\d/, 'limits belong in the table, not the middleware');
 });
 
@@ -237,7 +237,7 @@ test('the ALLOWED path sets response headers and never rewrites the request', ()
     // POST {} to /api/presence returned "Unexpected end of JSON input" while
     // exempt /api/lobby/policy parsed the identical body. So the request must
     // pass through untouched; the budget travels on the response alone.
-    const src = read('middleware.ts');
+    const src = read('apps/web/middleware.ts');
     const okBranch = src.slice(src.indexOf('if (verdict.ok)'), src.indexOf('if (!verdict.ok)'));
     assert.match(okBranch, /res\.headers\.set\(/, 'the response must carry the budget');
     assert.match(okBranch, /res\.headers\.set\('X-RateLimit-Limit'/, 'including the limit itself');
@@ -259,7 +259,7 @@ test('the key unauthenticated spenders are limited', () => {
 });
 
 test('SEC-27: feedback uses the shared limiter and the platform IP', () => {
-    const src = code('app/api/feedback/route.ts');
+    const src = code('apps/web/app/api/feedback/route.ts');
     assert.match(src, /checkRateLimit\(/);
     assert.match(src, /clientIp\(request\)/);
     assert.doesNotMatch(src, /throttleOk/, 'the per-file limiter is gone');
@@ -269,7 +269,7 @@ test('SEC-27: feedback uses the shared limiter and the platform IP', () => {
 });
 
 test('SEC-28: moderation is rate-limited and its dedup key is server-derived', () => {
-    const src = read('app/api/social/moderation/route.ts');
+    const src = read('apps/web/app/api/social/moderation/route.ts');
     assert.match(src, /checkRateLimit\(/);
     assert.match(src, /deriveActivityId\(/);
     // No branch may still key off a client-supplied requestId.
@@ -278,13 +278,13 @@ test('SEC-28: moderation is rate-limited and its dedup key is server-derived', (
 
 test('routes that throttle in-handler use the shared limiter', () => {
     for (const f of [
-        'app/api/friends/route.ts',
-        'app/api/feedback/route.ts',
-        'app/api/social/moderation/route.ts',
-        'app/api/marketplace/purchase/route.ts',
+        'apps/web/app/api/friends/route.ts',
+        'apps/web/app/api/feedback/route.ts',
+        'apps/web/app/api/social/moderation/route.ts',
+        'apps/web/app/api/marketplace/purchase/route.ts',
     ]) {
         const src = read(f);
-        assert.match(src, /from '@\/lib\/rateLimit'/, `${f} must use the shared limiter`);
+        assert.match(src, /from '@3077\/server(\/rateLimit)?'/, `${f} must use the shared limiter`);
     }
 });
 
@@ -314,7 +314,7 @@ test('every distinct native mutation limit has a native binding tier and strict_
 });
 
 test('every mapped binding exists in wrangler.jsonc with the matching limit', () => {
-    const wrangler = read('wrangler.jsonc');
+    const wrangler = read('apps/web/wrangler.jsonc');
     for (const [limitStr, name] of Object.entries(NATIVE_BINDING_FOR_LIMIT)) {
         const limit = Number(limitStr);
         // The binding block: name, namespace, then simple { limit, period }.
@@ -335,7 +335,7 @@ test('every mapped binding exists in wrangler.jsonc with the matching limit', ()
 });
 
 test('the native wrapper fails open and counts correctly', async () => {
-    const { checkNativeRateLimit } = await import('../lib/rateLimitNative');
+    const { checkNativeRateLimit } = await import('@3077/server/rateLimitNative');
     let calls = 0;
     const counting = { limit: async () => { calls++; return { success: true }; } };
     assert.deepEqual(await checkNativeRateLimit(counting, 'k'), { ok: true, usedNative: true });
@@ -361,7 +361,7 @@ test('the native wrapper fails open and counts correctly', async () => {
 });
 
 test('middleware consults the native layer before letting a mutation pass', () => {
-    const src = code('middleware.ts');
+    const src = code('apps/web/middleware.ts');
     assert.match(src, /checkNativeRateLimit\(/, 'middleware must call the native wrapper');
     assert.match(src, /nativeBindingFor\(rule\)/, 'middleware must resolve the rule tier binding');
     // The native check must sit on the allowed path (after the in-process pass),

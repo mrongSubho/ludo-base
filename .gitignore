@@ -1,7 +1,8 @@
 # See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
 # dependencies
-/node_modules
+node_modules/
+**/node_modules/
 /.pnp
 .pnp.*
 .yarn/*
@@ -10,25 +11,38 @@
 !.yarn/releases
 !.yarn/versions
 
+# turborepo & expo
+.turbo/
+**/.turbo/
+**/.expo/
+apps/mobile/ios/
+apps/mobile/android/
+
 # testing
 /coverage
 
 # visual-diff harness — failure artifacts are transient; the baselines in
-# tests/visual/baselines/ ARE committed (they are the reference).
+# apps/web/tests/visual/baselines/ ARE committed (they are the reference).
 /tests/visual/diffs/
+apps/web/tests/visual/diffs/
 
 # next.js
-/.next/
+.next/
+**/.next/
 /out/
+**/out/
 .open-next/
+**/.open-next/
 
 # cloudflare workers (opennext adapter output + local-only vars)
-.open-next/
 .dev.vars
+**/.dev.vars
 .wrangler/
+**/.wrangler/
 
 # production
 /build
+**/dist/
 
 # misc
 .DS_Store
@@ -43,14 +57,18 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+**/.env*
 !.env.example
+!**/.env.example
 
 # vercel
 .vercel
+**/.vercel
 
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+**/next-env.d.ts
 
 # editor extensions
 *.vsix
@@ -85,5 +103,3 @@ design-system/
 *.swp
 *.swo
 *~
-
-

@@ -4,15 +4,15 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { track, captureException, setTelemetryTransport, initTelemetry, setTelemetrySampleRate } from '../lib/telemetry';
+import { track, captureException, setTelemetryTransport, initTelemetry, setTelemetrySampleRate } from '@3077/client/telemetry';
 import {
     bumpNet,
     getNetCounters,
     resetNetCounters,
     reconnectDelayMs,
     onNetCounter,
-} from '../lib/netcode/counters';
-import { createMatchFsm, canTransition, nextPhase } from '../lib/matchFsm';
+} from '@3077/protocol/netcode/counters';
+import { createMatchFsm, canTransition, nextPhase } from '@3077/engine/matchFsm';
 import {
     createReplayLog,
     appendReplayEvent,
@@ -20,14 +20,14 @@ import {
     serializeReplay,
     parseReplay,
     verifyReplayEnd,
-} from '../lib/replay/log';
-import { hashGameState } from '../lib/replay/hash';
+} from '@3077/engine/replay/log';
+import { hashGameState } from '@3077/engine/replay/hash';
 import {
     parseGameIntent,
     parseGameActionEnvelope,
     parseJoinRequest,
-} from '../lib/protocol';
-import type { GameState } from '../lib/types';
+} from '@3077/protocol/protocol';
+import type { GameState } from '@3077/engine/types';
 
 function stubState(): GameState {
     return {

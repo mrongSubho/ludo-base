@@ -6,7 +6,7 @@ import {
     evaluateRematchOutcome,
     parseRematchPayload,
     REMATCH_TIMEOUT_MS,
-} from '../lib/rematch';
+} from '@3077/engine/rematch';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
@@ -80,7 +80,7 @@ describe('Board Visual Overhaul, Split Terminal HUD & Online Rematch Flow', () =
     });
 
     it('fixes 3077 & Retro board-home bays (!important), tames 3077 orb glow, and restores Daybreak saturated player colors', () => {
-        const boardCss = read('app/styles/board.css');
+        const boardCss = read('apps/web/app/styles/board.css');
 
         assert.match(boardCss, /body\.theme-3077 \.board-home\.green[\s\S]*#060a08\s*!important/);
         assert.match(boardCss, /body\.theme-retro-futurism \.board-home\.green\s*\{[^}]*#071110[^}]*!important/);
@@ -93,10 +93,10 @@ describe('Board Visual Overhaul, Split Terminal HUD & Online Rematch Flow', () =
     });
 
     it('renders PilotAvatar across PlayerInfoRow, MatchStatsOverlay, and PlayerProfileSheet and batch-syncs opponent profiles', () => {
-        const row = read('app/components/PlayerInfoRow.tsx');
-        const stats = read('app/components/MatchStatsOverlay.tsx');
-        const sheet = read('app/components/PlayerProfileSheet.tsx');
-        const layoutHook = read('hooks/useBoardLayout.ts');
+        const row = read('apps/web/app/components/PlayerInfoRow.tsx');
+        const stats = read('apps/web/app/components/MatchStatsOverlay.tsx');
+        const sheet = read('apps/web/app/components/PlayerProfileSheet.tsx');
+        const layoutHook = read('apps/web/hooks/useBoardLayout.ts');
 
         assert.match(row, /<PilotAvatar/);
         assert.match(stats, /<PilotAvatar/);
@@ -105,9 +105,9 @@ describe('Board Visual Overhaul, Split Terminal HUD & Online Rematch Flow', () =
     });
 
     it('splits opponent status top vs self TerminalTypeText prompt bottom and removes cramped home deploy pill', () => {
-        const board = read('app/components/Board.tsx');
-        const row = read('app/components/PlayerInfoRow.tsx');
-        const home = read('app/components/BoardHome.tsx');
+        const board = read('apps/web/app/components/Board.tsx');
+        const row = read('apps/web/app/components/PlayerInfoRow.tsx');
+        const home = read('apps/web/app/components/BoardHome.tsx');
 
         assert.match(board, /<TerminalTypeText/);
         assert.match(board, /centerPrompt=\{selfPrompt\}/);

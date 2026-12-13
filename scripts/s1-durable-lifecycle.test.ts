@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const migrationPath = join(root, 'supabase', 'migrations', '202612020001_durable_matchmaking_lifecycle.sql');
 const migrationSql = readFileSync(migrationPath, 'utf8');
-const activeRouteSrc = readFileSync(join(root, 'app', 'api', 'matches', 'active', 'route.ts'), 'utf8');
+const activeRouteSrc = readFileSync(join(root, 'apps', 'web', 'app', 'api', 'matches', 'active', 'route.ts'), 'utf8');
 
 const dbUrl = process.env.LUDO_SCHEMA_DB_URL;
 const dbEnabled = Boolean(dbUrl);

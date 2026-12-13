@@ -11,7 +11,7 @@ import {
     STANDING_SLOS,
     ALWAYS_SAMPLE_EVENTS,
     MAX_PROP_VALUE_LEN,
-} from '../lib/telemetryPolicy';
+} from '@3077/client/telemetryPolicy';
 
 test('Q7 scrub redacts sensitive keys and truncates', () => {
     const out = scrubTelemetryProps({

@@ -16,13 +16,13 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { lcg32, getNextPlayer, calculateNextPosition, type ColorCorner, type PlayerColor } from '../lib/engine/core';
-import { MatchRoomCore } from '../src/room/MatchRoomCore';
-import { TURN_TIMERS, AFK_MAX_TRIGGERS, AFK_BOT_ROLL_DELAY_MS, AFK_BOT_MOVE_DELAY_MS } from '../lib/constants';
-import { INITIAL_GAME_STATE } from '../lib/gameLogic';
-import { assignCornersForShape } from '../lib/boardLayout';
-import { hashToken } from '../lib/sessionV2';
-import type { GameState } from '../lib/types';
+import { lcg32, getNextPlayer, calculateNextPosition, type ColorCorner, type PlayerColor } from '@3077/engine/core';
+import { MatchRoomCore } from '../apps/web/src/room/MatchRoomCore';
+import { TURN_TIMERS, AFK_MAX_TRIGGERS, AFK_BOT_ROLL_DELAY_MS, AFK_BOT_MOVE_DELAY_MS } from '@3077/engine/constants';
+import { INITIAL_GAME_STATE } from '@3077/engine/gameLogic';
+import { assignCornersForShape } from '@3077/engine/boardLayout';
+import { hashToken } from '@3077/server/sessionV2';
+import type { GameState } from '@3077/engine/types';
 
 class LifecycleMockWebSocket {
   public readyState = 1;
@@ -53,9 +53,9 @@ describe('Phase 4 — Match Room Clock, Lifecycle, and Relocation', () => {
   // ── 1. Single Engine Source of Truth (Wave 6.3) ───────────────────────────
   it('P4-1: pure engine has a single source of truth in lib/engine/core.ts (src/room/engine.ts retired)', () => {
     const root = process.cwd();
-    assert.equal(existsSync(join(root, 'src/room/engine.ts')), false, 'duplicate src/room/engine.ts must not exist');
-    const roomCore = readFileSync(join(root, 'src/room/MatchRoomCore.ts'), 'utf8');
-    assert.match(roomCore, /from ['"]\.\.\/\.\.\/lib\/engine\/core['"]/, 'MatchRoomCore must import lib/engine/core directly');
+    assert.equal(existsSync(join(root, 'apps/web/src/room/engine.ts')), false, 'duplicate src/room/engine.ts must not exist');
+    const roomCore = readFileSync(join(root, 'apps/web/src/room/MatchRoomCore.ts'), 'utf8');
+    assert.match(roomCore, /from ['"]@3077\/engine\/core['"]/, 'MatchRoomCore must import @3077/engine/core directly');
   });
 
   // ── 2. AI Turns via Deterministic lcg32 Seed ───────────────────────────────

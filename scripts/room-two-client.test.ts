@@ -21,9 +21,9 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { hashToken } from '../lib/sessionV2';
-import type { GameState } from '../lib/types';
-import { MatchRoomCore } from '../src/room/MatchRoomCore';
+import { hashToken } from '@3077/server/sessionV2';
+import type { GameState } from '@3077/engine/types';
+import { MatchRoomCore } from '../apps/web/src/room/MatchRoomCore';
 
 // Mock WebSocket implementation for in-memory testing (including DO Hibernation attachment API)
 class MockWebSocket {

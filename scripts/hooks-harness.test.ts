@@ -24,8 +24,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { usePreferences } from '../hooks/usePreferences';
-import { shouldFlushServerState } from '../lib/netcode/flushGate';
+import { usePreferences } from '../apps/web/hooks/usePreferences';
+import { shouldFlushServerState } from '@3077/protocol/netcode/flushGate';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
@@ -194,7 +194,7 @@ test('REA-11: the write-up flushes once on matchId arrival, never on churn', () 
 // ── Source pins (provider needs supabase/peerjs; pins, not mocks) ──────────
 
 test('REA-05: matchConnectionStatus is in the TeamUpContext memo deps', () => {
-    const src = code('hooks/TeamUpContext.tsx');
+    const src = code('apps/web/hooks/TeamUpContext.tsx');
     // The value carries it AND the dep array carries it — one without the
     // other is the stale-'syncing' freeze this item exists for.
     assert.match(src, /matchConnectionStatus, hasAuthoritativeSnapshot,\n        matchPhase, matchFsmIllegal,/);
@@ -202,13 +202,13 @@ test('REA-05: matchConnectionStatus is in the TeamUpContext memo deps', () => {
 });
 
 test('NET-12: the blanket guest sync is gone', () => {
-    const src = code('hooks/useGameEngine.ts');
+    const src = code('apps/web/hooks/useGameEngine.ts');
     assert.doesNotMatch(src, /setLocalGameState\(networkGameState\)/);
     // The seq-guarded merge is what remains.
     assert.match(src, /networkGameState\.lastUpdate > localGameState\.lastUpdate/);
 });
 
 test('NET-17: handleRoll reads the ref-stable matchId', () => {
-    const src = code('hooks/useGameActions.ts');
+    const src = code('apps/web/hooks/useGameActions.ts');
     assert.match(src, /const matchId = stateRef\.current\.matchId;/);
 });

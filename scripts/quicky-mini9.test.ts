@@ -21,16 +21,16 @@ import {
     isHomeGateLocked,
     emptyEngineMatchStats,
     type EngineGameState,
-} from '../lib/engine/core';
+} from '@3077/engine/core';
 import {
     assignCornersForShape,
     buildPathCellsDynamic,
     getGridCellInfo,
-} from '../lib/boardLayout';
-import { getBestMove } from '../lib/aiEngine';
-import { computeMovePreview, computeSingleLegalMovePreview } from '../lib/movePreview';
-import { stepsRemainingToFinish, computeMatchAudioMood } from '../lib/audio/boardAudioState';
-import type { ColorCorner, GameState, PlayerColor } from '../lib/types';
+} from '@3077/engine/boardLayout';
+import { getBestMove } from '@3077/engine/aiEngine';
+import { computeMovePreview, computeSingleLegalMovePreview } from '@3077/engine/movePreview';
+import { stepsRemainingToFinish, computeMatchAudioMood } from '@3077/engine/audio/boardAudioState';
+import type { ColorCorner, GameState, PlayerColor } from '@3077/engine/types';
 
 const MINI11_CC: ColorCorner = {
     green: 'BL',

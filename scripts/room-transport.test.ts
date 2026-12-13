@@ -17,14 +17,14 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { RoomClient } from '../lib/netcode/roomClient';
-import { DisconnectReason, RoomError, isRoomError } from '../lib/roomCodes';
-import { ROOM_RECONNECT_CONFIG } from '../lib/roomProtocol';
-import { bumpNet as _bumpNet, getNetCounters, resetNetCounters } from '../lib/netcode/counters';
-import { computeAuthority } from '../lib/netcode/authorityGate';
-import { resolveRoomVersion } from '../lib/serverAuthority';
-import { hashToken } from '../lib/sessionV2';
-import type { GameState } from '../lib/types';
+import { RoomClient } from '@3077/client/netcode/roomClient';
+import { DisconnectReason, RoomError, isRoomError } from '@3077/protocol/roomCodes';
+import { ROOM_RECONNECT_CONFIG } from '@3077/protocol/roomProtocol';
+import { bumpNet as _bumpNet, getNetCounters, resetNetCounters } from '@3077/protocol/netcode/counters';
+import { computeAuthority } from '@3077/protocol/netcode/authorityGate';
+import { resolveRoomVersion } from '@3077/server/serverAuthority';
+import { hashToken } from '@3077/server/sessionV2';
+import type { GameState } from '@3077/engine/types';
 
 class FakeClientWebSocket {
   static readonly CONNECTING = 0;

@@ -2,19 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { SoundEngine } from '../lib/audio/SoundEngine';
-import { SFX_CATALOG } from '../lib/audio/sfxCatalog';
+import { SoundEngine } from '@3077/client/audio/SoundEngine';
+import { SFX_CATALOG } from '@3077/client/audio/sfxCatalog';
 import {
     computeMatchAudioMood,
     diffGameStateForAudio,
     emoteSoundIdFor,
     isLocalControlledSeat,
-} from '../lib/audio/boardAudioState';
-import { resetHapticCooldownForTest } from '../lib/haptics';
-import { INITIAL_GAME_STATE } from '../lib/gameLogic';
-import type { AudioTheme, SoundId } from '../lib/audio/types';
-import type { ColorCorner } from '../lib/boardLayout';
-import type { GameState } from '../lib/types';
+} from '@3077/engine/audio/boardAudioState';
+import { resetHapticCooldownForTest } from '@3077/client/haptics';
+import { INITIAL_GAME_STATE } from '@3077/engine/gameLogic';
+import type { AudioTheme, SoundId } from '@3077/engine/audio/types';
+import type { ColorCorner } from '@3077/engine/boardLayout';
+import type { GameState } from '@3077/engine/types';
 
 // ── Mock Web Audio Graph tracking every created node & disconnect() call ─────
 
@@ -551,19 +551,19 @@ test('diffGameStateForAudio: Wave 3 landing delays, deploy-onto-start safe-star 
 test('Audio wiring invariants: volume sliders, shared engine, and zero rogue AudioContext in EntryFeeKnob', () => {
     const read = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
 
-    const prefKeys = read('lib/preferencesUtils.ts');
+    const prefKeys = read('apps/web/lib/preferencesUtils.ts');
     assert.match(prefKeys, /ludo-sfx-vol/);
     assert.match(prefKeys, /ludo-music-vol/);
 
-    const prefsHook = read('hooks/usePreferences.ts');
+    const prefsHook = read('apps/web/hooks/usePreferences.ts');
     assert.match(prefsHook, /sfxVolume/);
     assert.match(prefsHook, /musicVolume/);
 
-    const settingsSrc = read('app/components/SettingsPanel.tsx');
+    const settingsSrc = read('apps/web/app/components/SettingsPanel.tsx');
     assert.match(settingsSrc, /SFX Volume/);
     assert.match(settingsSrc, /Music Volume/);
 
-    const knobSrc = read('app/components/EntryFeeKnob.tsx');
+    const knobSrc = read('apps/web/app/components/EntryFeeKnob.tsx');
     assert.doesNotMatch(knobSrc, /sharedAudioCtx/);
     assert.match(knobSrc, /getSoundEngine/);
 });

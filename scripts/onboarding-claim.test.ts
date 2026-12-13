@@ -14,7 +14,7 @@ import {
     referralTierForSuccessOrder,
     verifyGalxeHmac,
     ONBOARDING_TRACKS,
-} from '../lib/onboardingServer';
+} from '@3077/server/onboardingServer';
 
 const SECRET = 'test-galxe-secret';
 const BODY = JSON.stringify({ event: 'quest_completed', walletAddress: '0xabc', track: 'social', delta: 1 });
@@ -98,7 +98,7 @@ test('core package completeness and referral helpers', () => {
 });
 
 test('aiTrackForGameMode maps classic/power, ignores snakes (retired) and pvp', async () => {
-    const { aiTrackForGameMode } = await import('../lib/onboardingProgressWriter');
+    const { aiTrackForGameMode } = await import('@3077/server/onboardingProgressWriter');
     assert.equal(aiTrackForGameMode('classic'), 'ai_classic');
     assert.equal(aiTrackForGameMode('power'), 'ai_power');
     assert.equal(aiTrackForGameMode('snakes'), null);

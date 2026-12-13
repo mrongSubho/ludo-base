@@ -11,17 +11,17 @@ import {
     getTeammateColor,
     getTeam,
     handleThreeSixes,
-} from '../lib/gameLogic';
-import { TEAM_PAIRINGS, TEAM_ID, BASE_INDEX, BOARD_FINISH_INDEX } from '../lib/constants';
-import type { ColorCorner, Corner, PlayerColor } from '../lib/types';
-import { hashGameState, stableStringify, gameStateDigest } from '../lib/replay/hash';
-import { createMatchFsm, nextPhase } from '../lib/matchFsm';
+} from '@3077/engine/gameLogic';
+import { TEAM_PAIRINGS, TEAM_ID, BASE_INDEX, BOARD_FINISH_INDEX } from '@3077/engine/constants';
+import type { ColorCorner, Corner, PlayerColor } from '@3077/engine/types';
+import { hashGameState, stableStringify, gameStateDigest } from '@3077/engine/replay/hash';
+import { createMatchFsm, nextPhase } from '@3077/engine/matchFsm';
 import {
     parseGameIntent,
     parseGameActionEnvelope,
     parseMatchStateRow,
-} from '../lib/protocol';
-import type { GameState } from '../lib/types';
+} from '@3077/protocol/protocol';
+import type { GameState } from '@3077/engine/types';
 
 const COLORS: PlayerColor[] = ['green', 'red', 'yellow', 'blue'];
 const CORNERS: Corner[] = ['BL', 'BR', 'TR', 'TL'];

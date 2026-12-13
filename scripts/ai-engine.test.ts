@@ -8,11 +8,11 @@ import {
     getBestPowerUsage,
     isPursuitPosition,
     isThreatenedAtPosition,
-} from '../lib/aiEngine';
-import { INITIAL_GAME_STATE } from '../lib/gameLogic';
-import { calculateNextPosition, createInitialPositions } from '../lib/engine/core';
-import type { ColorCorner } from '../lib/boardLayout';
-import type { GameState } from '../lib/types';
+} from '@3077/engine/aiEngine';
+import { INITIAL_GAME_STATE } from '@3077/engine/gameLogic';
+import { calculateNextPosition, createInitialPositions } from '@3077/engine/core';
+import type { ColorCorner } from '@3077/engine/boardLayout';
+import type { GameState } from '@3077/engine/types';
 
 const CC: ColorCorner = { green: 'BL', yellow: 'BR', blue: 'TR', red: 'TL' };
 const root = join(import.meta.dirname ?? __dirname, '..');
@@ -187,15 +187,15 @@ test('AI engine: Boost activates when stuck in yard, and calculateMoveScore pena
 });
 
 test('AI engine integration: MatchRoomCore, useAIBrain, live-arena, and ENGINE_LOGIC use unified engine', () => {
-    const doSrc = read('src/room/MatchRoomCore.ts');
-    assert.match(doSrc, /import \{ getBestMove, getBestPowerUsage \} from '\.\.\/\.\.\/lib\/aiEngine'/);
+    const doSrc = read('apps/web/src/room/MatchRoomCore.ts');
+    assert.match(doSrc, /import \{ getBestMove, getBestPowerUsage \} from '@3077\/engine(\/aiEngine)?'/);
     assert.match(doSrc, /getBestPowerUsage\(/);
     assert.match(doSrc, /getBestMove\(/);
 
-    const brainSrc = read('hooks/useAIBrain.ts');
+    const brainSrc = read('apps/web/hooks/useAIBrain.ts');
     assert.match(brainSrc, /powerSpentThisTurn/);
 
-    const arenaSrc = read('app/api/live-arena/power4p/route.ts');
+    const arenaSrc = read('apps/web/app/api/live-arena/power4p/route.ts');
     assert.match(arenaSrc, /getBestPowerUsage/);
     assert.match(arenaSrc, /resolveControllableColor/);
 

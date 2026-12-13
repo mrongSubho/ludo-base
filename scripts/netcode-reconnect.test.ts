@@ -13,7 +13,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reconnectDelayMs } from '../lib/netcode/counters';
+import { reconnectDelayMs } from '@3077/protocol/netcode/counters';
 
 /** NET-05: bounded ladder. Mirrors useMatchStates' poll loop. */
 export const MAX_SNAPSHOT_RETRIES = 8;

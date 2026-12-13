@@ -10,8 +10,8 @@ import {
     gzipJsonBytes,
     resolveR2AssetUrl,
     sha256Hex,
-} from '../lib/r2Media';
-import { isDirectImage, resolveAvatarImageUrl } from '../lib/avatars';
+} from '@3077/protocol/r2Media';
+import { isDirectImage, resolveAvatarImageUrl } from '@3077/protocol/avatars';
 
 test('detectImageMime: accepts valid PNG, JPEG, and WebP magic bytes and rejects non-images', () => {
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);

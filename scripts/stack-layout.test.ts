@@ -6,8 +6,8 @@ import {
     rotateScreenOffsetToBoardSpace,
     sortStackMembers,
     type StackMember,
-} from '../lib/stackLayout';
-import { resolveControllableColor } from '../lib/engine/core';
+} from '@3077/engine/stackLayout';
+import { resolveControllableColor } from '@3077/engine/core';
 
 describe('Token Stack Cluster Geometry — Percentage Quadrants, Rotation Invariance & 2v2 Priority', () => {
     it('keeps all stack offsets within cell bounds across 1, 2, 3, 4, and 5+ tokens on 390px and 1440px cells', () => {

@@ -22,7 +22,7 @@ function walk(dir, out = []) {
     return out;
 }
 
-const tsxFiles = walk(join(root, 'app')).filter((f) => extname(f) === '.tsx');
+const tsxFiles = walk(join(root, 'apps/web/app')).filter((f) => extname(f) === '.tsx');
 const violations = [];
 
 for (const f of tsxFiles) {

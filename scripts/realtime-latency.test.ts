@@ -12,10 +12,10 @@ import {
     recordExcludedDelay,
     finishLatencyTrace,
     getLatencySummary,
-} from '../lib/latencyTrace';
-import { applyArenaDirectoryDelta } from '../lib/arena/directoryDelta';
-import { buildArenaDirectoryResponse } from '../lib/arena/directoryService';
-import type { ArenaDirectoryResponse } from '../lib/arena/types';
+} from '@3077/client/latencyTrace';
+import { applyArenaDirectoryDelta } from '@3077/protocol/arena/directoryDelta';
+import { buildArenaDirectoryResponse } from '@3077/server/arena/directoryService';
+import type { ArenaDirectoryResponse } from '@3077/protocol/arena/types';
 
 const ROOT = process.cwd();
 
@@ -162,21 +162,21 @@ describe('Realtime Latency, Event-First Flows, & Near-Realtime Live Arena', () =
     });
 
     it('static contracts: subscribe-before-fetch on invites & Live Arena, lazy room preflight, and betting gate', () => {
-        const inviteSrc = readSrc('app/components/InviteNotification.tsx');
+        const inviteSrc = readSrc('apps/web/app/components/InviteNotification.tsx');
         assert.ok(inviteSrc.includes('invite-inbox-'), 'InviteNotification subscribes to invite-inbox broadcast');
         assert.ok(inviteSrc.includes('joining_seat') && inviteSrc.includes('connecting_room'), 'InviteNotification distinguishes seat joined vs room connected');
 
-        const arenaSrc = readSrc('app/components/LiveArenaDirectory.tsx');
+        const arenaSrc = readSrc('apps/web/app/components/LiveArenaDirectory.tsx');
         assert.ok(arenaSrc.includes('live-arena-directory') && arenaSrc.includes('directory-delta'), 'LiveArenaDirectory subscribes to live-arena-directory broadcast');
         assert.ok(arenaSrc.includes('applyArenaDirectoryDelta'), 'LiveArenaDirectory applies instant delta patches');
 
-        const teamUpSrc = readSrc('hooks/TeamUpContext.tsx');
+        const teamUpSrc = readSrc('apps/web/hooks/TeamUpContext.tsx');
         assert.ok(teamUpSrc.includes('quickmatch_to_board'), 'TeamUpContext instruments quickmatch_to_board');
 
-        const windowSrc = readSrc('app/api/live-matches/window/route.ts');
+        const windowSrc = readSrc('apps/web/app/api/live-matches/window/route.ts');
         assert.ok(windowSrc.includes('BETTING_DISABLED_BY_HOST'), 'live-matches/window enforces allowBetting');
 
-        const betsSrc = readSrc('app/api/spectator-bets/route.ts');
+        const betsSrc = readSrc('apps/web/app/api/spectator-bets/route.ts');
         assert.ok(betsSrc.includes('BETTING_DISABLED_BY_HOST'), 'spectator-bets enforces allowBetting');
 
         const migSrc = readSrc('supabase/migrations/202612020006_realtime_latency_and_teamup_settings.sql');

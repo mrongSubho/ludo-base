@@ -48,8 +48,8 @@ function extractAtMediaBlocks(css) {
     return blocks;
 }
 
-const appFiles = walk(join(root, 'app')).filter((f) => ['.css', '.tsx', '.ts'].includes(extname(f)));
-const hookFiles = walk(join(root, 'hooks')).filter((f) => ['.tsx', '.ts'].includes(extname(f)));
+const appFiles = walk(join(root, 'apps/web/app')).filter((f) => ['.css', '.tsx', '.ts'].includes(extname(f)));
+const hookFiles = walk(join(root, 'apps/web/hooks')).filter((f) => ['.tsx', '.ts'].includes(extname(f)));
 const scannedFiles = [...appFiles, ...hookFiles];
 
 /**
@@ -62,7 +62,7 @@ const KNOWN_KEYFRAMES = new Map([
 ]);
 
 const KNOWN_CSS_SELECTOR = new Map([
-    ['app/globals.css|stroke-dasharray', 'BoardHome progress ring animates stroke-dasharray (SVG geometry); migrate to the motion scale'],
+    ['apps/web/app/globals.css|stroke-dasharray', 'BoardHome progress ring animates stroke-dasharray (SVG geometry); migrate to the motion scale'],
 ]);
 
 const KNOWN_FRAMER_SITE = new Map([]);

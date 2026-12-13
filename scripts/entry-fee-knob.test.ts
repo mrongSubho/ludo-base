@@ -13,7 +13,7 @@ import {
     stepTier,
     tierIndexToAngle,
     wagerToAngle,
-} from '../lib/entryFeeDial';
+} from '@3077/engine/entryFeeDial';
 
 test('entry fee dial: 10 tiers span -135 to +135 at 30deg intervals with smart names (no VIP)', () => {
     assert.deepEqual(

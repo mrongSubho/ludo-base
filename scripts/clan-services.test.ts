@@ -8,20 +8,20 @@ import {
     clanOraclePrivateKey,
     verifyClanClaimExecutedLogs,
     CLAN_CLAIM_TYPES,
-} from '../lib/clan/clanClaimVoucher';
-import { verifyWarStakeDepositLog } from '../lib/clan/clanWarService';
+} from '@3077/server/clan/clanClaimVoucher';
+import { verifyWarStakeDepositLog } from '@3077/server/clan/clanWarService';
 import {
     verifyTreasuryFundedLog,
     getClanRenameFeeChips,
     buildClanDossierAnalytics,
-} from '../lib/clan/clanService';
+} from '@3077/server/clan/clanService';
 import {
     validateWarFixtureMatch,
     computeMatchCxpAwards,
     computeWarSettlementAmounts,
-} from '../lib/clan/clanScorer';
-import { verifyErc20TransferLog } from '../lib/onchainReceipt';
-import { CHIPS_ERC20_ABI, CLAN_CLAIM_DEPOSIT_ABI, DEFAULT_CLAN_CLAIM_ADDRESS } from '../lib/chips';
+} from '@3077/server/clan/clanScorer';
+import { verifyErc20TransferLog } from '@3077/server/onchainReceipt';
+import { CHIPS_ERC20_ABI, CLAN_CLAIM_DEPOSIT_ABI, DEFAULT_CLAN_CLAIM_ADDRESS } from '@3077/web3/chips';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import {
     encodeAbiParameters,
@@ -198,7 +198,7 @@ test('clan creation: 10,000 CHIPS creation fee calculation and deficit logic', (
 
 test('clan war buy-in: depositWarStake encodes deterministic bytes32 IDs and base units', async () => {
     const { encodeFunctionData, parseUnits } = await import('viem');
-    const { CLAN_CLAIM_DEPOSIT_ABI } = await import('../lib/chips');
+    const { CLAN_CLAIM_DEPOSIT_ABI } = await import('@3077/web3/chips');
 
     const warCallId = '11111111-2222-3333-4444-555555555555';
     const clanId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
@@ -505,7 +505,7 @@ test('clan wars: computeWarSettlementAmounts matches 5% rake + 80/20 split', () 
 
 test('clan security: GET routes have no ?wallet= fallback and hooks use private realtime channels', () => {
     const root = process.cwd();
-    for (const rel of ['app/api/clans/route.ts', 'app/api/clans/chat/route.ts', 'app/api/clans/claims/route.ts']) {
+    for (const rel of ['apps/web/app/api/clans/route.ts', 'apps/web/app/api/clans/chat/route.ts', 'apps/web/app/api/clans/claims/route.ts']) {
         const src = readFileSync(join(root, rel), 'utf8');
         assert.equal(
             src.includes("searchParams.get('wallet')"),
@@ -514,7 +514,7 @@ test('clan security: GET routes have no ?wallet= fallback and hooks use private 
         );
     }
 
-    for (const rel of ['hooks/useClanData.ts', 'hooks/useClanWar.ts']) {
+    for (const rel of ['apps/web/hooks/useClanData.ts', 'apps/web/hooks/useClanWar.ts']) {
         const src = readFileSync(join(root, rel), 'utf8');
         assert.ok(src.includes('createPrivateChannel'), `${rel} must use createPrivateChannel`);
     }

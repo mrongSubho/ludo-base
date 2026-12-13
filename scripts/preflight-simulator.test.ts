@@ -3,16 +3,16 @@ import assert from 'node:assert/strict';
 import { encodeFunctionData, parseUnits, parseEther } from 'viem';
 import {
     simulatePreflight,
-} from '../lib/txSimulator';
-import { MISSION_SYSTEM_ABI } from '../lib/missionSystem';
-import { CHIPS_ERC20_ABI, MATCH_POOL_ABI } from '../lib/chips';
-import { usdcAddress } from '../lib/marketplacePrices';
+} from '@3077/web3/txSimulator';
+import { MISSION_SYSTEM_ABI } from '@3077/web3/missionSystem';
+import { CHIPS_ERC20_ABI, MATCH_POOL_ABI } from '@3077/web3/chips';
+import { usdcAddress } from '@3077/web3/marketplacePrices';
 import {
     isAuthPromptOpen,
     getAuthPromptState,
     hideAuthPrompt,
-} from '../hooks/useAuthPrompt';
-import { wrapEip1193Provider, type Eip1193Provider } from '../lib/walletGuard';
+} from '../apps/web/hooks/useAuthPrompt';
+import { wrapEip1193Provider, type Eip1193Provider } from '../apps/web/lib/walletGuard';
 
 test('preflight: decodes native ETH transfer without calldata', async () => {
     const res = await simulatePreflight({

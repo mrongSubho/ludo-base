@@ -11,16 +11,16 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 const ROOT = process.cwd();
-const SCAN_DIRS = ['app', 'hooks', 'lib', 'src'];
+const SCAN_DIRS = ['apps/web/app', 'apps/web/hooks', 'apps/web/lib', 'apps/web/src', 'packages'];
 const EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.mjs', '.cjs']);
 
 const RETIRED_FILES = [
-    'hooks/usePeerChat.ts',
-    'hooks/useCompetitiveConnection.ts',
-    'hooks/useLobbyManager.ts',
-    'app/components/TeamUp/TeamUpWrapper.tsx',
-    'app/components/PaidPoolJoinButton.tsx',
-    'app/components/SettlePoolButton.tsx',
+    'apps/web/hooks/usePeerChat.ts',
+    'apps/web/hooks/useCompetitiveConnection.ts',
+    'apps/web/hooks/useLobbyManager.ts',
+    'apps/web/app/components/TeamUp/TeamUpWrapper.tsx',
+    'apps/web/app/components/PaidPoolJoinButton.tsx',
+    'apps/web/app/components/SettlePoolButton.tsx',
     'lib/peerFactory.ts',
     'lib/teamup/peerjs-gameplay.ts',
     'lib/teamup/fallback-connection.ts',
@@ -89,7 +89,7 @@ for (const dep of ['peerjs', '@types/peerjs']) {
     }
 }
 
-const lobbyTicketSrc = readFileSync(join(ROOT, 'app/api/chips/lobby-ticket/route.ts'), 'utf8');
+const lobbyTicketSrc = readFileSync(join(ROOT, 'apps/web/app/api/chips/lobby-ticket/route.ts'), 'utf8');
 if (!/RETIRED_ENDPOINT/.test(lobbyTicketSrc) || !/status:\s*410/.test(lobbyTicketSrc)) {
     failures.push('app/api/chips/lobby-ticket/route.ts must return 410 RETIRED_ENDPOINT');
 }

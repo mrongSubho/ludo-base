@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DEPLOY_THEMES, isDeployModeId } from '../lib/deployTheme';
+import { DEPLOY_THEMES, isDeployModeId } from '../apps/web/lib/deployTheme';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
@@ -19,7 +19,7 @@ describe('3077 Tactical Command Console & Deployment-Mode Theme', () => {
     });
 
     it('places POWER mode first on the armed slide-breaker, supports Retro palette, and uses TerminalTypeText', () => {
-        const deck = read('app/components/LobbyCommandDeck.tsx');
+        const deck = read('apps/web/app/components/LobbyCommandDeck.tsx');
         assert.match(deck, /const MODE_ORDER:\s*readonly LobbyGameMode\[\]\s*=\s*\['power',\s*'classic',\s*'quicky',\s*'snakes',\s*'ctf'\]/);
         assert.match(deck, /useDeployTheme\(/);
         assert.match(deck, /themeVariant\s*=\s*'retro'/);
@@ -34,16 +34,16 @@ describe('3077 Tactical Command Console & Deployment-Mode Theme', () => {
     });
 
     it('uses TEAM_PAIRINGS and seatedColorsFor as single source of truth for formation radar glyphs', () => {
-        const deck = read('app/components/LobbyCommandDeck.tsx');
-        assert.match(deck, /import \{ TEAM_PAIRINGS \} from '@\/lib\/constants'/);
-        assert.match(deck, /import \{ seatedColorsFor \} from '@\/lib\/engine\/core'/);
+        const deck = read('apps/web/app/components/LobbyCommandDeck.tsx');
+        assert.match(deck, /import \{ TEAM_PAIRINGS \} from '@3077\/engine(\/constants)?'/);
+        assert.match(deck, /import \{ seatedColorsFor \} from '@3077\/engine(\/core|\/engine\/core)?'/);
         assert.match(deck, /seatedColorsFor\(type\)/);
         assert.match(deck, /TEAM_PAIRINGS\.green/);
         assert.match(deck, /TEAM_PAIRINGS\.red/);
     });
 
     it('wires OrbitalCanopyDeck + OrbitalFeeDock + EntryFeeKnob into 3077 and LobbyCommandDeck + RetroSynthFeeFader into Retro', () => {
-        const lobby = read('app/components/GameLobby.tsx');
+        const lobby = read('apps/web/app/components/GameLobby.tsx');
         assert.match(lobby, /import \{ OrbitalCanopyDeck \} from '\.\/OrbitalCanopyDeck'/);
         assert.match(lobby, /import \{ OrbitalFeeDock \} from '\.\/OrbitalFeeDock'/);
         assert.match(lobby, /import \{ LobbyCommandDeck \} from '\.\/LobbyCommandDeck'/);
@@ -60,26 +60,26 @@ describe('3077 Tactical Command Console & Deployment-Mode Theme', () => {
     });
 
     it('defaults lobby boot to Power + 1v1 + Arena Match and syncs full HUD colors to ActionDice mode', () => {
-        const page = read('app/page.tsx');
+        const page = read('apps/web/app/page.tsx');
         assert.match(page, /useState<'classic' \| 'power' \| 'quicky' \| 'snakes' \| 'ctf'>\('power'\)/);
         assert.match(page, /useState<'1v1' \| '2v2' \| '4P'>\('1v1'\)/);
 
-        const canopy = read('app/components/OrbitalCanopyDeck.tsx');
+        const canopy = read('apps/web/app/components/OrbitalCanopyDeck.tsx');
         assert.match(canopy, /CANOPY_MODES[\s\S]*id:\s*'power'[\s\S]*id:\s*'classic'[\s\S]*id:\s*'quicky'[\s\S]*id:\s*'snakes'[\s\S]*id:\s*'ctf'/);
 
-        const lobby = read('app/components/GameLobby.tsx');
+        const lobby = read('apps/web/app/components/GameLobby.tsx');
         assert.match(lobby, /<DaybreakStudioDeck/);
 
-        const studioDeck = read('app/components/DaybreakStudioDeck.tsx');
+        const studioDeck = read('apps/web/app/components/DaybreakStudioDeck.tsx');
         assert.match(studioDeck, /DAYBREAK_MODE_ORDER:\s*readonly LobbyGameMode\[\]\s*=\s*\['power',\s*'classic',\s*'quicky',\s*'snakes',\s*'ctf'\]/);
 
-        const dice = read('app/components/ActionDice.tsx');
+        const dice = read('apps/web/app/components/ActionDice.tsx');
         assert.match(dice, /setDeployModeTheme\(/);
         assert.match(dice, /-left-24 sm:-left-28/);
         assert.match(dice, /-right-24 sm:-right-28/);
         assert.match(dice, /<TerminalTypeText/);
 
-        const css = read('app/styles/themes/theme-3077.css');
+        const css = read('apps/web/app/styles/themes/theme-3077.css');
         assert.match(css, /body\.theme-3077\[data-deploy-mode="team"\]/);
         assert.match(css, /body\.theme-3077\[data-deploy-mode="offline"\]/);
         assert.match(css, /--accent-rgb/);
@@ -91,19 +91,19 @@ describe('3077 Tactical Command Console & Deployment-Mode Theme', () => {
     });
 
     it('prints TerminalTypeText strictly left-to-right from a locked left edge', () => {
-        const typeText = read('app/components/TerminalTypeText.tsx');
+        const typeText = read('apps/web/app/components/TerminalTypeText.tsx');
         assert.match(typeText, /className="invisible select-none whitespace-pre/);
         assert.match(typeText, /left-0 right-0 flex items-center justify-start text-left whitespace-pre/);
     });
 
     it('drives Settings preference icons, Wallet More/Hub, Marketplace CHIPS, ThinkingOrb, and shared HUD components via reactive accent tokens', () => {
-        const settings = read('app/components/SettingsPanel.tsx');
+        const settings = read('apps/web/app/components/SettingsPanel.tsx');
         assert.match(settings, /icon=\{<MusicIcon \/>\}[ \t]*tint="bg-accent-soft text-accent"/);
         assert.match(settings, /icon=\{<HapticIcon \/>\}[ \t]*tint="bg-accent-soft text-accent"/);
         assert.match(settings, /icon=\{<LockIcon \/>\}[ \t]*tint="bg-accent-soft text-accent"[\s\S]*Transaction approval/);
         assert.doesNotMatch(settings, /tint="bg-warn\/15 text-warn"/);
 
-        const wallet = read('app/components/WalletPanel.tsx');
+        const wallet = read('apps/web/app/components/WalletPanel.tsx');
         const walletMoreSlice = wallet.slice(
             wallet.indexOf('{screen === "more" && ('),
             wallet.indexOf('{screen === "allowance" && ('),
@@ -111,43 +111,43 @@ describe('3077 Tactical Command Console & Deployment-Mode Theme', () => {
         assert.match(walletMoreSlice, /className="w-5 h-5 text-accent"[\s\S]*?title="Vault & Claim Hub"/);
         assert.doesNotMatch(walletMoreSlice, /text-warn/);
 
-        const claimHub = read('app/components/ClaimHubSheet.tsx');
+        const claimHub = read('apps/web/app/components/ClaimHubSheet.tsx');
         assert.match(claimHub, /bg-accent-soft border border-accent\/30 flex items-center justify-center text-accent shrink-0/);
 
-        const panels = read('app/styles/panels.css');
+        const panels = read('apps/web/app/styles/panels.css');
         assert.match(panels, /\.cb-more-icon\s*\{[\s\S]*color:\s*var\(--accent\)/);
         assert.match(panels, /body\.theme-daybreak \.cb-more-icon\s*\{[\s\S]*color:\s*var\(--accent\)/);
-        const retroCss = read('app/styles/themes/retro.css');
+        const retroCss = read('apps/web/app/styles/themes/retro.css');
         assert.match(retroCss, /body\.theme-retro-futurism \.cb-more-icon/);
 
         for (const chipsFile of [
-            'app/components/MarketplacePanel.tsx',
-            'app/components/HeaderNavPanel.tsx',
-            'app/components/BoardHeaderCompact.tsx',
-            'app/components/QuickMatchPanel.tsx',
-            'app/components/MatchStatsOverlay.tsx',
+            'apps/web/app/components/MarketplacePanel.tsx',
+            'apps/web/app/components/HeaderNavPanel.tsx',
+            'apps/web/app/components/BoardHeaderCompact.tsx',
+            'apps/web/app/components/QuickMatchPanel.tsx',
+            'apps/web/app/components/MatchStatsOverlay.tsx',
         ]) {
             const src = read(chipsFile);
             assert.doesNotMatch(src, /<ChipsHexIcon[^>]*text-warn/, `${chipsFile} must drive ChipsHexIcon with reactive accent`);
         }
-        assert.doesNotMatch(read('app/components/HeaderNavPanel.tsx'), /showChips\s*\?\s*'text-accent'\s*:\s*'text-warn'/);
+        assert.doesNotMatch(read('apps/web/app/components/HeaderNavPanel.tsx'), /showChips\s*\?\s*'text-accent'\s*:\s*'text-warn'/);
 
-        const orb = read('app/components/ThinkingOrb.tsx');
+        const orb = read('apps/web/app/components/ThinkingOrb.tsx');
         assert.match(orb, /useDeployTheme/);
         assert.match(orb, /deployTheme\.edge/);
 
         const reactiveComponents = [
-            'app/components/ActionDice.tsx',
-            'app/components/QuickMatchPanel.tsx',
-            'app/components/TeamUpMatchPanel.tsx',
-            'app/components/AllowanceHubSheet.tsx',
-            'app/components/ClaimHubSheet.tsx',
-            'app/components/SignWaitModal.tsx',
-            'app/components/SessionAuthBanner.tsx',
-            'app/components/WalletLinkPanel.tsx',
-            'app/components/BoardHeaderCompact.tsx',
-            'app/components/Board.tsx',
-            'app/components/BoardGrid.tsx',
+            'apps/web/app/components/ActionDice.tsx',
+            'apps/web/app/components/QuickMatchPanel.tsx',
+            'apps/web/app/components/TeamUpMatchPanel.tsx',
+            'apps/web/app/components/AllowanceHubSheet.tsx',
+            'apps/web/app/components/ClaimHubSheet.tsx',
+            'apps/web/app/components/SignWaitModal.tsx',
+            'apps/web/app/components/SessionAuthBanner.tsx',
+            'apps/web/app/components/WalletLinkPanel.tsx',
+            'apps/web/app/components/BoardHeaderCompact.tsx',
+            'apps/web/app/components/Board.tsx',
+            'apps/web/app/components/BoardGrid.tsx',
         ];
         for (const file of reactiveComponents) {
             const src = read(file);
@@ -155,7 +155,7 @@ describe('3077 Tactical Command Console & Deployment-Mode Theme', () => {
             assert.doesNotMatch(src, /rgba\(34,\s*211,\s*238/, `${file} must not hardcode cyan rgba(34, 211, 238, ...)`);
         }
 
-        const dice = read('app/components/ActionDice.tsx');
+        const dice = read('apps/web/app/components/ActionDice.tsx');
         assert.match(dice, /<TerminalTypeText[\s\S]*is3077 \|\| isRetro \? MODE_BLURB_3077\[activeId\] : MODE_BLURB\[activeId\]/);
     });
 });

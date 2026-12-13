@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { MatchRoomCore } from '../src/room/MatchRoomCore';
+import { MatchRoomCore } from '../apps/web/src/room/MatchRoomCore';
 import {
     AFK_BOT_MOVE_DELAY_MS,
     AFK_BOT_ROLL_DELAY_MS,
@@ -8,7 +8,7 @@ import {
     AFK_TURN_RECONNECT_GRACE_FIRST_MS,
     AFK_TURN_RECONNECT_GRACE_NEXT_MS,
     TURN_TIMERS,
-} from '../lib/constants';
+} from '@3077/engine/constants';
 import {
     createDefaultAfkStats,
     getAfkReclaimWindowMs,
@@ -16,13 +16,13 @@ import {
     pickTier1RandomMove,
     pickTier1RandomPower,
     sampleHumanizedBotDelayMs,
-} from '../lib/afkPolicy';
-import { recordCleanHumanTurn } from '../src/room/roomAfkPolicy';
-import { INITIAL_GAME_STATE } from '../lib/gameLogic';
-import { assignCornersForShape } from '../lib/boardLayout';
-import { ARENA_TREASURY_WALLET, resolveSettledPayoutShares } from '../lib/arenaVaultService';
-import { hashToken } from '../lib/sessionV2';
-import type { AfkPlayerStats, GameState } from '../lib/types';
+} from '@3077/engine/afkPolicy';
+import { recordCleanHumanTurn } from '../apps/web/src/room/roomAfkPolicy';
+import { INITIAL_GAME_STATE } from '@3077/engine/gameLogic';
+import { assignCornersForShape } from '@3077/engine/boardLayout';
+import { ARENA_TREASURY_WALLET, resolveSettledPayoutShares } from '@3077/server/arenaVaultService';
+import { hashToken } from '@3077/server/sessionV2';
+import type { AfkPlayerStats, GameState } from '@3077/engine/types';
 
 class AfkMockSocket {
     public readyState = 1;

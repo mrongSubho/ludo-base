@@ -10,7 +10,7 @@ import {
     payoutPlanHash,
     settleStructHash,
     seatsHash,
-} from "../lib/chipsSettle";
+} from "@3077/web3/chipsSettle";
 
 function assert(cond: boolean, msg: string) {
     if (!cond) {

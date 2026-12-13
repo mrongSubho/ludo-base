@@ -10,7 +10,7 @@ import {
     requireAuthority,
     resolveDeadline,
     type PoolSummary,
-} from '../lib/poolAuthority';
+} from '@3077/server/poolAuthority';
 
 /**
  * SEC-03 / SEC-04 regression tests.
@@ -238,7 +238,7 @@ test('an unknown on-chain shape is refused rather than guessed', () => {
 });
 
 test('deriveAbandonEvidence resolves accused wallet to PlayerColor and reads state.strikes[color]', () => {
-    const src = readFileSync(join(import.meta.dirname ?? __dirname, '..', 'app/api/chips/settle/propose/route.ts'), 'utf8');
+    const src = readFileSync(join(import.meta.dirname ?? __dirname, '..', 'apps/web/app/api/chips/settle/propose/route.ts'), 'utf8');
     assert.match(src, /initialBoardConfig\?\.players\?\.find/);
     assert.match(src, /s\.strikes\?\.\[accusedColor\]/);
     assert.doesNotMatch(src, /per\[accused\]\?\.strikes/);

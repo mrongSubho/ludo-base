@@ -17,8 +17,8 @@ import {
     abandonGraceRemainingMs,
     ABANDON_GRACE_MS,
     recordAbandonAttempt,
-} from '../lib/netcode/abandon';
-import { onNetCounter } from '../lib/netcode/counters';
+} from '@3077/client/netcode/abandon';
+import { onNetCounter } from '@3077/protocol/netcode/counters';
 
 /** Mirror of TeamUpContext.classifyAndRecordAbandon's pure decision. */
 function kickOutcome(opts: { disconnected: boolean; edge: boolean; host: boolean; ended: boolean }) {

@@ -19,7 +19,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { widenWagerBand } from '../hooks/useMatchmaking';
+import { widenWagerBand } from '../apps/web/hooks/useMatchmaking';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
@@ -61,17 +61,17 @@ test('S2 unit: widenWagerBand never crosses paid tiers into free (0)', () => {
 });
 
 test('S2 contract: matchmaking routes and QuickMatchPanel use transactional RPCs and drop ghost TeamUpWrapper', () => {
-    const joinRoute = read('app/api/matchmaking/join/route.ts');
+    const joinRoute = read('apps/web/app/api/matchmaking/join/route.ts');
     assert.match(joinRoute, /rpc\('mm_join_queue'/);
     assert.match(joinRoute, /rpc\('mm_join_hybrid'/);
     assert.match(joinRoute, /WAGER_ISOLATION_VIOLATION/);
     assert.doesNotMatch(joinRoute, /commitMatchStakes\(/, 'join route commits stakes inside SQL transaction, not best-effort JS');
 
-    const cancelRoute = read('app/api/matchmaking/cancel/route.ts');
+    const cancelRoute = read('apps/web/app/api/matchmaking/cancel/route.ts');
     assert.match(cancelRoute, /rpc\('mm_cancel_ticket'/);
     assert.match(cancelRoute, /raceLost:\s*true/);
 
-    const panel = read('app/components/QuickMatchPanel.tsx');
+    const panel = read('apps/web/app/components/QuickMatchPanel.tsx');
     assert.doesNotMatch(panel, /TeamUpWrapper/, 'QuickMatchPanel must not mount legacy TeamUpWrapper/PeerJSGameplay');
     assert.doesNotMatch(panel, /handleExpandWager\(['"]any['"]\)/, 'paid searches must never widen unboundedly to 0..Infinity');
 });

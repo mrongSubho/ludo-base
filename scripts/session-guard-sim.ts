@@ -19,7 +19,7 @@
  * EXIT: 0 all green; 1 on any assertion failure or harness error.
  */
 
-import { AppSessionGuard } from "../lib/appSessionGuard";
+import { AppSessionGuard } from "@3077/client/appSessionGuard";
 
 const ADDR = "0x7f597ebe5413bed048047e1c417b005dbd8cf509";
 const POLLERS = [2000, 4000, 5000, 15000, 20000, 30000];

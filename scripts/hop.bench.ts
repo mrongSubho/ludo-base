@@ -5,8 +5,8 @@
  * Run: npm run bench:hop
  */
 
-import { measureHop, recordHopSample, resetHopSamples, getHopSamples, PERF_BUDGET } from '../lib/perf/budget';
-import { buildDevicePassReport, formatDevicePassMarkdown } from '../lib/perf/report';
+import { measureHop, recordHopSample, resetHopSamples, getHopSamples, PERF_BUDGET } from '@3077/client/perf/budget';
+import { buildDevicePassReport, formatDevicePassMarkdown } from '@3077/client/perf/report';
 
 function busyWork(ms: number): void {
     const end = Date.now() + ms;

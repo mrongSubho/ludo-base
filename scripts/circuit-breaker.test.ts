@@ -5,10 +5,10 @@ import {
     CircuitOpenError,
     getCircuitBreaker,
     resetCircuitBreakersForTest,
-} from '../lib/circuitBreaker';
-import { createCircuitProtectedFetch } from '../lib/rpcTransport';
-import { commitCheckpointToPostgres } from '../src/room/roomPersistence';
-import type { GameState } from '../lib/types';
+} from '@3077/web3/circuitBreaker';
+import { createCircuitProtectedFetch } from '@3077/web3/rpcTransport';
+import { commitCheckpointToPostgres } from '../apps/web/src/room/roomPersistence';
+import type { GameState } from '@3077/engine/types';
 
 test('CircuitBreaker: CLOSED -> OPEN -> HALF_OPEN -> CLOSED lifecycle', async () => {
     let now = 1_000;

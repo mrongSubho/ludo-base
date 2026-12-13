@@ -20,7 +20,7 @@ import {
 } from './lib-wrangler-guard.mjs';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
-const wranglerPath = join(root, 'wrangler.jsonc');
+const wranglerPath = join(root, 'apps/web/wrangler.jsonc');
 
 test('wrangler-guard: current wrangler.jsonc vars passes all security checks', () => {
   assert.ok(existsSync(wranglerPath), 'wrangler.jsonc must exist');

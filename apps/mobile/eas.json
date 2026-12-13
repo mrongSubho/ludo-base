@@ -1,0 +1,36 @@
+{
+  "cli": {
+    "version": ">= 15.0.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_CHAIN_ID": "84532",
+        "EXPO_PUBLIC_APP_URL": "https://play.ludobase.live",
+        "EXPO_PUBLIC_ROOM_WS_URL": "wss://play.ludobase.live/api/room/:matchId/ws"
+      }
+    },
+    "preview": {
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_CHAIN_ID": "84532",
+        "EXPO_PUBLIC_APP_URL": "https://play.ludobase.live",
+        "EXPO_PUBLIC_ROOM_WS_URL": "wss://play.ludobase.live/api/room/:matchId/ws"
+      }
+    },
+    "production": {
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_CHAIN_ID": "84532",
+        "EXPO_PUBLIC_APP_URL": "https://play.ludobase.live",
+        "EXPO_PUBLIC_ROOM_WS_URL": "wss://play.ludobase.live/api/room/:matchId/ws"
+      }
+    }
+  },
+  "submit": {
+    "production": {}
+  }
+}

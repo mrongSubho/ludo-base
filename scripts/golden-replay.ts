@@ -25,18 +25,18 @@ import {
     calculateNextPosition,
     emptyEngineMatchStats,
     createInitialPositions,
-} from '../lib/engine/core';
-import type { ColorCorner, EngineGameState, PlayerColor } from '../lib/engine/core';
-import { CORNER_SLOTS } from '../lib/boardLayout';
-import { INITIAL_GAME_STATE } from '../lib/gameLogic';
-import { hashGameState } from '../lib/replay/hash';
+} from '@3077/engine/core';
+import type { ColorCorner, EngineGameState, PlayerColor } from '@3077/engine/core';
+import { CORNER_SLOTS } from '@3077/engine/boardLayout';
+import { INITIAL_GAME_STATE } from '@3077/engine/gameLogic';
+import { hashGameState } from '@3077/engine/replay/hash';
 import {
     createReplayLog,
     appendReplayEvent,
     finalizeReplay,
     serializeReplay,
-} from '../lib/replay/log';
-import type { GameState } from '../lib/types';
+} from '@3077/engine/replay/log';
+import type { GameState } from '@3077/engine/types';
 
 export const GOLDEN_MATCH_COUNT = 50;
 export const MAX_TURNS_PER_MATCH = 3000;

@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { hashToken } from '../lib/sessionV2';
-import { ROOM_PROTOCOL_VERSION } from '../lib/roomProtocol';
-import { CYBER_ORB_PACK, encodeChatDraft, insertDraftEmote, type ChatDraftEmote } from '../lib/emotes';
-import { MatchRoomCore } from '../src/room/MatchRoomCore';
+import { hashToken } from '@3077/server/sessionV2';
+import { ROOM_PROTOCOL_VERSION } from '@3077/protocol/roomProtocol';
+import { CYBER_ORB_PACK, encodeChatDraft, insertDraftEmote, type ChatDraftEmote } from '@3077/tokens/emotes';
+import { MatchRoomCore } from '../apps/web/src/room/MatchRoomCore';
 
 class MockWebSocket {
     public messages: string[] = [];
@@ -272,7 +272,7 @@ test('insertDraftEmote enforces 1 emote per message and <= 120 encoded chars whe
 
 test('Client social broadcast, CyberStickers normalization, TeamUp Squad Comms & UI layout invariants', () => {
     const root = process.cwd();
-    const ctxSrc = readFileSync(join(root, 'hooks/TeamUpContext.tsx'), 'utf8');
+    const ctxSrc = readFileSync(join(root, 'apps/web/hooks/TeamUpContext.tsx'), 'utf8');
     const bcastIdx = ctxSrc.indexOf('const broadcastSocial = useCallback');
     assert.ok(bcastIdx > 0, 'broadcastSocial must exist in TeamUpContext');
     const bcastBlock = ctxSrc.slice(bcastIdx, bcastIdx + 1600);
@@ -280,16 +280,16 @@ test('Client social broadcast, CyberStickers normalization, TeamUp Squad Comms &
     assert.match(ctxSrc, /processedSocialIdsRef/, 'TeamUpContext must deduplicate dual-path social deliveries via socialId');
     assert.match(ctxSrc, /dispatchInboundSocial/, 'TeamUpContext must normalize social timestamps on receipt');
 
-    const rcSrc = readFileSync(join(root, 'lib/netcode/roomClient.ts'), 'utf8');
+    const rcSrc = readFileSync(join(root, 'packages/client/src/netcode/roomClient.ts'), 'utf8');
     assert.match(rcSrc, /this\.role !== 'seat'/, 'RoomClient.sendSocial must guard on joined seat role');
     assert.match(rcSrc, /scope !== 'social'/, 'RoomClient must not tear down match WS on social rejections');
 
     const panelSrc = [
-        'app/components/TeamUpMatchPanel.tsx',
-        'app/components/teamup/TeamSeatViews.tsx',
-        'app/components/teamup/JoinCodeView.tsx',
-        'app/components/teamup/InvitePopupSheet.tsx',
-        'app/components/teamup/SquadCommsSheet.tsx',
+        'apps/web/app/components/TeamUpMatchPanel.tsx',
+        'apps/web/app/components/teamup/TeamSeatViews.tsx',
+        'apps/web/app/components/teamup/JoinCodeView.tsx',
+        'apps/web/app/components/teamup/InvitePopupSheet.tsx',
+        'apps/web/app/components/teamup/SquadCommsSheet.tsx',
     ]
         .map((rel) => readFileSync(join(root, rel), 'utf8'))
         .join('\n');
@@ -307,27 +307,27 @@ test('Client social broadcast, CyberStickers normalization, TeamUp Squad Comms &
     assert.doesNotMatch(panelSrc, /Copy code ·/, 'TeamUp room code pill must show code + copy icon without Copy code text');
 
     const boardSrc =
-        readFileSync(join(root, 'app/components/Board.tsx'), 'utf8') +
+        readFileSync(join(root, 'apps/web/app/components/Board.tsx'), 'utf8') +
         '\n' +
-        readFileSync(join(root, 'hooks/useBoardRematch.ts'), 'utf8') +
+        readFileSync(join(root, 'apps/web/hooks/useBoardRematch.ts'), 'utf8') +
         '\n' +
-        readFileSync(join(root, 'hooks/useBoardSocialEvents.ts'), 'utf8');
+        readFileSync(join(root, 'apps/web/hooks/useBoardSocialEvents.ts'), 'utf8');
     assert.doesNotMatch(boardSrc, /broadcastAction\(\s*'(?:EMOTE|CHAT|REMATCH)'/);
     assert.match(boardSrc, /broadcastSocial\('EMOTE'/);
     assert.match(boardSrc, /broadcastSocial\('CHAT'/);
     assert.match(boardSrc, /broadcastSocial\('REMATCH'/);
     assert.match(boardSrc, /broadcastSocial\('PROJECTILE'/);
 
-    const overlaysSrc = readFileSync(join(root, 'app/components/BoardOverlays.tsx'), 'utf8');
+    const overlaysSrc = readFileSync(join(root, 'apps/web/app/components/BoardOverlays.tsx'), 'utf8');
     assert.doesNotMatch(overlaysSrc, /chat-bubble-glyph/, 'BoardOverlays must not render extra glyph icon next to chat/emote messages');
 
-    const pageSrc = readFileSync(join(root, 'app/page.tsx'), 'utf8');
+    const pageSrc = readFileSync(join(root, 'apps/web/app/page.tsx'), 'utf8');
     assert.match(pageSrc, /broadcastSocial\('REMATCH'/);
 
-    const packs = JSON.parse(readFileSync(join(root, 'public/emotes/packs.json'), 'utf8')) as Array<{ id: string }>;
+    const packs = JSON.parse(readFileSync(join(root, 'apps/web/public/emotes/packs.json'), 'utf8')) as Array<{ id: string }>;
     assert.equal(packs.some((p) => p.id === 'pepe' || p.id === 'uma'), false);
 
-    const stickerSrc = readFileSync(join(root, 'app/components/emotes/CyberStickers.tsx'), 'utf8');
+    const stickerSrc = readFileSync(join(root, 'apps/web/app/components/emotes/CyberStickers.tsx'), 'utf8');
     assert.match(stickerSrc, /normalizeStickerId/);
     assert.match(stickerSrc, /useReducedMotion/);
 });

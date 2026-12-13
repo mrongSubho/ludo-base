@@ -13,7 +13,7 @@ import {
     marketCurrencyDisplayValue,
     treasuryWalletAddress,
     usdcAddress,
-} from '../lib/marketplacePrices';
+} from '@3077/web3/marketplacePrices';
 
 const ROOT = process.cwd();
 
@@ -49,8 +49,8 @@ test('marketplace treasury and USDC helpers default to Base Sepolia addresses', 
 });
 
 test('wallet asset & token send hooks pin Base Sepolia instead of Base Mainnet USDC', () => {
-    const assetsSrc = fs.readFileSync(path.join(ROOT, 'hooks/useWalletAssets.ts'), 'utf8');
-    const sendTokenSrc = fs.readFileSync(path.join(ROOT, 'hooks/useSendToken.ts'), 'utf8');
+    const assetsSrc = fs.readFileSync(path.join(ROOT, 'apps/web/hooks/useWalletAssets.ts'), 'utf8');
+    const sendTokenSrc = fs.readFileSync(path.join(ROOT, 'apps/web/hooks/useSendToken.ts'), 'utf8');
     const MAINNET_USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 
     assert.equal(assetsSrc.includes(MAINNET_USDC), false);
@@ -60,7 +60,7 @@ test('wallet asset & token send hooks pin Base Sepolia instead of Base Mainnet U
 });
 
 test('MarketplacePanel fixes inspect scroll-lock, pins Base Sepolia, and removes coins UI copy', () => {
-    const panelSrc = fs.readFileSync(path.join(ROOT, 'app/components/MarketplacePanel.tsx'), 'utf8');
+    const panelSrc = fs.readFileSync(path.join(ROOT, 'apps/web/app/components/MarketplacePanel.tsx'), 'utf8');
 
     // Scroll lock fix: bodyScroll={false} lets inner overflow-y-auto panes scroll cleanly
     assert.match(panelSrc, /<GamePanelShell[\s\S]*bodyScroll=\{false\}/);
@@ -81,7 +81,7 @@ test('MarketplacePanel fixes inspect scroll-lock, pins Base Sepolia, and removes
 });
 
 test('/api/marketplace/purchase supports verified Base Sepolia CHIPS, USDC, ETH and escrow fallback', () => {
-    const routeSrc = fs.readFileSync(path.join(ROOT, 'app/api/marketplace/purchase/route.ts'), 'utf8');
+    const routeSrc = fs.readFileSync(path.join(ROOT, 'apps/web/app/api/marketplace/purchase/route.ts'), 'utf8');
 
     assert.match(routeSrc, /waitForConfirmedReceipt/);
     assert.match(routeSrc, /verifyErc20TransferLog/);

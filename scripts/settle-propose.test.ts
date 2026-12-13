@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { payoutPlanHash, type PayoutEntry } from '../lib/chipsSettle';
-import { POOL_SHAPE, POOL_STATUS, deriveSettlePlan, type PoolSummary } from '../lib/poolAuthority';
-import type { PoolSummaryView } from '../hooks/useChipsPool';
+import { payoutPlanHash, type PayoutEntry } from '@3077/web3/chipsSettle';
+import { POOL_SHAPE, POOL_STATUS, deriveSettlePlan, type PoolSummary } from '@3077/server/poolAuthority';
+import type { PoolSummaryView } from '../apps/web/hooks/useChipsPool';
 
 const E18 = BigInt(10) ** BigInt(18);
 const AUTHORITY = '0x1111111111111111111111111111111111111111';

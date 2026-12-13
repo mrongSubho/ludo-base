@@ -1,0 +1,30 @@
+{
+  "name": "@3077/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint --config ../../eslint.config.mjs src"
+  },
+  "dependencies": {
+    "@3077/engine": "workspace:*",
+    "@3077/tokens": "workspace:*",
+    "@3077/protocol": "workspace:*",
+    "@3077/web3": "workspace:*",
+    "@supabase/supabase-js": "^2.98.0",
+    "viem": "^2.56.8",
+    "web-push": "^3.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "@types/web-push": "^3.6.4",
+    "typescript": "^5"
+  }
+}

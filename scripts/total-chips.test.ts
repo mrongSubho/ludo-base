@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { formatCompactChips, computeTotalChipsBreakdown } from '../lib/chips';
+import { formatCompactChips, computeTotalChipsBreakdown } from '@3077/web3/chips';
 
 const WEI = BigInt('1000000000000000000');
 
@@ -90,18 +90,18 @@ test('computeTotalChipsBreakdown: sanitizes negative and non-finite inputs', () 
 });
 
 test('HeaderNavPanel & BoardHeaderCompact: render compact grand-total CHIPS without extra CHIPS/COINS sub-label', () => {
-    const headerSrc = readRepoFile('app/components/HeaderNavPanel.tsx');
+    const headerSrc = readRepoFile('apps/web/app/components/HeaderNavPanel.tsx');
     assert.match(headerSrc, /useTotalChips/);
     assert.match(headerSrc, /formatCompactChips/);
     assert.doesNotMatch(headerSrc, />\s*(CHIPS|COINS)\s*<\/span>/);
 
-    const compactSrc = readRepoFile('app/components/BoardHeaderCompact.tsx');
+    const compactSrc = readRepoFile('apps/web/app/components/BoardHeaderCompact.tsx');
     assert.match(compactSrc, /useTotalChips/);
     assert.match(compactSrc, /formatCompactChips/);
 });
 
 test('WalletPanel: separates CHIPS breakdown buckets and keeps USD portfolio total USDC-only', () => {
-    const walletSrc = readRepoFile('app/components/WalletPanel.tsx');
+    const walletSrc = readRepoFile('apps/web/app/components/WalletPanel.tsx');
     assert.match(walletSrc, /useTotalChips/);
     assert.match(walletSrc, /formatCompactChips/);
     assert.match(walletSrc, /CHIPS Breakdown/);

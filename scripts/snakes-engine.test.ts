@@ -19,12 +19,12 @@ import {
     activeColorsForTurns,
     type ColorCorner,
     type EngineGameState,
-} from '../lib/engine/core';
-import { getBestMove } from '../lib/aiEngine';
-import { estimateTransitionDurationMs } from '../lib/animationBarrier';
-import { diffGameStateForAudio } from '../lib/audio/boardAudioState';
-import { deriveMatchFeedEvent } from '../lib/matchFeed';
-import type { GameState } from '../lib/types';
+} from '@3077/engine/core';
+import { getBestMove } from '@3077/engine/aiEngine';
+import { estimateTransitionDurationMs } from '@3077/engine/animationBarrier';
+import { diffGameStateForAudio } from '@3077/engine/audio/boardAudioState';
+import { deriveMatchFeedEvent } from '@3077/engine/matchFeed';
+import type { GameState } from '@3077/engine/types';
 
 const CC: ColorCorner = { green: 'BL', red: 'TL', yellow: 'TR', blue: 'BR' };
 

@@ -2,13 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { calculateNextPosition } from '../lib/gameLogic';
+import { calculateNextPosition } from '@3077/engine/gameLogic';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
 
 test('TU-1 / S5: relay message gate unconditionally drops all state-bearing and legacy intent verbs', () => {
-    const src = read('hooks/TeamUpContext.tsx');
+    const src = read('apps/web/hooks/TeamUpContext.tsx');
 
     for (const verb of ['START_GAME', 'ROLL_DICE', 'MOVE_TOKEN', 'TURN_SWITCH', 'ENGINE_STATE', 'POWER_HAND', 'LOBBY_SYNC', 'GAME_ACTION', 'GAME_INTENT']) {
         assert.match(src, new RegExp(`'${verb}'`), `STATE_VERBS must include ${verb}`);
@@ -39,7 +39,7 @@ test('TU-1: the relay cannot move a client to another room', () => {
     //
     // Comments are stripped first: the removal is documented in place, and a
     // grep that matched its own explanation would be a tautology.
-    const relay = read('hooks/useSupabaseRelay.ts')
+    const relay = read('apps/web/hooks/useSupabaseRelay.ts')
         .split('\n')
         .filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*') && !l.trim().startsWith('/*'))
         .join('\n');
@@ -52,7 +52,7 @@ test('TU-1: the relay cannot move a client to another room', () => {
 
     // And no other module broadcasts it either — if someone re-adds a sender,
     // this test tells them to build it on the peer transport instead.
-    const ctx = read('hooks/TeamUpContext.tsx')
+    const ctx = read('apps/web/hooks/TeamUpContext.tsx')
         .split('\n')
         .filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*') && !l.trim().startsWith('/*'))
         .join('\n');
@@ -60,7 +60,7 @@ test('TU-1: the relay cannot move a client to another room', () => {
 });
 
 test('TU-1: the only relay-applied verb is game-action, and it stays transport-gated', () => {
-    const relay = read('hooks/useSupabaseRelay.ts');
+    const relay = read('apps/web/hooks/useSupabaseRelay.ts');
     // Exactly one broadcast handler: game-action. It calls processGameAction
     // with a single argument, so `via` defaults to 'relay' and the state-verb
     // gate in TeamUpContext rejects every state-bearing action.

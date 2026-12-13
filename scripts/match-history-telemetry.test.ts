@@ -11,13 +11,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { formatWeb3Error } from '../lib/web3Error';
+import { formatWeb3Error } from '@3077/web3/web3Error';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
 
 test('MatchParticipantProfile includes home, kicks and gotKicked metrics', () => {
-    const historyRoute = read('app/api/matches/history/route.ts');
+    const historyRoute = read('apps/web/app/api/matches/history/route.ts');
     assert.match(
         historyRoute,
         /home:\s*number;/,
@@ -36,8 +36,8 @@ test('MatchParticipantProfile includes home, kicks and gotKicked metrics', () =>
 });
 
 test('both /api/matches/history and /api/matches/unsynced invoke backfillPlayerFreeMatches', () => {
-    const historyRoute = read('app/api/matches/history/route.ts');
-    const unsyncedRoute = read('app/api/matches/unsynced/route.ts');
+    const historyRoute = read('apps/web/app/api/matches/history/route.ts');
+    const unsyncedRoute = read('apps/web/app/api/matches/unsynced/route.ts');
 
     assert.match(
         historyRoute,
@@ -52,7 +52,7 @@ test('both /api/matches/history and /api/matches/unsynced invoke backfillPlayerF
 });
 
 test('UnsyncedMatchesPanel has tap-to-expand collapsible states with required titles', () => {
-    const panelCode = read('app/components/UnsyncedMatchesPanel.tsx');
+    const panelCode = read('apps/web/app/components/UnsyncedMatchesPanel.tsx');
 
     // Title text checks
     assert.match(
@@ -72,7 +72,7 @@ test('UnsyncedMatchesPanel has tap-to-expand collapsible states with required ti
 });
 
 test('MatchHistoryTab renders participant home, kicks, gotKicked and wires PublicProfileModal', () => {
-    const tabCode = read('app/components/MatchHistoryTab.tsx');
+    const tabCode = read('apps/web/app/components/MatchHistoryTab.tsx');
 
     assert.match(tabCode, /PublicProfileModal/, 'Must import and render PublicProfileModal');
     assert.match(tabCode, /RankTierIcon/, 'Must import and render RankTierIcon');
@@ -86,7 +86,7 @@ test('MatchHistoryTab renders participant home, kicks, gotKicked and wires Publi
 });
 
 test('MatchStatsOverlay implements unified tactical design matching MatchHistoryTab with clickable profiles', () => {
-    const overlayCode = read('app/components/MatchStatsOverlay.tsx');
+    const overlayCode = read('apps/web/app/components/MatchStatsOverlay.tsx');
 
     assert.match(overlayCode, /PublicProfileModal/, 'Must import and render PublicProfileModal');
     assert.match(overlayCode, /RankTierIcon/, 'Must import and render RankTierIcon');
@@ -105,7 +105,7 @@ test('MatchStatsOverlay implements unified tactical design matching MatchHistory
 });
 
 test('RankTierIcon exports bespoke tactical vector insignias for all tiers and bots', () => {
-    const iconCode = read('app/components/RankTierIcon.tsx');
+    const iconCode = read('apps/web/app/components/RankTierIcon.tsx');
 
     assert.match(iconCode, /Bronze Insignia/, 'Must support Bronze tier insignia');
     assert.match(iconCode, /Silver Insignia/, 'Must support Silver tier insignia');
@@ -117,7 +117,7 @@ test('RankTierIcon exports bespoke tactical vector insignias for all tiers and b
 });
 
 test('MatchHistoryTab uses Ranked Match branding instead of Paid', () => {
-    const tabCode = read('app/components/MatchHistoryTab.tsx');
+    const tabCode = read('apps/web/app/components/MatchHistoryTab.tsx');
 
     assert.match(tabCode, /label:\s*'Ranked Match'/, 'Filter pill must be named Ranked Match');
     assert.match(tabCode, /'Ranked Match'/, 'Paid pool matches must display as Ranked Match');
@@ -141,34 +141,34 @@ test('formatWeb3Error turns raw EVM/gas limit revert strings into clean player-f
 });
 
 test('/api/matches/unsynced enforces 10-match safe batch size and returns totalCount', () => {
-    const unsyncedCode = read('app/api/matches/unsynced/route.ts');
+    const unsyncedCode = read('apps/web/app/api/matches/unsynced/route.ts');
     assert.match(unsyncedCode, /BATCH_SIZE\s*=\s*10/, 'Must define BATCH_SIZE = 10');
     assert.match(unsyncedCode, /totalCount/, 'Must include totalCount in response');
 });
 
 test('UnsyncedMatchesPanel renders batch progress button and uses formatWeb3Error', () => {
-    const panelCode = read('app/components/UnsyncedMatchesPanel.tsx');
+    const panelCode = read('apps/web/app/components/UnsyncedMatchesPanel.tsx');
     assert.match(panelCode, /formatWeb3Error/, 'Must use formatWeb3Error');
     assert.match(panelCode, /batchCount/, 'Must read batchCount');
     assert.match(panelCode, /count > batchCount/, 'Must format batch progress button label');
 });
 
 test('MissionPanel handleClaim triggers 1:1 pull claims for all missions including daily_bonus', () => {
-    const missionPanelCode = read('app/components/MissionPanel.tsx');
+    const missionPanelCode = read('apps/web/app/components/MissionPanel.tsx');
     assert.match(missionPanelCode, /isMissionSystemConfigured/, 'Must check isMissionSystemConfigured');
     assert.match(missionPanelCode, /claimVoucher\(missionId\)/, 'Must call claimVoucher on-chain');
     assert.match(missionPanelCode, /isClaimed\s*=\s*useOnChain\s*\?\s*onChainClaimed\s*:\s*dbClaimed/, 'Must prioritize onChainClaimed as authority');
 });
 
 test('lib/missionOracle uses walletClient.sendTransaction and supports waitForReceipt', () => {
-    const oracleCode = read('lib/missionOracle.ts');
+    const oracleCode = read('packages/server/src/missionOracle.ts');
     assert.match(oracleCode, /walletClient\.sendTransaction/, 'Must use sendTransaction to sign locally with privateKeyToAccount');
     assert.ok(!oracleCode.includes("method: 'eth_sendTransaction'"), 'Must not send raw eth_sendTransaction to public node');
     assert.match(oracleCode, /waitForReceipt/, 'Must support waitForReceipt');
 });
 
 test('useMissionVoucherClaim waits for transaction receipt on-chain', () => {
-    const voucherHookCode = read('hooks/useMissionVoucher.ts');
+    const voucherHookCode = read('apps/web/hooks/useMissionVoucher.ts');
     assert.match(voucherHookCode, /waitForTransactionReceipt/, 'Must await waitForTransactionReceipt');
     assert.match(voucherHookCode, /claimMission/, 'Must call claimMission on MissionSystem');
 });

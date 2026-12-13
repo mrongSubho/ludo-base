@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import WebSocket from 'ws';
-import { resolveMatchAuthorityMode } from '../lib/netcode/authorityGate';
+import { resolveMatchAuthorityMode } from '@3077/protocol/netcode/authorityGate';
 import { createDevRoomServer } from './dev-room-server';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
@@ -20,7 +20,7 @@ async function sha256Hex(input: string): Promise<string> {
 
 describe('S4 Room-Only Joining & Dev Room Sidecar', () => {
     it('S4 static: authorityGate, useGameActions, useClientPresence, and Board fail closed with zero p2p mode', () => {
-        const authSrc = read('lib/netcode/authorityGate.ts');
+        const authSrc = read('packages/protocol/src/netcode/authorityGate.ts');
         assert.doesNotMatch(authSrc, /'p2p'/);
         assert.equal(
             resolveMatchAuthorityMode({
@@ -41,16 +41,16 @@ describe('S4 Room-Only Joining & Dev Room Sidecar', () => {
             'offline',
         );
 
-        const actionsSrc = read('hooks/useGameActions.ts');
+        const actionsSrc = read('apps/web/hooks/useGameActions.ts');
         assert.doesNotMatch(actionsSrc, /matchAuthorityMode\s*===\s*'p2p'/);
 
-        const presenceSrc = read('hooks/useClientPresence.ts');
+        const presenceSrc = read('apps/web/hooks/useClientPresence.ts');
         assert.doesNotMatch(presenceSrc, /'p2p'/);
 
         const boardSrc =
-            read('app/components/Board.tsx') +
+            read('apps/web/app/components/Board.tsx') +
             '\n' +
-            read('app/components/board/BoardReconnectOverlay.tsx');
+            read('apps/web/app/components/board/BoardReconnectOverlay.tsx');
         assert.match(boardSrc, /roomError === 'not-deployed'/);
         assert.match(boardSrc, /roomError === 'auth-expired'/);
         assert.match(boardSrc, /roomError === 'protocol-mismatch'/);

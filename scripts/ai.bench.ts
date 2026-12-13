@@ -6,11 +6,11 @@
  * or empty legal options when a move is required (engine integrity).
  */
 
-import { getBestMove } from '../lib/aiEngine';
-import { getLegalTokenIndices, calculateNextPosition } from '../lib/gameLogic';
-import type { PlayerColor, GameState } from '../lib/types';
-import type { BotDifficulty } from '../lib/constants';
-import { DIFFICULTY_PARAMS, BASE_INDEX } from '../lib/constants';
+import { getBestMove } from '@3077/engine/aiEngine';
+import { getLegalTokenIndices, calculateNextPosition } from '@3077/engine/gameLogic';
+import type { PlayerColor, GameState } from '@3077/engine/types';
+import type { BotDifficulty } from '@3077/engine/constants';
+import { DIFFICULTY_PARAMS, BASE_INDEX } from '@3077/engine/constants';
 
 const COLORS: PlayerColor[] = ['green', 'red', 'yellow', 'blue'];
 const CC = { green: 'BL', red: 'BR', yellow: 'TR', blue: 'TL' } as const;

@@ -8,9 +8,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const ROOT = process.cwd();
-const TOKENS_CSS = readFileSync(join(ROOT, 'app/styles/tokens.css'), 'utf8');
-const DAYBREAK_CSS = readFileSync(join(ROOT, 'app/styles/themes/daybreak.css'), 'utf8');
-const CLAIMING_OVERLAY_TSX = readFileSync(join(ROOT, 'app/components/ClaimingOverlay.tsx'), 'utf8');
+const TOKENS_CSS = readFileSync(join(ROOT, 'apps/web/app/styles/tokens.css'), 'utf8');
+const DAYBREAK_CSS = readFileSync(join(ROOT, 'apps/web/app/styles/themes/daybreak.css'), 'utf8');
+const CLAIMING_OVERLAY_TSX = readFileSync(join(ROOT, 'apps/web/app/components/ClaimingOverlay.tsx'), 'utf8');
 
 const REQUIRED_OVERLAY_TOKENS = [
     '--claiming-overlay-bg',

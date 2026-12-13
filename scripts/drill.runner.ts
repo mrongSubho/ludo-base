@@ -7,13 +7,13 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bumpNet, getNetCounters, resetNetCounters, reconnectDelayMs } from '../lib/netcode/counters';
-import { createDedupStore, rememberIntent } from '../lib/netcode/dedup';
-import { resyncMatch, shouldPauseLocalOrchestration } from '../lib/netcode/resync';
-import { classifyAbandon, ABANDON_GRACE_MS } from '../lib/netcode/abandon';
-import { createMatchFsm } from '../lib/matchFsm';
-import { parseGameIntent, parseJoinRequest, parseGameActionEnvelope } from '../lib/protocol';
-import type { GameState } from '../lib/types';
+import { bumpNet, getNetCounters, resetNetCounters, reconnectDelayMs } from '@3077/protocol/netcode/counters';
+import { createDedupStore, rememberIntent } from '@3077/protocol/netcode/dedup';
+import { resyncMatch, shouldPauseLocalOrchestration } from '@3077/client/netcode/resync';
+import { classifyAbandon, ABANDON_GRACE_MS } from '@3077/client/netcode/abandon';
+import { createMatchFsm } from '@3077/engine/matchFsm';
+import { parseGameIntent, parseJoinRequest, parseGameActionEnvelope } from '@3077/protocol/protocol';
+import type { GameState } from '@3077/engine/types';
 
 const rows: Array<{ id: string; live: boolean; note: string }> = [
     { id: 'D1 drop PeerJS 10s', live: true, note: 'manual — badge → resync_ok → timers resume' },

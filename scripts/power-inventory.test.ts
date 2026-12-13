@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { POWER_EXPIRY_MS } from '../lib/engine/core';
+import { POWER_EXPIRY_MS } from '@3077/engine/core';
 import {
     POWER_META,
     POWER_ORDER,
@@ -10,7 +10,7 @@ import {
     getPowerExpiryRingState,
     getPowerLockReason,
     resolvePowerOrbTapAction,
-} from '../lib/powerDockLogic';
+} from '@3077/engine/powerDockLogic';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
@@ -112,7 +112,7 @@ describe('Power Inventory Dock — Tap/Inspect State Machine & Telemetry', () =>
     });
 
     it('implements Ludo 3077 original Tactical Module Dossier (no copy-pasted EXAMPLE ribbon), keeps non-eligible orbs clickable, and drops purple teleport styling', () => {
-        const dock = read('app/components/PowerInventoryDock.tsx');
+        const dock = read('apps/web/app/components/PowerInventoryDock.tsx');
         assert.match(dock, /export function PowerInventoryDock/);
         assert.doesNotMatch(dock, /disabled=/);
         assert.doesNotMatch(dock, /EXAMPLE/);
@@ -124,11 +124,11 @@ describe('Power Inventory Dock — Tap/Inspect State Machine & Telemetry', () =>
         assert.match(dock, /scaleX\(/);
         assert.match(dock, /prefersReducedMotion/);
 
-        const board = read('app/components/Board.tsx');
+        const board = read('apps/web/app/components/Board.tsx');
         assert.match(board, /<PowerInventoryDock/);
         assert.doesNotMatch(board, /function PowerGlyph/);
 
-        const boardCss = read('app/styles/board.css');
+        const boardCss = read('apps/web/app/styles/board.css');
         assert.match(boardCss, /\.power-dossier/);
         assert.match(boardCss, /\.power-sim-stage/);
         assert.doesNotMatch(boardCss, /\.power-example-ribbon/);

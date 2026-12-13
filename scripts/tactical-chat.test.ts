@@ -8,7 +8,7 @@ import {
     insertDraftEmote,
     parseChatContent,
     type ChatDraftEmote,
-} from '../lib/emotes';
+} from '@3077/tokens/emotes';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
@@ -33,41 +33,41 @@ describe('Unified Tactical Chat & Clan > Hall Emote Composer', () => {
     });
 
     it('unifies Clan Hall, DMs, Live/Broadcast Chat, Spectator Global Comm, and Board Chat onto the Clan > Hall UI', () => {
-        const composerSrc = read('app/components/TacticalChat.tsx');
+        const composerSrc = read('apps/web/app/components/TacticalChat.tsx');
         assert.match(composerSrc, /<RichChatField/);
         assert.match(composerSrc, /<EmojiPickerPopover/);
         assert.match(composerSrc, /<LuSend/);
         assert.match(composerSrc, /rounded-full shrink-0 whitespace-nowrap font-mono/);
         assert.match(composerSrc, /bg-accent-soft border-accent\/35 text-ink-strong rounded-tr-sm/);
 
-        const clan = read('app/components/clan/ClanHallTab.tsx');
+        const clan = read('apps/web/app/components/clan/ClanHallTab.tsx');
         assert.match(clan, /<TacticalMessageBubble/);
         assert.match(clan, /<TacticalChatComposer/);
         assert.match(clan, /maxEncodedLength=\{280\}/);
 
-        const dms = read('app/components/MessagesPanel.tsx');
+        const dms = read('apps/web/app/components/MessagesPanel.tsx');
         assert.match(dms, /<TacticalMessageBubble/);
         assert.match(dms, /<TacticalChatComposer/);
         assert.match(dms, /maxLength=\{140\}/);
         assert.match(dms, /maxEncodedLength=\{140\}/);
 
-        const feed = read('app/components/activity/LiveChatPanel.tsx');
+        const feed = read('apps/web/app/components/activity/LiveChatPanel.tsx');
         assert.match(feed, /<TacticalMessageBubble/);
         assert.match(feed, /<TacticalChatComposer/);
         assert.match(feed, /maxLength=\{140\}/);
         assert.match(feed, /maxEncodedLength=\{140\}/);
 
-        const spectator = read('app/components/SpectatorHUD.tsx');
+        const spectator = read('apps/web/app/components/SpectatorHUD.tsx');
         assert.match(spectator, /<ChatContent/);
         assert.match(spectator, /<TacticalChatComposer/);
 
-        const board = read('app/components/Board.tsx');
+        const board = read('apps/web/app/components/Board.tsx');
         assert.match(board, /<LuSend/);
         assert.match(board, /<span>Send<\/span>/);
     });
 
     it('keeps input and emoji picker editable during 10s cooldown while disabling Send with countdown', () => {
-        const composerSrc = read('app/components/TacticalChat.tsx');
+        const composerSrc = read('apps/web/app/components/TacticalChat.tsx');
         assert.match(composerSrc, /const isFieldDisabled = disabled \|\| sending;/);
         assert.match(composerSrc, /const isCooldown = cooldown > 0;/);
         assert.match(composerSrc, /const canSend = Boolean\(value\.trim\(\)\) && !isFieldDisabled && !isCooldown;/);
@@ -77,7 +77,7 @@ describe('Unified Tactical Chat & Clan > Hall Emote Composer', () => {
     });
 
     it('fixes FriendsPanel Poke, DM, Add, Global deduplication, and reactive deployment-mode accents', () => {
-        const friends = read('app/components/FriendsPanel.tsx');
+        const friends = read('apps/web/app/components/FriendsPanel.tsx');
         assert.match(friends, /acceptedFriendWallets\.has\(low\)/);
         assert.match(friends, /pokedToday\.includes\(low\)/);
         assert.match(friends, /bg-accent-soft text-accent border-accent\/40/);
@@ -86,7 +86,7 @@ describe('Unified Tactical Chat & Clan > Hall Emote Composer', () => {
     });
 
     it('drives RichChatField pill radius and EmojiPicker accents via semantic CSS variables', () => {
-        const css = read('app/styles/board.css');
+        const css = read('apps/web/app/styles/board.css');
         assert.match(css, /\.rich-field-back,[\s\S]*border-radius:\s*9999px/);
         assert.match(css, /caret-color:\s*var\(--accent/);
         assert.match(css, /\.chat-composer-send[\s\S]*border-radius:\s*9999px/);

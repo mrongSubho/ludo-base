@@ -1,0 +1,22 @@
+/* ===========================
+   LUDO BASE — Modern Minimalist / Light Mode
+   Centralized Pastel Design System
+   =========================== */
+
+/* Webfonts are self-hosted via next/font (see app/fonts.ts) — the three
+   fonts.googleapis.com @imports that used to sit here cost three
+   render-blocking cross-origin requests on every document. */
+@import "tailwindcss";
+
+/* ─── Modular CSS Architecture (CSS_LAYOUT_ANIMATION_PLAN §3.1) ─── */
+@import "./styles/tokens.css";
+@import "./styles/themes/theme-3077.css";
+@import "./styles/themes/retro.css";
+@import "./styles/themes/daybreak.css";
+@import "./styles/base.css";
+@import "./styles/panels.css";
+@import "./styles/board.css";
+@import "./styles/snakes.css";
+@import "./styles/motion.css";
+@import "./styles/landing.css";
+@import "./styles/desktop.css";

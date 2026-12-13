@@ -2,10 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { INITIAL_GAME_STATE } from '../lib/gameLogic';
-import { assignCornersForShape } from '../lib/boardLayout';
-import { sanitizeGameStateForWire } from '../lib/wireSanitize';
-import { AnimationBarrier, estimateTransitionDurationMs } from '../lib/animationBarrier';
+import { INITIAL_GAME_STATE } from '@3077/engine/gameLogic';
+import { assignCornersForShape } from '@3077/engine/boardLayout';
+import { sanitizeGameStateForWire } from '@3077/engine/wireSanitize';
+import { AnimationBarrier, estimateTransitionDurationMs } from '@3077/engine/animationBarrier';
 import {
     ACTIVE_MATCH_STORAGE_KEY,
     DISMISSED_KICKED_STORAGE_KEY,
@@ -20,8 +20,8 @@ import {
     sanitizeResumedOfflineState,
     markKickedMatchDismissed,
     isKickedMatchDismissed,
-} from '../lib/activeMatchStorage';
-import type { GameState, PlayerColor } from '../lib/types';
+} from '@3077/client/activeMatchStorage';
+import type { GameState, PlayerColor } from '@3077/engine/types';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
@@ -128,7 +128,7 @@ describe('Gameplay Stall, Dice Face Desync & Home-Base Roll-6 Regression Gate', 
     });
 
     it('keeps LudoDice 3D rotation synced to Face 1 Ready Emblem when diceValue resets to null (bonus roll after 6)', () => {
-        const diceSrc = read('app/components/LudoDice.tsx');
+        const diceSrc = read('apps/web/app/components/LudoDice.tsx');
         assert.match(
             diceSrc,
             /useMemo\(\(\)\s*=>\s*computeBreakoutTrajectory\(corner,\s*themeId\),\s*\[corner,\s*themeId\]\)/,
@@ -142,7 +142,7 @@ describe('Gameplay Stall, Dice Face Desync & Home-Base Roll-6 Regression Gate', 
     });
 
     it('commits offline rolls atomically, isolates turnSettleTimeoutRef from autoMoveTimeoutRef, and guards expectedDice on token clicks', () => {
-        const actionsSrc = read('hooks/useGameActions.ts');
+        const actionsSrc = read('apps/web/hooks/useGameActions.ts');
         assert.match(actionsSrc, /turnSettleTimeoutRef/, 'post-move landing timer must not share autoMoveTimeoutRef');
         assert.match(
             actionsSrc,
@@ -156,7 +156,7 @@ describe('Gameplay Stall, Dice Face Desync & Home-Base Roll-6 Regression Gate', 
         );
         assert.match(actionsSrc, /isOfflineHotSeat/, 'offline Pass & Play must allow every local human seat to act on their turn');
 
-        const engineSrc = read('hooks/useGameEngine.ts');
+        const engineSrc = read('apps/web/hooks/useGameEngine.ts');
         const fix4Idx = engineSrc.indexOf('Landing safety net triggered');
         assert.ok(fix4Idx > 0, 'landing safety net must exist');
         const fix4Slice = engineSrc.slice(fix4Idx - 150, fix4Idx + 650);
@@ -168,22 +168,22 @@ describe('Gameplay Stall, Dice Face Desync & Home-Base Roll-6 Regression Gate', 
     });
 
     it('recovers offline AI & AFK bot turns when power activation is refused or roll/move transiently fails', () => {
-        const aiSrc = read('hooks/useAIBrain.ts');
+        const aiSrc = read('apps/web/hooks/useAIBrain.ts');
         assert.match(aiSrc, /const applied = await handleUsePowerRef\.current/);
         assert.match(aiSrc, /if \(rollRes === 'failed'\)\s*\{\s*scheduleRetry\(\);/);
         assert.match(aiSrc, /if \(moveRes === 'failed'\)\s*\{\s*scheduleRetry\(\);/);
 
-        const afkSrc = read('hooks/useAFKManager.ts');
+        const afkSrc = read('apps/web/hooks/useAFKManager.ts');
         assert.match(afkSrc, /const applied = await handleUsePowerRef\.current/);
         assert.match(afkSrc, /if \(rollRes === 'failed'\)\s*\{\s*scheduleRetry\(\);/);
 
-        const boardSrc = read('app/components/Board.tsx');
+        const boardSrc = read('apps/web/app/components/Board.tsx');
         assert.match(boardSrc, /const isPassAndPlay =/);
         assert.match(boardSrc, /const isPresentationSynced =/);
     });
 
     it('resolves viewerColor in /api/match/state for both array and map player_seats shapes', () => {
-        const routeSrc = read('app/api/match/state/route.ts');
+        const routeSrc = read('apps/web/app/api/match/state/route.ts');
         assert.match(routeSrc, /Array\.isArray\(effectivePlayerSeats\)/);
 
         const resolveViewerColor = (playerSeats: unknown, sessionWallet: string): PlayerColor | undefined => {
@@ -230,7 +230,7 @@ describe('Gameplay Stall, Dice Face Desync & Home-Base Roll-6 Regression Gate', 
     });
 
     it('reclaims Tier-1 AFK cleanly with a fresh turn deadline and renders compact AFK UI in bottom player-row centerSlot', () => {
-        const timerSrc = read('hooks/useGameTimer.ts');
+        const timerSrc = read('apps/web/hooks/useGameTimer.ts');
         assert.match(
             timerSrc,
             /activeSeatAfkMode/,
@@ -238,21 +238,21 @@ describe('Gameplay Stall, Dice Face Desync & Home-Base Roll-6 Regression Gate', 
         );
         assert.match(timerSrc, /prev\.gamePhase !== 'landing'/);
 
-        const engineSrc = read('hooks/useGameEngine.ts');
+        const engineSrc = read('apps/web/hooks/useGameEngine.ts');
         assert.match(engineSrc, /localStateRef\.current\.afkStats\?\.\[color\]/);
         assert.match(engineSrc, /deadlineAt: nextDeadlineAt/);
 
-        const overlaysSrc = read('app/components/BoardOverlays.tsx');
+        const overlaysSrc = read('apps/web/app/components/BoardOverlays.tsx');
         assert.doesNotMatch(overlaysSrc, /Auto-Bot Active/);
         assert.doesNotMatch(overlaysSrc, /Reclaim within \{formatCountdownMs/);
         assert.match(overlaysSrc, /AFK \{triggers\}\/\{AFK_MAX_TRIGGERS\}/);
         assert.match(overlaysSrc, />\s*Resume\s*</);
 
-        const rowSrc = read('app/components/PlayerInfoRow.tsx');
+        const rowSrc = read('apps/web/app/components/PlayerInfoRow.tsx');
         assert.match(rowSrc, /centerSlot\?: React\.ReactNode/);
         assert.match(rowSrc, /\{items\[0\]\}\s*\n\s*\{centerSlot\}\s*\n\s*\{items\[1\]\}/);
 
-        const boardSrc = read('app/components/Board.tsx');
+        const boardSrc = read('apps/web/app/components/Board.tsx');
         assert.match(boardSrc, /corners=\{\['BL', 'BR'\]\}[\s\S]*?centerSlot=\{/);
     });
 
@@ -289,17 +289,17 @@ describe('Gameplay Stall, Dice Face Desync & Home-Base Roll-6 Regression Gate', 
             else g.window = prevWin;
         }
 
-        const routeSrc = read('app/api/matches/active/route.ts');
+        const routeSrc = read('apps/web/app/api/matches/active/route.ts');
         assert.match(routeSrc, /requireSessionWallet\(request,\s*\{\s*scope:\s*'app'/);
         assert.match(routeSrc, /seatStatus:\s*kicked\s*\?\s*'kicked'\s*:\s*tier1\s*\?\s*'tier1_afk'\s*:\s*'active'/);
 
-        const modalSrc = read('app/components/RejoinMatchModal.tsx');
+        const modalSrc = read('apps/web/app/components/RejoinMatchModal.tsx');
         assert.match(modalSrc, /Rejoin Match/);
         assert.match(modalSrc, /Exit Match/);
         assert.match(modalSrc, /Permanent Bot Takeover/);
         assert.match(modalSrc, /Close/);
 
-        const pageSrc = read('app/page.tsx') + '\n' + read('hooks/useActiveMatchRejoin.ts');
+        const pageSrc = read('apps/web/app/page.tsx') + '\n' + read('apps/web/hooks/useActiveMatchRejoin.ts');
         assert.match(pageSrc, /\/api\/matches\/active/);
         assert.match(pageSrc, /readOfflineMatchSnapshot/);
         assert.match(pageSrc, /<RejoinMatchModal/);

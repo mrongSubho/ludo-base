@@ -9,12 +9,12 @@ import {
     getServerConfigEnvelope,
     signConfigEnvelope,
     verifyConfigEnvelope,
-} from '../lib/configRegistry';
+} from '@3077/server/configRegistry';
 import {
     BASE_MAINNET_RPC_FALLBACKS,
     BASE_SEPOLIA_RPC_FALLBACKS,
     createFallbackRpcTransport,
-} from '../lib/rpcTransport';
+} from '@3077/web3/rpcTransport';
 
 test('configRegistry signs and verifies ECDSA P-256 envelopes and rejects tampering', async () => {
     const pair = await webcrypto.subtle.generateKey(
@@ -95,9 +95,9 @@ test('fallback RPC transport exposes multiple endpoints and replaces bare http()
     assert.equal(typeof transport, 'function');
 
     const root = process.cwd();
-    const providers = readFileSync(join(root, 'app/Providers.tsx'), 'utf8');
-    const poolAuth = readFileSync(join(root, 'lib/poolAuthority.ts'), 'utf8');
-    const txSim = readFileSync(join(root, 'lib/txSimulator.ts'), 'utf8');
+    const providers = readFileSync(join(root, 'apps/web/app/Providers.tsx'), 'utf8');
+    const poolAuth = readFileSync(join(root, 'packages/server/src/poolAuthority.ts'), 'utf8');
+    const txSim = readFileSync(join(root, 'packages/web3/src/txSimulator.ts'), 'utf8');
     assert.match(providers, /createFallbackRpcTransport/);
     assert.doesNotMatch(providers, /\[baseSepolia\.id\]:\s*http\(\)/);
     assert.match(poolAuth, /createFallbackRpcTransport/);

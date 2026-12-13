@@ -15,8 +15,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isPrivateRealtimeEnabled, isDegradedP2P } from '../lib/serverAuthority';
-import { createPrivateChannel } from '../lib/supabase';
+import { isPrivateRealtimeEnabled, isDegradedP2P } from '@3077/server/serverAuthority';
+import { createPrivateChannel } from '@3077/client/supabase';
 
 describe('Phase 5 — Private Realtime + PeerJS Demotion', () => {
   // ── 1. Schema & RLS Policy on realtime.messages ───────────────────────────

@@ -17,7 +17,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import WsLib from 'ws';
-import { MatchRoomCore, type RoomEnv } from '../src/room/MatchRoomCore';
+import { MatchRoomCore, type RoomEnv } from '../apps/web/src/room/MatchRoomCore';
 
 type WsSocket = WsLib;
 type WsServerType = typeof WsLib.Server;

@@ -1,11 +1,5 @@
 name: compat-probe
 
-# Phase 4 database-compatibility probe.
-# Nightly + manual dispatch ONLY — deliberately NOT wired to push/pull_request
-# so it cannot block main until it has gone green-once on a scratch project.
-# To promote to blocking later, add `push: { branches: [main] }` and
-# `pull_request:` triggers (see docs/notes/compat-probe.md).
-
 on:
   schedule:
     - cron: "0 3 * * *" # nightly 03:00 UTC
@@ -26,16 +20,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.6.5
+
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
+          cache: pnpm
 
       - name: Install
-        run: npm ci
+        run: pnpm install --frozen-lockfile
 
       - name: Offline self-test (always, no secrets required)
-        run: npx --yes tsx scripts/compat-probe.ts --offline
+        run: pnpm exec tsx scripts/compat-probe.ts --offline
 
       - name: Full scratch-project mode (only when secrets present)
         env:
@@ -51,4 +49,4 @@ jobs:
           EXTRA=""
           if [ "${{ inputs.skip_realtime }}" = "true" ]; then EXTRA="$EXTRA --skip-realtime"; fi
           if [ -z "$PREVIEW_URL" ]; then EXTRA="$EXTRA --skip-http"; fi
-          npx --yes tsx scripts/compat-probe.ts --full $EXTRA
+          pnpm exec tsx scripts/compat-probe.ts --full $EXTRA

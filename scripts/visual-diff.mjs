@@ -54,8 +54,8 @@ import { join } from 'node:path';
 
 const ROOT = join(import.meta.dirname ?? __dirname, '..');
 const BASE_URL = process.env.VISUAL_BASE_URL || 'http://127.0.0.1:3000';
-const BASELINE_DIR = join(ROOT, 'tests/visual/baselines');
-const DIFF_DIR = join(ROOT, 'tests/visual/diffs');
+const BASELINE_DIR = join(ROOT, 'apps/web/tests/visual/baselines');
+const DIFF_DIR = join(ROOT, 'apps/web/tests/visual/diffs');
 
 const VIEWPORT = { width: 390, height: 844 };
 /** Per-channel delta that counts as a changed pixel (antialiasing headroom). */

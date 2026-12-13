@@ -15,7 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
-const roots = ["hooks", "app", "lib"].map((d) => path.join(repoRoot, d));
+const roots = ["apps/web/hooks", "apps/web/app", "apps/web/lib", "packages"].map((d) => path.join(repoRoot, d));
 
 const patterns = [
   { key: "signMessageAsync", re: /signMessageAsync\s*\(/g },

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chipsAddress, claimHubAddress, matchPoolAddress } from '../lib/chips';
-import { liveInventory } from '../lib/engine/core';
+import { chipsAddress, claimHubAddress, matchPoolAddress } from '@3077/web3/chips';
+import { liveInventory } from '@3077/engine/core';
 
 test('CHAIN-05: matchPoolAddress / chipsAddress fail closed on malformed or invalid addresses', () => {
     const origPool = process.env.NEXT_PUBLIC_MATCH_POOL_ADDRESS;

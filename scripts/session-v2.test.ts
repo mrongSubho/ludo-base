@@ -28,8 +28,8 @@ import {
     isCapabilityAllowed,
     PRIMARY_COOKIE_NAME,
     FALLBACK_COOKIE_NAME,
-} from '../lib/sessionV2';
-import { checkRateLimitStorage } from '../src/rateLimit/rateLimitCore';
+} from '@3077/server/sessionV2';
+import { checkRateLimitStorage } from '../apps/web/src/rateLimit/rateLimitCore';
 
 test('Session v2: Token hashing is deterministic and SHA-256', () => {
     const token = 'test-token-abcdef123456';
@@ -157,7 +157,7 @@ test('Session v2: CSRF validation enforces Origin and Sec-Fetch-Site on mutation
 });
 
 test('Session v2 / C1: lib/serverAuth.ts contains zero PostgREST .or() filter calls', () => {
-    const serverAuthSrc = readFileSync(join(process.cwd(), 'lib/serverAuth.ts'), 'utf8')
+    const serverAuthSrc = readFileSync(join(process.cwd(), 'packages/server/src/serverAuth.ts'), 'utf8')
         .replace(/\/\*[\s\S]*?\*\//g, '')
         .replace(/\/\/.*$/gm, '');
     assert.doesNotMatch(serverAuthSrc, /\.or\(/, 'requireAppSession must use parameterized .eq() lookups instead of .or()');
@@ -227,9 +227,9 @@ test('Session v2: Distributed Rate Limiting across isolates via RateLimitDO', as
 
 test('Session v2 / S2: SA-3 match-scoped sessions enforce seat assignment and copy seat_color', () => {
     // 1. Verify code contracts in sessionV2.ts, roomAuth.ts, and MatchRoomCore.ts
-    const sessionV2Code = readFileSync(join(process.cwd(), 'lib/sessionV2.ts'), 'utf8');
-    const roomAuthCode = readFileSync(join(process.cwd(), 'src/room/roomAuth.ts'), 'utf8');
-    const matchRoomCode = readFileSync(join(process.cwd(), 'src/room/MatchRoomCore.ts'), 'utf8');
+    const sessionV2Code = readFileSync(join(process.cwd(), 'packages/server/src/sessionV2.ts'), 'utf8');
+    const roomAuthCode = readFileSync(join(process.cwd(), 'apps/web/src/room/roomAuth.ts'), 'utf8');
+    const matchRoomCode = readFileSync(join(process.cwd(), 'apps/web/src/room/MatchRoomCore.ts'), 'utf8');
 
     // Asserts sessionV2 gates 'match' scope on match_seats
     assert.match(sessionV2Code, /from\('match_seats'\)/);

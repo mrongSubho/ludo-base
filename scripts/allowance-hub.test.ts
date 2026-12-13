@@ -8,9 +8,9 @@ import {
     DEFAULT_TACTICAL_ALLOWANCE,
     formatAllowanceDisplay,
     readAllowanceDirect,
-} from '../hooks/useChipsAllowance';
-import { simulatePreflight } from '../lib/txSimulator';
-import { CHIPS_ERC20_ABI } from '../lib/chips';
+} from '../apps/web/hooks/useChipsAllowance';
+import { simulatePreflight } from '@3077/web3/txSimulator';
+import { CHIPS_ERC20_ABI } from '@3077/web3/chips';
 
 test('allowance: standard user-friendly CHIPS presets conform to spec', () => {
     assert.equal(DEFAULT_TACTICAL_ALLOWANCE, parseUnits('500', 18));

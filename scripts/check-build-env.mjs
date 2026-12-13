@@ -1,43 +1,19 @@
 #!/usr/bin/env node
 /**
- * Build-time environment guard AND injector.
+ * Build-time environment guard AND injector (`@3077/web`).
  *
- * Two jobs:
- *
- * 1. INJECT. Load the `vars` block from wrangler.jsonc into `process.env` before
- *    `next build` runs, so a build never depends on dashboard configuration.
- *
- * 2. VALIDATE. Fail the build if any required NEXT_PUBLIC_* value is still
- *    missing.
- *
- * Why (2026-10-23): the Cloudflare Workers Builds pipeline had 18 runtime
- * production variables and 8 secrets configured, yet the build still logged
- *
- *   ⚠️ Supabase environment variables are missing. Using placeholders for build.
- *
- * ...and deployed a bundle with no CDP project id and no Supabase URL. Runtime
- * variables are visible to the Worker via `env.X` when it executes, but
- * `NEXT_PUBLIC_*` inlining happens at BUILD time from `process.env` — the two are
- * separate configuration surfaces in Cloudflare, and only one of them feeds the
- * bundle. A placeholder build is strictly worse than a failed build: one is
- * silently broken, the other is visible.
- *
- * Precedence: an existing `process.env` value always wins (dashboard build
- * variables, or a local `.env`), then wrangler.jsonc `vars`, then failure.
- *
- * Runs as part of `npm run build`, which `opennextjs-cloudflare build` invokes —
- * visible in CI logs as `> ludo-base@0.1.0 build` — so it covers local and
- * pipeline builds alike.
- *
- * Escape hatch: SKIP_ENV_CHECK=1 for deliberate local experiments.
+ * 1. INJECT. Load the `vars` block from `apps/web/wrangler.jsonc` into
+ *    `apps/web/.env.production` before `next build` runs.
+ * 2. VALIDATE. Scan `apps/web/{app,lib,hooks,src}` + `packages/{protocol,web3,client,server,design-tokens}/src`
+ *    and fail the build if any required `NEXT_PUBLIC_*` value is missing.
  */
 import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { inspectWranglerVars } from './lib-wrangler-guard.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname;
+const WEB_ROOT = join(ROOT, 'apps', 'web');
 
-/** Strip JSONC comments so the config parses as JSON. */
 function stripJsonc(raw) {
   let out = '';
   let inStr = false;
@@ -62,10 +38,6 @@ function stripJsonc(raw) {
   return out;
 }
 
-/**
- * Vars with safe defaults, so a missing value degrades rather than breaks.
- * Everything else the app reads must be resolvable or the build fails.
- */
 const KNOWN_OPTIONAL = {
   NEXT_PUBLIC_BUILD_NUMBER: 'injected by CI when present',
   NEXT_PUBLIC_GIT_HASH: 'injected by CI when present',
@@ -85,9 +57,18 @@ const KNOWN_OPTIONAL = {
   NEXT_PUBLIC_ASSETS_BASE_URL: 'optional CDN base URL for R2 media; falls back to /api/media/*',
 };
 
-/** Every NEXT_PUBLIC_* var the app actually reads, scanned from source. */
 function referencedVars() {
-  const dirs = ['app', 'lib', 'hooks', 'src'];
+  const dirs = [
+    'apps/web/app',
+    'apps/web/lib',
+    'apps/web/hooks',
+    'apps/web/src',
+    'packages/design-tokens/src',
+    'packages/protocol/src',
+    'packages/web3/src',
+    'packages/client/src',
+    'packages/server/src',
+  ];
   const found = new Set();
   for (const dir of dirs) {
     let files = [];
@@ -110,34 +91,24 @@ if (process.env.SKIP_ENV_CHECK === '1') {
   process.exit(0);
 }
 
-// ── 1. Inject wrangler.jsonc vars via .env.production ───────────────────────
-//
-// Must be a FILE, not `process.env`: `npm run build` runs this guard and
-// `next build` as separate processes, so mutating process.env here never reaches
-// the build. (Tried that first — the guard reported success and the bundle still
-// had placeholder values.)
-//
-// `.env.production` is read automatically by `next build`. It outranks
-// `.env.local`, so it is written ONLY when no `.env.local` exists: in CI there is
-// none and this is the source of truth; locally there is one and it must win.
-// `.env*` is gitignored, so the generated file is never committed.
-const ENV_PROD = join(ROOT, '.env.production');
-const ENV_LOCAL = join(ROOT, '.env.local');
+const ENV_PROD = join(WEB_ROOT, '.env.production');
+const ENV_LOCAL = join(WEB_ROOT, '.env.local');
+const ROOT_ENV_LOCAL = join(ROOT, '.env.local');
 
 let injected = 0;
-const wranglerPath = join(ROOT, 'wrangler.jsonc');
+const wranglerPath = join(WEB_ROOT, 'wrangler.jsonc');
 if (existsSync(wranglerPath)) {
   let wrangler;
   try {
     wrangler = JSON.parse(stripJsonc(readFileSync(wranglerPath, 'utf8')));
   } catch (err) {
-    console.error('✗ build-env check: wrangler.jsonc does not parse:', err.message);
+    console.error('✗ build-env check: apps/web/wrangler.jsonc does not parse:', err.message);
     process.exit(1);
   }
 
   const guard = inspectWranglerVars(wrangler.vars);
   if (!guard.valid) {
-    console.error('✗ build-env check: SECURITY VIOLATION in wrangler.jsonc `vars`:');
+    console.error('✗ build-env check: SECURITY VIOLATION in apps/web/wrangler.jsonc `vars`:');
     for (const err of guard.errors) {
       console.error(`    - ${err}`);
     }
@@ -150,25 +121,21 @@ if (existsSync(wranglerPath)) {
     ([k, v]) => k !== '_comment' && typeof v === 'string' && v,
   );
 
-  if (existsSync(ENV_LOCAL)) {
-    console.log('○ build-env: .env.local present — it takes precedence, not writing .env.production');
+  if (existsSync(ENV_LOCAL) || existsSync(ROOT_ENV_LOCAL)) {
+    console.log('○ build-env: .env.local present — it takes precedence, not writing apps/web/.env.production');
   } else if (publicVars.length > 0) {
     const lines = [
-      '# GENERATED by scripts/check-build-env.mjs from wrangler.jsonc `vars`.',
-      '# Do not edit; change wrangler.jsonc. Gitignored by design.',
+      '# GENERATED by scripts/check-build-env.mjs from apps/web/wrangler.jsonc `vars`.',
+      '# Do not edit; change apps/web/wrangler.jsonc. Gitignored by design.',
       ...publicVars.map(([k, v]) => `${k}=${v}`),
       '',
     ];
     writeFileSync(ENV_PROD, lines.join('\n'));
     injected = publicVars.length;
-    console.log(`○ build-env: wrote ${injected} public var(s) to .env.production from wrangler.jsonc`);
+    console.log(`○ build-env: wrote ${injected} public var(s) to apps/web/.env.production from apps/web/wrangler.jsonc`);
   }
 }
 
-// ── 2. Validate ─────────────────────────────────────────────────────────────
-// Resolve each required var from (in order): the real environment, an existing
-// .env.production, or wrangler.jsonc. What matters is that the BUILD will see a
-// value — not that this process happens to have one in process.env.
 function resolve(key) {
   if (process.env[key]) return process.env[key];
   if (existsSync(ENV_PROD)) {
@@ -189,7 +156,7 @@ function resolve(key) {
 const required = referencedVars();
 const missing = [];
 for (const key of required) {
-  if (!resolve(key)) missing.push([key, 'read by the app but not resolvable at build time']);
+  if (!resolve(key)) missing.push([key, 'read by the app/packages but not resolvable at build time']);
 }
 
 if (missing.length > 0) {
@@ -198,14 +165,8 @@ if (missing.length > 0) {
     console.error(`    ${key}`);
     console.error(`      ${why}`);
   }
-  console.error('\n  These are inlined at build time, so a missing value is baked into the');
-  console.error('  bundle and cannot be fixed without a rebuild. Deploying anyway produces a');
-  console.error('  silently broken site — no wallet, no database.');
-  console.error('\n  Fix: add them to the `vars` block of wrangler.jsonc (they are NEXT_PUBLIC_*,');
-  console.error('  i.e. already public in the client bundle), or to the Cloudflare BUILD');
-  console.error('  variables — Workers & Pages → ludo-base → Settings → Build → Variables and');
-  console.error('  secrets. Runtime production variables do NOT reach the build.');
-  console.error('\n  Escape hatch: SKIP_ENV_CHECK=1.');
+  console.error('\n  Fix: add them to the `vars` block of apps/web/wrangler.jsonc.');
+  console.error('  Escape hatch: SKIP_ENV_CHECK=1.');
   process.exit(1);
 }
 

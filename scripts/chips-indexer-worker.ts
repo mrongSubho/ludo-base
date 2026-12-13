@@ -13,7 +13,7 @@ import {
     type Address,
     type Hex,
 } from "viem";
-import { viemChainFor, parseChainId } from "../lib/chains";
+import { viemChainFor, parseChainId } from "@3077/web3/chains";
 
 const EVENTS = [
     parseAbiItem(

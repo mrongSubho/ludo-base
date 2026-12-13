@@ -16,8 +16,8 @@ import {
     spawnNeutralFlagIndex,
     type ColorCorner,
     type EngineGameState,
-} from '../lib/engine/core';
-import { assignCornersForShape } from '../lib/boardLayout';
+} from '@3077/engine/core';
+import { assignCornersForShape } from '@3077/engine/boardLayout';
 
 const CC_1V1: ColorCorner = {
     green: 'BL',

@@ -7,7 +7,7 @@ const root = join(import.meta.dirname ?? __dirname, '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
 
 test('SA-2: match/record enforces participant authorization for session-based recording', () => {
-    const src = read('app/api/match/record/route.ts');
+    const src = read('apps/web/app/api/match/record/route.ts');
     
     // Asserts session wallet is checked against participants and roomOwner
     assert.match(src, /authenticatedWallet = session\.wallet\.toLowerCase\(\)/);
@@ -16,7 +16,7 @@ test('SA-2: match/record enforces participant authorization for session-based re
 });
 
 test('SA-2: match/record requires authoritative server winner when no signature proof', () => {
-    const src = read('app/api/match/record/route.ts');
+    const src = read('apps/web/app/api/match/record/route.ts');
     
     // When hasSignatureProof is false, server-recorded winner is mandatory
     assert.match(src, /code: 'SERVER_WINNER_REQUIRED'/);
@@ -28,7 +28,7 @@ test('SA-2: match/record requires authoritative server winner when no signature 
 });
 
 test('SA-2: match/record caps progression wager to prevent LXP inflation exploit', () => {
-    const src = read('app/api/match/record/route.ts');
+    const src = read('apps/web/app/api/match/record/route.ts');
     
     // Asserts wager capping
     assert.match(src, /MAX_PROGRESSION_WAGER\s*=\s*10_000/);
@@ -59,7 +59,7 @@ test('SA-2: match/record caps progression wager to prevent LXP inflation exploit
 // keyed on `participants[0]`, which the caller also chooses.
 
 test('match/record caps the seat count at one board', () => {
-    const src = read('app/api/match/record/route.ts');
+    const src = read('apps/web/app/api/match/record/route.ts');
 
     assert.match(src, /MAX_SEATS\s*=\s*4/);
     assert.match(src, /participants\.length > MAX_SEATS/);
@@ -67,7 +67,7 @@ test('match/record caps the seat count at one board', () => {
 
     // `/api/match/start` must agree — two different ceilings would let a match
     // be started but never settled (or settled with seats it never had).
-    const start = read('app/api/match/start/route.ts');
+    const start = read('apps/web/app/api/match/start/route.ts');
     assert.match(start, /participants\.length > 4/);
 
     // Behavioural: the guard is a plain bound, so pin the boundary.
@@ -80,7 +80,7 @@ test('match/record caps the seat count at one board', () => {
 });
 
 test('match/record keys the shared limiter on the authenticated identity', () => {
-    const src = read('app/api/match/record/route.ts');
+    const src = read('apps/web/app/api/match/record/route.ts');
 
     // The bucket must come from something the caller cannot rotate per request.
     assert.match(src, /limiterSubject = \(authenticatedWallet \|\| hostClaim \|\| 'unknown'\)\.toLowerCase\(\)/);
@@ -98,7 +98,7 @@ test('match/record keys the shared limiter on the authenticated identity', () =>
 });
 
 test('match/record settles progression in a bounded number of round trips', () => {
-    const src = read('app/api/match/record/route.ts');
+    const src = read('apps/web/app/api/match/record/route.ts');
 
     // Per-participant read-modify-write is gone.
     assert.doesNotMatch(src, /for \(const addr of others\)/);
@@ -111,7 +111,7 @@ test('match/record settles progression in a bounded number of round trips', () =
 });
 
 test('match/record writes player_missions on the period key, not the legacy one', () => {
-    const src = read('app/api/match/record/route.ts');
+    const src = read('apps/web/app/api/match/record/route.ts');
 
     // Migration 202609300004 re-keyed the table on (player_id, mission_id,
     // period_id). Matching on (player_id, mission_id) alone hits PGRST116 as
@@ -123,7 +123,7 @@ test('match/record writes player_missions on the period key, not the legacy one'
 });
 
 test('recordMatchOnboarding batches the whole match instead of looping per wallet', () => {
-    const onb = read('lib/onboardingProgressWriter.ts');
+    const onb = read('packages/server/src/onboardingProgressWriter.ts');
     const start = onb.indexOf('export async function recordMatchOnboarding');
     const end = onb.indexOf('export async function recordReturnVisit');
     assert.ok(start > -1 && end > start, 'recordMatchOnboarding must precede recordReturnVisit');
@@ -139,8 +139,8 @@ test('recordMatchOnboarding batches the whole match instead of looping per walle
 });
 
 test('day2/day3 read last_played_at from before the settlement write', () => {
-    const src = read('app/api/match/record/route.ts');
-    const onb = read('lib/onboardingProgressWriter.ts');
+    const src = read('apps/web/app/api/match/record/route.ts');
+    const onb = read('packages/server/src/onboardingProgressWriter.ts');
 
     // The route must snapshot the player rows before it overwrites
     // last_played_at, and hand that snapshot to the onboarding writer. Reading

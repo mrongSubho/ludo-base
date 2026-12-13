@@ -14,10 +14,10 @@ import {
     processMove,
     createLobbySlots,
     INITIAL_GAME_STATE,
-} from '../lib/gameLogic';
-import { assignCornersForShape, assignCornersFFA, shufflePlayers, CORNER_SLOTS } from '../lib/boardLayout';
-import { TEAM_PAIRINGS, TEAM_ID, BASE_INDEX } from '../lib/constants';
-import type { PlayerColor } from '../lib/types';
+} from '@3077/engine/gameLogic';
+import { assignCornersForShape, assignCornersFFA, shufflePlayers, CORNER_SLOTS } from '@3077/engine/boardLayout';
+import { TEAM_PAIRINGS, TEAM_ID, BASE_INDEX } from '@3077/engine/constants';
+import type { PlayerColor } from '@3077/engine/types';
 
 const CC_4P = {
     green: 'BL',

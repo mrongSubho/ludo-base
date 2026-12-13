@@ -10,15 +10,15 @@ import {
   isPointInsideSloppedRect,
   parseComputedScale,
   resolveTactileProfile,
-} from "../lib/tactilePress";
+} from "@3077/engine/tactilePress";
 import {
   HAPTIC_COOLDOWN_MS,
   fireHaptic,
   resetHapticCooldownForTest,
   resolvePressHapticMs,
   triggerPressHaptic,
-} from "../lib/haptics";
-import { SoundEngine } from "../lib/audio/SoundEngine";
+} from "@3077/client/haptics";
+import { SoundEngine } from "@3077/client/audio/SoundEngine";
 
 const ROOT = process.cwd();
 
@@ -184,12 +184,12 @@ describe("TactileGestureController state machine", () => {
 
 describe("tactile press codebase invariants", () => {
   it("mounts TactilePressProvider in app/Providers.tsx", () => {
-    const src = fs.readFileSync(path.join(ROOT, "app/Providers.tsx"), "utf8");
+    const src = fs.readFileSync(path.join(ROOT, "apps/web/app/Providers.tsx"), "utf8");
     assert.match(src, /<TactilePressProvider\s*\/>/);
   });
 
   it("keeps motion.css free of will-change and unlayered button transition overrides", () => {
-    const css = fs.readFileSync(path.join(ROOT, "app/styles/motion.css"), "utf8");
+    const css = fs.readFileSync(path.join(ROOT, "apps/web/app/styles/motion.css"), "utf8");
     assert.doesNotMatch(css, /will-change\s*:/i);
     assert.match(css, /body:not\(\.motion-force-full\)\s*\[data-pressed="true"\]/);
     assert.match(css, /body\.motion-force-reduced\s*\[data-pressed="true"\]/);
@@ -197,12 +197,12 @@ describe("tactile press codebase invariants", () => {
 
   it("removes competing :active scale rules from theme-3077.css and Button.tsx", () => {
     const theme3077 = fs.readFileSync(
-      path.join(ROOT, "app/styles/themes/theme-3077.css"),
+      path.join(ROOT, "apps/web/app/styles/themes/theme-3077.css"),
       "utf8",
     );
     assert.doesNotMatch(theme3077, /transform:\s*scale\(0\.98\)\s*!important/);
 
-    const buttonSrc = fs.readFileSync(path.join(ROOT, "app/components/Button.tsx"), "utf8");
+    const buttonSrc = fs.readFileSync(path.join(ROOT, "apps/web/app/components/Button.tsx"), "utf8");
     assert.doesNotMatch(buttonSrc, /active:scale-\[0\.98\]/);
     assert.match(buttonSrc, /data-press=\{press \?\? defaultPress\}/);
   });

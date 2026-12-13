@@ -18,8 +18,8 @@ const code = (p: string) =>
         .filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*'))
         .join('\n');
 
-const actions = code('hooks/useGameActions.ts');
-const engine = code('hooks/useGameEngine.ts');
+const actions = code('apps/web/hooks/useGameActions.ts');
+const engine = code('apps/web/hooks/useGameEngine.ts');
 
 test('podium clinch credits 1st place locally without a premature signed record', () => {
     assert.match(actions, /else if \(actingClinchedTop2\)[\s\S]*?void recordWin\(actingSeat, \{ localOnly: true, quietUnlessMe: true \}\)/);

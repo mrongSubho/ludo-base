@@ -1,8 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { INITIAL_GAME_STATE } from '../lib/gameLogic';
-import { assignCornersForShape } from '../lib/boardLayout';
-import type { GameState } from '../lib/types';
+import { INITIAL_GAME_STATE } from '@3077/engine/gameLogic';
+import { assignCornersForShape } from '@3077/engine/boardLayout';
+import type { GameState } from '@3077/engine/types';
 import {
     AnimationBarrier,
     MAX_BARRIER_WATCHDOG_MS,
@@ -10,8 +10,8 @@ import {
     computeBarrierWatchdogMs,
     estimateTransitionDurationMs,
     isTimerOnlyTransition,
-} from '../lib/animationBarrier';
-import { DEPLOY_SETTLE_BUFFER_MS, computeMoveSettleBufferMs } from '../lib/tokenMovement';
+} from '@3077/engine/animationBarrier';
+import { DEPLOY_SETTLE_BUFFER_MS, computeMoveSettleBufferMs } from '@3077/engine/tokenMovement';
 
 function makeState(overrides: Partial<GameState> = {}): GameState {
     return {

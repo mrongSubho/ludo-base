@@ -23,15 +23,15 @@ import {
     getLegalTokenIndices as coreLegal,
     getNextPlayer as coreNextPlayer,
     activeColorsForTurns as coreActive,
-} from '../lib/engine/core';
+} from '@3077/engine/core';
 import {
     processMove as glMove,
     getLegalTokenIndices as glLegal,
     getNextPlayer as glNextPlayer,
     INITIAL_GAME_STATE,
-} from '../lib/gameLogic';
-import type { EngineGameState, PlayerColor } from '../lib/engine/core';
-import type { GameState } from '../lib/types';
+} from '@3077/engine/gameLogic';
+import type { EngineGameState, PlayerColor } from '@3077/engine/core';
+import type { GameState } from '@3077/engine/types';
 
 /** mulberry32 — small, fast, fully deterministic from a 32-bit seed. */
 function rng(seed: number): () => number {

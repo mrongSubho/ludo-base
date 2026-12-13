@@ -17,9 +17,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isGameIntent } from '../lib/gameProtocol';
-import { gameIntentSchema } from '../lib/protocol/schemas';
-import type { GameIntentPayloads } from '../lib/types';
+import { isGameIntent } from '@3077/protocol/gameProtocol';
+import { gameIntentSchema } from '@3077/protocol/protocol/schemas';
+import type { GameIntentPayloads } from '@3077/engine/types';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
@@ -111,7 +111,7 @@ test('the intent types no longer have a field for a face', () => {
 // ── The networked path never reads a face from the wire ────────────────────
 
 test('the host REQUEST_ROLL handler cannot pass a face to the engine', () => {
-    const src = code('hooks/useGameEngine.ts');
+    const src = code('apps/web/hooks/useGameEngine.ts');
     // The handler must not read a face off the payload — the original bug.
     assert.doesNotMatch(src, /payload\??\.value/, 'host must not read payload.value');
     // The decision is delegated to the executably-tested hostActionForIntent
@@ -130,7 +130,7 @@ test('the host REQUEST_ROLL handler cannot pass a face to the engine', () => {
 });
 
 test('the host REQUEST_MOVE handler uses the host dice, not the guest dice', () => {
-    const src = code('hooks/useGameEngine.ts');
+    const src = code('apps/web/hooks/useGameEngine.ts');
     assert.doesNotMatch(src, /payload\??\.diceValue/, 'host must not read payload.diceValue');
     assert.match(
         src,
@@ -140,7 +140,7 @@ test('the host REQUEST_MOVE handler uses the host dice, not the guest dice', () 
 });
 
 test('no client ever puts a face on a roll or move intent', () => {
-    const src = code('hooks/useGameActions.ts');
+    const src = code('apps/web/hooks/useGameActions.ts');
 
     // Every REQUEST_ROLL send must never specify a dice face (`diceValue` / `value`).
     const rollSends = [...src.matchAll(/send(?:Room)?Intent\(\s*'REQUEST_ROLL'\s*,\s*([\s\S]*?)\);/g)];
@@ -160,7 +160,7 @@ test('no client ever puts a face on a roll or move intent', () => {
 test('handleRoll takes no face parameter at all', () => {
     // Removing the parameter is the real fix; the parsers are defence in depth.
     // If `value` comes back, every caller can name a face again.
-    const src = code('hooks/useGameActions.ts');
+    const src = code('apps/web/hooks/useGameActions.ts');
     // NET-19 added the RollOutcome return type to this signature; the subject
     // under test is still the parameter list, which must stay face-free.
     const sig = /const handleRoll = useCallback\(async \(([^)]*)\)(?::[^{]+)? => \{/.exec(src);
@@ -169,14 +169,14 @@ test('handleRoll takes no face parameter at all', () => {
 });
 
 test('the dice UI cannot hand a face to the engine', () => {
-    const dice = code('app/components/Dice.tsx');
+    const dice = code('apps/web/app/components/Dice.tsx');
     assert.match(dice, /onRoll: \(\) => void;/, 'LudoDice.onRoll must take no value');
     // The old call was `onRoll(0)` — harmless only because 0 is falsy, which is
     // exactly the kind of accident that lets `onRoll(6)` land later.
     assert.match(dice, /onRoll\(\);/, 'onRoll must be called with no argument');
     assert.doesNotMatch(dice, /onRoll\(\s*\d/, 'onRoll must not be called with a number');
 
-    const row = code('app/components/PlayerInfoRow.tsx');
+    const row = code('apps/web/app/components/PlayerInfoRow.tsx');
     assert.match(row, /onRoll=\{handleRoll\}/);
     assert.doesNotMatch(row, /onRoll=\{\(val\)/, 'the row must not forward a face');
 });
@@ -187,7 +187,7 @@ test('a networked seat has no client-side dice fallback', () => {
     // SEC-02: a networked seat must never choose its own face. The minting site has
     // moved — it was the Edge RNG, it is now the MatchRoom — but the invariant is
     // the same and this test guards the INVARIANT, not the transport.
-    const src = code('hooks/useGameActions.ts');
+    const src = code('apps/web/hooks/useGameActions.ts');
     const start = src.indexOf('const handleRoll = useCallback');
     assert.ok(start > 0);
     const body = src.slice(start, start + 6000);

@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { MatchRoomCore } from '../src/room/MatchRoomCore';
-import type { GameState } from '../lib/types';
+import { MatchRoomCore } from '../apps/web/src/room/MatchRoomCore';
+import type { GameState } from '@3077/engine/types';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
@@ -21,18 +21,18 @@ test('Wave 4 migration defines seat_kind, drops 7-arg hybrid overload, and adds 
 });
 
 test('pools route filters out expired searching tickets and join route forwards hybrid party args + quick mode', () => {
-    const poolsSrc = read('app/api/matchmaking/pools/route.ts');
+    const poolsSrc = read('apps/web/app/api/matchmaking/pools/route.ts');
     assert.match(poolsSrc, /\.eq\('status',\s*'searching'\)/);
     assert.match(poolsSrc, /\.gt\('expires_at',\s*new Date\(\)\.toISOString\(\)\)/);
 
-    const joinSrc = read('app/api/matchmaking/join/route.ts');
+    const joinSrc = read('apps/web/app/api/matchmaking/join/route.ts');
     assert.match(joinSrc, /ALLOWED_MODES\s*=\s*new Set\(\['classic',\s*'power',\s*'quicky',\s*'snakes',\s*'ctf'\]\)/);
     assert.match(joinSrc, /p_slots_needed/);
     assert.match(joinSrc, /p_party_wallets/);
 });
 
 test('backfill-bots route enforces free-only guards (no wagers, ranked, clanWar, or active vault stakes)', () => {
-    const src = read('app/api/matchmaking/backfill-bots/route.ts');
+    const src = read('apps/web/app/api/matchmaking/backfill-bots/route.ts');
 
     assert.match(src, /requireSessionWallet/);
     assert.match(src, /requireAppSession/);
@@ -48,18 +48,18 @@ test('backfill-bots route enforces free-only guards (no wagers, ranked, clanWar,
 
     // Triple route registration
     assert.match(read('scripts/check-routes.mjs'), /'matchmaking\/backfill-bots'/);
-    assert.match(read('lib/routeAuthority.ts'), /'matchmaking\/backfill-bots'/);
-    const rl = read('lib/rateLimitRoutes.ts');
+    assert.match(read('packages/protocol/src/routeAuthority.ts'), /'matchmaking\/backfill-bots'/);
+    const rl = read('packages/protocol/src/rateLimitRoutes.ts');
     assert.match(rl, /'matchmaking\/backfill-bots':\s*\{\s*limit:\s*10,\s*windowMs:\s*60_000/);
     assert.match(rl, /SESSION_GATED[\s\S]*'matchmaking\/backfill-bots'/);
 });
 
 test('PlayerInfoRow badges AI seats and QuickMatchPanel restricts server AI backfill to free queues', () => {
-    const infoRow = read('app/components/PlayerInfoRow.tsx');
+    const infoRow = read('apps/web/app/components/PlayerInfoRow.tsx');
     assert.match(infoRow, /data-testid="ai-seat-badge"/);
     assert.match(infoRow, /player\.isAi/);
 
-    const qmPanel = read('app/components/QuickMatchPanel.tsx');
+    const qmPanel = read('apps/web/app/components/QuickMatchPanel.tsx');
     assert.match(qmPanel, /activeWager === 0/);
     assert.match(qmPanel, /\/api\/matchmaking\/backfill-bots/);
     assert.match(qmPanel, /Fill with \[AI\]/);

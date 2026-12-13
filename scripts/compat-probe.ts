@@ -379,8 +379,8 @@ export const COMPAT_MATCHES_SQL_REL =
   'supabase/migrations/202609180002_matches_finished_at.sql';
 export const COMPAT_LIVE_CHAT_SQL_REL =
   'supabase/migrations/202609180003_live_chat_room_nullable.sql';
-export const JOIN_ROUTE_REL = 'app/api/matchmaking/join/route.ts';
-export const FEEDBACK_ROUTE_REL = 'app/api/feedback/route.ts';
+export const JOIN_ROUTE_REL = 'apps/web/app/api/matchmaking/join/route.ts';
+export const FEEDBACK_ROUTE_REL = 'apps/web/app/api/feedback/route.ts';
 
 /** Compat pokes CHECK union: code-canonical + baseline-legacy values. */
 export const POKES_STATUS_UNION: readonly string[] = [
@@ -960,7 +960,7 @@ export interface GrepTripwireResult {
 
 /** Repo-wide grep pre-step: fail on anon-fallback in write paths. */
 export function runGrepTripwire(repoRoot: string): GrepTripwireResult {
-  const apiDir = path.join(repoRoot, 'app', 'api');
+  const apiDir = path.join(repoRoot, 'apps', 'web', 'app', 'api');
   const files = walkApiRouteFiles(apiDir);
   const offenses: string[] = [];
   const warnings: string[] = [];
@@ -1499,7 +1499,7 @@ export function runOfflineSelfTest(repoRoot: string): ProbeCheck[] {
     (() => {
       // At least the canonical write paths must fail LOUDLY with the
       // service-key text instead of silent empty results.
-      const candidates = walkApiRouteFiles(path.join(repoRoot, 'app', 'api'));
+      const candidates = walkApiRouteFiles(path.join(repoRoot, 'apps', 'web', 'app', 'api'));
       let hits = 0;
       for (const f of candidates) {
         try {

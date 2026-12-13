@@ -17,11 +17,11 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isGameIntent } from '../lib/gameProtocol';
-import { createDedupStore, rememberIntent } from '../lib/netcode/dedup';
-import { withStaleSeqRetry } from '../lib/netcode/staleSeq';
-import { hostActionForIntent } from '../lib/hostIntent';
-import { computeAuthority, shouldApplyGameAction, resolveMatchAuthorityMode } from '../lib/netcode/authorityGate';
+import { isGameIntent } from '@3077/protocol/gameProtocol';
+import { createDedupStore, rememberIntent } from '@3077/protocol/netcode/dedup';
+import { withStaleSeqRetry } from '@3077/protocol/netcode/staleSeq';
+import { hostActionForIntent } from '@3077/protocol/hostIntent';
+import { computeAuthority, shouldApplyGameAction, resolveMatchAuthorityMode } from '@3077/protocol/netcode/authorityGate';
 
 const roll = (id: string) => ({ type: 'REQUEST_ROLL', payload: {}, intentId: id });
 const move = (id: string, tokenIndex = 0) => ({

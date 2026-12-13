@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { MatchRoomCore } from '../src/room/MatchRoomCore';
+import { MatchRoomCore } from '../apps/web/src/room/MatchRoomCore';
 
 const root = join(import.meta.dirname ?? __dirname, '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
@@ -70,25 +70,25 @@ describe('S3 Unified TeamUp & MatchRoomCore forming phase', () => {
         }
 
         for (const route of [
-            'app/api/lobby/create/route.ts',
-            'app/api/lobby/join/route.ts',
-            'app/api/lobby/leave/route.ts',
-            'app/api/lobby/kick/route.ts',
-            'app/api/lobby/options/route.ts',
-            'app/api/lobby/ready/route.ts',
-            'app/api/lobby/start/route.ts',
+            'apps/web/app/api/lobby/create/route.ts',
+            'apps/web/app/api/lobby/join/route.ts',
+            'apps/web/app/api/lobby/leave/route.ts',
+            'apps/web/app/api/lobby/kick/route.ts',
+            'apps/web/app/api/lobby/options/route.ts',
+            'apps/web/app/api/lobby/ready/route.ts',
+            'apps/web/app/api/lobby/start/route.ts',
         ]) {
             assert.ok(existsSync(join(root, route)), `Missing route ${route}`);
         }
 
-        const invitesClient = read('app/components/InviteNotification.tsx');
+        const invitesClient = read('apps/web/app/components/InviteNotification.tsx');
         assert.doesNotMatch(invitesClient, /\/api\/lobby\/invites\?[^\n]*sessionId=/);
         assert.match(invitesClient, /Authorization:\s*`Bearer \$\{sessionId\}`/);
 
-        const fixtureRoute = read('app/api/clans/war/fixture/route.ts');
+        const fixtureRoute = read('apps/web/app/api/clans/war/fixture/route.ts');
         assert.match(fixtureRoute, /clan_war_get_or_create_match/);
 
-        const sessionV2 = read('lib/sessionV2.ts');
+        const sessionV2 = read('packages/server/src/sessionV2.ts');
         assert.match(sessionV2, /'forming',\s*'reserved',\s*'joining',\s*'active'/);
 
         const fixSql = read('supabase/migrations/202612020005_fix_lobby_create_and_invites.sql');
@@ -100,7 +100,7 @@ describe('S3 Unified TeamUp & MatchRoomCore forming phase', () => {
             'matches has no validation_token column',
         );
 
-        const invitesRoute = read('app/api/lobby/invites/route.ts');
+        const invitesRoute = read('apps/web/app/api/lobby/invites/route.ts');
         assert.match(invitesRoute, /HOST_ONLINE_FRESHNESS_MS/);
         assert.match(invitesRoute, /seat_status/);
         assert.match(invitesRoute, /export async function DELETE\(/);

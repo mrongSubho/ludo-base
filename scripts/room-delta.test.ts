@@ -1,15 +1,15 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { MatchRoomCore } from '../src/room/MatchRoomCore';
-import { RoomClient } from '../lib/netcode/roomClient';
-import { hashToken } from '../lib/sessionV2';
-import { assignCornersForShape } from '../lib/boardLayout';
-import { INITIAL_GAME_STATE } from '../lib/gameLogic';
-import { derivePowerVfxEvents } from '../lib/powerVfx';
-import { deriveMatchFeedEvent } from '../lib/matchFeed';
-import { TURN_TIMERS } from '../lib/constants';
-import type { MatchEvent } from '../lib/matchEvents';
-import type { GameState } from '../lib/types';
+import { MatchRoomCore } from '../apps/web/src/room/MatchRoomCore';
+import { RoomClient } from '@3077/client/netcode/roomClient';
+import { hashToken } from '@3077/server/sessionV2';
+import { assignCornersForShape } from '@3077/engine/boardLayout';
+import { INITIAL_GAME_STATE } from '@3077/engine/gameLogic';
+import { derivePowerVfxEvents } from '@3077/engine/powerVfx';
+import { deriveMatchFeedEvent } from '@3077/engine/matchFeed';
+import { TURN_TIMERS } from '@3077/engine/constants';
+import type { MatchEvent } from '@3077/engine/matchEvents';
+import type { GameState } from '@3077/engine/types';
 
 class BridgedSocket {
     public readyState = 1;

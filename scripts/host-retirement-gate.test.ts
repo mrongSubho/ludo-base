@@ -19,7 +19,7 @@ const root = join(import.meta.dirname ?? __dirname, '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
 
 test('P6-1: Retired intents do not appear in game protocol schemas', () => {
-    const schemasSrc = read('lib/protocol/schemas.ts');
+    const schemasSrc = read('packages/protocol/src/protocol/schemas.ts');
     const intentBlock = schemasSrc.slice(
         schemasSrc.indexOf('export const gameIntentSchema'),
         schemasSrc.indexOf('export const gameActionEnvelopeSchema'),
@@ -28,14 +28,14 @@ test('P6-1: Retired intents do not appear in game protocol schemas', () => {
     assert.doesNotMatch(intentBlock, /'DICE_REVEAL'/);
     assert.doesNotMatch(intentBlock, /'CMD_REQUEST_TRUST'/);
 
-    const protocolSrc = read('lib/gameProtocol.ts');
+    const protocolSrc = read('packages/protocol/src/gameProtocol.ts');
     assert.doesNotMatch(protocolSrc, /intent\.type === 'DICE_COMMIT'/);
     assert.doesNotMatch(protocolSrc, /intent\.type === 'DICE_REVEAL'/);
     assert.doesNotMatch(protocolSrc, /intent\.type === 'CMD_REQUEST_TRUST'/);
 });
 
 test('P6-2: HOST_ELECT does not exist in MatchFsmEvent or matchFsm transitions', () => {
-    const fsmSrc = read('lib/matchFsm.ts');
+    const fsmSrc = read('packages/engine/src/matchFsm.ts');
     assert.doesNotMatch(fsmSrc, /\|\s*'HOST_ELECT'/);
     assert.doesNotMatch(fsmSrc, /event\.type === 'HOST_ELECT'/);
     assert.doesNotMatch(fsmSrc, /case 'HOST_ELECT':/);
@@ -65,12 +65,12 @@ test('P6-4: Durable indexer cursor contract is implemented', () => {
     assert.match(migration, /get_chain_indexer_cursor/i);
     assert.match(migration, /update_chain_indexer_cursor/i);
 
-    const dbTypes = read('types/database.types.ts');
+    const dbTypes = read('packages/protocol/src/database.types.ts');
     assert.match(dbTypes, /chain_indexer_cursors/);
     assert.match(dbTypes, /get_chain_indexer_cursor/);
     assert.match(dbTypes, /update_chain_indexer_cursor/);
 
-    const indexerSrc = read('lib/chipsIndexer.ts');
+    const indexerSrc = read('packages/server/src/chipsIndexer.ts');
     assert.match(indexerSrc, /syncWithDurableCursor/);
     assert.match(indexerSrc, /confirmations\s*\?\?\s*BigInt\(12\)/);
     assert.match(indexerSrc, /maxChunk\s*\?\?\s*BigInt\(900\)/);
@@ -79,7 +79,7 @@ test('P6-4: Durable indexer cursor contract is implemented', () => {
 });
 
 test('P6-5: serverAuth requireSession does not fall back to app_sessions', () => {
-    const serverAuthSrc = read('lib/serverAuth.ts');
+    const serverAuthSrc = read('packages/server/src/serverAuth.ts');
     // Ensure requireSession only queries 'sessions' table
     const reqSessionMatch = serverAuthSrc.match(/export async function requireSession[\s\S]*?^}/m);
     assert.ok(reqSessionMatch, 'requireSession function must exist');

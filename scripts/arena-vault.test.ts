@@ -14,9 +14,9 @@ import {
     VAULT_CLAIM_TYPES,
     buildVaultClaimDigest,
     vaultOraclePrivateKey,
-} from '../lib/arenaVaultVoucher';
-import { extractVerifiedVaultDepositChips } from '../lib/arenaVaultService';
-import { ARENA_VAULT_ABI } from '../lib/chips';
+} from '@3077/server/arenaVaultVoucher';
+import { extractVerifiedVaultDepositChips } from '@3077/server/arenaVaultService';
+import { ARENA_VAULT_ABI } from '@3077/web3/chips';
 
 test('arena vault: vaultOraclePrivateKey fails closed when signing key is unconfigured', () => {
     const prev = {

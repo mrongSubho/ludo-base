@@ -26,7 +26,7 @@ const read = (p: string) => {
 
 // ─── P1: Match result derivation and mismatch rejection ────────────────────────
 test('P1: match/record derives winner from match_states.state.winner and rejects mismatch', () => {
-    const src = read('app/api/match/record/route.ts');
+    const src = read('apps/web/app/api/match/record/route.ts');
     // Reads match_states.state for the match
     assert.match(src, /\.from\('match_states'\)/);
     assert.match(src, /\.select\('state, color_corner, player_seats'\)/);
@@ -38,7 +38,7 @@ test('P1: match/record derives winner from match_states.state.winner and rejects
 
 // ─── P2: Server-assigned room_owner ───────────────────────────────────────────
 test('P2: match/start assigns room_owner from authenticated session', () => {
-    const src = read('app/api/match/start/route.ts');
+    const src = read('apps/web/app/api/match/start/route.ts');
     const migration = read('supabase/migrations/202610180002_room_owner.sql');
     assert.match(src, /roomOwner = session\.toLowerCase\(\)/);
     assert.match(src, /room_owner: roomOwner/);
@@ -47,7 +47,7 @@ test('P2: match/start assigns room_owner from authenticated session', () => {
 
 // ─── P6: Live chat identity bound to session wallet ───────────────────────────
 test('P6: live-chat binds sender identity to session wallet and rejects unauthenticated shouts', () => {
-    const src = read('app/api/live-chat/route.ts');
+    const src = read('apps/web/app/api/live-chat/route.ts');
     // Identity is bound to the session wallet, never taken from the client.
     assert.match(src, /requireSessionWallet\(request/);
     assert.match(src, /wallet = sessionWallet\.toLowerCase\(\)/);
@@ -60,7 +60,7 @@ test('P6: live-chat binds sender identity to session wallet and rejects unauthen
 
 // ─── P7: Onboarding game tracks derived from recorded matches ─────────────────
 test('P7: onboarding/progress verifies completed matches on server for game tracks and blocks server-derived tracks', () => {
-    const src = read('app/api/onboarding/progress/route.ts');
+    const src = read('apps/web/app/api/onboarding/progress/route.ts');
     assert.match(src, /const GAME_TRACKS: string\[\] = \['pvp', 'ai_classic', 'ai_power'\]/);
     assert.match(src, /SERVER_DERIVED_TRACKS/);
     assert.match(src, /SERVER_DERIVED_TRACK/);
@@ -71,23 +71,23 @@ test('P7: onboarding/progress verifies completed matches on server for game trac
 
 // ─── Wave 0 API hardening pins ───────────────────────────────────────────────
 test('Wave 0: feedback refuses unverified wallet fallback and edge routes read cf-ipcountry', () => {
-    const fb = read('app/api/feedback/route.ts');
+    const fb = read('apps/web/app/api/feedback/route.ts');
     assert.doesNotMatch(fb, /\/\^0x\[a-fA-F0-9\]\{40\}\$\/\.test\(walletAddress\)/);
 
-    const geo = read('app/api/geo/route.ts');
+    const geo = read('apps/web/app/api/geo/route.ts');
     assert.match(geo, /cf-ipcountry/);
 
-    const chat = read('app/api/live-chat/route.ts');
+    const chat = read('apps/web/app/api/live-chat/route.ts');
     assert.match(chat, /cf-ipcountry/);
 
-    const timer = read('hooks/useGameTimer.ts');
+    const timer = read('apps/web/hooks/useGameTimer.ts');
     assert.match(timer, /if \(!isNetworked && !isOfflineSeatAi && !isSoloOffline && left <= 0\)/);
     assert.match(timer, /getAfkReclaimWindowMs\(nowMs - startedAt\)/);
 });
 
 // ─── P9: AI Arena authority_id server-assigned ────────────────────────────────
 test('P9: live-arena authority_id is server-assigned to host session wallet', () => {
-    const src = read('app/api/live-arena/power4p/route.ts');
+    const src = read('apps/web/app/api/live-arena/power4p/route.ts');
     assert.match(src, /const serverAuthorityId = wallet/);
     assert.match(src, /authority_id: serverAuthorityId/);
 });

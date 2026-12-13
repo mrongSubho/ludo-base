@@ -64,8 +64,8 @@ function check(id, ok, detail) {
 // ---- STATIC: guarded pre-sign state machine --------------------------------
 console.log("# loop-repro — static guarded pre-sign state machine");
 try {
-  const sess = read("hooks/useAppSession.ts");
-  const guardSrc = read("lib/appSessionGuard.ts");
+  const sess = read("apps/web/hooks/useAppSession.ts");
+  const guardSrc = read("packages/client/src/appSessionGuard.ts");
   check("single-siwe-sign-site", (sess.match(/signMessageAsync\s*\(/g) || []).length === 1, `signMessageAsync( sites in useAppSession.ts = ${(sess.match(/signMessageAsync\s*\(/g) || []).length} (expect 1, the funnel)`);
   check("guard-singleton", /new AppSessionGuard\(\)/.test(sess) && /inFlight/.test(guardSrc), "module-level AppSessionGuard with shared in-flight promise (N instances → 1 popup)");
   check("cached-session-shortcircuit", /expiresAtMs\s*>\s*now|getSnapshot/.test(guardSrc), "cached live session returns without prompting");
@@ -78,12 +78,12 @@ try {
   // Timer-driven callers: still present (call sites untouched by design) but
   // now SAFE — they route through the guarded funnel and never sign directly.
   const timed = [
-    ["app/components/InviteNotification.tsx", "4s invite poll"],
-    ["hooks/TeamUpContext.tsx", "2s host join-request poll"],
-    ["hooks/useMessages.ts", "15s messages refresh"],
-    ["hooks/useNotifications.ts", "20s notifications refresh"],
-    ["app/components/PresenceManager.tsx", "30s presence heartbeat"],
-    ["hooks/useMatchmaking.ts", "5s matchmaking heartbeat"],
+    ["apps/web/app/components/InviteNotification.tsx", "4s invite poll"],
+    ["apps/web/hooks/TeamUpContext.tsx", "2s host join-request poll"],
+    ["apps/web/hooks/useMessages.ts", "15s messages refresh"],
+    ["apps/web/hooks/useNotifications.ts", "20s notifications refresh"],
+    ["apps/web/app/components/PresenceManager.tsx", "30s presence heartbeat"],
+    ["apps/web/hooks/useMatchmaking.ts", "5s matchmaking heartbeat"],
   ];
   for (const [f, label] of timed) {
     let funneled = false;
@@ -102,7 +102,7 @@ try {
   }
 
   // ECDH: session + server-key check BEFORE any sign, explicit account.
-  const da = read("hooks/useDataActions.ts");
+  const da = read("apps/web/hooks/useDataActions.ts");
   const sendStart = da.indexOf("const sendMessage");
   const sendBody = sendStart >= 0 ? da.slice(sendStart, sendStart + 5000) : "";
   const sessIdx = sendBody.indexOf("await ensureAppSession()");

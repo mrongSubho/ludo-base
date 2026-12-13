@@ -2,14 +2,8 @@
  * verify-6492-gate — CI assertion: no recover-only auth path ships.
  *
  * Every wallet-signature check in an auth surface must go through the
- * 6492-aware shared helper (lib/walletVerify.ts for Next routes,
- * supabase/functions/_shared/walletVerify.ts for Deno edge functions).
- * A bare `recoverMessageAddress(` / `recoverTypedDataAddress(` in an auth
- * file means smart wallets (ERC-6492 / ERC-1271) are rejected there — the
- * root cause of the signing storm — so the gate FAILS.
- *
- * USAGE: node scripts/verify-6492-gate.mjs
- * EXIT: 0 all green; 1 on any violation.
+ * 6492-aware shared helper (`@3077/web3/walletVerify` for Next routes,
+ * `supabase/functions/_shared/walletVerify.ts` for Deno edge functions).
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -26,12 +20,11 @@ function check(id, ok, detail) {
     if (!ok) fail++;
 }
 
-// Auth surfaces that MUST verify via the shared helper.
 const nextRoutes = [
-    "app/api/siwe/verify/route.ts",
-    "app/api/profile/ecdh/route.ts",
-    "app/api/match/stream/route.ts",
-    "app/api/match/record/route.ts",
+    "apps/web/app/api/siwe/verify/route.ts",
+    "apps/web/app/api/profile/ecdh/route.ts",
+    "apps/web/app/api/match/stream/route.ts",
+    "apps/web/app/api/match/record/route.ts",
 ];
 const edgeEntries = [
     "supabase/functions/move-auth/index.ts",
@@ -49,13 +42,16 @@ for (const f of nextRoutes) {
         continue;
     }
     const usesHelper =
-        src.includes("lib/walletVerify") && src.includes("verifyPersonalSign(");
+        (src.includes("@3077/web3/walletVerify") ||
+            src.includes("@3077/web3") ||
+            src.includes("lib/walletVerify")) &&
+        src.includes("verifyPersonalSign(");
     const usesBare = bareRecover.test(src);
     check(
         `6492:${f}`,
         usesHelper && !usesBare,
         usesHelper && !usesBare
-            ? "verifyPersonalSign via lib/walletVerify, no bare recover"
+            ? "verifyPersonalSign via @3077/web3/walletVerify, no bare recover"
             : `helper=${usesHelper} bareRecover=${usesBare} (auth must not ecrecover-only)`,
     );
 }
@@ -75,7 +71,6 @@ for (const f of edgeEntries) {
     const usesHelper =
         src.includes("_shared/walletVerify") &&
         (src.includes("verifyPersonalSign(") || src.includes("verifyTypedDataSign("));
-    // esm.sh viem imports are allowed for non-recover utilities only.
     const usesBare = bareRecover.test(src);
     check(
         `6492:${f}`,
@@ -86,10 +81,8 @@ for (const f of edgeEntries) {
     );
 }
 
-// Helper parity: both runtimes export the personal-sign primitive with the
-// same failure codes.
 try {
-    const next = read("lib/walletVerify.ts");
+    const next = read("packages/web3/src/walletVerify.ts");
     const edge = read("supabase/functions/_shared/walletVerify.ts");
     check(
         "parity:verifyPersonalSign",
@@ -117,10 +110,9 @@ try {
     check("parity:read", false, `cannot read helpers: ${e.message}`);
 }
 
-// Client funnel guards (defense in depth — the storm amplifier).
 try {
-    const hook = read("hooks/useAppSession.ts");
-    const guard = read("lib/appSessionGuard.ts");
+    const hook = read("apps/web/hooks/useAppSession.ts");
+    const guard = read("packages/client/src/appSessionGuard.ts");
     check(
         "client:singleton-guard",
         hook.includes("AppSessionGuard") && guard.includes("inFlight"),
@@ -136,7 +128,7 @@ try {
         /cooldown/i.test(hook) || /cooldown/i.test(guard),
         "guard has user-rejection cooldown",
     );
-    const da = read("hooks/useDataActions.ts");
+    const da = read("apps/web/hooks/useDataActions.ts");
     check(
         "client:ecdh-account",
         da.includes("account: walletAddress") || da.includes("account: lowerAddr"),

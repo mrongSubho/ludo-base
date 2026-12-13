@@ -7,8 +7,8 @@ import {
     parseSpectatorBroadcast,
     parseBetWindowOpen,
     parseBetWindowClosed,
-} from '../lib/protocol';
-import { bumpNet, getNetCounters, resetNetCounters } from '../lib/netcode/counters';
+} from '@3077/protocol/protocol';
+import { bumpNet, getNetCounters, resetNetCounters } from '@3077/protocol/netcode/counters';
 
 test('N6 spectator broadcast parse-or-drop', () => {
     resetNetCounters();

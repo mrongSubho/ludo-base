@@ -7,8 +7,8 @@ import {
     isBlockedCountry,
     isEuDmaCountry,
     requirePaidPlayCompliance,
-} from '../lib/compliance';
-import { DEFAULT_CONFIG_BUCKETS } from '../lib/configRegistry';
+} from '../apps/web/lib/compliance';
+import { DEFAULT_CONFIG_BUCKETS } from '@3077/server/configRegistry';
 
 test('compliance geo and EU/DMA checks behave deterministically', async () => {
     const kpReq = new Request('https://arena.example/api/vault', {
@@ -62,7 +62,7 @@ test('compliance geo and EU/DMA checks behave deterministically', async () => {
 
 test('compliance source invariants: entry actions gated, exit actions never blocked, consent opt-in only', () => {
     const root = process.cwd();
-    const vaultSrc = readFileSync(join(root, 'app/api/vault/route.ts'), 'utf8');
+    const vaultSrc = readFileSync(join(root, 'apps/web/app/api/vault/route.ts'), 'utf8');
     assert.match(
         vaultSrc,
         /action === 'deposit' \|\| action === 'roll_prize'[\s\S]*requirePaidPlayCompliance/,
@@ -74,26 +74,26 @@ test('compliance source invariants: entry actions gated, exit actions never bloc
     const withdrawSection = vaultSrc.slice(vaultSrc.indexOf("action === 'withdraw'"), vaultSrc.indexOf("action === 'roll_prize'"));
     assert.doesNotMatch(withdrawSection, /requirePaidPlayCompliance/);
 
-    const betsSrc = readFileSync(join(root, 'app/api/spectator-bets/route.ts'), 'utf8');
+    const betsSrc = readFileSync(join(root, 'apps/web/app/api/spectator-bets/route.ts'), 'utf8');
     const cashOutIdx = betsSrc.indexOf("action === 'cash_out'");
     const complianceIdx = betsSrc.lastIndexOf('requirePaidPlayCompliance(request');
     assert.ok(cashOutIdx > 0 && complianceIdx > cashOutIdx, 'cash_out must execute before compliance gate');
 
-    const joinSrc = readFileSync(join(root, 'app/api/matchmaking/join/route.ts'), 'utf8');
+    const joinSrc = readFileSync(join(root, 'apps/web/app/api/matchmaking/join/route.ts'), 'utf8');
     assert.match(joinSrc, /if \(effectiveWager > 0\)[\s\S]*requirePaidPlayCompliance/);
 
-    const warBuyinSrc = readFileSync(join(root, 'app/api/clans/war/buyin/route.ts'), 'utf8');
+    const warBuyinSrc = readFileSync(join(root, 'apps/web/app/api/clans/war/buyin/route.ts'), 'utf8');
     assert.match(warBuyinSrc, /requirePaidPlayCompliance\(request,\s*authed,\s*'clanWars'\)/);
 
-    const cardSrc = readFileSync(join(root, 'app/components/WalletConnectCard.tsx'), 'utf8');
+    const cardSrc = readFileSync(join(root, 'apps/web/app/components/WalletConnectCard.tsx'), 'utf8');
     assert.match(cardSrc, /useState\(false\)/);
     assert.doesNotMatch(cardSrc, /\[agreed,\s*setAgreed\]\s*=\s*useState\(true\)/);
 
-    const providersSrc = readFileSync(join(root, 'app/Providers.tsx'), 'utf8');
+    const providersSrc = readFileSync(join(root, 'apps/web/app/Providers.tsx'), 'utf8');
     assert.match(providersSrc, /hasAnalyticsConsent\(\)/);
     assert.match(providersSrc, /onAnalyticsConsentChange/);
 
-    const hookSrc = readFileSync(join(root, 'hooks/useComplianceConsent.ts'), 'utf8');
+    const hookSrc = readFileSync(join(root, 'apps/web/hooks/useComplianceConsent.ts'), 'utf8');
     assert.match(hookSrc, /readLifetimeCompliance/, 'Compliance hook must persist lifetime consent per wallet');
     assert.match(hookSrc, /writeLifetimeCompliance/, 'Compliance hook must cache verified consent');
     assert.match(hookSrc, /useSyncExternalStore/, 'Compliance hook must share consent state across all mounted panels');

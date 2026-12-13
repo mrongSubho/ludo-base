@@ -59,7 +59,7 @@ import {
 } from "viem";
 import { base } from "viem/chains";
 import { toCoinbaseSmartAccount } from "viem/account-abstraction";
-import { APP_SESSION_TTL_MS, buildSiweMessage } from "../lib/sessionProof";
+import { APP_SESSION_TTL_MS, buildSiweMessage } from "@3077/web3/sessionProof";
 
 type Row = {
   cls: string;
