@@ -283,11 +283,11 @@ export function DesktopPlayCenter({
 
             {/* ── RIGHT DOCK: Single Clean Obsidian Glass Play Card (420px) ── */}
             <section className="desktop-card p-6 flex flex-col gap-5">
-                {/* 1. Segmented Play Mode Tabs: Online | Squad | Practice */}
+                {/* 1. Clean Underline Play Mode Tabs: Online | Squad | Practice */}
                 <div
                     role="tablist"
                     aria-label="Play mode"
-                    className="grid grid-cols-3 gap-1 p-1 rounded-[10px] bg-surface-recessed border border-line-soft"
+                    className="grid grid-cols-3 border-b border-line-soft"
                 >
                     {(
                         [
@@ -309,10 +309,10 @@ export function DesktopPlayCenter({
                                     else if (tab.id === 'squad' || matchType === '2v2') setDeployModeTheme('team');
                                     else setDeployModeTheme('arena');
                                 }}
-                                className={`h-9 rounded-lg text-ludo-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                                className={`h-10 -mb-px text-ludo-sm font-semibold inline-flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
                                     active
-                                        ? 'bg-surface-panel text-ink-strong border border-line-strong shadow-sm'
-                                        : 'text-ink-muted hover:text-ink-strong border border-transparent'
+                                        ? 'border-accent text-ink-strong'
+                                        : 'border-transparent text-ink-muted hover:text-ink-strong'
                                 }`}
                             >
                                 <span>{tab.label}</span>

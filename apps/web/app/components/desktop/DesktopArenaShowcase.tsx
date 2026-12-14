@@ -1,10 +1,19 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import * as THREE from 'three';
-import { onReducedMotionChange, prefersReducedMotion } from '@3077/client/motion';
-import { SHARED_PATH } from '@3077/engine/boardLayout';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { buildPathCellsDynamic, type ColorCorner, type Corner } from '@3077/engine/boardLayout';
+import { getBoardProfile, resolveBoardVariant } from '@3077/engine/core';
+import { INITIAL_GAME_STATE } from '@3077/engine/gameLogic';
+import { SNAKES_JUMP_MAP } from '@3077/engine/engine/snakes';
+import type { BoardVariant, GameState, PlayerColor, SnakesJumpEvent } from '@3077/engine/types';
 import { getSoundEngine } from '@3077/client/audio/SoundEngine';
+import type { Player } from '@/hooks/useGameEngine';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
+import { BoardGrid } from '../BoardGrid';
+import { HomeBlock } from '../BoardHome';
+import { BoardTokens } from '../BoardTokens';
+import { SnakesBoard } from '../snakes/SnakesBoard';
+import type { SnakesVisualTheme } from '../snakes/SnakesOverlaySvg';
 import { DiceCubeIcon } from '../icons';
 
 export interface DesktopArenaShowcaseProps {
@@ -15,379 +24,246 @@ export interface DesktopArenaShowcaseProps {
     size?: 'compact' | 'hero';
 }
 
-type CameraAngle = 'tactical' | 'synergy' | 'overhead';
+type ShowcaseViewMode = '3d' | 'top';
+
+const SHOWCASE_COLOR_CORNER: ColorCorner = {
+    green: 'BL',
+    yellow: 'TL',
+    blue: 'TR',
+    red: 'BR',
+};
+
+const ALL_COLORS: readonly PlayerColor[] = ['green', 'yellow', 'blue', 'red'];
+
+const NOOP_TOKEN_CLICK = () => {};
+
+function buildShowcasePlayers(matchType: '1v1' | '2v2' | '4P'): Player[] {
+    if (matchType === '1v1') {
+        return [
+            { name: 'Vanguard', level: 18, avatar: '', color: 'green', position: 'bottom-left', isAi: true },
+            { name: 'Cipher', level: 21, avatar: '', color: 'blue', position: 'top-right', isAi: true },
+        ];
+    }
+    return [
+        { name: 'Vanguard', level: 18, avatar: '', color: 'green', position: 'bottom-left', isAi: true },
+        { name: 'Helios', level: 15, avatar: '', color: 'yellow', position: 'top-left', isAi: true },
+        { name: 'Cipher', level: 21, avatar: '', color: 'blue', position: 'top-right', isAi: true },
+        { name: 'Nova', level: 19, avatar: '', color: 'red', position: 'bottom-right', isAi: true },
+    ];
+}
+
+function buildShowcaseUiSlots(matchType: '1v1' | '2v2' | '4P'): Record<Corner, PlayerColor | null> {
+    if (matchType === '1v1') {
+        return { BL: 'green', TR: 'blue', TL: null, BR: null };
+    }
+    return { BL: 'green', TL: 'yellow', TR: 'blue', BR: 'red' };
+}
+
+function createShowcaseState(
+    gameMode: DesktopArenaShowcaseProps['gameMode'],
+    matchType: DesktopArenaShowcaseProps['matchType'],
+    boardVariant: BoardVariant,
+): GameState {
+    const profile = getBoardProfile(boardVariant);
+
+    if (boardVariant === 'snakes10') {
+        return {
+            ...INITIAL_GAME_STATE,
+            matchId: `showcase-snakes-${matchType}`,
+            gameMode: 'snakes',
+            boardVariant: 'snakes10',
+            playerCount: matchType,
+            status: 'playing',
+            isStarted: true,
+            currentPlayer: 'green',
+            diceValue: null,
+            gamePhase: 'rolling',
+            lastSnakesJump: null,
+            positions:
+                matchType === '1v1'
+                    ? { green: [19], blue: [34], yellow: [0], red: [0] }
+                    : { green: [19], blue: [16], yellow: [29], red: [34] },
+        };
+    }
+
+    if (boardVariant === 'mini11_1v1') {
+        const isCtf = gameMode === 'ctf';
+        return {
+            ...INITIAL_GAME_STATE,
+            matchId: `showcase-mini11-${gameMode}`,
+            gameMode,
+            boardVariant: 'mini11_1v1',
+            playerCount: '1v1',
+            status: 'playing',
+            isStarted: true,
+            currentPlayer: 'green',
+            diceValue: null,
+            gamePhase: 'rolling',
+            positions: {
+                green: [4, -1],
+                blue: [22, -1],
+                yellow: [-1, -1],
+                red: [-1, -1],
+            },
+            powerTiles: [],
+            ctfState: isCtf
+                ? {
+                      tileIndex: 11,
+                      carrier: null,
+                      status: 'ground',
+                      stealsByColor: { green: 0, red: 0, yellow: 0, blue: 0 },
+                      totalSteals: 0,
+                      lastEvent: null,
+                  }
+                : null,
+        };
+    }
+
+    // Standard 15×15 board (Power, Classic, Quicky 2v2/4P, CTF 2v2/4P)
+    const isQuicky = gameMode === 'quicky';
+    const isPower = gameMode === 'power';
+    const isCtf = gameMode === 'ctf';
+    const is1v1 = matchType === '1v1';
+
+    const positions: Record<PlayerColor, number[]> = isQuicky
+        ? is1v1
+            ? { green: [38, -1], blue: [12, -1], yellow: [-1, -1], red: [-1, -1] }
+            : { green: [38, -1], yellow: [50, -1], blue: [12, -1], red: [25, -1] }
+        : is1v1
+          ? {
+                green: [38, 45, -1, -1],
+                blue: [12, 19, -1, -1],
+                yellow: [-1, -1, -1, -1],
+                red: [-1, -1, -1, -1],
+            }
+          : {
+                green: [38, -1, -1, -1],
+                yellow: [51, -1, -1, -1],
+                blue: [13, -1, -1, -1],
+                red: [26, -1, -1, -1],
+            };
+
+    const powerIndices = [4, 10, 17, 23, 30, 43];
+    const powerTiles = isPower
+        ? powerIndices
+              .map((idx) => profile.sharedPath[idx])
+              .filter((pt): pt is { r: number; c: number } => Boolean(pt))
+              .map((pt) => ({ r: pt.r, c: pt.c }))
+        : [];
+
+    return {
+        ...INITIAL_GAME_STATE,
+        matchId: `showcase-std-${gameMode}-${matchType}`,
+        gameMode,
+        boardVariant: 'standard',
+        playerCount: matchType,
+        status: 'playing',
+        isStarted: true,
+        currentPlayer: 'green',
+        diceValue: null,
+        gamePhase: 'rolling',
+        positions,
+        powerTiles,
+        activeShields: isPower ? [{ color: 'green', tokenIdx: 0 }] : [],
+        ctfState: isCtf
+            ? {
+                  tileIndex: 18,
+                  carrier: null,
+                  status: 'ground',
+                  stealsByColor: { green: 0, red: 0, yellow: 0, blue: 0 },
+                  totalSteals: 0,
+                  lastEvent: null,
+              }
+            : null,
+    };
+}
 
 export function DesktopArenaShowcase({
     gameMode,
     matchType,
     theme = '3077',
-    tokenStyle = 'orb',
     size = 'compact',
 }: DesktopArenaShowcaseProps) {
-    const containerRef = useRef<HTMLDivElement>(null);
+    const reduced = useReducedMotion();
+    const stageRef = useRef<HTMLDivElement>(null);
+    const rollTimerRef = useRef<number | null>(null);
+    const clearDiceTimerRef = useRef<number | null>(null);
+
+    const [viewMode, setViewMode] = useState<ShowcaseViewMode>('3d');
     const [isRolling, setIsRolling] = useState(false);
     const [lastRoll, setLastRoll] = useState<number>(6);
-    const [angle, setAngle] = useState<CameraAngle>('tactical');
+    const [boardSquarePx, setBoardSquarePx] = useState<number>(size === 'hero' ? 420 : 356);
+    const [tiltOffset, setTiltOffset] = useState<{ rx: number; ry: number }>({ rx: 0, ry: 0 });
 
-    const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
-    const diceMeshRef = useRef<THREE.Mesh | null>(null);
-    const pawnsRef = useRef<THREE.Group[]>([]);
-    const synergyLinesRef = useRef<THREE.Line[]>([]);
-    const rimMatRef = useRef<THREE.LineBasicMaterial | null>(null);
-    const coreMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
-    const keyLightRef = useRef<THREE.DirectionalLight | null>(null);
-    const pawnProgressRef = useRef<number[]>([34, 8, 21, 47]);
-    const isAnimatingMoveRef = useRef(false);
-    const reducedMotionRef = useRef(false);
-    const isVisibleRef = useRef(true);
+    const boardVariant = useMemo(
+        () => resolveBoardVariant(gameMode, matchType),
+        [gameMode, matchType],
+    );
+    const profile = useMemo(() => getBoardProfile(boardVariant), [boardVariant]);
+    const pathCells = useMemo(
+        () => (boardVariant === 'snakes10' ? [] : buildPathCellsDynamic(SHOWCASE_COLOR_CORNER, boardVariant)),
+        [boardVariant],
+    );
+    const players = useMemo(() => buildShowcasePlayers(matchType), [matchType]);
+    const uiSlots = useMemo(() => buildShowcaseUiSlots(matchType), [matchType]);
+    const activeSeatColors = useMemo(() => players.map((p) => p.color), [players]);
 
-    const applyCameraAngle = useCallback((nextAngle: CameraAngle) => {
-        setAngle(nextAngle);
-        const cam = cameraRef.current;
-        if (!cam) return;
-        if (nextAngle === 'tactical') {
-            cam.position.set(0, 15.2, 16.0);
-            cam.lookAt(0, 0, 0);
-            synergyLinesRef.current.forEach((l) => {
-                (l.material as THREE.LineBasicMaterial).opacity = 0;
-            });
-        } else if (nextAngle === 'synergy') {
-            cam.position.set(10.5, 13.8, 13.8);
-            cam.lookAt(0, 0, 0);
-            synergyLinesRef.current.forEach((l) => {
-                (l.material as THREE.LineBasicMaterial).opacity = 0.85;
-            });
-        } else {
-            cam.position.set(0, 21.5, 3.8);
-            cam.lookAt(0, 0, 0);
-            synergyLinesRef.current.forEach((l) => {
-                (l.material as THREE.LineBasicMaterial).opacity = 0;
-            });
-        }
+    const [demoState, setDemoState] = useState<GameState>(() =>
+        createShowcaseState(gameMode, matchType, boardVariant),
+    );
+
+    // Sync showcase board immediately whenever user switches ruleset or formation
+    useEffect(() => {
+        if (rollTimerRef.current) window.clearTimeout(rollTimerRef.current);
+        if (clearDiceTimerRef.current) window.clearTimeout(clearDiceTimerRef.current);
+        setIsRolling(false);
+        setDemoState(createShowcaseState(gameMode, matchType, boardVariant));
+    }, [gameMode, matchType, boardVariant]);
+
+    useEffect(() => {
+        return () => {
+            if (rollTimerRef.current) window.clearTimeout(rollTimerRef.current);
+            if (clearDiceTimerRef.current) window.clearTimeout(clearDiceTimerRef.current);
+        };
     }, []);
 
+    // Responsive square sizing so the tilted 3D board always fits cleanly with breathing room
     useEffect(() => {
-        if (matchType === '2v2') {
-            applyCameraAngle('synergy');
-        } else if (gameMode === 'snakes' || gameMode === 'ctf') {
-            applyCameraAngle('overhead');
-        } else {
-            applyCameraAngle('tactical');
-        }
+        const el = stageRef.current;
+        if (!el) return;
 
-        const accentHex =
-            theme === 'light'
-                ? matchType === '2v2'
-                    ? 0xb45309
-                    : 0x0d6d87
-                : matchType === '2v2'
-                  ? 0xf59e0b
-                  : theme === 'retro'
-                    ? 0x22d3ee
-                    : 0x00e5ff;
+        const updateSize = () => {
+            const w = el.clientWidth || 520;
+            const h = el.clientHeight || 420;
+            const maxDim = Math.min(w * 0.78, h * 0.94);
+            const cap = size === 'hero' ? 460 : 400;
+            const floor = size === 'hero' ? 300 : 268;
+            setBoardSquarePx(Math.round(Math.max(floor, Math.min(cap, maxDim))));
+        };
 
-        if (rimMatRef.current) rimMatRef.current.color.setHex(accentHex);
-        if (coreMatRef.current) coreMatRef.current.color.setHex(accentHex);
-        if (keyLightRef.current) keyLightRef.current.color.setHex(accentHex);
-    }, [matchType, gameMode, theme, applyCameraAngle]);
+        updateSize();
+        const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateSize) : null;
+        ro?.observe(el);
+        return () => ro?.disconnect();
+    }, [size]);
 
-    useEffect(() => {
-        const container = containerRef.current;
-        if (!container) return;
-
-        reducedMotionRef.current = prefersReducedMotion();
-        const unsubMotion = onReducedMotionChange((reduced) => {
-            reducedMotionRef.current = reduced;
-        });
-
-        const isDaybreak = theme === 'light';
-        const width = container.clientWidth || 560;
-        const height = container.clientHeight || 380;
-
-        const scene = new THREE.Scene();
-        const camera = new THREE.PerspectiveCamera(37, width / height, 0.1, 100);
-        camera.position.set(0, 15.2, 16.0);
-        camera.lookAt(0, 0, 0);
-        cameraRef.current = camera;
-
-        let renderer: THREE.WebGLRenderer;
-        try {
-            renderer = new THREE.WebGLRenderer({
-                antialias: true,
-                alpha: true,
-                powerPreference: 'high-performance',
+    const handlePointerMove = useCallback(
+        (e: React.PointerEvent<HTMLDivElement>) => {
+            if (reduced || viewMode !== '3d') return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            const nx = (e.clientX - rect.left) / Math.max(1, rect.width) - 0.5;
+            const ny = (e.clientY - rect.top) / Math.max(1, rect.height) - 0.5;
+            setTiltOffset({
+                rx: -ny * 7,
+                ry: nx * 8,
             });
-        } catch {
-            return () => unsubMotion();
-        }
-        renderer.setSize(width, height);
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-        container.innerHTML = '';
-        container.appendChild(renderer.domElement);
+        },
+        [reduced, viewMode],
+    );
 
-        const ambientLight = new THREE.AmbientLight(0xffffff, isDaybreak ? 1.35 : 0.9);
-        scene.add(ambientLight);
-
-        const keyLight = new THREE.DirectionalLight(isDaybreak ? 0x0d6d87 : 0x00e5ff, isDaybreak ? 1.5 : 2.1);
-        keyLight.position.set(8, 18, 12);
-        scene.add(keyLight);
-        keyLightRef.current = keyLight;
-
-        const rimLight = new THREE.PointLight(0xf59e0b, isDaybreak ? 0.8 : 1.2, 26);
-        rimLight.position.set(-10, 6, -10);
-        scene.add(rimLight);
-
-        const chassisGeo = new THREE.BoxGeometry(15.6, 0.55, 15.6);
-        const chassisMat = new THREE.MeshStandardMaterial({
-            color: isDaybreak ? 0xe5e0d5 : 0x080c14,
-            metalness: isDaybreak ? 0.25 : 0.86,
-            roughness: isDaybreak ? 0.55 : 0.24,
-        });
-        const chassis = new THREE.Mesh(chassisGeo, chassisMat);
-        chassis.position.y = -0.28;
-        scene.add(chassis);
-
-        const rimGeo = new THREE.EdgesGeometry(chassisGeo);
-        const rimMat = new THREE.LineBasicMaterial({
-            color: isDaybreak ? 0x0d6d87 : 0x00e5ff,
-            linewidth: 1,
-        });
-        rimMatRef.current = rimMat;
-        const rimLine = new THREE.LineSegments(rimGeo, rimMat);
-        rimLine.position.y = -0.28;
-        scene.add(rimLine);
-
-        const TILE_COUNT = 225;
-        const tileGeo = new THREE.BoxGeometry(0.86, 0.09, 0.86);
-        const tileMat = new THREE.MeshStandardMaterial({
-            metalness: isDaybreak ? 0.18 : 0.62,
-            roughness: isDaybreak ? 0.62 : 0.36,
-        });
-        const instancedTiles = new THREE.InstancedMesh(tileGeo, tileMat, TILE_COUNT);
-
-        const dummy = new THREE.Object3D();
-        const colorTrack = new THREE.Color(isDaybreak ? 0xfaf8f5 : 0x162030);
-        const colorSafe = new THREE.Color(0xf59e0b);
-        const colorGreen = new THREE.Color(isDaybreak ? 0x16a34a : 0x00ff66);
-        const colorBlue = new THREE.Color(isDaybreak ? 0x0284c7 : 0x0099ff);
-        const colorRed = new THREE.Color(isDaybreak ? 0xdc2626 : 0xff0055);
-        const colorYellow = new THREE.Color(isDaybreak ? 0xd97706 : 0xffd000);
-
-        let idx = 0;
-        for (let r = 0; r < 15; r++) {
-            for (let c = 0; c < 15; c++) {
-                dummy.position.set((c - 7) * 0.95, 0.04, (r - 7) * 0.95);
-                dummy.updateMatrix();
-                instancedTiles.setMatrixAt(idx, dummy.matrix);
-
-                if (
-                    (r === 6 && c === 1) ||
-                    (r === 1 && c === 8) ||
-                    (r === 8 && c === 13) ||
-                    (r === 13 && c === 6)
-                ) {
-                    instancedTiles.setColorAt(idx, colorSafe);
-                } else if ((r >= 9 && c <= 5) || (r === 7 && c >= 1 && c <= 6)) {
-                    instancedTiles.setColorAt(idx, colorGreen);
-                } else if ((r <= 5 && c >= 9) || (c === 7 && r >= 1 && r <= 5)) {
-                    instancedTiles.setColorAt(idx, colorBlue);
-                } else if ((r >= 9 && c >= 9) || (r === 7 && c >= 8 && c <= 13)) {
-                    instancedTiles.setColorAt(idx, colorRed);
-                } else if ((r <= 5 && c <= 5) || (c === 7 && r >= 9 && r <= 13)) {
-                    instancedTiles.setColorAt(idx, colorYellow);
-                } else {
-                    instancedTiles.setColorAt(idx, colorTrack);
-                }
-                idx++;
-            }
-        }
-        instancedTiles.instanceMatrix.needsUpdate = true;
-        if (instancedTiles.instanceColor) instancedTiles.instanceColor.needsUpdate = true;
-        scene.add(instancedTiles);
-
-        const coreGeo = new THREE.CylinderGeometry(1.55, 1.55, 0.2, 6);
-        const coreMat = new THREE.MeshStandardMaterial({
-            color: isDaybreak ? 0x0d6d87 : 0x00e5ff,
-            emissive: isDaybreak ? 0x063847 : 0x003b55,
-            metalness: 0.85,
-            roughness: 0.15,
-        });
-        coreMatRef.current = coreMat;
-        const coreHex = new THREE.Mesh(coreGeo, coreMat);
-        coreHex.position.y = 0.11;
-        scene.add(coreHex);
-
-        const diceGeo = new THREE.BoxGeometry(0.84, 0.84, 0.84);
-        const diceMat = new THREE.MeshStandardMaterial({
-            color: isDaybreak ? 0xffffff : 0x070a10,
-            emissive: isDaybreak ? 0x000000 : 0x002b3d,
-            metalness: isDaybreak ? 0.2 : 0.92,
-            roughness: 0.18,
-        });
-        const diceMesh = new THREE.Mesh(diceGeo, diceMat);
-        diceMesh.position.set(0, 1.75, 0);
-        scene.add(diceMesh);
-        diceMeshRef.current = diceMesh;
-
-        const diceEdgesGeo = new THREE.EdgesGeometry(diceGeo);
-        const diceEdgesMat = new THREE.LineBasicMaterial({
-            color: isDaybreak ? 0x0d6d87 : 0x00e5ff,
-        });
-        diceMesh.add(new THREE.LineSegments(diceEdgesGeo, diceEdgesMat));
-
-        const pawnHexes = isDaybreak
-            ? [0x16a34a, 0x0284c7, 0xdc2626, 0xd97706]
-            : [0x00ff66, 0x0099ff, 0xff0055, 0xffd000];
-        const pawns: THREE.Group[] = [];
-
-        pawnHexes.forEach((hex, i) => {
-            const group = new THREE.Group();
-            if (tokenStyle === 'chess') {
-                const base = new THREE.Mesh(
-                    new THREE.CylinderGeometry(0.34, 0.4, 0.2, 16),
-                    new THREE.MeshStandardMaterial({ color: hex, metalness: 0.75, roughness: 0.25 }),
-                );
-                const stem = new THREE.Mesh(
-                    new THREE.CylinderGeometry(0.17, 0.27, 0.48, 16),
-                    new THREE.MeshStandardMaterial({ color: hex, metalness: 0.68, roughness: 0.3 }),
-                );
-                stem.position.y = 0.34;
-                const head = new THREE.Mesh(
-                    new THREE.SphereGeometry(0.23, 16, 16),
-                    new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 0.35 }),
-                );
-                head.position.y = 0.68;
-                group.add(base, stem, head);
-            } else {
-                const sphere = new THREE.Mesh(
-                    new THREE.SphereGeometry(0.35, 22, 22),
-                    new THREE.MeshStandardMaterial({
-                        color: hex,
-                        emissive: hex,
-                        emissiveIntensity: isDaybreak ? 0.22 : 0.55,
-                        metalness: 0.85,
-                        roughness: 0.14,
-                    }),
-                );
-                sphere.position.y = 0.4;
-                const ring = new THREE.Mesh(
-                    new THREE.TorusGeometry(0.48, 0.038, 8, 24),
-                    new THREE.MeshBasicMaterial({ color: hex }),
-                );
-                ring.position.y = 0.4;
-                ring.rotation.x = Math.PI / 2.4;
-                group.add(sphere, ring);
-            }
-
-            const pt = SHARED_PATH[pawnProgressRef.current[i]] || { r: 8, c: 8 };
-            group.position.set((pt.c - 8) * 0.95, 0.1, (pt.r - 8) * 0.95);
-            scene.add(group);
-            pawns.push(group);
-        });
-        pawnsRef.current = pawns;
-
-        const lineMatA = new THREE.LineBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0 });
-        const lineA = new THREE.Line(new THREE.BufferGeometry().setFromPoints([pawns[0].position, pawns[1].position]), lineMatA);
-        scene.add(lineA);
-
-        const lineMatB = new THREE.LineBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0 });
-        const lineB = new THREE.Line(new THREE.BufferGeometry().setFromPoints([pawns[2].position, pawns[3].position]), lineMatB);
-        scene.add(lineB);
-        synergyLinesRef.current = [lineA, lineB];
-
-        const handleResize = () => {
-            if (!container) return;
-            const w = container.clientWidth || 560;
-            const h = container.clientHeight || 380;
-            camera.aspect = w / h;
-            camera.updateProjectionMatrix();
-            renderer.setSize(w, h);
-        };
-        const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(handleResize) : null;
-        ro?.observe(container);
-
-        const io = new IntersectionObserver(([entry]) => {
-            isVisibleRef.current = entry.isIntersecting;
-        });
-        io.observe(container);
-
-        let targetRotY = 0;
-        let targetRotX = 0;
-        const onMouseMove = (e: MouseEvent) => {
-            const rect = container.getBoundingClientRect();
-            const x = (e.clientX - rect.left) / Math.max(1, rect.width) - 0.5;
-            const y = (e.clientY - rect.top) / Math.max(1, rect.height) - 0.5;
-            targetRotY = x * 0.2;
-            targetRotX = y * 0.11;
-        };
-        container.addEventListener('mousemove', onMouseMove);
-
-        let rafId = 0;
-        const clock = new THREE.Clock();
-        const animate = () => {
-            rafId = requestAnimationFrame(animate);
-            if (!isVisibleRef.current) return;
-            clock.getDelta();
-            const t = clock.getElapsedTime();
-
-            chassis.rotation.y += (targetRotY - chassis.rotation.y) * 0.05;
-            chassis.rotation.x += (targetRotX - chassis.rotation.x) * 0.05;
-            rimLine.rotation.y = chassis.rotation.y;
-            rimLine.rotation.x = chassis.rotation.x;
-            instancedTiles.rotation.y = chassis.rotation.y;
-            instancedTiles.rotation.x = chassis.rotation.x;
-
-            if (!reducedMotionRef.current) {
-                diceMesh.position.y = 1.75 + Math.sin(t * 2.4) * 0.1;
-                diceMesh.rotation.y += 0.008;
-            }
-
-            pawns.forEach((p, i) => {
-                if (!reducedMotionRef.current && !isAnimatingMoveRef.current) {
-                    p.position.y = 0.1 + Math.sin(t * 2.8 + i) * 0.05;
-                }
-            });
-
-            if (pawns[0] && pawns[1]) {
-                lineA.geometry.setFromPoints([
-                    new THREE.Vector3(pawns[0].position.x, pawns[0].position.y + 0.4, pawns[0].position.z),
-                    new THREE.Vector3(pawns[1].position.x, pawns[1].position.y + 0.4, pawns[1].position.z),
-                ]);
-            }
-            if (pawns[2] && pawns[3]) {
-                lineB.geometry.setFromPoints([
-                    new THREE.Vector3(pawns[2].position.x, pawns[2].position.y + 0.4, pawns[2].position.z),
-                    new THREE.Vector3(pawns[3].position.x, pawns[3].position.y + 0.4, pawns[3].position.z),
-                ]);
-            }
-
-            renderer.render(scene, camera);
-        };
-        animate();
-
-        return () => {
-            unsubMotion();
-            ro?.disconnect();
-            io.disconnect();
-            container.removeEventListener('mousemove', onMouseMove);
-            cancelAnimationFrame(rafId);
-            chassisGeo.dispose();
-            chassisMat.dispose();
-            rimGeo.dispose();
-            rimMat.dispose();
-            tileGeo.dispose();
-            tileMat.dispose();
-            coreGeo.dispose();
-            coreMat.dispose();
-            diceGeo.dispose();
-            diceMat.dispose();
-            diceEdgesGeo.dispose();
-            diceEdgesMat.dispose();
-            renderer.dispose();
-            renderer.forceContextLoss();
-            container.innerHTML = '';
-        };
-    }, [theme, tokenStyle]);
+    const handlePointerLeave = useCallback(() => {
+        setTiltOffset({ rx: 0, ry: 0 });
+    }, []);
 
     const handleTestRoll = useCallback(() => {
         if (isRolling) return;
@@ -397,88 +273,221 @@ export function DesktopArenaShowcase({
         const rollVal = Math.floor(Math.random() * 6) + 1;
         setLastRoll(rollVal);
 
-        const dice = diceMeshRef.current;
-        if (!dice) {
-            setIsRolling(false);
-            return;
-        }
+        const delay = reduced ? 80 : 280;
+        rollTimerRef.current = window.setTimeout(() => {
+            setDemoState((prev) => {
+                const actor = activeSeatColors.includes(prev.currentPlayer)
+                    ? prev.currentPlayer
+                    : activeSeatColors[0];
+                const actorIdx = activeSeatColors.indexOf(actor);
+                const nextActor = activeSeatColors[(actorIdx + 1) % activeSeatColors.length];
 
-        const startX = dice.rotation.x;
-        const startY = dice.rotation.y;
-        const extra = 4 * Math.PI;
-        const dur = reducedMotionRef.current ? 0.15 : 0.65;
-        let elapsed = 0;
-
-        const timer = window.setInterval(() => {
-            elapsed += 0.03;
-            const p = Math.min(elapsed / dur, 1);
-            const ease = 1 - Math.pow(1 - p, 3);
-            dice.rotation.x = startX + extra * ease;
-            dice.rotation.y = startY + extra * 1.4 * ease;
-
-            if (p >= 1) {
-                window.clearInterval(timer);
-                setIsRolling(false);
-
-                const pawn0 = pawnsRef.current[0];
-                if (pawn0 && !reducedMotionRef.current) {
-                    isAnimatingMoveRef.current = true;
-                    const nextIdx = (pawnProgressRef.current[0] + rollVal) % SHARED_PATH.length;
-                    pawnProgressRef.current[0] = nextIdx;
-                    const pt = SHARED_PATH[nextIdx] || { r: 8, c: 8 };
-                    const tx = (pt.c - 8) * 0.95;
-                    const tz = (pt.r - 8) * 0.95;
-                    const sx = pawn0.position.x;
-                    const sz = pawn0.position.z;
-                    let ht = 0;
-                    const hopTimer = window.setInterval(() => {
-                        ht += 0.045;
-                        const hp = Math.min(ht / 0.45, 1);
-                        pawn0.position.x = sx + (tx - sx) * hp;
-                        pawn0.position.z = sz + (tz - sz) * hp;
-                        pawn0.position.y = 0.1 + 3.6 * hp * (1 - hp);
-                        if (hp >= 1) {
-                            window.clearInterval(hopTimer);
-                            pawn0.position.y = 0.1;
-                            isAnimatingMoveRef.current = false;
-                        }
-                    }, 28);
+                if (prev.boardVariant === 'snakes10') {
+                    const currentTile = Math.max(1, Number(prev.positions[actor]?.[0] ?? 1));
+                    let landed = currentTile + rollVal;
+                    if (landed >= 99) {
+                        landed = 1 + ((landed - 99) % 18);
+                    }
+                    const link = SNAKES_JUMP_MAP.get(landed);
+                    const finalTile = link ? link.to : landed;
+                    const jumpEvent: SnakesJumpEvent = {
+                        color: actor,
+                        fromPos: currentTile,
+                        dice: rollVal,
+                        landedTile: landed,
+                        finalTile,
+                        kind: link ? link.kind : 'walk',
+                        linkId: link?.id ?? null,
+                    };
+                    return {
+                        ...prev,
+                        currentPlayer: nextActor,
+                        diceValue: rollVal,
+                        lastSnakesJump: jumpEvent,
+                        positions: {
+                            ...prev.positions,
+                            [actor]: [finalTile],
+                        },
+                        lastUpdate: Date.now(),
+                    };
                 }
-            }
-        }, 28);
-    }, [isRolling]);
+
+                // Standard 15×15 & Mini 11×11 track step animation
+                const nextProfile = getBoardProfile(prev.boardVariant);
+                const prevTokens = [...(prev.positions[actor] ?? [-1, -1, -1, -1])];
+                const movingIdx = prevTokens.findIndex((p) => p >= 0 && p < nextProfile.pathLen);
+                const targetIdx = movingIdx >= 0 ? movingIdx : 0;
+                const currentPos = prevTokens[targetIdx];
+                const startIdx = nextProfile.cornerSlots[SHOWCASE_COLOR_CORNER[actor]].startIdx;
+                const nextPos =
+                    currentPos < 0
+                        ? startIdx
+                        : (currentPos + rollVal) % nextProfile.pathLen;
+                prevTokens[targetIdx] = nextPos;
+
+                return {
+                    ...prev,
+                    currentPlayer: nextActor,
+                    diceValue: rollVal,
+                    positions: {
+                        ...prev.positions,
+                        [actor]: prevTokens,
+                    },
+                    lastUpdate: Date.now(),
+                };
+            });
+
+            setIsRolling(false);
+            clearDiceTimerRef.current = window.setTimeout(() => {
+                setDemoState((cur) => ({ ...cur, diceValue: null }));
+            }, 1350);
+        }, delay);
+    }, [isRolling, reduced, activeSeatColors]);
+
+    const snakesTheme: SnakesVisualTheme =
+        theme === 'light' || theme === 'daybreak'
+            ? 'daybreak'
+            : theme === 'retro'
+              ? 'retro'
+              : '3077';
+
+    const baseRotateX = viewMode === '3d' ? (boardVariant === 'snakes10' ? 42 : 46) : 0;
+    const baseRotateZ = viewMode === '3d' ? (boardVariant === 'snakes10' ? -14 : -22) : 0;
+    const baseScale = viewMode === '3d' ? 0.94 : 0.9;
+
+    const planeTransform =
+        viewMode === '3d'
+            ? `rotateX(${(baseRotateX + tiltOffset.rx).toFixed(2)}deg) rotateY(${tiltOffset.ry.toFixed(2)}deg) rotateZ(${baseRotateZ}deg) scale(${baseScale})`
+            : `rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(${baseScale})`;
 
     const heightClass =
-        size === 'hero' ? 'h-[420px] lg:h-[470px]' : 'h-[320px] xl:h-[390px]';
+        size === 'hero' ? 'h-[430px] lg:h-[500px]' : 'h-[360px] xl:h-[430px]';
 
     return (
-        <div className={`relative w-full ${heightClass} flex flex-col items-center justify-center`}>
-            <div ref={containerRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+        <div
+            ref={stageRef}
+            onPointerMove={handlePointerMove}
+            onPointerLeave={handlePointerLeave}
+            className={`arena-3d-viewport relative w-full ${heightClass} flex flex-col items-center justify-center select-none`}
+        >
+            {/* Subtle Ambient Under-Glow anchored to theme accent */}
+            <div className="arena-3d-ambient-glow" aria-hidden="true" />
 
-            {/* Single quiet floating pill at bottom-center — zero border/HUD clutter */}
-            <div className="absolute bottom-1 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-2 py-1 rounded-full bg-surface-panel/80 backdrop-blur-md border border-line-soft">
+            {/* Hardware-Accelerated CSS 3D Perspective Stage */}
+            <div className="arena-3d-stage" data-view-mode={viewMode}>
+                <div
+                    className="arena-3d-board-plane"
+                    data-view-mode={viewMode}
+                    data-board-variant={boardVariant}
+                    style={{
+                        width: `${boardSquarePx}px`,
+                        height: `${boardSquarePx}px`,
+                        transform: planeTransform,
+                    }}
+                >
+                    {boardVariant === 'snakes10' ? (
+                        <SnakesBoard
+                            squarePx={boardSquarePx}
+                            players={players}
+                            uiSlots={uiSlots}
+                            gameState={demoState}
+                            spectatorMode
+                            playerCount={matchType}
+                            canInteract={false}
+                            theme={snakesTheme}
+                            onTokenClick={NOOP_TOKEN_CLICK}
+                        />
+                    ) : (
+                        <BoardGrid
+                            squarePx={boardSquarePx}
+                            pathCells={pathCells}
+                            colorCorner={SHOWCASE_COLOR_CORNER}
+                            localGameState={demoState}
+                            players={players}
+                            activeColor={demoState.currentPlayer}
+                            counterRotationDeg={0}
+                            boardVariant={boardVariant}
+                            playerCount={matchType}
+                        >
+                            {ALL_COLORS.map((color) => {
+                                const corner = SHOWCASE_COLOR_CORNER[color];
+                                if (!profile.activeCorners.includes(corner)) return null;
+                                const isActivePlayer = players.some((p) => p.color === color);
+                                if (matchType === '1v1' && !isActivePlayer) return null;
+
+                                const rawPositions = demoState.positions[color] ?? [];
+                                const tokensInHome = rawPositions
+                                    .map((pos, idx) => (Number(pos) === -1 ? idx : -1))
+                                    .filter((idx) => idx !== -1);
+                                const cornerSlot = profile.cornerSlots[corner];
+
+                                return (
+                                    <HomeBlock
+                                        key={color}
+                                        color={color}
+                                        corner={corner}
+                                        gridRow={cornerSlot.gridRow}
+                                        gridCol={cornerSlot.gridCol}
+                                        tokensInHome={tokensInHome}
+                                        finishedTokens={[]}
+                                        positions={rawPositions}
+                                        colorCorner={SHOWCASE_COLOR_CORNER}
+                                        viewerColor="green"
+                                        onTokenClick={NOOP_TOKEN_CLICK}
+                                        isDraggable={false}
+                                        counterRotationDeg={0}
+                                        diceValue={demoState.diceValue}
+                                        gamePhase={demoState.gamePhase}
+                                        currentPlayer={demoState.currentPlayer}
+                                        showHotkeys={false}
+                                        boardVariant={boardVariant}
+                                        hasChamferedChassis
+                                    />
+                                );
+                            })}
+                            <BoardTokens
+                                players={players}
+                                localGameState={demoState}
+                                colorCorner={SHOWCASE_COLOR_CORNER}
+                                address={undefined}
+                                spectatorMode
+                                canInteract={false}
+                                playerCount={matchType}
+                                handleTokenClick={NOOP_TOKEN_CLICK}
+                                counterRotationDeg={0}
+                            />
+                        </BoardGrid>
+                    )}
+                </div>
+            </div>
+
+            {/* Quiet Floating Camera + Interactive Roll Pill */}
+            <div className="absolute bottom-1 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 px-2 py-1 rounded-full bg-surface-panel/85 backdrop-blur-md border border-line-soft shadow-lg">
                 {(
                     [
-                        { id: 'tactical', label: 'Orbit' },
-                        { id: 'synergy', label: '2v2' },
-                        { id: 'overhead', label: 'Top' },
+                        { id: '3d', label: '3D Tilt' },
+                        { id: 'top', label: 'Top-Down' },
                     ] as const
-                ).map((cam) => (
+                ).map((mode) => (
                     <button
-                        key={cam.id}
+                        key={mode.id}
                         type="button"
-                        onClick={() => applyCameraAngle(cam.id)}
+                        onClick={() => {
+                            setViewMode(mode.id);
+                            if (mode.id === 'top') setTiltOffset({ rx: 0, ry: 0 });
+                        }}
+                        aria-pressed={viewMode === mode.id}
                         className={`px-2.5 py-0.5 rounded-full text-ludo-xs font-medium transition-colors cursor-pointer ${
-                            angle === cam.id
+                            viewMode === mode.id
                                 ? 'bg-surface-recessed text-ink-strong'
                                 : 'text-ink-faint hover:text-ink-muted'
                         }`}
                     >
-                        {cam.label}
+                        {mode.label}
                     </button>
                 ))}
 
-                <span className="w-px h-3 bg-line-soft mx-0.5" aria-hidden="true" />
+                <span className="w-px h-3 bg-line-soft mx-1" aria-hidden="true" />
 
                 <button
                     type="button"
@@ -487,7 +496,7 @@ export function DesktopArenaShowcase({
                     className="px-2.5 py-0.5 rounded-full text-ludo-xs font-medium text-accent hover:bg-surface-hover inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
                 >
                     <DiceCubeIcon className="w-3.5 h-3.5" active />
-                    <span>{isRolling ? 'Rolling' : `Roll · ${lastRoll}`}</span>
+                    <span className="tabular-nums">{isRolling ? 'Rolling' : `Roll · ${lastRoll}`}</span>
                 </button>
             </div>
         </div>

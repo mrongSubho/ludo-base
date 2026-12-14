@@ -129,6 +129,15 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
             assert.doesNotMatch(src, /<HudCornerTicks/, `${rel} must stay free of HudCornerTicks bracket clutter`);
         }
 
+        const showcaseSrc = read('apps/web/app/components/desktop/DesktopArenaShowcase.tsx');
+        assert.match(showcaseSrc, /<BoardGrid/);
+        assert.match(showcaseSrc, /<HomeBlock/);
+        assert.match(showcaseSrc, /<BoardTokens/);
+        assert.match(showcaseSrc, /<SnakesBoard/);
+        assert.match(showcaseSrc, /resolveBoardVariant/);
+        assert.match(showcaseSrc, /3D Tilt/);
+        assert.match(showcaseSrc, /Top-Down/);
+
         const playSrc = read('apps/web/app/components/desktop/DesktopPlayCenter.tsx');
         assert.match(playSrc, /<DesktopArenaShowcase/);
         assert.match(playSrc, /role="tablist"/);
@@ -139,6 +148,7 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         const cssSrc = read('apps/web/app/styles/desktop.css');
         assert.match(cssSrc, /--radius-xl:\s*10px/);
         assert.match(cssSrc, /grid-template-columns:\s*minmax\(0,\s*1fr\)\s*420px/);
+        assert.match(cssSrc, /\.arena-3d-board-plane/);
         assert.match(cssSrc, /prefers-reduced-motion:\s*reduce/);
         assert.match(cssSrc, /:not\(\.motion-force-full\)/);
         assert.doesNotMatch(cssSrc, /will-change\s*:/);

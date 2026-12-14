@@ -100,25 +100,28 @@ export default function LandingHero({
 
         {/* Quiet Inline Squad Invite Code + Mobile Handoff */}
         <div className="pt-4 border-t border-line-soft flex flex-wrap items-center justify-between gap-4 max-w-xl">
-          <form onSubmit={handleQuickJoin} className="flex items-center gap-2">
+          <form
+            onSubmit={handleQuickJoin}
+            className="flex items-center p-1 rounded-[10px] bg-surface-recessed border border-line-soft focus-within:border-accent transition-colors"
+          >
             <input
               type="text"
               value={roomCode}
               onChange={(e) => setRoomCode(e.target.value)}
-              placeholder="Squad room code"
+              placeholder="Enter Room Code"
               maxLength={12}
               autoComplete="off"
               autoCorrect="off"
               autoCapitalize="none"
               spellCheck={false}
-              className="w-40 h-9 px-3 rounded-lg bg-surface-recessed border border-line-soft focus:border-accent focus:outline-none text-ludo-xs font-mono text-ink-strong placeholder:text-ink-faint"
+              className="w-44 h-8 px-2.5 bg-transparent focus:outline-none text-ludo-xs font-mono text-ink-strong placeholder:text-ink-faint"
             />
             <button
               type="submit"
               disabled={!roomCode.trim()}
-              className="h-9 px-3.5 rounded-lg bg-surface-panel border border-line-soft hover:border-accent text-ludo-xs font-semibold text-ink-strong disabled:opacity-40 transition-colors cursor-pointer"
+              className="h-8 px-3 rounded-lg bg-surface-panel border border-line-soft hover:border-accent text-ludo-xs font-semibold text-ink-strong disabled:opacity-40 transition-colors cursor-pointer"
             >
-              Join Room
+              Enter
             </button>
           </form>
 
@@ -133,11 +136,11 @@ export default function LandingHero({
         </div>
       </div>
 
-      {/* Right 6 Columns: Frameless Interactive 3D Tactical Arena */}
+      {/* Right 6 Columns: Frameless Interactive 3D Exact 15×15 Power Arena */}
       <div className="lg:col-span-6 w-full">
         <DesktopArenaShowcase
           gameMode="power"
-          matchType="2v2"
+          matchType="4P"
           theme={theme}
           tokenStyle={tokenStyle}
           size="hero"

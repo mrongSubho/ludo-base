@@ -56,14 +56,14 @@ export function QueueStatusPill({
     const modeShort = MODE_LABELS[gameMode] ?? gameMode.toUpperCase();
     const stakeLabel = activeWager > 0 ? `${formatCompactChips(activeWager)} CHIPS` : 'FREE';
 
-    // Case 1: Active Matchmaking Search (only show in Top Bar when away from Play, or always compact)
-    if (isQueueActive && activeWorkspace !== 'play') {
+    // Case 1: Active Matchmaking Search — persistent compact pill across all workspaces
+    if (isQueueActive) {
         const isMatched = mmStatus === 'matched';
         const canBackfillFreeAi = activeWager === 0 && searchTime >= 12 && !isMatched;
 
         return (
             <div
-                className="flex items-center gap-2.5 px-3 py-1 rounded-lg bg-surface-recessed border border-accent/50"
+                className="flex items-center gap-2.5 px-3.5 py-1 rounded-full bg-surface-recessed border border-accent/45"
                 role="status"
                 aria-live="polite"
             >
@@ -85,13 +85,15 @@ export function QueueStatusPill({
                     <span className="font-semibold text-ink-strong">
                         {matchType} {modeShort}
                     </span>
-                    <span className="text-ink-muted tabular-nums">({stakeLabel})</span>
+                    <span className="text-ink-faint">·</span>
+                    <span className="text-ink-muted tabular-nums">{stakeLabel}</span>
+                    <span className="text-ink-faint">·</span>
                     <span className="font-bold text-ink-strong tabular-nums">
                         {formatDuration(searchTime)}
                     </span>
                 </div>
 
-                {canBackfillFreeAi && (
+                {canBackfillFreeAi && activeWorkspace !== 'play' && (
                     <Button
                         variant="secondary"
                         size="sm"
@@ -104,14 +106,16 @@ export function QueueStatusPill({
                     </Button>
                 )}
 
-                <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={onJumpToPlay}
-                    className="!h-7 !px-2 text-ludo-xs text-accent"
-                >
-                    Open
-                </Button>
+                {activeWorkspace !== 'play' && (
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={onJumpToPlay}
+                        className="!h-7 !px-2 text-ludo-xs text-accent"
+                    >
+                        Open
+                    </Button>
+                )}
 
                 {!isMatched && (
                     <Button
@@ -120,7 +124,7 @@ export function QueueStatusPill({
                         onClick={cancelActiveQueue}
                         aria-label="Cancel matchmaking search"
                         title="Cancel matchmaking search"
-                        className="!w-7 !h-7 rounded-md text-ink-muted hover:text-negative"
+                        className="!w-6 !h-6 rounded-full text-ink-muted hover:text-negative"
                     >
                         <CloseReticleIcon className="w-3.5 h-3.5" />
                     </Button>

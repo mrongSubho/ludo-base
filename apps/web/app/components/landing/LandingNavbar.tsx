@@ -65,20 +65,18 @@ export default function LandingNavbar({ onEnterArena, onOpenQrModal }: LandingNa
         : Theme3077Icon;
 
   return (
-    <header className="sticky top-0 z-40 w-full bg-surface-page/75 backdrop-blur-2xl border-b border-line-soft">
-      <div className="max-w-7xl mx-auto px-6 lg:px-8 h-16 flex items-center justify-between gap-6">
+    <header className="sticky top-0 z-40 w-full px-6 lg:px-8 pt-4 pointer-events-none">
+      <div className="pointer-events-auto max-w-7xl mx-auto px-5 h-14 rounded-2xl bg-surface-panel/80 backdrop-blur-2xl border border-line-soft shadow-lg flex items-center justify-between gap-6">
         {/* Left: Brand Mark + Network Status */}
-        <div className="flex items-center gap-4 shrink-0">
+        <div className="flex items-center gap-3.5 shrink-0">
           <div className="flex items-center gap-2.5">
             <Ludo3077Emblem size="xs" showReticle={false} animatePips={false} />
-            <span className="text-ludo-lg font-extrabold uppercase tracking-widest text-ink-strong">
+            <span className="text-ludo-md font-extrabold uppercase tracking-widest text-ink-strong">
               LUDO <span className="text-accent">3077</span>
             </span>
           </div>
 
-          <span className="hidden md:inline-block h-4 w-px bg-line-soft" aria-hidden="true" />
-
-          <div className="hidden md:flex items-center gap-2 text-ludo-xs font-mono text-ink-muted">
+          <div className="hidden md:inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-surface-recessed border border-line-soft text-ludo-xs font-mono text-ink-muted">
             <span className="w-1.5 h-1.5 rounded-full bg-positive" />
             <span>Base Sepolia</span>
             {pingMs !== null && (
