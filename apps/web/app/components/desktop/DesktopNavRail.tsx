@@ -14,6 +14,7 @@ import {
     SyndicateShieldIcon,
 } from '../icons';
 import { getSoundEngine } from '@3077/client/audio/SoundEngine';
+import { useMatchQueue } from '@/hooks/MatchQueueContext';
 
 export type DesktopWorkspaceId =
     | 'play'
@@ -66,7 +67,9 @@ export function DesktopNavRail({
     onToggleDrawer,
     liveArenaCount = 0,
 }: DesktopNavRailProps) {
+    const queue = useMatchQueue();
     const effectiveCollapsed = inMatchOrSpectating || collapsed;
+    const queuePulse = Boolean(queue?.isQueueActive || queue?.isPartyForming);
 
     const handleNavClick = (id: DesktopWorkspaceId) => {
         getSoundEngine().play('ui_select');
@@ -86,9 +89,16 @@ export function DesktopNavRail({
         >
             {/* Upper Workspace Destinations */}
             <div className="flex flex-col gap-1">
+                {!effectiveCollapsed && (
+                    <span className="px-2.5 pb-1 text-ludo-xs font-mono uppercase tracking-[0.18em] text-ink-faint">
+                        // ARENA
+                    </span>
+                )}
+
                 {PRIMARY_ITEMS.map(({ id, label, Icon }) => {
                     const isActive = !inMatchOrSpectating && activeWorkspace === id;
                     const showLiveCount = id === 'arena' && liveArenaCount > 0;
+                    const showPlayQueueDot = id === 'play' && queuePulse;
                     return (
                         <button
                             key={id}
@@ -104,9 +114,11 @@ export function DesktopNavRail({
                                     className={`w-5 h-5 ${isActive ? 'text-accent' : ''}`}
                                     active={isActive}
                                 />
-                                {effectiveCollapsed && showLiveCount && (
+                                {effectiveCollapsed && (showLiveCount || showPlayQueueDot) && (
                                     <span
-                                        className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-positive border border-surface-panel"
+                                        className={`absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full border border-surface-panel ${
+                                            showPlayQueueDot ? 'bg-accent desktop-live-dot' : 'bg-positive'
+                                        }`}
                                         aria-hidden="true"
                                     />
                                 )}
@@ -117,8 +129,13 @@ export function DesktopNavRail({
                                     <span className="flex-1 text-left text-ludo-sm font-semibold tracking-wide truncate">
                                         {label}
                                     </span>
+                                    {showPlayQueueDot && (
+                                        <span className="px-1.5 py-0.5 rounded bg-accent/15 border border-accent/40 text-ludo-xs font-mono font-bold text-accent">
+                                            LIVE
+                                        </span>
+                                    )}
                                     {showLiveCount && (
-                                        <span className="px-1.5 py-0.5 rounded-md bg-surface-page border border-line-soft text-ludo-xs font-mono font-bold text-accent tabular-nums">
+                                        <span className="px-1.5 py-0.5 rounded bg-surface-page border border-line-soft text-ludo-xs font-mono font-bold text-accent tabular-nums">
                                             {liveArenaCount}
                                         </span>
                                     )}
@@ -131,6 +148,12 @@ export function DesktopNavRail({
 
             {/* Lower Utility Anchors & Collapse Control */}
             <div className="flex flex-col gap-1 pt-3 border-t border-line-soft">
+                {!effectiveCollapsed && (
+                    <span className="px-2.5 pb-1 text-ludo-xs font-mono uppercase tracking-[0.18em] text-ink-faint">
+                        // SYSTEM
+                    </span>
+                )}
+
                 <button
                     type="button"
                     onClick={() => handleNavClick('overview')}

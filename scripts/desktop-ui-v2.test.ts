@@ -1,16 +1,16 @@
 /**
- * Desktop UI v2 Architectural & Contract Verification Suite.
+ * Desktop UI v2.5 Architectural & Visual Contract Verification Suite.
  *
- * Verifies the 4 locked Desktop UI v2 decisions and UI/motion/token guardrails:
+ * Verifies the 4 locked Desktop UI decisions plus the v2.5 AAA Esports Launcher invariants:
  *  1. Direct-to-Client Entry Flow (`useDesktopLandingGate` boots straight into the
  *     playable client on `/`, supports `?view=overview`, and covers all 5 modes).
  *  2. Unified Left Navigation Rail (`DesktopNavRail`) + Top Command Bar (`DesktopTopBar`)
  *     with persistent background queueing (`MatchQueueProvider` + `QueueStatusPill`).
- *  3. Esports Minimalist Design Discipline across all `apps/web/app/components/desktop/*`
- *     surfaces (zero Unicode emojis, zero hardcoded `text-[Npx]`, zero `DARK_FIRST`
- *     dark-only utilities, zero `@3077/server` imports).
- *  4. Full widescreen feature workspaces (`DesktopPanelModeProvider`), docked
- *     `SpectatorHUD` (`variant="docked"`), and 100% preserved `< 1024px` mobile branch.
+ *  3. Esports Minimalist Obsidian Glass & Atmospheric Stage (`desktop.css` overrides
+ *     legacy `--radius-xl: 20px`, renders live 3D `DesktopArenaShowcase` + `FormationSchematic`,
+ *     and synchronizes responsive telemetry rails so zero dead columns appear at 1440px).
+ *  4. Zero Unicode emojis, zero hardcoded `text-[Npx]`, zero `DARK_FIRST` dark-only
+ *     utilities, zero `@3077/server` imports, and 100% preserved `< 1024px` mobile branch.
  */
 
 import { describe, it } from 'node:test';
@@ -27,6 +27,7 @@ const DESKTOP_COMPONENTS = [
     'apps/web/app/components/desktop/DesktopNavRail.tsx',
     'apps/web/app/components/desktop/QueueStatusPill.tsx',
     'apps/web/app/components/desktop/DesktopSignInModal.tsx',
+    'apps/web/app/components/desktop/DesktopArenaShowcase.tsx',
     'apps/web/app/components/desktop/DesktopPlayCenter.tsx',
     'apps/web/app/components/desktop/DesktopSquadStage.tsx',
     'apps/web/app/components/desktop/DesktopOverviewWorkspace.tsx',
@@ -41,7 +42,7 @@ const DARK_FIRST_RE =
 
 const EMOJI_RE = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
 
-describe('Desktop UI v2 — Esports Launcher & Unified Cockpit', () => {
+describe('Desktop UI v2.5 — Esports Launcher, Live 3D Stage & Unified Cockpit', () => {
     it('Decision 1: boots straight into playable Desktop Client on / without forced sign-in or ToS auto-accept', () => {
         const gateSrc = read('apps/web/hooks/useDesktopLandingGate.ts');
         assert.match(gateSrc, /useState\(false\)/, 'showLanding must default to false on /');
@@ -56,7 +57,6 @@ describe('Desktop UI v2 — Esports Launcher & Unified Cockpit', () => {
         assert.match(pageSrc, /<DesktopSignInModal/);
         assert.match(pageSrc, /onRequestConnect=\{\(\) => setDesktopSignInOpen\(true\)\}/);
 
-        // Rule 4 compliance: DesktopAppShell / DesktopPlayCenter / DesktopSignInModal never call acceptTos() automatically
         for (const rel of [
             'apps/web/app/components/desktop/DesktopAppShell.tsx',
             'apps/web/app/components/desktop/DesktopPlayCenter.tsx',
@@ -84,14 +84,14 @@ describe('Desktop UI v2 — Esports Launcher & Unified Cockpit', () => {
         assert.match(pillSrc, /useMatchQueue\(\)/);
         assert.match(pillSrc, /QUEUEING/);
         assert.match(pillSrc, /SQUAD #/);
+        assert.match(pillSrc, /Queue Now/);
 
         const topBarSrc = read('apps/web/app/components/desktop/DesktopTopBar.tsx');
         assert.match(topBarSrc, /<QueueStatusPill/);
         assert.match(topBarSrc, /Connect Wallet/);
     });
 
-    it('Decision 3: enforces esports-minimalist token, type-scale, icon, and boundary rules across all desktop surfaces', () => {
-        // Obsolete v1 duplicate header & narrow card hub must be removed
+    it('Decision 3: enforces obsidian-glass tokens, crisp radii, live 3D showcase, and zero dead-column voids', () => {
         assert.equal(existsSync(join(root, 'apps/web/app/components/desktop/CommandDeckHeader.tsx')), false);
         assert.equal(existsSync(join(root, 'apps/web/app/components/desktop/DesktopLobbyHub.tsx')), false);
 
@@ -115,7 +115,15 @@ describe('Desktop UI v2 — Esports Launcher & Unified Cockpit', () => {
             assert.doesNotMatch(src, /@3077\/server/, `${rel} must never import @3077/server`);
         }
 
+        const playSrc = read('apps/web/app/components/desktop/DesktopPlayCenter.tsx');
+        assert.match(playSrc, /<DesktopArenaShowcase/);
+        assert.match(playSrc, /<FormationSchematic/);
+        assert.doesNotMatch(playSrc, /hidden 2xl:flex/, 'Telemetry rail must use synchronized CSS classes instead of mismatched hidden 2xl:flex');
+
         const cssSrc = read('apps/web/app/styles/desktop.css');
+        assert.match(cssSrc, /--radius-xl:\s*8px/, '3077 desktop shell must override legacy 20px --radius-xl');
+        assert.match(cssSrc, /desktop-telemetry-rail-wide/);
+        assert.match(cssSrc, /desktop-telemetry-stack-compact/);
         assert.match(cssSrc, /prefers-reduced-motion:\s*reduce/);
         assert.match(cssSrc, /:not\(\.motion-force-full\)/);
         assert.doesNotMatch(cssSrc, /will-change\s*:/);
@@ -133,7 +141,6 @@ describe('Desktop UI v2 — Esports Launcher & Unified Cockpit', () => {
 
         const pageSrc = read('apps/web/app/page.tsx');
         assert.match(pageSrc, /variant="docked"/);
-        // Mobile < 1024px branch remains intact
         assert.match(pageSrc, /<HeaderNavPanel/);
         assert.match(pageSrc, /<GameLobby/);
         assert.match(pageSrc, /<FooterNavPanel/);

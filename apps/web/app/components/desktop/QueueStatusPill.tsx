@@ -3,9 +3,10 @@
 import React from 'react';
 import { useMatchQueue } from '@/hooks/MatchQueueContext';
 import { Button } from '../Button';
-import { CloseReticleIcon, CopyClipboardIcon, SimBotIcon } from '../icons';
+import { CloseReticleIcon, CopyClipboardIcon, QuickDeployIcon, SimBotIcon } from '../icons';
 import { formatCompactChips } from '@3077/web3/chips';
 import { useToast } from '../Toast';
+import type { DesktopGameMode, DesktopMatchShape } from '@/hooks/MatchQueueContext';
 
 interface QueueStatusPillProps {
     gameMode: string;
@@ -63,7 +64,7 @@ export function QueueStatusPill({
 
         return (
             <div
-                className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-surface-recessed border border-accent/45"
+                className="relative overflow-hidden flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-surface-recessed border border-accent/55"
                 role="status"
                 aria-live="polite"
             >
@@ -123,7 +124,7 @@ export function QueueStatusPill({
                         onClick={cancelActiveQueue}
                         aria-label="Cancel matchmaking search"
                         title="Cancel matchmaking search"
-                        className="!w-7 !h-7 rounded-lg text-ink-muted hover:text-negative"
+                        className="!w-7 !h-7 rounded-md text-ink-muted hover:text-negative"
                     >
                         <CloseReticleIcon className="w-3.5 h-3.5" />
                     </Button>
@@ -151,7 +152,7 @@ export function QueueStatusPill({
 
         return (
             <div
-                className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-surface-recessed border border-line-strong"
+                className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-surface-recessed border border-line-strong"
                 role="status"
                 aria-live="polite"
             >
@@ -193,7 +194,7 @@ export function QueueStatusPill({
                     onClick={launch.handleCloseTeamUp}
                     aria-label="Leave squad room"
                     title="Leave squad room"
-                    className="!w-7 !h-7 rounded-lg text-ink-muted hover:text-negative"
+                    className="!w-7 !h-7 rounded-md text-ink-muted hover:text-negative"
                 >
                     <CloseReticleIcon className="w-3.5 h-3.5" />
                 </Button>
@@ -201,7 +202,38 @@ export function QueueStatusPill({
         );
     }
 
-    return null;
+    // Case 3: Idle Telemetry & Instant Background Queue Trigger (balances Top Command Bar)
+    return (
+        <div className="hidden xl:flex items-center gap-2.5 px-3 py-1 rounded-lg bg-surface-recessed/75 border border-line-soft text-ludo-xs font-mono">
+            <span className="inline-flex items-center gap-1.5 text-positive font-semibold">
+                <span className="w-1.5 h-1.5 rounded-full bg-positive" aria-hidden="true" />
+                <span>BASE SEPOLIA</span>
+            </span>
+            <span className="text-ink-faint">|</span>
+            <span className="text-ink-muted">
+                READY: <strong className="text-ink-strong">{modeShort}</strong> ·{' '}
+                <strong className="text-ink-strong">{matchType}</strong> ·{' '}
+                <span className="text-accent">{stakeLabel}</span>
+            </span>
+
+            {activeWorkspace !== 'play' && (
+                <button
+                    type="button"
+                    onClick={() =>
+                        launch.handleStartQuickMatch(
+                            gameMode as DesktopGameMode,
+                            matchType as DesktopMatchShape,
+                            activeWager,
+                        )
+                    }
+                    className="ml-1 px-2 py-0.5 rounded bg-accent text-accent-ink font-bold uppercase tracking-wider inline-flex items-center gap-1 hover:brightness-110 transition-opacity cursor-pointer"
+                >
+                    <QuickDeployIcon className="w-3 h-3" active />
+                    <span>Queue Now</span>
+                </button>
+            )}
+        </div>
+    );
 }
 
 export default QueueStatusPill;

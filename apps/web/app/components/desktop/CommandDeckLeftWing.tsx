@@ -17,6 +17,7 @@ import {
 } from '@3077/engine/powerDockLogic';
 import { PowerEmblem } from '../PowerInventoryDock';
 import { PilotAvatar } from '../PilotAvatar';
+import { HudCornerTicks } from '../HudPrimitives';
 import {
     CtfFlagBeaconIcon,
     OverdriveBoltIcon,
@@ -375,6 +376,7 @@ export default function CommandDeckLeftWing({
                 </div>
             ) : (
                 <div className="desktop-card p-3 flex flex-col gap-2.5">
+                    <HudCornerTicks />
                     <div className="flex items-center justify-between border-b border-line-soft pb-2">
                         <span className="text-ludo-xs font-mono font-bold uppercase tracking-wider text-ink-strong">
                             Operators
@@ -392,6 +394,7 @@ export default function CommandDeckLeftWing({
             {/* SVG Power Armory (Power Arena Mode Only — Zero Emojis) */}
             {gameMode === 'power' && (
                 <div className="desktop-card p-3 flex flex-col gap-2.5">
+                    <HudCornerTicks />
                     <div className="flex items-center justify-between border-b border-line-soft pb-2">
                         <div className="flex items-center gap-1.5">
                             <OverdriveBoltIcon className="w-4 h-4 text-accent" active />
