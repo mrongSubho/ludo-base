@@ -103,3 +103,6 @@ design-system/
 *.swp
 *.swo
 *~
+
+# Next.js CLI-generated agent rules (re-created by `next dev`)
+apps/web/AGENTS.md
