@@ -1,13 +1,12 @@
-/* ─── Ludo 3077 Desktop Client v2.5 Styles ─────────────────────────────────
-   Esports-minimalist obsidian glass launcher, atmospheric tactical grid,
-   widescreen workspaces, slide-over drawers, and Arena Cockpit v2.
-   Strictly complies with DESIGN.md (all 3 themes + reactive deploy accents),
-   compositor-only motion (check:motion), and >= 10px type floor (check:type-scale). */
+/* ─── Ludo 3077 Desktop Client v3 Styles ───────────────────────────────────
+   High-breathing-room esports minimalism (Chess.com / Riot Client inspired):
+   clean obsidian glass, sharp 1px hairline accents, generous negative space,
+   zero box clutter, full 3077 / Retro-Futurism / Daybreak parity. */
 
 @media (min-width: 1024px) and (pointer: fine) {
   :root {
     --desktop-topbar-h: 56px;
-    --desktop-rail-w: 216px;
+    --desktop-rail-w: 204px;
     --desktop-rail-collapsed-w: 68px;
     --desktop-drawer-w: 420px;
 
@@ -34,7 +33,7 @@
     overflow: hidden !important;
   }
 
-  /* ── Unified Desktop App Shell Frame & Atmospheric Stage ──────────────── */
+  /* ── Unified Desktop App Shell Frame & Subtle Atmospheric Stage ───────── */
   .desktop-app-shell {
     position: fixed;
     inset: 0;
@@ -46,14 +45,13 @@
     color: var(--ink-strong);
     background-color: var(--surface-page);
     background-image:
-      radial-gradient(ellipse 72% 44% at 54% 0%, rgba(var(--accent-rgb), 0.12) 0%, transparent 70%),
-      radial-gradient(circle at 88% 90%, rgba(var(--accent-rgb), 0.06) 0%, transparent 52%),
-      linear-gradient(rgba(var(--accent-rgb), 0.035) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(var(--accent-rgb), 0.035) 1px, transparent 1px);
-    background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+      radial-gradient(ellipse 65% 45% at 38% 12%, rgba(var(--accent-rgb), 0.07) 0%, transparent 70%),
+      linear-gradient(rgba(var(--accent-rgb), 0.022) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(var(--accent-rgb), 0.022) 1px, transparent 1px);
+    background-size: 100% 100%, 48px 48px, 48px 48px;
     overflow: hidden;
     z-index: var(--z-desktop-shell);
-    /* Override legacy tokens.css --radius-xl: 20px so buttons/inputs stay crisp */
+    /* Override legacy tokens.css --radius-xl: 20px so controls stay crisp */
     --radius-sm: 6px;
     --radius-md: 8px;
     --radius-lg: 10px;
@@ -62,20 +60,17 @@
   }
 
   body.theme-3077 .desktop-app-shell {
-    --radius-sm: 4px;
-    --radius-md: 6px;
-    --radius-lg: 8px;
-    --radius-xl: 8px;
-    --radius-2xl: 10px;
+    --radius-sm: 6px;
+    --radius-md: 8px;
+    --radius-lg: 10px;
+    --radius-xl: 10px;
+    --radius-2xl: 14px;
     background-image:
-      radial-gradient(ellipse 70% 42% at 52% -4%, rgba(var(--accent-rgb), 0.14) 0%, transparent 68%),
-      radial-gradient(circle at 86% 88%, rgba(var(--accent-rgb), 0.06) 0%, transparent 48%),
-      radial-gradient(circle at 46% 34%, transparent 220px, rgba(var(--accent-rgb), 0.035) 221px, transparent 222px),
-      radial-gradient(circle at 46% 34%, transparent 380px, rgba(var(--accent-rgb), 0.025) 381px, transparent 382px),
-      linear-gradient(rgba(var(--accent-rgb), 0.04) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(var(--accent-rgb), 0.04) 1px, transparent 1px),
-      linear-gradient(180deg, #05070a 0%, #070b11 55%, #040609 100%);
-    background-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%, 36px 36px, 36px 36px, 100% 100%;
+      radial-gradient(ellipse 60% 42% at 35% 18%, rgba(var(--accent-rgb), 0.08) 0%, transparent 72%),
+      linear-gradient(rgba(255, 255, 255, 0.018) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.018) 1px, transparent 1px),
+      linear-gradient(180deg, #05070a 0%, #070a10 100%);
+    background-size: 100% 100%, 48px 48px, 48px 48px, 100% 100%;
   }
 
   body.theme-daybreak .desktop-app-shell {
@@ -85,10 +80,8 @@
     --radius-xl: 12px;
     --radius-2xl: 16px;
     background-image:
-      radial-gradient(ellipse 70% 45% at 50% 0%, rgba(var(--accent-rgb), 0.08) 0%, transparent 70%),
-      linear-gradient(rgba(15, 23, 42, 0.035) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(15, 23, 42, 0.035) 1px, transparent 1px);
-    background-size: 100% 100%, 36px 36px, 36px 36px;
+      radial-gradient(ellipse 60% 42% at 35% 12%, rgba(var(--accent-rgb), 0.06) 0%, transparent 70%);
+    background-size: 100% 100%;
   }
 
   /* ── 56px Top Command Bar ─────────────────────────────────────────────── */
@@ -96,13 +89,12 @@
     height: var(--desktop-topbar-h);
     flex-shrink: 0;
     display: grid;
-    grid-template-columns: minmax(240px, 1fr) auto minmax(280px, 1fr);
+    grid-template-columns: minmax(220px, 1fr) auto minmax(260px, 1fr);
     align-items: center;
     gap: 1rem;
-    padding: 0 1.25rem;
-    background: color-mix(in srgb, var(--surface-panel) 88%, transparent);
+    padding: 0 1.5rem;
+    background: color-mix(in srgb, var(--surface-panel) 84%, transparent);
     border-bottom: 1px solid var(--line-soft);
-    box-shadow: inset 0 -1px 0 rgba(var(--accent-rgb), 0.08);
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
     z-index: var(--z-desktop-topbar);
@@ -125,8 +117,8 @@
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    padding: 0.875rem 0.625rem;
-    background: color-mix(in srgb, var(--surface-panel) 84%, transparent);
+    padding: 1rem 0.75rem;
+    background: color-mix(in srgb, var(--surface-panel) 76%, transparent);
     border-right: 1px solid var(--line-soft);
     backdrop-filter: blur(20px);
     -webkit-backdrop-filter: blur(20px);
@@ -137,7 +129,7 @@
 
   .desktop-nav-rail[data-collapsed='true'] {
     width: var(--desktop-rail-collapsed-w);
-    padding: 0.875rem 0.5rem;
+    padding: 1rem 0.625rem;
   }
 
   /* B8: the expanded rail only fits once the board still has room for it.
@@ -146,7 +138,7 @@
   @media (max-width: 1439px) {
     .desktop-nav-rail:not([data-force-expanded='true']) {
       width: var(--desktop-rail-collapsed-w);
-      padding: 0.875rem 0.5rem;
+      padding: 1rem 0.625rem;
     }
   }
 
@@ -163,7 +155,7 @@
     background-color: transparent;
     border: 1px solid transparent;
     cursor: pointer;
-    transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 120ms ease;
+    transition: background-color 140ms ease, color 140ms ease, transform 120ms ease;
   }
 
   .desktop-nav-rail[data-collapsed='true'] .desktop-nav-item {
@@ -181,21 +173,19 @@
   }
 
   .desktop-nav-item[data-active='true'] {
-    background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.14) 0%, rgba(var(--accent-rgb), 0.03) 100%);
+    background-color: var(--surface-recessed);
     color: var(--ink-strong);
-    border-color: rgba(var(--accent-rgb), 0.32);
   }
 
   .desktop-nav-item[data-active='true']::before {
     content: '';
     position: absolute;
-    left: -1px;
-    top: 8px;
-    bottom: 8px;
-    width: 2.5px;
+    left: 0;
+    top: 10px;
+    bottom: 10px;
+    width: 2px;
     border-radius: 999px;
     background-color: var(--accent);
-    box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.65);
   }
 
   /* ── Main Desktop Stage & Workspaces ──────────────────────────────────── */
@@ -227,9 +217,9 @@
     align-items: center;
     justify-content: space-between;
     gap: 1rem;
-    padding: 0.875rem 1.5rem;
+    padding: 1rem 2rem;
     border-bottom: 1px solid var(--line-soft);
-    background: color-mix(in srgb, var(--surface-panel) 82%, transparent);
+    background: color-mix(in srgb, var(--surface-panel) 78%, transparent);
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
   }
@@ -238,12 +228,12 @@
     flex: 1;
     min-height: 0;
     width: 100%;
-    max-width: 1680px;
+    max-width: 1480px;
     margin: 0 auto;
-    padding: 1.25rem 1.5rem 1.5rem;
+    padding: 1.5rem 2rem 2rem;
     display: flex;
     flex-direction: column;
-    gap: 1rem;
+    gap: 1.25rem;
   }
 
   /* ── Right Contextual Slide-Over Drawer (420px) ───────────────────────── */
@@ -279,148 +269,73 @@
     -webkit-backdrop-filter: blur(28px);
   }
 
-  /* ── Desktop Play Command Center (Zero-Dead-Space Responsive Grid) ────── */
+  /* ── Spacious 2-Zone Play Layout (Open Stage + Single Play Dock) ──────── */
   .desktop-play-grid {
     flex: 1;
     min-height: 0;
     width: 100%;
-    max-width: 1720px;
+    max-width: 1360px;
     margin: 0 auto;
-    padding: 1rem 1.25rem 1.25rem;
+    padding: 2rem 2.75rem;
     display: grid;
-    grid-template-columns: minmax(0, 1.42fr) minmax(360px, 0.88fr);
-    gap: 1rem;
+    grid-template-columns: minmax(0, 1fr) 420px;
+    gap: 3rem;
+    align-items: center;
     overflow-y: auto;
-    align-items: start;
   }
 
-  /* Below 1640px, telemetry docks cleanly inside the right stack so there is NEVER an empty 3rd column */
-  .desktop-telemetry-rail-wide {
-    display: none;
-  }
-
-  .desktop-telemetry-stack-compact {
-    display: flex;
-    flex-direction: column;
-    gap: 0.875rem;
-  }
-
-  @media (min-width: 1640px) {
+  @media (max-width: 1200px) {
     .desktop-play-grid {
-      grid-template-columns: minmax(580px, 1.38fr) minmax(360px, 0.86fr) 332px;
-      height: 100%;
-      overflow: hidden;
-      align-items: stretch;
-    }
-
-    .desktop-play-col {
-      height: 100%;
-      min-height: 0;
-      overflow-y: auto;
-    }
-
-    .desktop-telemetry-rail-wide {
-      display: flex;
-      flex-direction: column;
-      gap: 0.875rem;
-      height: 100%;
-      min-height: 0;
-      overflow-y: auto;
-    }
-
-    .desktop-telemetry-stack-compact {
-      display: none;
+      padding: 1.5rem 1.75rem;
+      grid-template-columns: minmax(0, 1fr) 380px;
+      gap: 2rem;
     }
   }
 
-  /* ── Precision Obsidian Glass Surfaces & Mode Cartridges ──────────────── */
+  /* ── Clean Obsidian Glass Card (Zero Clutter, Hairline Accent) ────────── */
   .desktop-card {
     position: relative;
-    background: color-mix(in srgb, var(--surface-panel) 90%, transparent);
+    background: color-mix(in srgb, var(--surface-panel) 88%, transparent);
     border: 1px solid var(--line-soft);
     border-radius: var(--radius-2xl);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 10px 28px rgba(0, 0, 0, 0.22);
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 16px 40px rgba(0, 0, 0, 0.24);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
     transition: border-color 150ms ease, background-color 150ms ease;
   }
 
-  body.theme-3077 .desktop-card {
-    border-top-color: rgba(var(--accent-rgb), 0.24);
-    box-shadow: inset 0 1px 0 rgba(var(--accent-rgb), 0.1), 0 14px 36px rgba(0, 0, 0, 0.42);
-  }
-
   body.theme-daybreak .desktop-card {
-    background: color-mix(in srgb, var(--surface-panel) 94%, transparent);
-    box-shadow: 0 6px 20px rgba(15, 23, 42, 0.05);
+    background: color-mix(in srgb, var(--surface-panel) 95%, transparent);
+    box-shadow: 0 8px 28px rgba(15, 23, 42, 0.06);
   }
 
-  .desktop-card-hero {
-    background:
-      radial-gradient(ellipse 80% 60% at 75% 20%, rgba(var(--accent-rgb), 0.09) 0%, transparent 68%),
-      color-mix(in srgb, var(--surface-panel) 92%, transparent);
-  }
-
-  body.theme-3077 .desktop-card-hero {
-    border-top-color: rgba(var(--accent-rgb), 0.48);
-  }
-
-  .desktop-mode-cartridge {
+  /* Minimalist Selection Pill / Option Button */
+  .desktop-choice-pill {
     position: relative;
-    overflow: hidden;
-    border-radius: var(--radius-xl);
+    border-radius: var(--radius-lg);
     border: 1px solid var(--line-soft);
-    background: color-mix(in srgb, var(--surface-recessed) 72%, transparent);
-    transition: border-color 150ms ease, background-color 150ms ease, transform 120ms ease;
+    background-color: transparent;
+    color: var(--ink-muted);
+    transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease, transform 120ms ease;
   }
 
-  .desktop-mode-cartridge::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 2px;
-    background-color: var(--accent);
-    transform: scaleX(0);
-    transform-origin: left center;
-    transition: transform 180ms cubic-bezier(0.2, 0, 0, 1);
-  }
-
-  .desktop-mode-cartridge:hover {
+  .desktop-choice-pill:hover {
     border-color: var(--line-strong);
+    color: var(--ink-strong);
     background-color: var(--surface-hover);
   }
 
-  .desktop-mode-cartridge:active {
-    transform: scale(0.988);
+  .desktop-choice-pill:active {
+    transform: scale(0.985);
   }
 
-  .desktop-mode-cartridge[data-selected='true'] {
-    border-color: rgba(var(--accent-rgb), 0.58);
-    background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.13) 0%, rgba(var(--accent-rgb), 0.03) 100%);
+  .desktop-choice-pill[data-selected='true'] {
+    border-color: var(--accent);
+    background-color: var(--accent-soft);
+    color: var(--ink-strong);
   }
 
-  .desktop-mode-cartridge[data-selected='true']::before {
-    transform: scaleX(1);
-  }
-
-  body.theme-3077 .desktop-cta-launch {
-    border-radius: 4px !important;
-    clip-path: polygon(
-      8px 0,
-      calc(100% - 8px) 0,
-      100% 8px,
-      100% calc(100% - 8px),
-      calc(100% - 8px) 100%,
-      8px 100%,
-      0 calc(100% - 8px),
-      0 8px
-    );
-    box-shadow: 0 0 24px rgba(var(--accent-rgb), 0.28);
-  }
-
-  /* Indeterminate laser sweep bar (compositor-only translateX) */
+  /* Indeterminate 2px laser sweep bar (compositor-only translateX) */
   @keyframes desktop-laser-sweep {
     0% {
       transform: translateX(-100%);
@@ -470,12 +385,12 @@
     width: 100%;
     height: 100%;
     overflow: hidden;
-    padding: 0.875rem 1.25rem;
-    gap: 1.125rem;
+    padding: 1rem 1.5rem;
+    gap: 1.25rem;
   }
 
   .command-deck-wing-left {
-    width: 292px;
+    width: 284px;
     flex-shrink: 0;
     display: flex;
     flex-direction: column;
@@ -495,10 +410,9 @@
     height: 100%;
     position: relative;
     overflow: hidden;
-    gap: 0.625rem;
+    gap: 0.75rem;
   }
 
-  /* Fluid Board Sizing inside Cockpit Stage */
   .command-deck-stage .board-main {
     width: 100%;
     height: 100%;
@@ -529,7 +443,6 @@
     max-height: 100% !important;
   }
 
-  /* Suppress mobile-only board strips inside desktop cockpit */
   .command-deck-stage .match-footer,
   .command-deck-stage .board-turn-status,
   .command-deck-stage .power-inv-strip {
@@ -538,26 +451,22 @@
 
   .command-deck-wing-right {
     position: relative;
-    width: 340px;
+    width: 332px;
     flex-shrink: 0;
     display: flex;
     flex-direction: column;
-    background: color-mix(in srgb, var(--surface-panel) 90%, transparent);
+    background: color-mix(in srgb, var(--surface-panel) 88%, transparent);
     border: 1px solid var(--line-soft);
     border-radius: var(--radius-2xl);
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
     overflow: hidden;
     height: 100%;
   }
 
-  body.theme-3077 .command-deck-wing-right {
-    border-top-color: rgba(var(--accent-rgb), 0.36);
-  }
-
   /* B8: cockpit width tiers keep the board the priority at every desktop size.
      The board needs >= ~480px, so wings shrink before the stage does:
-       >= 1600px  full wings ~292 / 340
+       >= 1600px  full wings ~284 / 332
        1280–1599  slim wings 240 / 300
        1024–1279  board-first: players keep the left dossier (power cards are
                   essential) and open chat via the TopBar drawer; spectators
@@ -586,7 +495,6 @@
     }
   }
 
-  /* Desktop Token Keycap Hotkey Badge [1]..[4] — >= 10px readable floor */
   .token-hotkey-badge {
     position: absolute;
     bottom: -4px;
@@ -609,7 +517,6 @@
     z-index: 30;
   }
 
-  /* Keycap Hotkey Badge */
   .keycap-badge {
     display: inline-flex;
     align-items: center;
@@ -634,7 +541,6 @@
     border-color: var(--accent);
   }
 
-  /* Functional status indicator dot (compositor-only, reduced-motion safe) */
   @keyframes desktop-signal-breath {
     0%, 100% {
       opacity: 1;
@@ -653,8 +559,7 @@
   @media (prefers-reduced-motion: reduce) {
     body:not(.motion-force-full) .desktop-live-dot,
     body:not(.motion-force-full) .desktop-nav-item,
-    body:not(.motion-force-full) .desktop-mode-cartridge,
-    body:not(.motion-force-full) .desktop-mode-cartridge::before,
+    body:not(.motion-force-full) .desktop-choice-pill,
     body:not(.motion-force-full) .desktop-sweep-track::after {
       animation: none !important;
       transition-duration: 0.01ms !important;
@@ -663,8 +568,7 @@
 
   body.motion-force-reduced .desktop-live-dot,
   body.motion-force-reduced .desktop-nav-item,
-  body.motion-force-reduced .desktop-mode-cartridge,
-  body.motion-force-reduced .desktop-mode-cartridge::before,
+  body.motion-force-reduced .desktop-choice-pill,
   body.motion-force-reduced .desktop-sweep-track::after {
     animation: none !important;
     transition-duration: 0.01ms !important;

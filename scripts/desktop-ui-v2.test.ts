@@ -1,14 +1,14 @@
 /**
- * Desktop UI v2.5 Architectural & Visual Contract Verification Suite.
+ * Desktop UI v3 Architectural & Minimalist Contract Verification Suite.
  *
- * Verifies the 4 locked Desktop UI decisions plus the v2.5 AAA Esports Launcher invariants:
+ * Verifies the 4 locked Desktop UI decisions and the high-breathing-room v3 layout:
  *  1. Direct-to-Client Entry Flow (`useDesktopLandingGate` boots straight into the
  *     playable client on `/`, supports `?view=overview`, and covers all 5 modes).
  *  2. Unified Left Navigation Rail (`DesktopNavRail`) + Top Command Bar (`DesktopTopBar`)
  *     with persistent background queueing (`MatchQueueProvider` + `QueueStatusPill`).
- *  3. Esports Minimalist Obsidian Glass & Atmospheric Stage (`desktop.css` overrides
- *     legacy `--radius-xl: 20px`, renders live 3D `DesktopArenaShowcase` + `FormationSchematic`,
- *     and synchronizes responsive telemetry rails so zero dead columns appear at 1440px).
+ *  3. High-Breathing-Room Esports Minimalism: frameless `DesktopArenaShowcase` + single
+ *     `420px` obsidian-glass Play Dock (`Online` | `Squad` | `Practice` tabs, zero
+ *     `HudCornerTicks` confetti, crisp `--radius-xl: 10px`, zero duplicate cards).
  *  4. Zero Unicode emojis, zero hardcoded `text-[Npx]`, zero `DARK_FIRST` dark-only
  *     utilities, zero `@3077/server` imports, and 100% preserved `< 1024px` mobile branch.
  */
@@ -42,7 +42,7 @@ const DARK_FIRST_RE =
 
 const EMOJI_RE = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
 
-describe('Desktop UI v2.5 — Esports Launcher, Live 3D Stage & Unified Cockpit', () => {
+describe('Desktop UI v3 — High-Breathing-Room Esports Client & Cockpit', () => {
     it('Decision 1: boots straight into playable Desktop Client on / without forced sign-in or ToS auto-accept', () => {
         const gateSrc = read('apps/web/hooks/useDesktopLandingGate.ts');
         assert.match(gateSrc, /useState\(false\)/, 'showLanding must default to false on /');
@@ -66,7 +66,7 @@ describe('Desktop UI v2.5 — Esports Launcher, Live 3D Stage & Unified Cockpit'
         }
     });
 
-    it('Decision 2 & 4: mounts Left Navigation Rail + 56px Top Command Bar + persistent MatchQueueProvider', () => {
+    it('Decision 2 & 4: mounts Left Navigation Rail + 56px Top Command Bar + non-duplicating background QueueStatusPill', () => {
         const railSrc = read('apps/web/app/components/desktop/DesktopNavRail.tsx');
         for (const ws of ['play', 'arena', 'clan', 'leaderboard', 'mission', 'marketplace', 'overview']) {
             assert.match(railSrc, new RegExp(`'${ws}'`), `DesktopNavRail must include ${ws}`);
@@ -82,16 +82,16 @@ describe('Desktop UI v2.5 — Esports Launcher, Live 3D Stage & Unified Cockpit'
 
         const pillSrc = read('apps/web/app/components/desktop/QueueStatusPill.tsx');
         assert.match(pillSrc, /useMatchQueue\(\)/);
+        assert.match(pillSrc, /activeWorkspace !== 'play'/);
         assert.match(pillSrc, /QUEUEING/);
         assert.match(pillSrc, /SQUAD #/);
-        assert.match(pillSrc, /Queue Now/);
 
         const topBarSrc = read('apps/web/app/components/desktop/DesktopTopBar.tsx');
         assert.match(topBarSrc, /<QueueStatusPill/);
         assert.match(topBarSrc, /Connect Wallet/);
     });
 
-    it('Decision 3: enforces obsidian-glass tokens, crisp radii, live 3D showcase, and zero dead-column voids', () => {
+    it('Decision 3: enforces high-breathing-room 2-zone Play Dock, frameless 3D stage, and zero visual clutter', () => {
         assert.equal(existsSync(join(root, 'apps/web/app/components/desktop/CommandDeckHeader.tsx')), false);
         assert.equal(existsSync(join(root, 'apps/web/app/components/desktop/DesktopLobbyHub.tsx')), false);
 
@@ -113,17 +113,19 @@ describe('Desktop UI v2.5 — Esports Launcher, Live 3D Stage & Unified Cockpit'
             assert.doesNotMatch(src, /text-\[\d+px\]/, `${rel} must use text-ludo-* scale instead of arbitrary text-[Npx]`);
             assert.doesNotMatch(src, EMOJI_RE, `${rel} must use duotone vector icons instead of Unicode emojis`);
             assert.doesNotMatch(src, /@3077\/server/, `${rel} must never import @3077/server`);
+            assert.doesNotMatch(src, /<HudCornerTicks/, `${rel} must stay free of HudCornerTicks bracket clutter`);
         }
 
         const playSrc = read('apps/web/app/components/desktop/DesktopPlayCenter.tsx');
         assert.match(playSrc, /<DesktopArenaShowcase/);
-        assert.match(playSrc, /<FormationSchematic/);
-        assert.doesNotMatch(playSrc, /hidden 2xl:flex/, 'Telemetry rail must use synchronized CSS classes instead of mismatched hidden 2xl:flex');
+        assert.match(playSrc, /role="tablist"/);
+        for (const tab of ['online', 'squad', 'practice']) {
+            assert.match(playSrc, new RegExp(`'${tab}'`));
+        }
 
         const cssSrc = read('apps/web/app/styles/desktop.css');
-        assert.match(cssSrc, /--radius-xl:\s*8px/, '3077 desktop shell must override legacy 20px --radius-xl');
-        assert.match(cssSrc, /desktop-telemetry-rail-wide/);
-        assert.match(cssSrc, /desktop-telemetry-stack-compact/);
+        assert.match(cssSrc, /--radius-xl:\s*10px/);
+        assert.match(cssSrc, /grid-template-columns:\s*minmax\(0,\s*1fr\)\s*420px/);
         assert.match(cssSrc, /prefers-reduced-motion:\s*reduce/);
         assert.match(cssSrc, /:not\(\.motion-force-full\)/);
         assert.doesNotMatch(cssSrc, /will-change\s*:/);

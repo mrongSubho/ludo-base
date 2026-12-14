@@ -3,10 +3,9 @@
 import React from 'react';
 import { useMatchQueue } from '@/hooks/MatchQueueContext';
 import { Button } from '../Button';
-import { CloseReticleIcon, CopyClipboardIcon, QuickDeployIcon, SimBotIcon } from '../icons';
+import { CloseReticleIcon, CopyClipboardIcon, SimBotIcon } from '../icons';
 import { formatCompactChips } from '@3077/web3/chips';
 import { useToast } from '../Toast';
-import type { DesktopGameMode, DesktopMatchShape } from '@/hooks/MatchQueueContext';
 
 interface QueueStatusPillProps {
     gameMode: string;
@@ -57,14 +56,14 @@ export function QueueStatusPill({
     const modeShort = MODE_LABELS[gameMode] ?? gameMode.toUpperCase();
     const stakeLabel = activeWager > 0 ? `${formatCompactChips(activeWager)} CHIPS` : 'FREE';
 
-    // Case 1: Active Matchmaking / Hybrid Search
-    if (isQueueActive) {
+    // Case 1: Active Matchmaking Search (only show in Top Bar when away from Play, or always compact)
+    if (isQueueActive && activeWorkspace !== 'play') {
         const isMatched = mmStatus === 'matched';
         const canBackfillFreeAi = activeWager === 0 && searchTime >= 12 && !isMatched;
 
         return (
             <div
-                className="relative overflow-hidden flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-surface-recessed border border-accent/55"
+                className="flex items-center gap-2.5 px-3 py-1 rounded-lg bg-surface-recessed border border-accent/50"
                 role="status"
                 aria-live="polite"
             >
@@ -86,9 +85,8 @@ export function QueueStatusPill({
                     <span className="font-semibold text-ink-strong">
                         {matchType} {modeShort}
                     </span>
-                    <span className="text-ink-faint">·</span>
-                    <span className="text-ink-muted tabular-nums">{stakeLabel}</span>
-                    <span className="px-1.5 py-0.5 rounded bg-surface-panel border border-line-soft font-bold text-ink-strong tabular-nums">
+                    <span className="text-ink-muted tabular-nums">({stakeLabel})</span>
+                    <span className="font-bold text-ink-strong tabular-nums">
                         {formatDuration(searchTime)}
                     </span>
                 </div>
@@ -102,20 +100,18 @@ export function QueueStatusPill({
                         onClick={() => void triggerBotBackfill()}
                         className="!h-7 !px-2 text-ludo-xs"
                     >
-                        Play AI Table
+                        Play AI
                     </Button>
                 )}
 
-                {activeWorkspace !== 'play' && (
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={onJumpToPlay}
-                        className="!h-7 !px-2 text-ludo-xs text-accent"
-                    >
-                        View Queue
-                    </Button>
-                )}
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={onJumpToPlay}
+                    className="!h-7 !px-2 text-ludo-xs text-accent"
+                >
+                    Open
+                </Button>
 
                 {!isMatched && (
                     <Button
@@ -133,8 +129,8 @@ export function QueueStatusPill({
         );
     }
 
-    // Case 2: Forming Private / Squad Room
-    if (isPartyForming && lobbyState) {
+    // Case 2: Forming Squad Room — only shown in Top Bar when browsing AWAY from Play (zero duplicate UI)
+    if (isPartyForming && lobbyState && activeWorkspace !== 'play') {
         const joinedCount = (lobbyState.slots || []).filter((s) => s.status === 'joined').length;
         const totalSlots = (lobbyState.slots || []).length || (lobbyState.matchType === '1v1' ? 2 : 4);
         const code = lobbyState.roomCode;
@@ -152,7 +148,7 @@ export function QueueStatusPill({
 
         return (
             <div
-                className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-surface-recessed border border-line-strong"
+                className="flex items-center gap-2.5 px-3 py-1 rounded-lg bg-surface-recessed border border-line-strong"
                 role="status"
                 aria-live="polite"
             >
@@ -162,8 +158,8 @@ export function QueueStatusPill({
                     <span className="font-bold uppercase tracking-wider text-ink-strong">
                         SQUAD #{code}
                     </span>
-                    <span className="px-1.5 py-0.5 rounded bg-surface-panel border border-line-soft font-bold text-accent tabular-nums">
-                        {joinedCount}/{totalSlots} SEATED
+                    <span className="text-accent font-bold tabular-nums">
+                        {joinedCount}/{totalSlots}
                     </span>
                 </div>
 
@@ -177,16 +173,14 @@ export function QueueStatusPill({
                     Invite
                 </Button>
 
-                {activeWorkspace !== 'play' && (
-                    <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={onJumpToPlay}
-                        className="!h-7 !px-2.5 text-ludo-xs"
-                    >
-                        Open Squad
-                    </Button>
-                )}
+                <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={onJumpToPlay}
+                    className="!h-7 !px-2.5 text-ludo-xs"
+                >
+                    Return
+                </Button>
 
                 <Button
                     variant="ghost"
@@ -202,38 +196,7 @@ export function QueueStatusPill({
         );
     }
 
-    // Case 3: Idle Telemetry & Instant Background Queue Trigger (balances Top Command Bar)
-    return (
-        <div className="hidden xl:flex items-center gap-2.5 px-3 py-1 rounded-lg bg-surface-recessed/75 border border-line-soft text-ludo-xs font-mono">
-            <span className="inline-flex items-center gap-1.5 text-positive font-semibold">
-                <span className="w-1.5 h-1.5 rounded-full bg-positive" aria-hidden="true" />
-                <span>BASE SEPOLIA</span>
-            </span>
-            <span className="text-ink-faint">|</span>
-            <span className="text-ink-muted">
-                READY: <strong className="text-ink-strong">{modeShort}</strong> ·{' '}
-                <strong className="text-ink-strong">{matchType}</strong> ·{' '}
-                <span className="text-accent">{stakeLabel}</span>
-            </span>
-
-            {activeWorkspace !== 'play' && (
-                <button
-                    type="button"
-                    onClick={() =>
-                        launch.handleStartQuickMatch(
-                            gameMode as DesktopGameMode,
-                            matchType as DesktopMatchShape,
-                            activeWager,
-                        )
-                    }
-                    className="ml-1 px-2 py-0.5 rounded bg-accent text-accent-ink font-bold uppercase tracking-wider inline-flex items-center gap-1 hover:brightness-110 transition-opacity cursor-pointer"
-                >
-                    <QuickDeployIcon className="w-3 h-3" active />
-                    <span>Queue Now</span>
-                </button>
-            )}
-        </div>
-    );
+    return null;
 }
 
 export default QueueStatusPill;

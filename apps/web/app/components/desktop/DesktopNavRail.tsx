@@ -89,12 +89,6 @@ export function DesktopNavRail({
         >
             {/* Upper Workspace Destinations */}
             <div className="flex flex-col gap-1">
-                {!effectiveCollapsed && (
-                    <span className="px-2.5 pb-1 text-ludo-xs font-mono uppercase tracking-[0.18em] text-ink-faint">
-                        // ARENA
-                    </span>
-                )}
-
                 {PRIMARY_ITEMS.map(({ id, label, Icon }) => {
                     const isActive = !inMatchOrSpectating && activeWorkspace === id;
                     const showLiveCount = id === 'arena' && liveArenaCount > 0;
@@ -126,16 +120,14 @@ export function DesktopNavRail({
 
                             {!effectiveCollapsed && (
                                 <>
-                                    <span className="flex-1 text-left text-ludo-sm font-semibold tracking-wide truncate">
+                                    <span className="flex-1 text-left text-ludo-sm font-medium tracking-wide truncate">
                                         {label}
                                     </span>
                                     {showPlayQueueDot && (
-                                        <span className="px-1.5 py-0.5 rounded bg-accent/15 border border-accent/40 text-ludo-xs font-mono font-bold text-accent">
-                                            LIVE
-                                        </span>
+                                        <span className="w-2 h-2 rounded-full bg-accent desktop-live-dot shrink-0" />
                                     )}
                                     {showLiveCount && (
-                                        <span className="px-1.5 py-0.5 rounded bg-surface-page border border-line-soft text-ludo-xs font-mono font-bold text-accent tabular-nums">
+                                        <span className="text-ludo-xs font-mono text-ink-muted tabular-nums">
                                             {liveArenaCount}
                                         </span>
                                     )}
@@ -148,12 +140,6 @@ export function DesktopNavRail({
 
             {/* Lower Utility Anchors & Collapse Control */}
             <div className="flex flex-col gap-1 pt-3 border-t border-line-soft">
-                {!effectiveCollapsed && (
-                    <span className="px-2.5 pb-1 text-ludo-xs font-mono uppercase tracking-[0.18em] text-ink-faint">
-                        // SYSTEM
-                    </span>
-                )}
-
                 <button
                     type="button"
                     onClick={() => handleNavClick('overview')}
@@ -166,7 +152,7 @@ export function DesktopNavRail({
                         active={!inMatchOrSpectating && activeWorkspace === 'overview'}
                     />
                     {!effectiveCollapsed && (
-                        <span className="flex-1 text-left text-ludo-sm font-semibold tracking-wide truncate">
+                        <span className="flex-1 text-left text-ludo-sm font-medium tracking-wide truncate">
                             Overview
                         </span>
                     )}
@@ -184,7 +170,7 @@ export function DesktopNavRail({
                         active={activeDrawer === 'friends'}
                     />
                     {!effectiveCollapsed && (
-                        <span className="flex-1 text-left text-ludo-sm font-semibold tracking-wide truncate">
+                        <span className="flex-1 text-left text-ludo-sm font-medium tracking-wide truncate">
                             Friends
                         </span>
                     )}
@@ -202,7 +188,7 @@ export function DesktopNavRail({
                         active={activeDrawer === 'settings'}
                     />
                     {!effectiveCollapsed && (
-                        <span className="flex-1 text-left text-ludo-sm font-semibold tracking-wide truncate">
+                        <span className="flex-1 text-left text-ludo-sm font-medium tracking-wide truncate">
                             Settings
                         </span>
                     )}
@@ -214,11 +200,11 @@ export function DesktopNavRail({
                         onClick={onToggleCollapse}
                         title={effectiveCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
                         aria-label={effectiveCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-                        className="desktop-nav-item mt-1 opacity-75 hover:opacity-100"
+                        className="desktop-nav-item mt-1 opacity-70 hover:opacity-100"
                     >
                         <RailCollapseIcon className="w-4 h-4 shrink-0" collapsed={effectiveCollapsed} />
                         {!effectiveCollapsed && (
-                            <span className="flex-1 text-left text-ludo-xs font-mono uppercase tracking-wider text-ink-faint">
+                            <span className="flex-1 text-left text-ludo-xs text-ink-faint">
                                 Collapse
                             </span>
                         )}

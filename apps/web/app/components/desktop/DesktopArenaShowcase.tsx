@@ -26,7 +26,6 @@ export function DesktopArenaShowcase({
     const [isRolling, setIsRolling] = useState(false);
     const [lastRoll, setLastRoll] = useState<number>(6);
     const [angle, setAngle] = useState<CameraAngle>('tactical');
-    const [seedPreview, setSeedPreview] = useState('0x7f9a2e8c…e1f0a9');
 
     const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
     const diceMeshRef = useRef<THREE.Mesh | null>(null);
@@ -45,7 +44,7 @@ export function DesktopArenaShowcase({
         const cam = cameraRef.current;
         if (!cam) return;
         if (nextAngle === 'tactical') {
-            cam.position.set(0, 15.5, 16.2);
+            cam.position.set(0, 15.2, 16.0);
             cam.lookAt(0, 0, 0);
             synergyLinesRef.current.forEach((l) => {
                 (l.material as THREE.LineBasicMaterial).opacity = 0;
@@ -65,7 +64,6 @@ export function DesktopArenaShowcase({
         }
     }, []);
 
-    // Automatically sync camera + accent lighting when formation or theme changes
     useEffect(() => {
         if (matchType === '2v2') {
             applyCameraAngle('synergy');
@@ -101,12 +99,12 @@ export function DesktopArenaShowcase({
         });
 
         const isDaybreak = theme === 'light';
-        const width = container.clientWidth || 440;
-        const height = container.clientHeight || 240;
+        const width = container.clientWidth || 560;
+        const height = container.clientHeight || 380;
 
         const scene = new THREE.Scene();
-        const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 100);
-        camera.position.set(0, 15.5, 16.2);
+        const camera = new THREE.PerspectiveCamera(37, width / height, 0.1, 100);
+        camera.position.set(0, 15.2, 16.0);
         camera.lookAt(0, 0, 0);
         cameraRef.current = camera;
 
@@ -128,16 +126,15 @@ export function DesktopArenaShowcase({
         const ambientLight = new THREE.AmbientLight(0xffffff, isDaybreak ? 1.35 : 0.9);
         scene.add(ambientLight);
 
-        const keyLight = new THREE.DirectionalLight(isDaybreak ? 0x0d6d87 : 0x00e5ff, isDaybreak ? 1.5 : 2.2);
+        const keyLight = new THREE.DirectionalLight(isDaybreak ? 0x0d6d87 : 0x00e5ff, isDaybreak ? 1.5 : 2.1);
         keyLight.position.set(8, 18, 12);
         scene.add(keyLight);
         keyLightRef.current = keyLight;
 
-        const rimLight = new THREE.PointLight(0xf59e0b, isDaybreak ? 0.8 : 1.3, 26);
+        const rimLight = new THREE.PointLight(0xf59e0b, isDaybreak ? 0.8 : 1.2, 26);
         rimLight.position.set(-10, 6, -10);
         scene.add(rimLight);
 
-        // Board Chassis Slab
         const chassisGeo = new THREE.BoxGeometry(15.6, 0.55, 15.6);
         const chassisMat = new THREE.MeshStandardMaterial({
             color: isDaybreak ? 0xe5e0d5 : 0x080c14,
@@ -158,7 +155,6 @@ export function DesktopArenaShowcase({
         rimLine.position.y = -0.28;
         scene.add(rimLine);
 
-        // Single-draw-call 15x15 Instanced Tile Grid
         const TILE_COUNT = 225;
         const tileGeo = new THREE.BoxGeometry(0.86, 0.09, 0.86);
         const tileMat = new THREE.MeshStandardMaterial({
@@ -168,7 +164,7 @@ export function DesktopArenaShowcase({
         const instancedTiles = new THREE.InstancedMesh(tileGeo, tileMat, TILE_COUNT);
 
         const dummy = new THREE.Object3D();
-        const colorTrack = new THREE.Color(isDaybreak ? 0xfaf8f5 : 0x182232);
+        const colorTrack = new THREE.Color(isDaybreak ? 0xfaf8f5 : 0x162030);
         const colorSafe = new THREE.Color(0xf59e0b);
         const colorGreen = new THREE.Color(isDaybreak ? 0x16a34a : 0x00ff66);
         const colorBlue = new THREE.Color(isDaybreak ? 0x0284c7 : 0x0099ff);
@@ -207,7 +203,6 @@ export function DesktopArenaShowcase({
         if (instancedTiles.instanceColor) instancedTiles.instanceColor.needsUpdate = true;
         scene.add(instancedTiles);
 
-        // Center Core Hexagon
         const coreGeo = new THREE.CylinderGeometry(1.55, 1.55, 0.2, 6);
         const coreMat = new THREE.MeshStandardMaterial({
             color: isDaybreak ? 0x0d6d87 : 0x00e5ff,
@@ -220,7 +215,6 @@ export function DesktopArenaShowcase({
         coreHex.position.y = 0.11;
         scene.add(coreHex);
 
-        // Floating Center Die
         const diceGeo = new THREE.BoxGeometry(0.84, 0.84, 0.84);
         const diceMat = new THREE.MeshStandardMaterial({
             color: isDaybreak ? 0xffffff : 0x070a10,
@@ -239,7 +233,6 @@ export function DesktopArenaShowcase({
         });
         diceMesh.add(new THREE.LineSegments(diceEdgesGeo, diceEdgesMat));
 
-        // 4 Orbital / Chess Tokens
         const pawnHexes = isDaybreak
             ? [0x16a34a, 0x0284c7, 0xdc2626, 0xd97706]
             : [0x00ff66, 0x0099ff, 0xff0055, 0xffd000];
@@ -291,7 +284,6 @@ export function DesktopArenaShowcase({
         });
         pawnsRef.current = pawns;
 
-        // 2v2 Diagonal Synergy Links
         const lineMatA = new THREE.LineBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0 });
         const lineA = new THREE.Line(new THREE.BufferGeometry().setFromPoints([pawns[0].position, pawns[1].position]), lineMatA);
         scene.add(lineA);
@@ -303,8 +295,8 @@ export function DesktopArenaShowcase({
 
         const handleResize = () => {
             if (!container) return;
-            const w = container.clientWidth || 440;
-            const h = container.clientHeight || 240;
+            const w = container.clientWidth || 560;
+            const h = container.clientHeight || 380;
             camera.aspect = w / h;
             camera.updateProjectionMatrix();
             renderer.setSize(w, h);
@@ -323,8 +315,8 @@ export function DesktopArenaShowcase({
             const rect = container.getBoundingClientRect();
             const x = (e.clientX - rect.left) / Math.max(1, rect.width) - 0.5;
             const y = (e.clientY - rect.top) / Math.max(1, rect.height) - 0.5;
-            targetRotY = x * 0.22;
-            targetRotX = y * 0.12;
+            targetRotY = x * 0.2;
+            targetRotX = y * 0.11;
         };
         container.addEventListener('mousemove', onMouseMove);
 
@@ -402,8 +394,6 @@ export function DesktopArenaShowcase({
 
         const rollVal = Math.floor(Math.random() * 6) + 1;
         setLastRoll(rollVal);
-        const randHex = Array.from({ length: 12 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
-        setSeedPreview(`0x${randHex.slice(0, 8)}…${randHex.slice(-4)}`);
 
         const dice = diceMeshRef.current;
         if (!dice) {
@@ -457,59 +447,42 @@ export function DesktopArenaShowcase({
     }, [isRolling]);
 
     return (
-        <div className="relative w-full h-[228px] xl:h-[248px] rounded-[12px] overflow-hidden border border-line-soft bg-surface-page/75">
+        <div className="relative w-full h-[320px] xl:h-[390px] flex flex-col items-center justify-center">
             <div ref={containerRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
-            {/* Top HUD Overlay */}
-            <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 pointer-events-none text-ludo-xs font-mono">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface-panel/85 backdrop-blur-md border border-line-soft">
-                    <span className="w-1.5 h-1.5 rounded-full bg-positive desktop-live-dot" />
-                    <span className="font-bold uppercase tracking-wider text-ink-strong">
-                        LIVE 3D PREVIEW
-                    </span>
-                </div>
+            {/* Single quiet floating pill at bottom-center — zero border/HUD clutter */}
+            <div className="absolute bottom-1 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-2 py-1 rounded-full bg-surface-panel/80 backdrop-blur-md border border-line-soft">
+                {(
+                    [
+                        { id: 'tactical', label: 'Orbit' },
+                        { id: 'synergy', label: '2v2' },
+                        { id: 'overhead', label: 'Top' },
+                    ] as const
+                ).map((cam) => (
+                    <button
+                        key={cam.id}
+                        type="button"
+                        onClick={() => applyCameraAngle(cam.id)}
+                        className={`px-2.5 py-0.5 rounded-full text-ludo-xs font-medium transition-colors cursor-pointer ${
+                            angle === cam.id
+                                ? 'bg-surface-recessed text-ink-strong'
+                                : 'text-ink-faint hover:text-ink-muted'
+                        }`}
+                    >
+                        {cam.label}
+                    </button>
+                ))}
 
-                <div className="px-2.5 py-1 rounded-md bg-surface-panel/85 backdrop-blur-md border border-line-soft text-ink-muted tabular-nums">
-                    RNG <span className="text-accent font-semibold">{seedPreview}</span>
-                </div>
-            </div>
-
-            {/* Bottom Camera & Interactive Test Die Bar */}
-            <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2">
-                <div className="inline-flex items-center gap-0.5 p-0.5 rounded-md bg-surface-panel/90 backdrop-blur-md border border-line-soft">
-                    {(
-                        [
-                            { id: 'tactical', label: 'Orbit' },
-                            { id: 'synergy', label: '2v2 Link' },
-                            { id: 'overhead', label: 'Top-Down' },
-                        ] as const
-                    ).map((cam) => (
-                        <button
-                            key={cam.id}
-                            type="button"
-                            onClick={() => applyCameraAngle(cam.id)}
-                            className={`px-2 py-1 rounded text-ludo-xs font-mono uppercase font-semibold transition-colors cursor-pointer ${
-                                angle === cam.id
-                                    ? 'bg-accent text-accent-ink'
-                                    : 'text-ink-muted hover:text-ink-strong'
-                            }`}
-                        >
-                            {cam.label}
-                        </button>
-                    ))}
-                </div>
+                <span className="w-px h-3 bg-line-soft mx-0.5" aria-hidden="true" />
 
                 <button
                     type="button"
                     onClick={handleTestRoll}
                     disabled={isRolling}
-                    className="h-7 px-2.5 rounded-md bg-surface-panel/90 hover:bg-surface-hover backdrop-blur-md border border-accent/45 text-ludo-xs font-mono font-bold uppercase tracking-wider text-ink-strong inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                    className="px-2.5 py-0.5 rounded-full text-ludo-xs font-medium text-accent hover:bg-surface-hover inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
                 >
-                    <DiceCubeIcon className="w-3.5 h-3.5 text-accent" active />
-                    <span>{isRolling ? 'Rolling…' : 'Test Roll'}</span>
-                    <span className="px-1.5 py-0.5 rounded bg-accent/15 text-accent tabular-nums">
-                        {lastRoll}
-                    </span>
+                    <DiceCubeIcon className="w-3.5 h-3.5" active />
+                    <span>{isRolling ? 'Rolling' : `Roll · ${lastRoll}`}</span>
                 </button>
             </div>
         </div>
