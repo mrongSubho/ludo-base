@@ -374,7 +374,7 @@ export default function MissionPanel({ isOpen, onClose, onSwitchTab }: MissionPa
                             </p>
                         </div>
                     ) : (
-                        <div className="flex flex-col gap-2">
+                        <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-2.5 items-start">
                             {visibleMissions.map((mission) => {
                                 const oc = onChain.configured ? onChain.states[mission.id] : undefined;
                                 const useOnChain = Boolean(oc);

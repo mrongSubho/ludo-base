@@ -31,8 +31,8 @@ import { useSpectatorController } from '@/hooks/useSpectatorController';
 // First paint ships lobby + chrome only; board and panels load on demand. ──
 const BoardLoader = () => (
     <div className="flex-1 flex flex-col items-center justify-center gap-3 py-16">
-        <div className="w-10 h-10 border-[3px] border-cyan-500/20 border-t-cyan-400 rounded-full animate-spin" />
-        <span className="text-ludo-xs font-black text-white/40 uppercase tracking-[0.3em]">Entering arena</span>
+        <div className="w-10 h-10 border-[3px] border-accent/20 border-t-accent rounded-full animate-spin" />
+        <span className="text-ludo-xs font-bold label-chrome text-ink-faint uppercase tracking-[0.3em]">Entering arena</span>
     </div>
 );
 const Board = dynamic(() => import('./components/Board'), {
@@ -56,8 +56,16 @@ const ClanPanel = dynamic(() => import('./components/ClanPanel').then(m => m.Cla
 const PublicProfileModal = dynamic(() => import('./components/PublicProfileModal'));
 const SpectatorHUD = dynamic(() => import('./components/SpectatorHUD').then(m => m.SpectatorHUD));
 const HostMigrationPanel = dynamic(() => import('./components/HostMigrationPanel').then(m => m.HostMigrationPanel));
-const DesktopLandingPage = dynamic(() => import('./components/landing/DesktopLandingPage'), { ssr: false });
-import DesktopLobbyHub from './components/desktop/DesktopLobbyHub';
+import { DesktopPanelModeProvider } from './components/GamePanelShell';
+import DesktopAppShell from './components/desktop/DesktopAppShell';
+import DesktopPlayCenter from './components/desktop/DesktopPlayCenter';
+import DesktopSignInModal from './components/desktop/DesktopSignInModal';
+import type { DesktopDrawerId, DesktopWorkspaceId } from './components/desktop/DesktopNavRail';
+const DesktopOverviewWorkspace = dynamic(
+    () => import('./components/desktop/DesktopOverviewWorkspace'),
+    { ssr: false },
+);
+import { MatchQueueProvider } from '@/hooks/MatchQueueContext';
 import { useDesktopLandingGate, type ArenaLaunchConfig } from '@/hooks/useDesktopLandingGate';
 import { usePreferences } from '@/hooks/usePreferences';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
@@ -790,27 +798,79 @@ function ArenaPageContent() {
     setLobbyRevealing(true);
   }, []);
 
-  const { preferences } = usePreferences();
+  const { preferences: _preferences } = usePreferences();
   const isDesktop = useIsDesktop();
+  const [desktopWorkspace, setDesktopWorkspace] = useState<DesktopWorkspaceId>('play');
+  const [desktopDrawer, setDesktopDrawer] = useState<DesktopDrawerId>(null);
+  const [desktopSignInOpen, setDesktopSignInOpen] = useState(false);
+  // B2: `useIsDesktop` resolves from matchMedia in an effect, so the first
+  // client paint still reports false and the mobile branch would flash on
+  // desktop. Hold the branch decision until after mount; the boot splash covers
+  // this window, so neither form factor sees a visible change.
+  const [desktopReady, setDesktopReady] = useState(false);
+  useEffect(() => {
+    setDesktopReady(true);
+  }, []);
+  const [pendingQuitWorkspace, setPendingQuitWorkspace] = useState<DesktopWorkspaceId | null>(null);
   const [pendingLaunchAction, setPendingLaunchAction] = useState<{
     startBotMatch?: boolean;
     spectateRoomCode?: string;
   } | null>(null);
 
-  const handleApplyLaunchConfig = useCallback((config: ArenaLaunchConfig) => {
+  // Sync deep-linked ?view=overview or ?tab=<workspace> on desktop mount
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('view') === 'overview') {
+      setDesktopWorkspace('overview');
+      return;
+    }
+    const tabParam = params.get('tab');
+    if (
+      tabParam === 'play' ||
+      tabParam === 'arena' ||
+      tabParam === 'clan' ||
+      tabParam === 'leaderboard' ||
+      tabParam === 'mission' ||
+      tabParam === 'marketplace' ||
+      tabParam === 'overview'
+    ) {
+      setDesktopWorkspace(tabParam);
+    }
+  }, []);
+
+  // Auto-close desktop sign-in modal once a real wallet connects
+  useEffect(() => {
+    if (desktopSignInOpen && isConnected && !isGuest) {
+      setDesktopSignInOpen(false);
+    }
+  }, [desktopSignInOpen, isConnected, isGuest]);
+
+  const handleApplyLaunchConfig = useCallback((config?: ArenaLaunchConfig) => {
+    if (!config) {
+      setDesktopWorkspace('play');
+      return;
+    }
     if (config.gameMode) {
       setSelectedMode(config.gameMode);
     }
     if (config.matchType) {
-      setPlayerCount(config.matchType === '2v2' ? '2v2' : config.matchType === 4 ? '4P' : '1v1');
+      setPlayerCount(
+        config.matchType === '2v2'
+          ? '2v2'
+          : config.matchType === 4 || config.matchType === '4P'
+            ? '4P'
+            : '1v1',
+      );
     }
     if (config.joinRoomCode && typeof window !== 'undefined') {
       const url = new URL(window.location.href);
       url.searchParams.set('room', config.joinRoomCode);
       window.history.replaceState({}, '', url.toString());
     }
+    setDesktopWorkspace('play');
     if (config.spectateRoomCode) {
-      if (isConnected && onboarded) {
+      if (isDesktop || (isConnected && onboarded)) {
         void handleWatchMatch(config.spectateRoomCode);
       } else {
         setPendingLaunchAction({ spectateRoomCode: config.spectateRoomCode });
@@ -818,29 +878,138 @@ function ArenaPageContent() {
       return;
     }
     if (config.startBotMatch) {
-      if (isConnected && onboarded) {
-        onStartGame(true);
+      if (isDesktop || (isConnected && onboarded)) {
+        onStartGame(true, botDifficulty);
       } else {
         setPendingLaunchAction({ startBotMatch: true });
       }
     }
-  }, [isConnected, onboarded, onStartGame, handleWatchMatch]);
+  }, [isDesktop, isConnected, onboarded, onStartGame, botDifficulty, handleWatchMatch]);
 
   useEffect(() => {
-    if (!pendingLaunchAction || !isConnected || !onboarded) return;
+    if (!pendingLaunchAction || (!isDesktop && (!isConnected || !onboarded))) return;
     const action = pendingLaunchAction;
     setPendingLaunchAction(null);
     if (action.spectateRoomCode) {
       void handleWatchMatch(action.spectateRoomCode);
     } else if (action.startBotMatch) {
-      onStartGame(true);
+      onStartGame(true, botDifficulty);
     }
-  }, [pendingLaunchAction, isConnected, onboarded, handleWatchMatch, onStartGame]);
+  }, [pendingLaunchAction, isDesktop, isConnected, onboarded, handleWatchMatch, onStartGame, botDifficulty]);
 
-  const { showLanding, enterArena, returnToLanding } = useDesktopLandingGate({
+  useDesktopLandingGate({
     appState,
     onApplyLaunchConfig: handleApplyLaunchConfig,
   });
+
+  const toggleDesktopDrawer = useCallback((drawer: Exclude<DesktopDrawerId, null>) => {
+    setDesktopDrawer((prev) => (prev === drawer ? null : drawer));
+  }, []);
+
+  const closeDesktopDrawer = useCallback(() => {
+    setDesktopDrawer(null);
+  }, []);
+
+  const handleDesktopSelectWorkspace = useCallback(
+    (target: DesktopWorkspaceId) => {
+      if (appState === 'spectating') {
+        handleLeaveSpectating();
+        setDesktopWorkspace(target);
+        return;
+      }
+      if (appState === 'game') {
+        if (gameState?.winner || gameState?.abortReason || mySeatAlreadyPlacedTop2) {
+          void handleBackToSubMenu();
+          setDesktopWorkspace(target);
+        } else {
+          setPendingQuitWorkspace(target);
+          setShowQuitWarning(true);
+        }
+        return;
+      }
+      setDesktopWorkspace(target);
+    },
+    [
+      appState,
+      gameState?.winner,
+      gameState?.abortReason,
+      mySeatAlreadyPlacedTop2,
+      handleLeaveSpectating,
+      handleBackToSubMenu,
+    ],
+  );
+
+  // B6: one Escape precedence for desktop overlays. Capture phase so it runs
+  // before the CommandDeck hotkeys (which also listen for Escape); only
+  // stopImmediatePropagation when we actually closed something, so the quit
+  // dialog and other modals still receive Escape untouched.
+  useEffect(() => {
+    if (!isDesktop) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (desktopDrawer !== null) {
+        setDesktopDrawer(null);
+        e.stopImmediatePropagation();
+        return;
+      }
+      if (desktopSignInOpen) {
+        setDesktopSignInOpen(false);
+        e.stopImmediatePropagation();
+        return;
+      }
+      if (selectedProfileAddress) {
+        setSelectedProfileAddress(null);
+        e.stopImmediatePropagation();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [isDesktop, desktopDrawer, desktopSignInOpen, selectedProfileAddress]);
+
+  // B1: single mapping from the legacy `Tab` vocabulary to the desktop
+  // workspace/drawer vocabulary. Panels keep calling onSwitchTab(tab); the
+  // shell never grows a second, parallel section union.
+  const handleDesktopPanelSwitchTab = useCallback(
+    (tab: Tab) => {
+      if (tab === null) {
+        setDesktopWorkspace('play');
+        return;
+      }
+      if (
+        tab === 'arena' ||
+        tab === 'clan' ||
+        tab === 'leaderboard' ||
+        tab === 'mission' ||
+        tab === 'marketplace'
+      ) {
+        setDesktopWorkspace(tab);
+        return;
+      }
+      if (
+        tab === 'wallet' ||
+        tab === 'friends' ||
+        tab === 'messages' ||
+        tab === 'profile' ||
+        tab === 'settings'
+      ) {
+        setDesktopDrawer(tab);
+      }
+    },
+    [],
+  );
+
+  const liveOpenRoomCount = broadcastData.rooms.filter((r) => r.open).length;
+  const activePoolId =
+    matchPoolAddress() && roomId
+      ? derivePoolId({
+          chainId:
+            parseChainId(
+              typeof window !== 'undefined' ? (window as any).__ludoChainId : null,
+            ) ?? DEFAULT_CHAIN_ID,
+          matchId: roomId,
+          roomCode: roomId,
+        })
+      : null;
 
   return (
     <>
@@ -863,25 +1032,447 @@ function ArenaPageContent() {
       <AudioDriver appState={appState} matchConnectionStatus={matchConnectionStatus} />
 
       <div className={`fixed inset-0 cosmic-core-bg pointer-events-none z-[-2]${appState !== 'dashboard' ? ' orbs-calm' : ''}`}>
-        {/* Subdued orbs to prevent washout while keeping depth */}
         <div className="cosmic-orb cosmic-orb-1 opacity-20 scale-100" />
         <div className="cosmic-orb cosmic-orb-2 opacity-15 scale-75" />
         <div className="cosmic-orb cosmic-orb-3 opacity-10 scale-50" />
 
-        {/* High-Contrast Dots (Cosmic Dark) */}
         <div className="boot-dot !w-[180px] !h-[180px] top-[10%] left-[5%] opacity-[0.03]" />
         <div className="boot-dot !w-[180px] !h-[180px] top-[40%] right-[15%] opacity-[0.02]" />
         <div className="boot-dot !w-[180px] !h-[180px] bottom-[20%] left-[20%] opacity-[0.03]" />
         <div className="boot-dot !w-[180px] !h-[180px] bottom-[15%] right-[5%] opacity-[0.015]" />
       </div>
 
-      {showSplash && !lobbyRevealing ? null : showLanding ? (
-        <DesktopLandingPage
-          onEnterArena={enterArena}
-          theme={preferences.theme}
-          tokenStyle={preferences.tokenStyle === 'pawn' ? 'chess' : 'orb'}
-        />
+      {showSplash && !lobbyRevealing ? null : !desktopReady ? null : isDesktop ? (
+        /* ══════════════════════════════════════════════════════════════════════
+           DESKTOP CLIENT v2 (>= 1024px fine-pointer)
+           Boots directly into playable DesktopAppShell with persistent queue
+           ══════════════════════════════════════════════════════════════════════ */
+        <GuestWallProvider onRequestConnect={() => setDesktopSignInOpen(true)}>
+          <MatchQueueProvider
+            enabled={isDesktop}
+            gameMode={selectedMode}
+            setGameMode={setSelectedMode}
+            matchType={playerCount}
+            setMatchType={setPlayerCount}
+            wager={betAmount}
+            setWager={setBetAmount}
+            onStartGame={onStartGame}
+            pendingRematchSearch={pendingRematchSearch}
+            onConsumeRematchSearch={() => setPendingRematchSearch(null)}
+            onJoinDeadlineNear={() => setDesktopWorkspace('play')}
+          >
+            <DesktopAppShell
+              appState={appState}
+              activeWorkspace={desktopWorkspace}
+              activeDrawer={desktopDrawer}
+              onSelectWorkspace={handleDesktopSelectWorkspace}
+              onToggleDrawer={toggleDesktopDrawer}
+              onOpenSignIn={() => setDesktopSignInOpen(true)}
+              isConnected={isConnected}
+              isGuest={isGuest}
+              finalAvatar={profile?.avatar_url || null}
+              finalName={finalName}
+              level={level}
+              tier={tier}
+              coins={profile?.coins || 0}
+              unreadCount={totalUnreadCount}
+              hasNotifications={notifCount > 0}
+              liveArenaCount={liveOpenRoomCount}
+              gameMode={
+                appState === 'spectating'
+                  ? spectatorGameState?.gameMode || 'classic'
+                  : selectedMode
+              }
+              matchType={
+                appState === 'spectating'
+                  ? spectatorGameState?.playerCount || '4P'
+                  : playerCount
+              }
+              wager={betAmount}
+              roomCode={
+                appState === 'spectating'
+                  ? spectatingRoomCode
+                  : lobbyState?.roomCode || roomId || null
+              }
+              spectators={appState === 'spectating' ? spectatorCount : liveSpectators}
+              matchConnectionStatus={matchConnectionStatus}
+              streamNode={
+                appState === 'game' ? (
+                  <StreamToggle
+                    matchId={gameState?.matchId}
+                    roomCode={lobbyState?.roomCode || roomId || null}
+                    hostAddress={address}
+                    isHost={isHost}
+                    small
+                  />
+                ) : undefined
+              }
+              onExitMatch={
+                appState === 'spectating'
+                  ? handleLeaveSpectating
+                  : appState === 'game'
+                    ? () => {
+                        if (
+                          gameState?.winner ||
+                          gameState?.abortReason ||
+                          mySeatAlreadyPlacedTop2
+                        ) {
+                          void handleBackToSubMenu();
+                        } else {
+                          setShowQuitWarning(true);
+                        }
+                      }
+                    : undefined
+              }
+              topNotices={
+                <>
+                  <NoticeStrip className="mb-2" />
+                  <SessionAuthBanner className="mb-2" />
+                </>
+              }
+              drawerContent={
+                <DesktopPanelModeProvider mode="drawer">
+                  {desktopDrawer === 'profile' && (
+                    <PanelErrorBoundary name="profile" onClose={closeDesktopDrawer}>
+                      <UserProfilePanel
+                        key="desktop-profile"
+                        onClose={closeDesktopDrawer}
+                        onOpenMarketplace={() => {
+                          closeDesktopDrawer();
+                          setDesktopWorkspace('marketplace');
+                        }}
+                        onOpenWallet={() => setDesktopDrawer('wallet')}
+                        onOpenProfile={(uid) => setSelectedProfileAddress(uid)}
+                      />
+                    </PanelErrorBoundary>
+                  )}
+                  {desktopDrawer === 'friends' && (
+                    <PanelErrorBoundary name="friends" onClose={closeDesktopDrawer}>
+                      <FriendsPanel
+                        key="desktop-friends"
+                        onClose={closeDesktopDrawer}
+                        onDM={(friendId: string) => {
+                          setSelectedChatId(friendId);
+                          setDesktopDrawer('messages');
+                        }}
+                        onSpectate={(code: string) => {
+                          closeDesktopDrawer();
+                          void handleWatchMatch(code);
+                        }}
+                        onOpenProfile={(uid: string) => setSelectedProfileAddress(uid)}
+                      />
+                    </PanelErrorBoundary>
+                  )}
+                  {desktopDrawer === 'messages' && (
+                    <PanelErrorBoundary name="messages" onClose={closeDesktopDrawer}>
+                      <MessagesPanel
+                        key="desktop-messages"
+                        onClose={() => {
+                          closeDesktopDrawer();
+                          setSelectedChatId(null);
+                        }}
+                        initialChatId={selectedChatId}
+                        onOpenProfile={(uid: string) => setSelectedProfileAddress(uid)}
+                      />
+                    </PanelErrorBoundary>
+                  )}
+                  {desktopDrawer === 'settings' && (
+                    <PanelErrorBoundary name="settings" onClose={closeDesktopDrawer}>
+                      <SettingsPanel
+                        key="desktop-settings"
+                        onClose={closeDesktopDrawer}
+                        onOpenWallet={() => setDesktopDrawer('wallet')}
+                        onLeaveMatch={
+                          appState === 'spectating'
+                            ? () => {
+                                closeDesktopDrawer();
+                                handleLeaveSpectating();
+                              }
+                            : appState === 'game'
+                              ? () => {
+                                  closeDesktopDrawer();
+                                  if (mySeatAlreadyPlacedTop2) {
+                                    void handleBackToSubMenu();
+                                  } else {
+                                    setShowQuitWarning(true);
+                                  }
+                                }
+                              : undefined
+                        }
+                      />
+                    </PanelErrorBoundary>
+                  )}
+                  {desktopDrawer === 'wallet' && (
+                    <PanelErrorBoundary name="wallet" onClose={closeDesktopDrawer}>
+                      <WalletPanel key="desktop-wallet" onClose={closeDesktopDrawer} />
+                    </PanelErrorBoundary>
+                  )}
+                  {burnOpen && (
+                    <BurnPanel key="desktop-burn" onClose={() => setBurnOpen(false)} />
+                  )}
+                </DesktopPanelModeProvider>
+              }
+            >
+              {pendingRejoinMatch && appState === 'dashboard' && (
+                <RejoinMatchModal
+                  activeMatch={pendingRejoinMatch}
+                  onRejoin={handleRejoinActiveMatch}
+                  onExitMatch={handleExitActiveMatch}
+                  onDismissKicked={handleDismissKickedModal}
+                />
+              )}
+
+              {/* ── Desktop Hub Workspaces ── */}
+              {appState === 'dashboard' && (
+                <DesktopPanelModeProvider mode="workspace">
+                  {desktopWorkspace === 'play' && (
+                    <DesktopPlayCenter
+                      gameMode={selectedMode}
+                      setGameMode={setSelectedMode}
+                      matchType={playerCount}
+                      setMatchType={setPlayerCount}
+                      wager={betAmount}
+                      setWager={setBetAmount}
+                      botDifficulty={botDifficulty}
+                      onChangeBotDifficulty={setBotDifficulty}
+                      onStartGame={onStartGame}
+                      onStartPassAndPlay={() => onStartGame(false)}
+                      onWatchMatch={(code) => void handleWatchMatch(code)}
+                      onOpenProfile={(uid) => setSelectedProfileAddress(uid)}
+                      onSelectWorkspace={setDesktopWorkspace}
+                      onOpenDrawer={(d) => setDesktopDrawer(d)}
+                      broadcastData={broadcastData}
+                    />
+                  )}
+
+                  {desktopWorkspace === 'arena' && (
+                    <PanelErrorBoundary
+                      name="arena"
+                      onClose={() => setDesktopWorkspace('play')}
+                    >
+                      <ArenaPanel
+                        key="desktop-arena"
+                        isOpen={true}
+                        onClose={() => setDesktopWorkspace('play')}
+                        onSwitchTab={handleDesktopPanelSwitchTab}
+                        onWatchMatch={handleWatchMatch}
+                        onJoinDemoMatch={handleJoinDemoMatch}
+                        onOpenProfile={(uid) => setSelectedProfileAddress(uid)}
+                        initialTab={arenaInitialTab}
+                        broadcastData={broadcastData}
+                      />
+                    </PanelErrorBoundary>
+                  )}
+
+                  {desktopWorkspace === 'clan' && (
+                    <PanelErrorBoundary
+                      name="clan"
+                      onClose={() => setDesktopWorkspace('play')}
+                    >
+                      <ClanPanel
+                        isOpen={true}
+                        onClose={() => setDesktopWorkspace('play')}
+                        onOpenProfile={(uid) => setSelectedProfileAddress(uid)}
+                      />
+                    </PanelErrorBoundary>
+                  )}
+
+                  {desktopWorkspace === 'leaderboard' && (
+                    <PanelErrorBoundary
+                      name="leaderboard"
+                      onClose={() => setDesktopWorkspace('play')}
+                    >
+                      <RankingsPanel
+                        key="desktop-rankings"
+                        isOpen={true}
+                        onClose={() => setDesktopWorkspace('play')}
+                        onOpenProfile={(uid) => setSelectedProfileAddress(uid)}
+                      />
+                    </PanelErrorBoundary>
+                  )}
+
+                  {desktopWorkspace === 'mission' && (
+                    <PanelErrorBoundary
+                      name="mission"
+                      onClose={() => setDesktopWorkspace('play')}
+                    >
+                      <MissionPanel
+                        key="desktop-mission"
+                        isOpen={true}
+                        onClose={() => setDesktopWorkspace('play')}
+                        onSwitchTab={handleDesktopPanelSwitchTab}
+                      />
+                    </PanelErrorBoundary>
+                  )}
+
+                  {desktopWorkspace === 'marketplace' && (
+                    <PanelErrorBoundary
+                      name="marketplace"
+                      onClose={() => setDesktopWorkspace('play')}
+                    >
+                      <MarketplacePanel
+                        key="desktop-marketplace"
+                        isOpen={true}
+                        onClose={() => setDesktopWorkspace('play')}
+                      />
+                    </PanelErrorBoundary>
+                  )}
+
+                  {desktopWorkspace === 'overview' && (
+                    <DesktopOverviewWorkspace
+                      onLaunchConfig={handleApplyLaunchConfig}
+                    />
+                  )}
+                </DesktopPanelModeProvider>
+              )}
+
+              {/* ── Desktop Spectating Stage + Docked Right-Wing SpectatorHUD ── */}
+              {appState === 'spectating' && spectatingRoomCode && (
+                <div className="relative flex-1 min-h-0 w-full h-full flex flex-col">
+                  <Board
+                    playerCount={spectatorGameState?.playerCount || "4P"}
+                    gameMode={spectatorGameState?.gameMode || ((spectatorGameState?.powerTiles?.length ?? 0) > 0 ? "power" : "classic")}
+                    isBotMatch={true}
+                    spectatorMode={true}
+                    externalGameState={spectatorGameState ?? undefined}
+                    initialPlayers={spectatorGameState?.initialBoardConfig?.players}
+                    initialColorCorner={spectatorGameState?.initialBoardConfig?.colorCorner}
+                    onOpenProfile={(addr) => setSelectedProfileAddress(addr)}
+                    onExitMatch={handleLeaveSpectating}
+                    desktopDeck={{
+                      roomCode: spectatingRoomCode,
+                      spectators: spectatorCount,
+                      matchConnectionStatus,
+                      onOpenSettings: () => toggleDesktopDrawer('settings'),
+                      externalRightWing: spectatorGameState ? (
+                        <SpectatorHUD
+                          variant="docked"
+                          roomCode={spectatingRoomCode}
+                          matchId={spectatorMatchId || spectatorGameState.matchId || ''}
+                          playerCount={spectatorGameState.playerCount}
+                          activeBetWindow={activeBetWindow}
+                          positions={spectatorGameState.positions}
+                          onClose={handleLeaveSpectating}
+                        />
+                      ) : (
+                        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-3">
+                          <ThinkingOrb state="connecting" size={32} />
+                          <span className="text-ludo-xs font-mono uppercase tracking-wider text-ink-muted">
+                            Syncing Live Broadcast…
+                          </span>
+                        </div>
+                      ),
+                    }}
+                  />
+                  {!spectatorConnected && !spectatorGameState && (
+                    <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 pointer-events-none">
+                      <ThinkingOrb state="connecting" size={64} />
+                      <span
+                        className="text-ludo-xs font-bold label-chrome uppercase tracking-[0.25em]"
+                        style={{ color: 'var(--ludo-muted)' }}
+                      >
+                        Connecting to live match
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ── Desktop Active Match Cockpit v2 ── */}
+              {appState === 'game' && (
+                <>
+                  <Board
+                    key={`board-${boardInstanceKey}`}
+                    playerCount={playerCount}
+                    gameMode={selectedMode as any}
+                    isBotMatch={
+                      boardSeed?.isBotMatch ??
+                      (gameState?.initialBoardConfig?.players?.length
+                        ? gameState.isBotMatch
+                        : isBotMatch)
+                    }
+                    onOpenProfile={(addr) => setSelectedProfileAddress(addr)}
+                    initialPlayers={boardSeed?.players ?? gameState?.initialBoardConfig?.players}
+                    initialColorCorner={
+                      boardSeed?.colorCorner ?? gameState?.initialBoardConfig?.colorCorner
+                    }
+                    initialGameState={resumedOfflineState ?? undefined}
+                    wager={betAmount}
+                    poolId={activePoolId}
+                    botDifficulty={botDifficulty}
+                    onExitMatch={handleBackToSubMenu}
+                    onInspectInLiveArena={
+                      roomAuthority && (lobbyState?.roomCode || roomId)
+                        ? handleInspectKickedMatchInLiveArena
+                        : undefined
+                    }
+                    onOpenChat={() => toggleDesktopDrawer('messages')}
+                    onRematchResolved={handleBoardRematchResolved}
+                    desktopDeck={{
+                      roomCode: lobbyState?.roomCode || roomId || null,
+                      matchId: gameState?.matchId,
+                      spectators: liveSpectators,
+                      matchConnectionStatus,
+                      onOpenSettings: () => toggleDesktopDrawer('settings'),
+                      onRequestExit: () => setShowQuitWarning(true),
+                    }}
+                  />
+
+                  <QuitMatchDialog
+                    open={showQuitWarning}
+                    roomAuthority={roomAuthority}
+                    playerCount={playerCount}
+                    onCancel={() => {
+                      setPendingQuitWorkspace(null);
+                      setShowQuitWarning(false);
+                    }}
+                    onConfirmQuit={() => {
+                      const nextWs = pendingQuitWorkspace;
+                      setPendingQuitWorkspace(null);
+                      setShowQuitWarning(false);
+                      void handleBackToSubMenu();
+                      if (nextWs) {
+                        setDesktopWorkspace(nextWs);
+                      }
+                    }}
+                  />
+
+                  {
+                    /* Host Migration Overlay */
+                    !isHost &&
+                      !isLobbyConnected &&
+                      !roomAuthority &&
+                      roomStatus === 'idle' &&
+                      gameState?.isStarted &&
+                      !gameState?.winner && (
+                        <HostMigrationPanel onQuit={() => leaveGame()} onElect={handleHostElect} />
+                      )
+                  }
+                </>
+              )}
+            </DesktopAppShell>
+
+            <PublicProfileModal
+              isOpen={!!selectedProfileAddress}
+              userAddress={selectedProfileAddress}
+              onClose={() => setSelectedProfileAddress(null)}
+              onDM={(userId) => {
+                setSelectedProfileAddress(null);
+                setSelectedChatId(userId);
+                setDesktopDrawer('messages');
+              }}
+            />
+
+            <DesktopSignInModal
+              open={desktopSignInOpen}
+              onClose={() => setDesktopSignInOpen(false)}
+            />
+          </MatchQueueProvider>
+        </GuestWallProvider>
       ) : !isConnected ? (
+        /* ══════════════════════════════════════════════════════════════════════
+           MOBILE / EMBEDDED FRAME (< 1024px or coarse pointer — 100% preserved)
+           ══════════════════════════════════════════════════════════════════════ */
         <div className="fixed inset-0 z-40 bg-surface-page/85 backdrop-blur-sm flex items-center justify-center">
           <WalletConnectCard onGuest={() => enterGuest()} />
         </div>
@@ -893,27 +1484,22 @@ function ArenaPageContent() {
           {/* ── Dashboard State ── */}
           {appState === 'dashboard' && (
             <div className="dashboard-container relative h-full">
-              {/* Cosmic Orbs (Rendered behind content) */}
+              <HeaderNavPanel
+                finalAvatar={profile?.avatar_url || null}
+                finalName={finalName}
+                level={level}
+                tier={tier}
+                coins={profile?.coins || 0}
+                unreadCount={totalUnreadCount}
+                hasNotifications={notifCount > 0}
+                onMessagesClick={() => toggle('messages')}
+                onSettingsClick={() => toggle('settings')}
+                onFeedClick={() => { closeTab(); setBurnOpen(true); }}
+                onOpenWallet={() => toggle('wallet')}
+                onOpenProfile={() => toggle('profile')}
+                onRevealMatchStatus={() => setMatchStatusReveal(value => value + 1)}
+              />
 
-
-              {/* Header */}
-                <HeaderNavPanel
-                    finalAvatar={profile?.avatar_url || null}
-                    finalName={finalName}
-                    level={level}
-                    tier={tier}
-                    coins={profile?.coins || 0}
-                    unreadCount={totalUnreadCount}
-                    hasNotifications={notifCount > 0}
-                    onMessagesClick={() => toggle('messages')}
-                    onSettingsClick={() => toggle('settings')}
-                    onFeedClick={() => { closeTab(); setBurnOpen(true); }}
-                    onOpenWallet={() => toggle('wallet')}
-                    onOpenProfile={() => toggle('profile')}
-                    onRevealMatchStatus={() => setMatchStatusReveal(value => value + 1)}
-                />
-
-              {/* flex:1 + min-height:0 — never h-full: header + 100% main overflows the shell */}
               <main className="dash-main pb-safe-footer px-safe">
                 <NoticeStrip className="mb-2" />
                 <SessionAuthBanner className="mb-2" />
@@ -927,29 +1513,26 @@ function ArenaPageContent() {
                   />
                 )}
 
-                <DesktopLobbyHub onReturnToLanding={returnToLanding}>
-                  <GameLobby
-                    gameMode={selectedMode as any}
-                    setGameMode={setSelectedMode as any}
-                    matchType={playerCount as any}
-                    setMatchType={setPlayerCount as any}
-                    wager={betAmount}
-                    setWager={setBetAmount}
-                    onStartGame={onStartGame}
-                    onStartPassAndPlay={() => onStartGame(false)}
-                    onOpenProfile={(uid: string) => setSelectedProfileAddress(uid)}
-                    onBroadcastOpenChange={setBroadcastOpen}
-                    onOpenArena={(tab = 'arena') => {
-                      setArenaInitialTab(tab);
-                      if (activeTab !== 'arena') toggle('arena');
-                    }}
-                    pendingRematchSearch={pendingRematchSearch}
-                    onConsumeRematchSearch={() => setPendingRematchSearch(null)}
-                  />
-                </DesktopLobbyHub>
+                <GameLobby
+                  gameMode={selectedMode as any}
+                  setGameMode={setSelectedMode as any}
+                  matchType={playerCount as any}
+                  setMatchType={setPlayerCount as any}
+                  wager={betAmount}
+                  setWager={setBetAmount}
+                  onStartGame={onStartGame}
+                  onStartPassAndPlay={() => onStartGame(false)}
+                  onOpenProfile={(uid: string) => setSelectedProfileAddress(uid)}
+                  onBroadcastOpenChange={setBroadcastOpen}
+                  onOpenArena={(tab = 'arena') => {
+                    setArenaInitialTab(tab);
+                    if (activeTab !== 'arena') toggle('arena');
+                  }}
+                  pendingRematchSearch={pendingRematchSearch}
+                  onConsumeRematchSearch={() => setPendingRematchSearch(null)}
+                />
               </main>
 
-              {/* Footer Nav & Modals */}
               <FooterNavPanel
                 activeTab={activeTab}
                 onToggleTab={toggle}
@@ -959,10 +1542,9 @@ function ArenaPageContent() {
                 onOpenProfile={(uid) => setSelectedProfileAddress(uid)}
               />
 
-              {/* Universal Panel Layer (Sandwich Layout) */}
               <>
                 {activeTab === 'profile' && (
-                <PanelErrorBoundary name="profile" onClose={closeTab}>
+                  <PanelErrorBoundary name="profile" onClose={closeTab}>
                     <UserProfilePanel
                       key="profile"
                       onClose={closeTab}
@@ -970,10 +1552,10 @@ function ArenaPageContent() {
                       onOpenWallet={() => toggle('wallet')}
                       onOpenProfile={(uid) => setSelectedProfileAddress(uid)}
                     />
-                </PanelErrorBoundary>
-              )}
+                  </PanelErrorBoundary>
+                )}
                 {activeTab === 'friends' && (
-                <PanelErrorBoundary name="friends" onClose={closeTab}>
+                  <PanelErrorBoundary name="friends" onClose={closeTab}>
                     <FriendsPanel
                       key="friends"
                       onClose={closeTab}
@@ -981,41 +1563,41 @@ function ArenaPageContent() {
                         setSelectedChatId(friendId);
                         toggle('messages');
                       }}
-                      onSpectate={(roomCode: string) => {
-                        setSpectatingRoomCode(roomCode);
+                      onSpectate={(code: string) => {
+                        setSpectatingRoomCode(code);
                         setAppState('spectating');
                         closeTab();
                       }}
                       onOpenProfile={(uid: string) => setSelectedProfileAddress(uid)}
                     />
-                </PanelErrorBoundary>
-              )}
+                  </PanelErrorBoundary>
+                )}
                 {activeTab === 'leaderboard' && (
-                <PanelErrorBoundary name="leaderboard" onClose={closeTab}>
+                  <PanelErrorBoundary name="leaderboard" onClose={closeTab}>
                     <RankingsPanel
                       key="rankings"
                       isOpen={true}
                       onClose={closeTab}
                       onOpenProfile={(uid: string) => setSelectedProfileAddress(uid)}
                     />
-                </PanelErrorBoundary>
-              )}
+                  </PanelErrorBoundary>
+                )}
                 {activeTab === 'clan' && (
-                <PanelErrorBoundary name="clan" onClose={closeTab}>
+                  <PanelErrorBoundary name="clan" onClose={closeTab}>
                     <ClanPanel
                       isOpen={true}
                       onClose={closeTab}
                       onOpenProfile={(uid: string) => setSelectedProfileAddress(uid)}
                     />
-                </PanelErrorBoundary>
-              )}
+                  </PanelErrorBoundary>
+                )}
                 {activeTab === 'mission' && (
-                <PanelErrorBoundary name="mission" onClose={closeTab}>
+                  <PanelErrorBoundary name="mission" onClose={closeTab}>
                     <MissionPanel key="mission" isOpen={true} onClose={closeTab} onSwitchTab={toggle} />
-                </PanelErrorBoundary>
-              )}
+                  </PanelErrorBoundary>
+                )}
                 {activeTab === 'arena' && (
-                <PanelErrorBoundary name="arena" onClose={closeTab}>
+                  <PanelErrorBoundary name="arena" onClose={closeTab}>
                     <ArenaPanel
                       key="arena"
                       isOpen={true}
@@ -1023,46 +1605,45 @@ function ArenaPageContent() {
                       onSwitchTab={toggle}
                       onWatchMatch={handleWatchMatch}
                       onJoinDemoMatch={handleJoinDemoMatch}
-                      onOpenProfile={(uid: string) => setSelectedProfileAddress(uid)}
+                      onOpenProfile={(uid) => setSelectedProfileAddress(uid)}
                       initialTab={arenaInitialTab}
                       broadcastData={broadcastData}
                     />
-                </PanelErrorBoundary>
-              )}
+                  </PanelErrorBoundary>
+                )}
                 {activeTab === 'marketplace' && (
-                <PanelErrorBoundary name="marketplace" onClose={closeTab}>
+                  <PanelErrorBoundary name="marketplace" onClose={closeTab}>
                     <MarketplacePanel key="marketplace" isOpen={true} onClose={closeTab} />
-                </PanelErrorBoundary>
-              )}
+                  </PanelErrorBoundary>
+                )}
                 {activeTab === 'messages' && (
-                <PanelErrorBoundary name="messages" onClose={closeTab}>
+                  <PanelErrorBoundary name="messages" onClose={closeTab}>
                     <MessagesPanel
                       key="messages"
                       onClose={() => {
-                          closeTab();
-                          setSelectedChatId(null);
+                        closeTab();
+                        setSelectedChatId(null);
                       }}
                       initialChatId={selectedChatId}
                       onOpenProfile={(uid: string) => setSelectedProfileAddress(uid)}
                     />
-                </PanelErrorBoundary>
-              )}
+                  </PanelErrorBoundary>
+                )}
                 {activeTab === 'settings' && (
-                <PanelErrorBoundary name="settings" onClose={closeTab}>
+                  <PanelErrorBoundary name="settings" onClose={closeTab}>
                     <SettingsPanel key="settings" onClose={closeTab} onOpenWallet={() => toggle('wallet')} />
-                </PanelErrorBoundary>
-              )}
+                  </PanelErrorBoundary>
+                )}
                 {activeTab === 'wallet' && (
-                <PanelErrorBoundary name="wallet" onClose={closeTab}>
+                  <PanelErrorBoundary name="wallet" onClose={closeTab}>
                     <WalletPanel key="wallet" onClose={closeTab} />
-                </PanelErrorBoundary>
-              )}
+                  </PanelErrorBoundary>
+                )}
                 {burnOpen && (
                   <BurnPanel key="burn" onClose={() => setBurnOpen(false)} />
                 )}
               </>
 
-              {/* Global Public Profile Popup */}
               <PublicProfileModal
                 isOpen={!!selectedProfileAddress}
                 userAddress={selectedProfileAddress}
@@ -1076,45 +1657,9 @@ function ArenaPageContent() {
             </div>
           )}
 
-
-          {/* ── Spectating State ── */}
+          {/* ── Mobile Spectating State ── */}
           {appState === 'spectating' && spectatingRoomCode && (
             <>
-              {isDesktop ? (
-                <div className="relative w-full h-full">
-                  <Board
-                    playerCount={spectatorGameState?.playerCount || "4P"}
-                    gameMode={spectatorGameState?.gameMode || ((spectatorGameState?.powerTiles?.length ?? 0) > 0 ? "power" : "classic")}
-                    isBotMatch={true}
-                    spectatorMode={true}
-                    externalGameState={spectatorGameState ?? undefined}
-                    initialPlayers={spectatorGameState?.initialBoardConfig?.players}
-                    initialColorCorner={spectatorGameState?.initialBoardConfig?.colorCorner}
-                    onExitMatch={handleLeaveSpectating}
-                    desktopDeck={{
-                      roomCode: spectatingRoomCode,
-                      spectators: spectatorCount,
-                      matchConnectionStatus,
-                      onReturnToLanding: returnToLanding,
-                      onOpenSettings: () => toggle('settings'),
-                      externalRightWing: spectatorGameState ? <div aria-hidden="true" /> : undefined,
-                    }}
-                  />
-                  {!spectatorConnected && !spectatorGameState && (
-                    <div className="fixed inset-0 z-30 flex flex-col items-center justify-center gap-3 pointer-events-none">
-                      <ThinkingOrb state="connecting" size={64} />
-                      <span
-                        className="text-ludo-xs font-black uppercase tracking-[0.25em]"
-                        style={{ color: 'var(--ludo-muted)' }}
-                      >
-                        Connecting to live match
-                      </span>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <>
-              {/* Rotation failsafe: covers the portrait-built board in landscape */}
               <LandscapeGuard onExitMatch={handleLeaveSpectating} />
               <HeaderNavPanel
                 finalAvatar={profile?.avatar_url || null}
@@ -1149,18 +1694,11 @@ function ArenaPageContent() {
                   initialColorCorner={spectatorGameState?.initialBoardConfig?.colorCorner}
                   onExitMatch={handleLeaveSpectating}
                 />
-                {/* First paint of a spectated match: the board has no state yet
-                    and `isConnected` only flips after the first snapshot (or a
-                    SYNC_STATE broadcast), so this is a real wait, not a flash.
-                    Gated on BOTH flags so a future reconnect can never cover a
-                    board that is already live. */}
                 {!spectatorConnected && !spectatorGameState && (
                   <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 pointer-events-none">
                     <ThinkingOrb state="connecting" size={64} />
-                    {/* Token, not `text-white/45`: the board area is light in
-                        Daybreak (--ludo-bg #e6e8ec), so white ink disappears. */}
                     <span
-                      className="text-ludo-xs font-black uppercase tracking-[0.25em]"
+                      className="text-ludo-xs font-bold label-chrome uppercase tracking-[0.25em]"
                       style={{ color: 'var(--ludo-muted)' }}
                     >
                       Connecting to live match
@@ -1168,21 +1706,17 @@ function ArenaPageContent() {
                   </div>
                 )}
               </main>
-                </>
-              )}
 
-              {/* Exit Watch failsafe pill while initial snapshot connects */}
               {!spectatorGameState && (
                 <button
                   type="button"
                   onClick={handleLeaveSpectating}
-                  className="fixed left-3 bottom-3 z-[120] h-9 px-3.5 rounded-full border border-white/15 bg-black/80 text-white text-ludo-xs font-bold uppercase tracking-wider shadow-xl hover:bg-red-500/80 transition-all"
+                  className="fixed left-3 bottom-3 z-[120] h-9 px-3.5 rounded-full border border-line-strong bg-surface-panel text-ink-strong text-ludo-xs font-bold uppercase tracking-wider shadow-xl hover:bg-negative hover:text-accent-ink transition-colors"
                 >
                   Exit Watch
                 </button>
               )}
 
-              {/* SpectatorHUD — overlay drawer/panel (never modifies board geometry) */}
               {spectatorGameState && (
                 <SpectatorHUD
                   roomCode={spectatingRoomCode}
@@ -1194,13 +1728,12 @@ function ArenaPageContent() {
                 />
               )}
 
-              {/* ── Spectator overlays: DM + full settings work while watching ── */}
               {activeTab === 'messages' && (
                 <MessagesPanel
                   key="messages-spectate"
                   onClose={() => {
-                      closeTab();
-                      setSelectedChatId(null);
+                    closeTab();
+                    setSelectedChatId(null);
                   }}
                   initialChatId={selectedChatId}
                   onOpenProfile={(uid: string) => setSelectedProfileAddress(uid)}
@@ -1215,63 +1748,9 @@ function ArenaPageContent() {
             </>
           )}
 
-          {/* ── Game State ── */}
+          {/* ── Mobile Game State ── */}
           {appState === 'game' && (
             <>
-              {isDesktop ? (
-                <Board
-                  key={`board-${boardInstanceKey}`}
-                  playerCount={playerCount}
-                  gameMode={selectedMode as any}
-                  isBotMatch={boardSeed?.isBotMatch ?? (gameState?.initialBoardConfig?.players?.length ? gameState.isBotMatch : isBotMatch)}
-                  onOpenProfile={(addr) => setSelectedProfileAddress(addr)}
-                  initialPlayers={boardSeed?.players ?? gameState?.initialBoardConfig?.players}
-                  initialColorCorner={boardSeed?.colorCorner ?? gameState?.initialBoardConfig?.colorCorner}
-                  initialGameState={resumedOfflineState ?? undefined}
-                  wager={betAmount}
-                  poolId={
-                    matchPoolAddress() && roomId
-                      ? derivePoolId({
-                          chainId:
-                            parseChainId(
-                              (typeof window !== 'undefined' ? (window as any).__ludoChainId : null),
-                            ) ?? DEFAULT_CHAIN_ID,
-                          matchId: roomId,
-                          roomCode: roomId,
-                        })
-                      : null
-                  }
-                  botDifficulty={botDifficulty}
-                  onExitMatch={handleBackToSubMenu}
-                  onInspectInLiveArena={
-                    roomAuthority && (lobbyState?.roomCode || roomId)
-                      ? handleInspectKickedMatchInLiveArena
-                      : undefined
-                  }
-                  onOpenChat={() => toggle('messages')}
-                  onRematchResolved={handleBoardRematchResolved}
-                  desktopDeck={{
-                    roomCode: lobbyState?.roomCode || roomId || null,
-                    matchId: gameState?.matchId,
-                    spectators: liveSpectators,
-                    matchConnectionStatus,
-                    onReturnToLanding: returnToLanding,
-                    onOpenSettings: () => toggle('settings'),
-                    onRequestExit: () => setShowQuitWarning(true),
-                    streamNode: (
-                      <StreamToggle
-                        matchId={gameState?.matchId}
-                        roomCode={lobbyState?.roomCode || roomId || null}
-                        hostAddress={address}
-                        isHost={isHost}
-                        small
-                      />
-                    ),
-                  }}
-                />
-              ) : (
-                <>
-              {/* Rotation failsafe: covers the portrait-built board in landscape */}
               <LandscapeGuard onExitMatch={handleBackToSubMenu} />
               <HeaderNavPanel
                 finalAvatar={profile?.avatar_url || null}
@@ -1292,61 +1771,46 @@ function ArenaPageContent() {
                 spectators={liveSpectators}
                 matchConnectionStatus={matchConnectionStatus}
                 revealToken={matchStatusReveal}
-                streamNode={<StreamToggle
-                  matchId={gameState?.matchId}
-                  roomCode={lobbyState?.roomCode || roomId || null}
-                  hostAddress={address}
-                  isHost={isHost}
-                  small
-                />}
+                streamNode={
+                  <StreamToggle
+                    matchId={gameState?.matchId}
+                    roomCode={lobbyState?.roomCode || roomId || null}
+                    hostAddress={address}
+                    isHost={isHost}
+                    small
+                  />
+                }
               />
               <main className="board-main has-top-back">
-                {(
-                  <Board
-                    key={`board-${boardInstanceKey}`}
-                    playerCount={playerCount}
-                    gameMode={selectedMode as any}
-                    isBotMatch={boardSeed?.isBotMatch ?? (gameState?.initialBoardConfig?.players?.length ? gameState.isBotMatch : isBotMatch)}
-                    onOpenProfile={(addr) => setSelectedProfileAddress(addr)}
-                    initialPlayers={boardSeed?.players ?? gameState?.initialBoardConfig?.players}
-                    initialColorCorner={boardSeed?.colorCorner ?? gameState?.initialBoardConfig?.colorCorner}
-                    initialGameState={resumedOfflineState ?? undefined}
-                    wager={betAmount}
-                    poolId={
-                      matchPoolAddress() && roomId
-                        ? derivePoolId({
-                            chainId:
-                              parseChainId(
-                                (typeof window !== 'undefined' ? (window as any).__ludoChainId : null),
-                              ) ?? DEFAULT_CHAIN_ID,
-                            matchId: roomId,
-                            roomCode: roomId,
-                          })
-                        : null
-                    }
-                    botDifficulty={botDifficulty}
-                    onExitMatch={handleBackToSubMenu}
-                    onInspectInLiveArena={
-                      roomAuthority && (lobbyState?.roomCode || roomId)
-                        ? handleInspectKickedMatchInLiveArena
-                        : undefined
-                    }
-                    onOpenChat={() => toggle('messages')}
-                    onRematchResolved={handleBoardRematchResolved}
-                  />
-                )}
+                <Board
+                  key={`board-${boardInstanceKey}`}
+                  playerCount={playerCount}
+                  gameMode={selectedMode as any}
+                  isBotMatch={boardSeed?.isBotMatch ?? (gameState?.initialBoardConfig?.players?.length ? gameState.isBotMatch : isBotMatch)}
+                  onOpenProfile={(addr) => setSelectedProfileAddress(addr)}
+                  initialPlayers={boardSeed?.players ?? gameState?.initialBoardConfig?.players}
+                  initialColorCorner={boardSeed?.colorCorner ?? gameState?.initialBoardConfig?.colorCorner}
+                  initialGameState={resumedOfflineState ?? undefined}
+                  wager={betAmount}
+                  poolId={activePoolId}
+                  botDifficulty={botDifficulty}
+                  onExitMatch={handleBackToSubMenu}
+                  onInspectInLiveArena={
+                    roomAuthority && (lobbyState?.roomCode || roomId)
+                      ? handleInspectKickedMatchInLiveArena
+                      : undefined
+                  }
+                  onOpenChat={() => toggle('messages')}
+                  onRematchResolved={handleBoardRematchResolved}
+                />
               </main>
-                </>
-              )}
 
-              {/* ── In-game overlays: DM + settings work mid-match; settings
-                    carries the Leave Match exit (header strip stays pure status) ── */}
               {activeTab === 'messages' && (
                 <MessagesPanel
                   key="messages-game"
                   onClose={() => {
-                      closeTab();
-                      setSelectedChatId(null);
+                    closeTab();
+                    setSelectedChatId(null);
                   }}
                   initialChatId={selectedChatId}
                   onOpenProfile={(uid: string) => setSelectedProfileAddress(uid)}
@@ -1382,15 +1846,7 @@ function ArenaPageContent() {
                 }}
               />
 
-              {/* ── Host Migration Overlay ── */}
-              {/* Only show for Guest if connection is lost after game started.
-                   `isHost` / `isLobbyConnected` are P2P-lobby concepts. A quick match
-                   never opens a P2P lobby — it goes matchmaking → connectRoom(), so
-                   `isLobbyConnected` is false by design while the Durable Object is
-                   the authority. Gating on `roomAuthority` too means the panel only
-                   appears when NOTHING authoritative is connected: the room is live
-                   (no host to migrate — the room *is* the authority), or the room is
-                   down and the P2P fallback genuinely has no host. */}
+              {/* Host Migration Overlay */}
               {!isHost && !isLobbyConnected && !roomAuthority && roomStatus === 'idle' && gameState?.isStarted && !gameState?.winner && (
                 <HostMigrationPanel onQuit={() => leaveGame()} onElect={handleHostElect} />
               )}

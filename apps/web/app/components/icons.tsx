@@ -361,3 +361,142 @@ export const TokenOrbIcon = ({ className = 'w-4 h-4' }: IconProps) => (
         <circle cx="12" cy="12" r="3" fill="currentColor" fillOpacity="0.32" />
     </svg>
 );
+
+// ── Desktop Client v2 Navigation & Cockpit Icons ─────────────────────────────
+
+export const PlayArenaIcon = ({ className = 'w-5 h-5', active }: IconProps) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+        <polygon
+            points="6,4 20,12 6,20"
+            fill="currentColor"
+            fillOpacity={active ? 0.3 : 0.1}
+        />
+        <line x1="9.5" y1="9.5" x2="9.5" y2="14.5" strokeWidth="1.6" opacity={active ? 0.9 : 0.55} />
+    </svg>
+);
+
+export const LiveRadarIcon = ({ className = 'w-5 h-5', active }: IconProps) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+        <circle cx="12" cy="12" r="9" fill="currentColor" fillOpacity={fillOp(active)} />
+        <path d="M8.5 8.5C6.6 10.4 6.6 13.6 8.5 15.5" />
+        <path d="M15.5 8.5C17.4 10.4 17.4 13.6 15.5 15.5" />
+        <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />
+    </svg>
+);
+
+export const OverviewCompassIcon = ({ className = 'w-5 h-5', active }: IconProps) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+        <polygon
+            points="12,2.5 21.5,12 12,21.5 2.5,12"
+            fill="currentColor"
+            fillOpacity={fillOp(active)}
+        />
+        <polygon
+            points="15.5,8.5 13.5,13.5 8.5,15.5 10.5,10.5"
+            fill="currentColor"
+            fillOpacity={active ? 0.42 : 0.16}
+        />
+    </svg>
+);
+
+export const RailCollapseIcon = ({
+    className = 'w-4 h-4',
+    collapsed = false,
+}: IconProps & { collapsed?: boolean }) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+        <rect x="3" y="4" width="18" height="16" rx="2" fill="currentColor" fillOpacity="0.06" />
+        <line x1="9" y1="4" x2="9" y2="20" />
+        {collapsed ? (
+            <polyline points="13 9.5 16 12 13 14.5" />
+        ) : (
+            <polyline points="15.5 9.5 12.5 12 15.5 14.5" />
+        )}
+    </svg>
+);
+
+export const AudioSpeakerIcon = ({
+    className = 'w-4 h-4',
+    muted = false,
+}: IconProps & { muted?: boolean }) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+        <polygon points="11,5 6,9 3,9 3,15 6,15 11,19" fill="currentColor" fillOpacity={muted ? 0.05 : 0.2} />
+        {muted ? (
+            <>
+                <line x1="16" y1="9.5" x2="21" y2="14.5" />
+                <line x1="21" y1="9.5" x2="16" y2="14.5" />
+            </>
+        ) : (
+            <>
+                <path d="M15.2 8.8a4.5 4.5 0 0 1 0 6.4" />
+                <path d="M18.4 6.2a8.2 8.2 0 0 1 0 11.6" />
+            </>
+        )}
+    </svg>
+);
+
+export const EyeSpectateIcon = ({ className = 'w-4 h-4', active }: IconProps) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+        <path
+            d="M2.5 12C4.8 7.4 8.2 5.2 12 5.2C15.8 5.2 19.2 7.4 21.5 12C19.2 16.6 15.8 18.8 12 18.8C8.2 18.8 4.8 16.6 2.5 12Z"
+            fill="currentColor"
+            fillOpacity={fillOp(active)}
+        />
+        <circle cx="12" cy="12" r="2.8" fill="currentColor" fillOpacity={active ? 0.45 : 0.22} />
+    </svg>
+);
+
+export const DiceCubeIcon = ({ className = 'w-4 h-4', active }: IconProps) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+        <rect x="3.5" y="3.5" width="17" height="17" rx="3" fill="currentColor" fillOpacity={fillOp(active)} />
+        <circle cx="8.5" cy="8.5" r="1.2" fill="currentColor" stroke="none" />
+        <circle cx="15.5" cy="8.5" r="1.2" fill="currentColor" stroke="none" />
+        <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" />
+        <circle cx="8.5" cy="15.5" r="1.2" fill="currentColor" stroke="none" />
+        <circle cx="15.5" cy="15.5" r="1.2" fill="currentColor" stroke="none" />
+    </svg>
+);
+
+export const KeyboardHotkeysIcon = ({ className = 'w-4 h-4', active }: IconProps) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+        <rect x="2.5" y="5.5" width="19" height="13" rx="2" fill="currentColor" fillOpacity={fillOp(active)} />
+        <line x1="6.5" y1="9.5" x2="8" y2="9.5" />
+        <line x1="11" y1="9.5" x2="13" y2="9.5" />
+        <line x1="16" y1="9.5" x2="17.5" y2="9.5" />
+        <line x1="6.5" y1="12.5" x2="8.5" y2="12.5" />
+        <line x1="11.5" y1="12.5" x2="17.5" y2="12.5" />
+        <line x1="8" y1="15.5" x2="16" y2="15.5" />
+    </svg>
+);
+
+export const CopyClipboardIcon = ({ className = 'w-4 h-4' }: IconProps) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+        <rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2" fill="currentColor" fillOpacity="0.1" />
+        <path d="M5.5 15.5H4.8C3.8 15.5 3 14.7 3 13.7V4.8C3 3.8 3.8 3 4.8 3H13.7C14.7 3 15.5 3.8 15.5 4.8V5.5" />
+    </svg>
+);
+
+export const ExitDoorIcon = ({ className = 'w-4 h-4' }: IconProps) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+        <path d="M14 4H6.5C5.4 4 4.5 4.9 4.5 6V18C4.5 19.1 5.4 20 6.5 20H14" />
+        <polyline points="16 8.5 20 12 16 15.5" />
+        <line x1="10" y1="12" x2="19.5" y2="12" />
+    </svg>
+);
+
+export const StickerOrbIcon = ({ className = 'w-4 h-4', active }: IconProps) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+        <circle cx="12" cy="12" r="9" fill="currentColor" fillOpacity={fillOp(active)} />
+        <circle cx="9" cy="10" r="1.1" fill="currentColor" stroke="none" />
+        <circle cx="15" cy="10" r="1.1" fill="currentColor" stroke="none" />
+        <path d="M8.5 14.2C9.4 15.6 10.6 16.2 12 16.2C13.4 16.2 14.6 15.6 15.5 14.2" />
+    </svg>
+);
+
+export const CombatLogIcon = ({ className = 'w-4 h-4', active }: IconProps) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+        <rect x="4" y="3.5" width="16" height="17" rx="2" fill="currentColor" fillOpacity={fillOp(active)} />
+        <line x1="8" y1="8.5" x2="16" y2="8.5" />
+        <line x1="8" y1="12" x2="16" y2="12" />
+        <line x1="8" y1="15.5" x2="13" y2="15.5" />
+    </svg>
+);

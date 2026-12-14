@@ -138,6 +138,8 @@ interface SpectatorHUDProps {
     activeBetWindow: ActiveBettingWindow | null;
     positions: Record<string, number[]>;
     onClose?: () => void;
+    /** 'docked' renders inline inside the desktop CommandDeckRightWing (no floating sheet or drag handle). */
+    variant?: 'overlay' | 'docked';
 }
 
 export const SpectatorHUD = ({
@@ -147,6 +149,7 @@ export const SpectatorHUD = ({
     activeBetWindow,
     positions,
     onClose,
+    variant = 'overlay',
 }: SpectatorHUDProps) => {
     const { address: wagmiAddress } = useAccount();
     const player = usePlayerSigner();
@@ -604,18 +607,29 @@ export const SpectatorHUD = ({
         ? Math.min(100, Math.max(0, (timeLeft / totalWindowMs) * 100))
         : 0;
 
+    const isDocked = variant === 'docked';
+    const effectiveOneLine = isDocked ? false : isOneLine;
+
     return (
         <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 16 }}
+            initial={isDocked ? { opacity: 0 } : { opacity: 0, y: 16 }}
+            animate={isDocked ? { opacity: 1 } : { opacity: 1, y: 0 }}
+            exit={isDocked ? { opacity: 0 } : { opacity: 0, y: 16 }}
             transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            style={{
-                height: `${drawerHeight}px`,
-            }}
-            className={`panel-shell-3077 bg-surface-panel fixed inset-x-2.5 bottom-3 lg:inset-x-auto lg:left-auto lg:right-4 lg:bottom-4 lg:w-[332px] z-[120] flex flex-col pointer-events-auto rounded-[22px] border border-accent/30 shadow-[0_12px_40px_rgba(0,0,0,0.6)] overflow-hidden ${
-                isDragging ? 'select-none' : 'transition-[height] duration-150 ease-out'
-            }`}
+            style={
+                isDocked
+                    ? undefined
+                    : {
+                          height: `${drawerHeight}px`,
+                      }
+            }
+            className={
+                isDocked
+                    ? 'w-full h-full flex flex-col bg-surface-panel overflow-hidden relative'
+                    : `panel-shell-3077 bg-surface-panel fixed inset-x-2.5 bottom-3 lg:inset-x-auto lg:left-auto lg:right-4 lg:bottom-4 lg:w-[332px] z-[120] flex flex-col pointer-events-auto rounded-[22px] border border-accent/30 shadow-[0_12px_40px_rgba(0,0,0,0.6)] overflow-hidden ${
+                          isDragging ? 'select-none' : 'transition-[height] duration-150 ease-out'
+                      }`
+            }
         >
             {/* Settled Bet Toast Queue */}
             <div className="absolute inset-x-3 top-14 z-30 flex flex-col items-center gap-2 pointer-events-none">
@@ -641,62 +655,82 @@ export const SpectatorHUD = ({
                 </AnimatePresence>
             </div>
 
-            {/* ── Top Resize Drag Handle + Single-Line Header ───────── */}
-            <div
-                onPointerDown={handleDragStart}
-                onPointerMove={handleDragMove}
-                onPointerUp={handleDragEnd}
-                onPointerCancel={handleDragEnd}
-                className="shrink-0 relative z-20 touch-none cursor-ns-resize bg-surface-recessed border-b border-line-soft"
-            >
-                <div className="w-full flex justify-center pt-1.5 pb-0.5 pointer-events-none">
-                    <div className="w-10 h-1 rounded-full bg-line-strong" />
-                </div>
-
-                <div className="flex items-center justify-between gap-2 px-3.5 pb-2 pt-0.5">
+            {/* ── Header: Docked Broadcast Header vs Mobile Resize Drag Handle ── */}
+            {isDocked ? (
+                <div className="shrink-0 px-3.5 py-2.5 bg-surface-panel border-b border-line-soft flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
-                        <span className={`w-2 h-2 rounded-full shrink-0 ${windowOpen ? 'bg-pink-400 animate-pulse' : 'bg-accent'}`} />
-                        <span className="text-ludo-xs font-bold text-accent uppercase tracking-[0.14em] truncate">
-                            {isOneLine
-                                ? (windowOpen ? `Bet Live · ${(timeLeft / 1000).toFixed(0)}s` : `Watch #${roomCode}`)
-                                : `Live Sync · #${roomCode}`}
+                        <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${
+                                windowOpen ? 'bg-warn desktop-live-dot' : 'bg-accent'
+                            }`}
+                        />
+                        <span className="text-ludo-xs font-mono font-bold uppercase tracking-wider text-ink-strong truncate">
+                            Broadcast · #{roomCode}
                         </span>
-                        {!isOneLine && windowOpen && (
-                            <span className="text-ludo-xs font-mono font-bold text-pink-400 tabular-nums shrink-0">
-                                {(timeLeft / 1000).toFixed(0)}s
-                            </span>
-                        )}
+                    </div>
+                    {windowOpen && (
+                        <span className="px-2 py-0.5 rounded bg-surface-recessed border border-line-soft text-ludo-xs font-mono font-bold text-accent tabular-nums shrink-0">
+                            {(timeLeft / 1000).toFixed(0)}s OPEN
+                        </span>
+                    )}
+                </div>
+            ) : (
+                <div
+                    onPointerDown={handleDragStart}
+                    onPointerMove={handleDragMove}
+                    onPointerUp={handleDragEnd}
+                    onPointerCancel={handleDragEnd}
+                    className="shrink-0 relative z-20 touch-none cursor-ns-resize bg-surface-recessed border-b border-line-soft"
+                >
+                    <div className="w-full flex justify-center pt-1.5 pb-0.5 pointer-events-none">
+                        <div className="w-10 h-1 rounded-full bg-line-strong" />
                     </div>
 
-                    <div
-                        className="flex items-center gap-1.5 shrink-0"
-                        onPointerDown={(e) => e.stopPropagation()}
-                    >
-                        <button
-                            type="button"
-                            onClick={toggleCollapse}
-                            aria-label={isOneLine ? 'Expand Watch & Bet drawer' : 'Collapse to one line'}
-                            title={isOneLine ? 'Expand panel' : 'Collapse to one line'}
-                            className="w-7 h-7 rounded-full bg-surface-panel border border-line-soft flex items-center justify-center text-ink-muted hover:text-ink-strong hover:border-accent/50 transition-all active:scale-95"
+                    <div className="flex items-center justify-between gap-2 px-3.5 pb-2 pt-0.5">
+                        <div className="flex items-center gap-2 min-w-0">
+                            <span className={`w-2 h-2 rounded-full shrink-0 ${windowOpen ? 'bg-pink-400 animate-pulse' : 'bg-accent'}`} />
+                            <span className="text-ludo-xs font-bold text-accent uppercase tracking-[0.14em] truncate">
+                                {isOneLine
+                                    ? (windowOpen ? `Bet Live · ${(timeLeft / 1000).toFixed(0)}s` : `Watch #${roomCode}`)
+                                    : `Live Sync · #${roomCode}`}
+                            </span>
+                            {!isOneLine && windowOpen && (
+                                <span className="text-ludo-xs font-mono font-bold text-pink-400 tabular-nums shrink-0">
+                                    {(timeLeft / 1000).toFixed(0)}s
+                                </span>
+                            )}
+                        </div>
+
+                        <div
+                            className="flex items-center gap-1.5 shrink-0"
+                            onPointerDown={(e) => e.stopPropagation()}
                         >
-                            {isOneLine ? <FiChevronUp className="w-4 h-4" /> : <FiChevronDown className="w-4 h-4" />}
-                        </button>
-                        {onClose && (
                             <button
                                 type="button"
-                                onClick={() => onClose()}
-                                aria-label="Exit watch mode"
-                                title="Exit watch mode"
-                                className="w-7 h-7 rounded-full bg-surface-panel border border-line-soft flex items-center justify-center text-ink-muted hover:text-ink-strong hover:bg-negative/15 hover:border-negative transition-all active:scale-95"
+                                onClick={toggleCollapse}
+                                aria-label={isOneLine ? 'Expand Watch & Bet drawer' : 'Collapse to one line'}
+                                title={isOneLine ? 'Expand panel' : 'Collapse to one line'}
+                                className="w-7 h-7 rounded-full bg-surface-panel border border-line-soft flex items-center justify-center text-ink-muted hover:text-ink-strong hover:border-accent/50 transition-all active:scale-95"
                             >
-                                <FiX className="w-4 h-4" />
+                                {isOneLine ? <FiChevronUp className="w-4 h-4" /> : <FiChevronDown className="w-4 h-4" />}
                             </button>
-                        )}
+                            {onClose && (
+                                <button
+                                    type="button"
+                                    onClick={() => onClose()}
+                                    aria-label="Exit watch mode"
+                                    title="Exit watch mode"
+                                    className="w-7 h-7 rounded-full bg-surface-panel border border-line-soft flex items-center justify-center text-ink-muted hover:text-ink-strong hover:bg-negative/15 hover:border-negative transition-all active:scale-95"
+                                >
+                                    <FiX className="w-4 h-4" />
+                                </button>
+                            )}
+                        </div>
                     </div>
                 </div>
-            </div>
+            )}
 
-            {!isOneLine && (
+            {!effectiveOneLine && (
                 <>
                     {/* Mobile Sub-tabs (< lg) */}
                     <div className="grid grid-cols-2 gap-1.5 px-3 pt-2 pb-1 shrink-0 lg:hidden bg-surface-panel relative z-20">

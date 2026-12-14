@@ -7,8 +7,8 @@ import GuestWall from '@/app/components/GuestWall';
 
 interface GuestWallContextType {
     /**
-     * Run `fn` only for wallet users. Guests see the wall popup instead and
-     * `fn` never runs. Returns true when `fn` ran.
+     * Run `fn` only for wallet-connected users. Guests or unconnected desktop
+     * visitors see the wall popup instead and `fn` never runs. Returns true when `fn` ran.
      */
     guard: (action: WallAction, fn?: () => void) => boolean;
     showWall: (action: WallAction) => void;
@@ -17,32 +17,38 @@ interface GuestWallContextType {
 
 const GuestWallContext = createContext<GuestWallContextType | undefined>(undefined);
 
-export function GuestWallProvider({ children }: { children: React.ReactNode }) {
-    const { isGuest } = useCurrentUser();
+export function GuestWallProvider({
+    children,
+    onRequestConnect,
+}: {
+    children: React.ReactNode;
+    /** Optional desktop hook to open the non-blocking sign-in modal instead of dropping the shell. */
+    onRequestConnect?: () => void;
+}) {
+    const { isGuest, isConnected } = useCurrentUser();
     const [wall, setWall] = useState<WallAction | null>(null);
 
     const showWall = useCallback((action: WallAction) => setWall(action), []);
     const closeWall = useCallback(() => setWall(null), []);
 
     const guard = useCallback((action: WallAction, fn?: () => void) => {
-        if (isGuest) {
+        if (isGuest || !isConnected) {
             setWall(action);
             return false;
         }
         fn?.();
         return true;
-    }, [isGuest]);
+    }, [isGuest, isConnected]);
 
     const handleConnect = useCallback(() => {
-        // Back to the entrance: wallet connect happens there, and the guest
-        // stash migrates on first connect (see useCurrentUser).
         setWall(null);
+        if (onRequestConnect) {
+            onRequestConnect();
+            return;
+        }
         exitGuest();
-    }, []);
+    }, [onRequestConnect]);
 
-    // REA-23: a fresh object identity per render re-rendered every consumer
-    // on every provider render (presence ticks, timers). Memoized on the
-    // stable callbacks so context consumers only re-render when `wall` changes.
     const value = useMemo(() => ({ guard, showWall, closeWall }), [guard, showWall, closeWall]);
 
     return (

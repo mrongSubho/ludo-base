@@ -10,6 +10,7 @@ import {
 import { LuRadio, LuTv } from "react-icons/lu";
 import { GamePanelShell } from "./GamePanelShell";
 import { PanelTabs, TabCount } from "./PanelTabs";
+import { useIsDesktop } from "@/hooks/useIsDesktop";
 
 export type ArenaHubTab = "arena" | "comms";
 type NavTab =
@@ -53,6 +54,7 @@ function ArenaPanelInner({
     initialTab?: ArenaHubTab;
     externalBroadcastData?: BroadcastData;
 }) {
+    const isDesktop = useIsDesktop();
     const fallbackBroadcast = useBroadcastData();
     const broadcastData = externalBroadcastData ?? fallbackBroadcast;
 
@@ -117,55 +119,133 @@ function ArenaPanelInner({
             compactHeader
             bodyScroll={false}
         >
-            {/* Dual Hub Tab Switcher — pulled cleanly up beneath header */}
-            <div className="px-3 pt-1.5 pb-1.5 border-b border-line-soft relative z-10 shrink-0">
-                <PanelTabs
-                    cols={2}
-                    value={activeHubTab}
-                    onPick={setActiveHubTab}
-                    options={[
-                        {
-                            value: "arena",
-                            label: "Arena Rooms",
-                            icon: <LuTv className="w-3.5 h-3.5" />,
-                            badge: (
-                                <TabCount active={activeHubTab === "arena"}>
-                                    {liveStats.open + liveStats.live}
-                                </TabCount>
-                            ),
-                        },
-                        {
-                            value: "comms",
-                            label: "Live Comms",
-                            icon: <LuRadio className="w-3.5 h-3.5" />,
-                            badge:
-                                totalCommsSignals > 0 ? (
-                                    <TabCount active={activeHubTab === "comms"}>
-                                        {totalCommsSignals}
-                                    </TabCount>
-                                ) : undefined,
-                        },
-                    ]}
-                />
-            </div>
+            {isDesktop ? (
+                <div className="flex-1 min-h-0 flex flex-col xl:flex-row overflow-hidden">
+                    {/* Narrow desktop (1024-1279px) keeps tab switcher */}
+                    <div className="xl:hidden px-4 py-2 border-b border-line-soft shrink-0">
+                        <PanelTabs
+                            cols={2}
+                            value={activeHubTab}
+                            onPick={setActiveHubTab}
+                            options={[
+                                {
+                                    value: "arena",
+                                    label: "Arena Rooms",
+                                    icon: <LuTv className="w-3.5 h-3.5" />,
+                                    badge: (
+                                        <TabCount active={activeHubTab === "arena"}>
+                                            {liveStats.open + liveStats.live}
+                                        </TabCount>
+                                    ),
+                                },
+                                {
+                                    value: "comms",
+                                    label: "Live Comms",
+                                    icon: <LuRadio className="w-3.5 h-3.5" />,
+                                    badge:
+                                        totalCommsSignals > 0 ? (
+                                            <TabCount active={activeHubTab === "comms"}>
+                                                {totalCommsSignals}
+                                            </TabCount>
+                                        ) : undefined,
+                                },
+                            ]}
+                        />
+                    </div>
 
-            {/* Tab Viewport */}
-            {activeHubTab === "arena" ? (
-                <LiveArenaContent
-                    onWatchMatch={onWatchMatch}
-                    onJoinDemoMatch={onJoinDemoMatch}
-                    onOpenProfile={onOpenProfile}
-                    onClosePanel={onClose}
-                    onStats={handleLiveStats}
-                />
-            ) : (
-                <div className="flex-1 min-h-0 overflow-hidden relative z-10 flex flex-col">
-                    <UnifiedBroadcastFeed
-                        onOpenProfile={onOpenProfile}
-                        onJoin={onClose}
-                        data={broadcastData}
-                    />
+                    {/* Left Widescreen Column: Live Arena Rooms */}
+                    <div
+                        className={`flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden ${
+                            activeHubTab !== "arena" ? "hidden xl:flex" : "flex"
+                        }`}
+                    >
+                        <LiveArenaContent
+                            onWatchMatch={onWatchMatch}
+                            onJoinDemoMatch={onJoinDemoMatch}
+                            onOpenProfile={onOpenProfile}
+                            onClosePanel={onClose}
+                            onStats={handleLiveStats}
+                        />
+                    </div>
+
+                    {/* Right Widescreen Column: Pinned Live Comms & Party Broadcasts */}
+                    <aside
+                        className={`w-full xl:w-[372px] shrink-0 min-h-0 flex-col border-l border-line-soft bg-surface-panel/45 overflow-hidden ${
+                            activeHubTab === "comms" ? "flex" : "hidden xl:flex"
+                        }`}
+                    >
+                        <div className="hidden xl:flex items-center justify-between px-4 py-2.5 border-b border-line-soft shrink-0">
+                            <span className="inline-flex items-center gap-2 text-ludo-xs font-mono font-bold uppercase tracking-wider text-ink-strong">
+                                <LuRadio className="w-3.5 h-3.5 text-accent" />
+                                <span>Live Comms &amp; Parties</span>
+                            </span>
+                            {totalCommsSignals > 0 && (
+                                <span className="px-1.5 py-0.5 rounded bg-surface-recessed border border-line-soft text-ludo-xs font-mono font-bold text-accent tabular-nums">
+                                    {totalCommsSignals}
+                                </span>
+                            )}
+                        </div>
+                        <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
+                            <UnifiedBroadcastFeed
+                                onOpenProfile={onOpenProfile}
+                                onJoin={onClose}
+                                data={broadcastData}
+                            />
+                        </div>
+                    </aside>
                 </div>
+            ) : (
+                <>
+                    {/* Mobile Dual Hub Tab Switcher */}
+                    <div className="px-3 pt-1.5 pb-1.5 border-b border-line-soft relative z-10 shrink-0">
+                        <PanelTabs
+                            cols={2}
+                            value={activeHubTab}
+                            onPick={setActiveHubTab}
+                            options={[
+                                {
+                                    value: "arena",
+                                    label: "Arena Rooms",
+                                    icon: <LuTv className="w-3.5 h-3.5" />,
+                                    badge: (
+                                        <TabCount active={activeHubTab === "arena"}>
+                                            {liveStats.open + liveStats.live}
+                                        </TabCount>
+                                    ),
+                                },
+                                {
+                                    value: "comms",
+                                    label: "Live Comms",
+                                    icon: <LuRadio className="w-3.5 h-3.5" />,
+                                    badge:
+                                        totalCommsSignals > 0 ? (
+                                            <TabCount active={activeHubTab === "comms"}>
+                                                {totalCommsSignals}
+                                            </TabCount>
+                                        ) : undefined,
+                                },
+                            ]}
+                        />
+                    </div>
+
+                    {activeHubTab === "arena" ? (
+                        <LiveArenaContent
+                            onWatchMatch={onWatchMatch}
+                            onJoinDemoMatch={onJoinDemoMatch}
+                            onOpenProfile={onOpenProfile}
+                            onClosePanel={onClose}
+                            onStats={handleLiveStats}
+                        />
+                    ) : (
+                        <div className="flex-1 min-h-0 overflow-hidden relative z-10 flex flex-col">
+                            <UnifiedBroadcastFeed
+                                onOpenProfile={onOpenProfile}
+                                onJoin={onClose}
+                                data={broadcastData}
+                            />
+                        </div>
+                    )}
+                </>
             )}
         </GamePanelShell>
     );

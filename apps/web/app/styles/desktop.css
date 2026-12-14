@@ -1,19 +1,43 @@
-/* ─── Ludo 3077 Desktop Command Deck Styles ───
-   Widescreen 3-column cockpit layout and tactical HUD components.
-   Strictly complies with DESIGN.md §9 and CSS_LAYOUT_ANIMATION_PLAN §3. */
+/* ─── Ludo 3077 Desktop Client v2 Styles ───────────────────────────────────
+   Sleek esports-minimalist widescreen shell, workspace layouts, slide-over
+   drawers, and Arena Cockpit v2.
+   Strictly complies with DESIGN.md (all 3 themes + reactive deploy accents),
+   compositor-only motion (check:motion), and >= 10px type floor (check:type-scale). */
 
-@media (min-width: 1024px) {
-  /* Widescreen App Shell */
+@media (min-width: 1024px) and (pointer: fine) {
+  :root {
+    --desktop-topbar-h: 56px;
+    --desktop-rail-w: 208px;
+    --desktop-rail-collapsed-w: 68px;
+    --desktop-drawer-w: 420px;
+
+    /* B5: one stacking scale for desktop chrome. Anything above the drawer is a
+       modal or the wallet guard, never another piece of chrome:
+       shell 20 < rail 140 < topbar 160 < drawer backdrop 210 < drawer 220
+       < wallet panel 250 (panels.css) < overlay modals 1090/1100
+       < wallet guard 1300 (SignWaitModal). */
+    --z-desktop-shell: 20;
+    --z-desktop-rail: 140;
+    --z-desktop-topbar: 160;
+    --z-desktop-drawer-backdrop: 210;
+    --z-desktop-drawer: 220;
+  }
+
+  /* Widescreen App Shell Override */
   .app-shell {
     max-width: 100vw !important;
     width: 100vw !important;
+    height: 100vh !important;
+    height: 100dvh !important;
     margin: 0 !important;
     padding: 0 !important;
     overflow: hidden !important;
   }
 
-  /* Widescreen Command Deck Root */
-  .command-deck-root {
+  /* ── Unified Desktop App Shell Frame ──────────────────────────────────── */
+  .desktop-app-shell {
+    position: fixed;
+    inset: 0;
     width: 100vw;
     height: 100vh;
     height: 100dvh;
@@ -22,51 +46,266 @@
     background-color: var(--surface-page);
     color: var(--ink-strong);
     overflow: hidden;
-    position: fixed;
-    inset: 0;
-    z-index: 20;
+    z-index: var(--z-desktop-shell);
   }
 
-  /* Command Deck Header */
-  .command-deck-header {
-    height: 56px;
+  .desktop-topbar {
+    height: var(--desktop-topbar-h);
+    flex-shrink: 0;
+    display: grid;
+    grid-template-columns: minmax(220px, 1fr) auto minmax(260px, 1fr);
+    align-items: center;
+    gap: 1rem;
+    padding: 0 1.25rem;
+    background-color: var(--surface-panel);
+    border-bottom: 1px solid var(--line-soft);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    z-index: var(--z-desktop-topbar);
+  }
+
+  .desktop-body-frame {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    display: flex;
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* ── Left Vertical Navigation Rail ────────────────────────────────────── */
+  .desktop-nav-rail {
+    width: var(--desktop-rail-w);
+    flex-shrink: 0;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 0.75rem 0.625rem;
+    background-color: var(--surface-panel);
+    border-right: 1px solid var(--line-soft);
+    overflow-y: auto;
+    overflow-x: hidden;
+    z-index: var(--z-desktop-rail);
+  }
+
+  .desktop-nav-rail[data-collapsed='true'] {
+    width: var(--desktop-rail-collapsed-w);
+    padding: 0.75rem 0.5rem;
+  }
+
+  /* B8: the expanded rail only fits once the board still has room for it.
+     1024–1439px stays on the 68px icon rail (the plan's 1280 threshold left
+     the 15x15 board under ~380px at 1280). */
+  @media (max-width: 1439px) {
+    .desktop-nav-rail:not([data-force-expanded='true']) {
+      width: var(--desktop-rail-collapsed-w);
+      padding: 0.75rem 0.5rem;
+    }
+  }
+
+  .desktop-nav-item {
+    position: relative;
+    width: 100%;
+    height: 42px;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0 0.75rem;
+    border-radius: 10px;
+    color: var(--ink-muted);
+    background-color: transparent;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 120ms ease;
+  }
+
+  .desktop-nav-rail[data-collapsed='true'] .desktop-nav-item {
+    justify-content: center;
+    padding: 0;
+  }
+
+  .desktop-nav-item:hover {
+    background-color: var(--surface-hover);
+    color: var(--ink-strong);
+  }
+
+  .desktop-nav-item:active {
+    transform: scale(0.985);
+  }
+
+  .desktop-nav-item[data-active='true'] {
+    background-color: var(--surface-recessed);
+    color: var(--ink-strong);
+    border-color: var(--line-strong);
+  }
+
+  .desktop-nav-item[data-active='true']::before {
+    content: '';
+    position: absolute;
+    left: -1px;
+    top: 9px;
+    bottom: 9px;
+    width: 2.5px;
+    border-radius: 999px;
+    background-color: var(--accent);
+  }
+
+  /* ── Main Desktop Stage & Workspaces ──────────────────────────────────── */
+  .desktop-stage {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .desktop-workspace-surface {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .desktop-workspace-header {
     flex-shrink: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0 1.5rem;
-    background-color: var(--surface-panel);
+    gap: 1rem;
+    padding: 1rem 1.5rem;
     border-bottom: 1px solid var(--line-soft);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
+    background-color: var(--surface-panel);
   }
 
-  /* Command Deck 3-Column Cockpit Grid */
+  .desktop-workspace-body {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    max-width: 1480px;
+    margin: 0 auto;
+    padding: 1.25rem 1.5rem 1.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  /* ── Right Contextual Slide-Over Drawer (420px) ───────────────────────── */
+  .desktop-drawer-backdrop {
+    position: fixed;
+    top: var(--desktop-topbar-h);
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background-color: rgba(0, 0, 0, 0.32);
+    z-index: var(--z-desktop-drawer-backdrop);
+  }
+
+  body.theme-daybreak .desktop-drawer-backdrop {
+    background-color: rgba(24, 24, 27, 0.16);
+  }
+
+  .desktop-drawer-sheet {
+    position: fixed;
+    top: var(--desktop-topbar-h);
+    right: 0;
+    bottom: 0;
+    width: var(--desktop-drawer-w);
+    max-width: calc(100vw - 72px);
+    background-color: var(--panel-bg);
+    border-left: 1px solid var(--line-strong);
+    box-shadow: -16px 0 40px rgba(0, 0, 0, 0.28);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    z-index: var(--z-desktop-drawer);
+    backdrop-filter: blur(28px);
+    -webkit-backdrop-filter: blur(28px);
+  }
+
+  /* ── Desktop Play Command Center (3-Zone Esports Grid) ────────────────── */
+  .desktop-play-grid {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    max-width: 1480px;
+    margin: 0 auto;
+    padding: 1.25rem 1.5rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1.28fr) minmax(300px, 0.92fr);
+    gap: 1.25rem;
+    overflow-y: auto;
+  }
+
+  @media (min-width: 1440px) {
+    .desktop-play-grid {
+      grid-template-columns: minmax(420px, 1.15fr) minmax(340px, 0.95fr) 340px;
+      overflow: hidden;
+    }
+  }
+
+  .desktop-card {
+    background-color: var(--surface-panel);
+    border: 1px solid var(--line-soft);
+    border-radius: 14px;
+    transition: border-color 150ms ease, background-color 150ms ease;
+  }
+
+  body.theme-3077 .desktop-card {
+    border-radius: 10px;
+  }
+
+  .desktop-card-interactive:hover {
+    border-color: var(--line-strong);
+  }
+
+  /* ── Arena Cockpit v2 (In-Game & Spectating Stage) ────────────────────── */
+  .command-deck-root {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    background-color: transparent;
+    color: var(--ink-strong);
+    overflow: hidden;
+    position: relative;
+  }
+
   .command-deck-grid {
     flex: 1;
+    min-height: 0;
     display: flex;
     width: 100%;
-    height: calc(100% - 56px);
+    height: 100%;
     overflow: hidden;
-    padding: 1rem 1.5rem;
-    gap: 1.25rem;
+    padding: 0.875rem 1.25rem;
+    gap: 1.125rem;
   }
 
-  /* Left Wing: Player & Team Telemetry Deck */
   .command-deck-wing-left {
-    width: 320px;
+    width: 288px;
     flex-shrink: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.85rem;
+    gap: 0.75rem;
     overflow-y: auto;
     overflow-x: hidden;
   }
 
-  /* Center Stage: Scalable Arena Board + Action Console */
   .command-deck-stage {
     flex: 1;
     min-width: 0;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -74,9 +313,10 @@
     height: 100%;
     position: relative;
     overflow: hidden;
+    gap: 0.625rem;
   }
 
-  /* Fluid Board Sizing on Desktop */
+  /* Fluid Board Sizing inside Cockpit Stage */
   .command-deck-stage .board-main {
     width: 100%;
     height: 100%;
@@ -95,7 +335,6 @@
     padding-bottom: 0 !important;
   }
 
-  /* Release mobile IME height-lock on desktop so window resize scales board fluidly */
   .command-deck-stage .board-area,
   .command-deck-stage .board-area.is-locked {
     flex: 1 1 auto !important;
@@ -108,39 +347,15 @@
     max-height: 100% !important;
   }
 
-  /* Desktop cockpit moves mobile footer social bar & turn banner into Wings + Console */
+  /* Suppress mobile-only board strips inside desktop cockpit */
   .command-deck-stage .match-footer,
-  .command-deck-stage .board-turn-status {
+  .command-deck-stage .board-turn-status,
+  .command-deck-stage .power-inv-strip {
     display: none !important;
   }
 
-  /* Desktop Token Keycap Hotkey Badge [1]..[4] */
-  .token-hotkey-badge {
-    position: absolute;
-    bottom: -4px;
-    right: -4px;
-    min-width: 14px;
-    height: 14px;
-    padding: 0 3px;
-    border-radius: 4px;
-    background-color: var(--surface-page);
-    color: var(--accent);
-    border: 1px solid var(--accent);
-    font-family: var(--font-mono), monospace;
-    font-size: 9px;
-    font-weight: 800;
-    line-height: 12px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    pointer-events: none;
-    z-index: 30;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
-  }
-
-  /* Right Wing: Tactical Comms, Emotes & Match Log */
   .command-deck-wing-right {
-    width: 340px;
+    width: 336px;
     flex-shrink: 0;
     display: flex;
     flex-direction: column;
@@ -151,53 +366,162 @@
     height: 100%;
   }
 
+  body.theme-3077 .command-deck-wing-right {
+    border-radius: 10px;
+  }
+
+  /* B8: cockpit width tiers keep the board the priority at every desktop size.
+     The board needs >= ~480px, so wings shrink before the stage does:
+       >= 1600px  full wings 288 / 336
+       1280–1599  slim wings 240 / 300
+       1024–1279  board-first: players keep the left dossier (power cards are
+                  essential) and open chat via the TopBar drawer; spectators
+                  keep the docked broadcast desk and drop the dossier. */
+  @media (min-width: 1280px) and (max-width: 1599px) {
+    .command-deck-wing-left {
+      width: 240px;
+    }
+
+    .command-deck-wing-right {
+      width: 300px;
+    }
+  }
+
+  @media (max-width: 1279px) {
+    .command-deck-root[data-spectating='false'] .command-deck-wing-right {
+      display: none;
+    }
+
+    .command-deck-root[data-spectating='true'] .command-deck-wing-left {
+      display: none;
+    }
+
+    .command-deck-wing-right {
+      width: 300px;
+    }
+  }
+
+  /* Desktop Token Keycap Hotkey Badge [1]..[4] — >= 10px readable floor */
+  .token-hotkey-badge {
+    position: absolute;
+    bottom: -4px;
+    right: -4px;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 3px;
+    border-radius: 4px;
+    background-color: var(--surface-page);
+    color: var(--accent);
+    border: 1px solid var(--accent);
+    font-family: var(--font-mono), monospace;
+    font-size: 0.625rem;
+    font-weight: 700;
+    line-height: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 30;
+  }
+
   /* Keycap Hotkey Badge */
   .keycap-badge {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 0.1rem 0.4rem;
+    min-width: 20px;
+    height: 18px;
+    padding: 0 0.35rem;
     border-radius: 5px;
     font-family: var(--font-mono), monospace;
-    font-size: var(--text-ludo-xs, 11px);
-    font-weight: 800;
+    font-size: 0.625rem;
+    font-weight: 700;
+    background-color: var(--surface-recessed);
+    color: var(--ink-muted);
+    border: 1px solid var(--line-strong);
+    letter-spacing: 0.04em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .keycap-badge-active {
     background-color: var(--surface-page);
     color: var(--accent);
-    border: 1px solid var(--accent);
-    box-shadow: 0 1px 0 rgba(0, 0, 0, 0.55);
-    letter-spacing: 0.05em;
+    border-color: var(--accent);
   }
 
-  /* Desktop Dashboard Lobby Hub (2-column expansion) */
-  .desktop-lobby-hub {
-    display: flex;
-    flex-direction: row !important;
-    width: 100%;
-    max-width: 1140px;
-    margin: 0 auto;
-    flex: 1 1 auto;
-    min-height: 0;
-    gap: 1.5rem;
-    padding: 0.25rem 0 0.5rem;
-    overflow: hidden;
+  /* Functional status indicator dot (compositor-only, reduced-motion safe) */
+  @keyframes desktop-signal-breath {
+    0%, 100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+    50% {
+      opacity: 0.45;
+      transform: scale(0.92);
+    }
   }
 
-  .desktop-lobby-hub-left {
-    width: 480px;
-    flex: 0 0 480px;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
+  .desktop-live-dot {
+    animation: desktop-signal-breath 2.2s ease-in-out infinite;
   }
 
-  .desktop-lobby-hub-right {
-    flex: 1;
-    min-width: 0;
-    min-height: 0;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-    padding-bottom: 1rem;
+  @media (prefers-reduced-motion: reduce) {
+    body:not(.motion-force-full) .desktop-live-dot,
+    body:not(.motion-force-full) .desktop-nav-item {
+      animation: none !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+
+  body.motion-force-reduced .desktop-live-dot,
+  body.motion-force-reduced .desktop-nav-item {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  /* ── WalletPanel & MessagesPanel Right-Drawer Docking ─────────────────── */
+  .cb-wallet-backdrop {
+    top: var(--desktop-topbar-h) !important;
+  }
+
+  .cb-wallet-root {
+    top: var(--desktop-topbar-h) !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    left: auto !important;
+    transform: none !important;
+    width: var(--desktop-drawer-w) !important;
+    max-width: calc(100vw - 72px) !important;
+    height: calc(100dvh - var(--desktop-topbar-h)) !important;
+    border-radius: 0 !important;
+    border-top: 0 !important;
+    border-right: 0 !important;
+    border-bottom: 0 !important;
+    border-left: 1px solid var(--line-strong) !important;
+  }
+
+  div.fixed.inset-0:has(> div > .ludo-messages-scope) {
+    justify-content: flex-end !important;
+  }
+
+  div.fixed.inset-0:has(> div > .ludo-messages-scope) > div {
+    max-width: var(--desktop-drawer-w) !important;
+    width: var(--desktop-drawer-w) !important;
+  }
+
+  .ludo-messages-scope {
+    top: var(--desktop-topbar-h) !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    border-radius: 0 !important;
+    border-top: 0 !important;
+    border-right: 0 !important;
+    border-bottom: 0 !important;
+    border-left: 1px solid var(--line-strong) !important;
+  }
+
+  .ludo-messages-scope .panel-handle-bar {
+    display: none !important;
   }
 }

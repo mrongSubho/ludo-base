@@ -1230,6 +1230,7 @@ export default function Board({
                 onExitMatch={(localGameState.winner || spectatorMode) ? onExitMatch : (desktopDeck.onRequestExit ?? onExitMatch)}
                 onReturnToLanding={desktopDeck.onReturnToLanding}
                 onOpenSettings={desktopDeck.onOpenSettings}
+                onOpenProfile={onOpenProfile}
                 onRollDice={handleRoll}
                 onSelectToken={(tokenIdx) => {
                     if (!isMyTurn || localGameState.gamePhase !== 'moving') return;

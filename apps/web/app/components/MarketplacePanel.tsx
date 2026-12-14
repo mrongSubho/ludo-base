@@ -35,6 +35,7 @@ import { ThinkingOrb } from './ThinkingOrb';
 import { ArmoryCrateIcon, CheckGlyphIcon, ChipsHexIcon } from './icons';
 import { TokenIcon } from './marketplace/ItemPreviews';
 import { MarketplaceBrowseView } from './marketplace/MarketplaceBrowseView';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import {
     INITIAL_MARKET_ITEMS,
     RARITY_RANK,
@@ -68,6 +69,7 @@ interface MarketplacePanelProps {
 }
 
 export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelProps) {
+    const isDesktop = useIsDesktop();
     // ─── Catalog (real gear: themes/dices/tokens equip, items are collectibles) ───
     const [marketData, setMarketData] = useState<MarketItem[]>(INITIAL_MARKET_ITEMS);
 
@@ -568,84 +570,150 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
                     </div>
                 )}
 
-                {!selectedItem ? (
-                    <MarketplaceBrowseView
-                        mode={mode}
-                        activeTab={activeTab}
-                        currency={currency}
-                        marketData={marketData}
-                        totalOwned={totalOwned}
-                        counts={counts}
-                        search={search}
-                        sort={sort}
-                        activeFilterCount={activeFilterCount}
-                        density={density}
-                        visibleItems={visibleItems}
-                        tabItems={tabItems}
-                        missing={missing}
-                        missingTotal={missingTotal}
-                        cheapestMissing={cheapestMissing}
-                        wallet={wallet}
-                        showcasedId={showcasedId}
-                        railRef={railRef}
-                        activeChipRef={activeChipRef}
-                        isOwnedId={isOwnedId}
-                        isEquipped={isEquipped}
-                        hasEnoughFor={hasEnoughFor}
-                        shortfallText={shortfallText}
-                        onSwitchMode={switchMode}
-                        onSelectTab={setActiveTab}
-                        onSelectCurrency={setCurrency}
-                        onSearchChange={setSearch}
-                        onSortChange={setSort}
-                        onOpenFilter={() => setFilterOpen(true)}
-                        onDensityChange={setDensity}
-                        onClearFilters={() => { setSearch(''); setStatusFilter('all'); setRarityFilter('all'); }}
-                        onBuyItem={buyItem}
-                        onOpenSell={openSell}
-                        onSelectItem={setSelectedItem}
-                        onConfirmItem={setConfirmItem}
-                        onCompleteSet={handleCompleteSet}
-                    />
-                ) : !isSelling ? (
-                    <MarketplaceInspectView
-                        selectedItem={selectedItem}
-                        marketData={marketData}
-                        mode={mode}
-                        currency={currency}
-                        activeBalanceWei={activeBalanceWei}
-                        owned={isOwnedId(selectedItem.id)}
-                        equipped={isEquipped(selectedItem)}
-                        showcased={showcasedId === selectedItem.id}
-                        showcasedId={showcasedId}
-                        preferencesTheme={preferences.theme}
-                        preferencesDice={preferences.diceStyle}
-                        preferencesTokens={preferences.tokenStyle}
-                        salePrice={lastSale(selectedItem)}
-                        canAfford={hasEnoughFor(selectedItem.price)}
-                        wallet={wallet}
-                        transactionResult={transactionResult}
-                        errorNote={errorNote}
-                        shortfallText={shortfallText(selectedItem.price)}
-                        onCloseDetail={handleCloseDetail}
-                        onSelectCurrency={setCurrency}
-                        onOpenSell={openSell}
-                        onBuy={handleBuy}
-                        onConfirmItem={setConfirmItem}
-                    />
-                ) : (
-                    <MarketplaceSellView
-                        selectedItem={selectedItem}
-                        sellCurrency={sellCurrency}
-                        sellPrice={sellPrice}
-                        listingDuration={listingDuration}
-                        onBack={() => setIsSelling(false)}
-                        onSellCurrencyChange={setSellCurrency}
-                        onSellPriceChange={setSellPrice}
-                        onListingDurationChange={setListingDuration}
-                        onConfirmListing={handleConfirmListing}
-                    />
-                )}
+                {(() => {
+                    const browsePane = (
+                        <MarketplaceBrowseView
+                            mode={mode}
+                            activeTab={activeTab}
+                            currency={currency}
+                            marketData={marketData}
+                            totalOwned={totalOwned}
+                            counts={counts}
+                            search={search}
+                            sort={sort}
+                            activeFilterCount={activeFilterCount}
+                            density={density}
+                            visibleItems={visibleItems}
+                            tabItems={tabItems}
+                            missing={missing}
+                            missingTotal={missingTotal}
+                            cheapestMissing={cheapestMissing}
+                            wallet={wallet}
+                            showcasedId={showcasedId}
+                            railRef={railRef}
+                            activeChipRef={activeChipRef}
+                            isOwnedId={isOwnedId}
+                            isEquipped={isEquipped}
+                            hasEnoughFor={hasEnoughFor}
+                            shortfallText={shortfallText}
+                            onSwitchMode={switchMode}
+                            onSelectTab={setActiveTab}
+                            onSelectCurrency={setCurrency}
+                            onSearchChange={setSearch}
+                            onSortChange={setSort}
+                            onOpenFilter={() => setFilterOpen(true)}
+                            onDensityChange={setDensity}
+                            onClearFilters={() => { setSearch(''); setStatusFilter('all'); setRarityFilter('all'); }}
+                            onBuyItem={buyItem}
+                            onOpenSell={openSell}
+                            onSelectItem={setSelectedItem}
+                            onConfirmItem={setConfirmItem}
+                            onCompleteSet={handleCompleteSet}
+                        />
+                    );
+
+                    const detailPane = selectedItem ? (
+                        !isSelling ? (
+                            <MarketplaceInspectView
+                                selectedItem={selectedItem}
+                                marketData={marketData}
+                                mode={mode}
+                                currency={currency}
+                                activeBalanceWei={activeBalanceWei}
+                                owned={isOwnedId(selectedItem.id)}
+                                equipped={isEquipped(selectedItem)}
+                                showcased={showcasedId === selectedItem.id}
+                                showcasedId={showcasedId}
+                                preferencesTheme={preferences.theme}
+                                preferencesDice={preferences.diceStyle}
+                                preferencesTokens={preferences.tokenStyle}
+                                salePrice={lastSale(selectedItem)}
+                                canAfford={hasEnoughFor(selectedItem.price)}
+                                wallet={wallet}
+                                transactionResult={transactionResult}
+                                errorNote={errorNote}
+                                shortfallText={shortfallText(selectedItem.price)}
+                                onCloseDetail={handleCloseDetail}
+                                onSelectCurrency={setCurrency}
+                                onOpenSell={openSell}
+                                onBuy={handleBuy}
+                                onConfirmItem={setConfirmItem}
+                            />
+                        ) : (
+                            <MarketplaceSellView
+                                selectedItem={selectedItem}
+                                sellCurrency={sellCurrency}
+                                sellPrice={sellPrice}
+                                listingDuration={listingDuration}
+                                onBack={() => setIsSelling(false)}
+                                onSellCurrencyChange={setSellCurrency}
+                                onSellPriceChange={setSellPrice}
+                                onListingDurationChange={setListingDuration}
+                                onConfirmListing={handleConfirmListing}
+                            />
+                        )
+                    ) : null;
+
+                    if (isDesktop) {
+                        return (
+                            <div className="flex-1 min-h-0 flex flex-row overflow-hidden">
+                                <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+                                    {browsePane}
+                                </div>
+                                <aside className="hidden xl:flex w-[404px] shrink-0 min-h-0 flex-col border-l border-line-soft bg-surface-panel/45 overflow-hidden">
+                                    {detailPane ?? (
+                                        <div className="flex-1 p-6 flex flex-col justify-between">
+                                            <div className="flex flex-col gap-3">
+                                                <p className="text-ludo-xs font-mono uppercase tracking-[0.2em] text-accent">
+                                                    // ACTIVE LOADOUT
+                                                </p>
+                                                <h3 className="text-ludo-lg font-bold text-ink-strong">
+                                                    Equipped Gear
+                                                </h3>
+                                                <div className="flex flex-col gap-2 pt-1">
+                                                    {loadoutSlots.map((slot) => (
+                                                        <button
+                                                            key={slot.label}
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setActiveTab(slot.tab);
+                                                                if (slot.item) setSelectedItem(slot.item);
+                                                            }}
+                                                            className="p-3 rounded-xl bg-surface-recessed border border-line-soft hover:border-line-strong flex items-center justify-between text-left transition-colors cursor-pointer"
+                                                        >
+                                                            <div>
+                                                                <span className="block text-ludo-xs font-mono uppercase text-ink-faint">
+                                                                    {slot.label}
+                                                                </span>
+                                                                <span className="block text-ludo-sm font-bold text-ink-strong mt-0.5">
+                                                                    {slot.item?.name ?? 'Default'}
+                                                                </span>
+                                                            </div>
+                                                            <span className="text-ludo-xs font-mono text-accent uppercase">
+                                                                Inspect
+                                                            </span>
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            </div>
+
+                                            <div className="p-4 rounded-xl bg-surface-recessed border border-line-soft text-ludo-xs text-ink-muted leading-relaxed">
+                                                Select any theme, dice set, token style, or collectible on the left to inspect traits, live-preview, equip, or list on Base Sepolia.
+                                            </div>
+                                        </div>
+                                    )}
+                                </aside>
+                                {selectedItem && (
+                                    <div className="xl:hidden fixed inset-y-[56px] right-0 w-[404px] z-[180] bg-surface-panel border-l border-line-strong flex flex-col overflow-hidden">
+                                        {detailPane}
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    }
+
+                    return detailPane ?? browsePane;
+                })()}
 
                 <ActivationConfirmDrawer
                     confirmItem={confirmItem}

@@ -2,9 +2,11 @@
 
 import { useEffect, useState, useCallback } from 'react';
 
+export type DesktopArenaMode = 'classic' | 'power' | 'quicky' | 'snakes' | 'ctf';
+
 export interface ArenaLaunchConfig {
-  matchType?: 2 | 4 | '1v1' | '2v2';
-  gameMode?: 'classic' | 'power';
+  matchType?: 2 | 4 | '1v1' | '2v2' | '4P';
+  gameMode?: DesktopArenaMode;
   joinRoomCode?: string;
   spectateRoomCode?: string;
   startBotMatch?: boolean;
@@ -16,14 +18,13 @@ export interface DesktopLandingGateOptions {
 }
 
 /**
- * useDesktopLandingGate — Deterministic routing state machine for Ludo 3077 Desktop.
+ * useDesktopLandingGate — Desktop UI v2 entry router.
  *
- * Enforces Option A (Adaptive Root):
- * 1. Viewport & Pointer: Only desktop viewports (>= 1024px) with fine pointer (mouse/trackpad).
- * 2. Embedded Webview: Farcaster / Base App frames (window.self !== window.top) bypass directly to the game.
- * 3. Deep Links: Query params (?room=, ?s=, ?spectate=, ?play=1, ?tab=) bypass directly to game.
- * 4. Active Match: Never interrupt active gameplay or spectating.
- * 5. Session Storage: Once "Enter Arena" is chosen, preserve state for the session.
+ * Locked Decision 1:
+ * Fresh desktop visits to `/` boot straight into the playable Desktop Client
+ * (`showLanding = false` by default). The Overview showcase lives inside the
+ * DesktopAppShell ('overview' rail tab) and only opens automatically if the
+ * URL explicitly requests `?view=overview` while idle.
  */
 export function useDesktopLandingGate({ appState, onApplyLaunchConfig }: DesktopLandingGateOptions) {
   const [showLanding, setShowLanding] = useState(false);
@@ -33,62 +34,22 @@ export function useDesktopLandingGate({ appState, onApplyLaunchConfig }: Desktop
     setIsHydrated(true);
     if (typeof window === 'undefined') return;
 
-    // Rule 1: Viewport & Pointer
     const isDesktop = window.matchMedia('(min-width: 1024px) and (pointer: fine)').matches;
-    if (!isDesktop) {
+    if (!isDesktop || appState !== 'dashboard') {
       setShowLanding(false);
       return;
     }
 
-    // Rule 2: Embedded Webview (Farcaster Frame / Base App)
-    try {
-      if (window.self !== window.top) {
-        setShowLanding(false);
-        return;
-      }
-    } catch {
-      setShowLanding(false);
-      return;
-    }
-
-    // Rule 3: Deep Links & Params
     const params = new URLSearchParams(window.location.search);
-    if (
-      params.has('room') ||
-      params.has('s') ||
-      params.has('spectate') ||
-      params.has('play') ||
-      params.has('tab')
-    ) {
-      setShowLanding(false);
+    if (params.get('view') === 'overview') {
+      setShowLanding(true);
       return;
     }
 
-    // Rule 4: Active match or spectating
-    if (appState !== 'dashboard') {
-      setShowLanding(false);
-      return;
-    }
-
-    // Rule 5: User already entered arena in this session
-    try {
-      if (sessionStorage.getItem('ludo-arena-entered') === '1') {
-        setShowLanding(false);
-        return;
-      }
-    } catch {
-      // Storage unavailable — fail open to landing
-    }
-
-    setShowLanding(true);
+    setShowLanding(false);
   }, [appState]);
 
   const enterArena = useCallback((config?: ArenaLaunchConfig) => {
-    try {
-      sessionStorage.setItem('ludo-arena-entered', '1');
-    } catch {
-      // Storage unavailable
-    }
     if (config && onApplyLaunchConfig) {
       onApplyLaunchConfig(config);
     }
@@ -96,11 +57,6 @@ export function useDesktopLandingGate({ appState, onApplyLaunchConfig }: Desktop
   }, [onApplyLaunchConfig]);
 
   const returnToLanding = useCallback(() => {
-    try {
-      sessionStorage.removeItem('ludo-arena-entered');
-    } catch {
-      // Storage unavailable
-    }
     setShowLanding(true);
   }, []);
 
