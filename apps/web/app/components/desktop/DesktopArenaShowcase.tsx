@@ -12,6 +12,7 @@ export interface DesktopArenaShowcaseProps {
     matchType: '1v1' | '2v2' | '4P';
     theme?: string;
     tokenStyle?: 'orb' | 'chess';
+    size?: 'compact' | 'hero';
 }
 
 type CameraAngle = 'tactical' | 'synergy' | 'overhead';
@@ -21,6 +22,7 @@ export function DesktopArenaShowcase({
     matchType,
     theme = '3077',
     tokenStyle = 'orb',
+    size = 'compact',
 }: DesktopArenaShowcaseProps) {
     const containerRef = useRef<HTMLDivElement>(null);
     const [isRolling, setIsRolling] = useState(false);
@@ -446,8 +448,11 @@ export function DesktopArenaShowcase({
         }, 28);
     }, [isRolling]);
 
+    const heightClass =
+        size === 'hero' ? 'h-[420px] lg:h-[470px]' : 'h-[320px] xl:h-[390px]';
+
     return (
-        <div className="relative w-full h-[320px] xl:h-[390px] flex flex-col items-center justify-center">
+        <div className={`relative w-full ${heightClass} flex flex-col items-center justify-center`}>
             <div ref={containerRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
             {/* Single quiet floating pill at bottom-center — zero border/HUD clutter */}

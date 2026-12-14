@@ -3,7 +3,13 @@
 import React, { useEffect, useState } from 'react';
 import { usePreferences } from '@/hooks/usePreferences';
 import { prefersReducedMotion } from '@3077/client/motion';
-import { ChevronGlyphIcon, OverdriveBoltIcon, PhoneLinkIcon } from '../icons';
+import {
+  PhoneLinkIcon,
+  PlayArenaIcon,
+  Theme3077Icon,
+  ThemeDaybreakIcon,
+  ThemeRetroIcon,
+} from '../icons';
 import { Ludo3077Emblem } from '../Ludo3077Logo';
 
 interface LandingNavbarProps {
@@ -28,7 +34,10 @@ export default function LandingNavbar({ onEnterArena, onOpenQrModal }: LandingNa
     const target = document.getElementById(id);
     if (!target) return;
     e.preventDefault();
-    target.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+    target.scrollIntoView({
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      block: 'start',
+    });
   };
 
   const cycleTheme = () => {
@@ -41,101 +50,107 @@ export default function LandingNavbar({ onEnterArena, onOpenQrModal }: LandingNa
     updatePreference('ludo-theme', nextTheme);
   };
 
-  const cycleTokenStyle = () => {
-    const nextStyle = preferences.tokenStyle === 'pawn' ? 'orb' : 'pawn';
-    updatePreference('token-style', nextStyle);
-  };
+  const themeLabel =
+    preferences.theme === 'retro'
+      ? 'Retro'
+      : preferences.theme === 'light'
+        ? 'Daybreak'
+        : '3077';
+
+  const ThemeIcon =
+    preferences.theme === 'retro'
+      ? ThemeRetroIcon
+      : preferences.theme === 'light'
+        ? ThemeDaybreakIcon
+        : Theme3077Icon;
 
   return (
-    <header className="sticky top-0 z-40 w-full bg-surface-panel/85 backdrop-blur-xl border-b border-line-soft">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-        {/* Brand & Telemetry Badge */}
-        <div className="flex items-center gap-3 shrink-0">
-          <div className="flex items-center gap-2 shrink-0">
-            <Ludo3077Emblem size="xs" showReticle={false} />
-            <span className="text-lg font-extrabold uppercase tracking-widest text-ink-strong whitespace-nowrap">
-              Ludo <span className="text-accent">3077</span>
+    <header className="sticky top-0 z-40 w-full bg-surface-page/75 backdrop-blur-2xl border-b border-line-soft">
+      <div className="max-w-7xl mx-auto px-6 lg:px-8 h-16 flex items-center justify-between gap-6">
+        {/* Left: Brand Mark + Network Status */}
+        <div className="flex items-center gap-4 shrink-0">
+          <div className="flex items-center gap-2.5">
+            <Ludo3077Emblem size="xs" showReticle={false} animatePips={false} />
+            <span className="text-ludo-lg font-extrabold uppercase tracking-widest text-ink-strong">
+              LUDO <span className="text-accent">3077</span>
             </span>
           </div>
 
-          {/* Network Telemetry Pill */}
-          <div className="hidden xl:flex items-center gap-2 px-2.5 py-1 rounded-full bg-surface-recessed border border-line-soft text-ludo-xs whitespace-nowrap shrink-0">
-            <span className="w-1.5 h-1.5 rounded-full bg-positive animate-pulse" />
-            <span className="font-mono text-ink-muted">BASE SEPOLIA 84532</span>
-            <span className="text-ink-faint">|</span>
-            <span className="text-accent font-mono font-medium">
-              {pingMs !== null ? `${pingMs}ms` : 'ONLINE'}
-            </span>
+          <span className="hidden md:inline-block h-4 w-px bg-line-soft" aria-hidden="true" />
+
+          <div className="hidden md:flex items-center gap-2 text-ludo-xs font-mono text-ink-muted">
+            <span className="w-1.5 h-1.5 rounded-full bg-positive" />
+            <span>Base Sepolia</span>
+            {pingMs !== null && (
+              <span className="text-ink-faint tabular-nums">· {pingMs}ms</span>
+            )}
           </div>
         </div>
 
-        {/* Navigation Anchors */}
-        <nav className="hidden lg:flex items-center gap-4 xl:gap-6 text-ludo-xs uppercase tracking-wider text-ink-muted whitespace-nowrap">
-          <a href="#modes" onClick={(e) => scrollToSection(e, 'modes')} className="hover:text-accent transition-colors">
-            Modes
+        {/* Center: Clean Editorial Navigation */}
+        <nav className="hidden lg:flex items-center gap-7 text-ludo-sm font-medium text-ink-muted">
+          <a
+            href="#modes"
+            onClick={(e) => scrollToSection(e, 'modes')}
+            className="hover:text-ink-strong transition-colors"
+          >
+            Game Modes
           </a>
-          <a href="#sandbox" onClick={(e) => scrollToSection(e, 'sandbox')} className="hover:text-accent transition-colors">
-            Rules Math
+          <a
+            href="#sandbox"
+            onClick={(e) => scrollToSection(e, 'sandbox')}
+            className="hover:text-ink-strong transition-colors"
+          >
+            Engine Math
           </a>
-          <a href="#fair-play" onClick={(e) => scrollToSection(e, 'fair-play')} className="hover:text-accent transition-colors">
-            Fair Play
+          <a
+            href="#security"
+            onClick={(e) => scrollToSection(e, 'security')}
+            className="hover:text-ink-strong transition-colors"
+          >
+            Security
           </a>
-          <a href="#security" onClick={(e) => scrollToSection(e, 'security')} className="hover:text-accent transition-colors">
-            Wallet Guard
-          </a>
-          <a href="#leaderboard" onClick={(e) => scrollToSection(e, 'leaderboard')} className="hover:text-accent transition-colors">
-            Radar
+          <a
+            href="#leaderboard"
+            onClick={(e) => scrollToSection(e, 'leaderboard')}
+            className="hover:text-ink-strong transition-colors"
+          >
+            Live Arena
           </a>
         </nav>
 
-        {/* Controls & Actions */}
+        {/* Right: Theme, Mobile Handoff & Primary Client Launch */}
         <div className="flex items-center gap-2 shrink-0">
-          {/* Theme Quick Switcher */}
           <button
             type="button"
             data-press="tactile"
             onClick={cycleTheme}
-            className="px-2.5 py-1.5 rounded-xl bg-surface-recessed border border-line-soft text-ludo-xs uppercase tracking-wider text-ink-muted hover:text-ink-strong transition-all whitespace-nowrap cursor-pointer"
-            title="Cycle Theme (3077 / Retro / Daybreak)"
+            className="h-9 px-3 rounded-lg bg-surface-recessed border border-line-soft text-ludo-xs font-medium text-ink-muted hover:text-ink-strong hover:border-line-strong inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            title={`Switch theme (current: ${themeLabel})`}
           >
-            <span>Theme: </span>
-            <span className="text-accent font-semibold">{preferences.theme}</span>
+            <ThemeIcon className="w-3.5 h-3.5 text-accent" />
+            <span>{themeLabel}</span>
           </button>
 
-          {/* Token Style Quick Switcher */}
-          <button
-            type="button"
-            data-press="tactile"
-            onClick={cycleTokenStyle}
-            className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-surface-recessed border border-line-soft text-ludo-xs uppercase tracking-wider text-ink-muted hover:text-ink-strong transition-all whitespace-nowrap cursor-pointer"
-            title="Switch Token Visuals (Orb / Chess)"
-          >
-            <span>Tokens:</span>
-            <span className="text-accent font-semibold">{preferences.tokenStyle}</span>
-          </button>
-
-          {/* Mobile QR Button */}
           <button
             type="button"
             data-press="tactile"
             onClick={onOpenQrModal}
-            className="p-2 rounded-xl bg-surface-recessed border border-line-soft text-ink-muted hover:text-accent transition-all shrink-0 cursor-pointer"
-            title="Mobile QR Code"
+            className="w-9 h-9 rounded-lg bg-surface-recessed border border-line-soft text-ink-muted hover:text-ink-strong hover:border-line-strong inline-flex items-center justify-center transition-colors cursor-pointer"
+            title="Play on Mobile"
             aria-label="Open mobile QR code"
           >
             <PhoneLinkIcon className="w-4 h-4" />
           </button>
 
-          {/* Primary Arena Entry CTA */}
           <button
             type="button"
             data-press="hero"
             onClick={onEnterArena}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-ludo-xs uppercase tracking-widest label-chrome font-bold bg-accent text-surface-page hover:brightness-110 transition-all shadow-[0_0_20px_color-mix(in_srgb,var(--accent)_40%,transparent)] whitespace-nowrap shrink-0 cursor-pointer"
+            className="h-9 px-4 rounded-lg bg-accent text-accent-ink text-ludo-sm font-bold inline-flex items-center gap-2 hover:brightness-105 transition-opacity cursor-pointer"
           >
-            <OverdriveBoltIcon className="w-4 h-4" />
-            <span>ENTER ARENA</span>
-            <ChevronGlyphIcon direction="right" className="w-3.5 h-3.5" />
+            <PlayArenaIcon className="w-4 h-4" active />
+            <span>Launch Client</span>
           </button>
         </div>
       </div>

@@ -3,19 +3,24 @@
 import React, { useState } from 'react';
 import dynamic from 'next/dynamic';
 import { ArenaLaunchConfig } from '@/hooks/useDesktopLandingGate';
+import {
+  EyeSpectateIcon,
+  PhoneLinkIcon,
+  PlayArenaIcon,
+  SimBotIcon,
+} from '../icons';
 
-// Lazy-load Three.js 3D board to safeguard critical path bundle budget
-const LandingHero3D = dynamic(() => import('./LandingHero3D'), {
-  ssr: false,
-  loading: () => (
-    <div className="landing-canvas-host w-full h-full min-h-[460px] flex flex-col items-center justify-center gap-3 bg-surface-recessed border border-line-soft">
-      <div className="w-10 h-10 border-2 border-accent/20 border-t-accent rounded-full animate-spin" />
-      <span className="text-ludo-xs uppercase tracking-widest text-ink-muted">
-        Initializing 3D Tactical Arena…
-      </span>
-    </div>
-  ),
-});
+const DesktopArenaShowcase = dynamic(
+  () => import('../desktop/DesktopArenaShowcase'),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="w-full h-[420px] lg:h-[460px] flex items-center justify-center">
+        <div className="w-8 h-8 rounded-full border-2 border-accent/25 border-t-accent animate-spin" />
+      </div>
+    ),
+  },
+);
 
 interface LandingHeroProps {
   onEnterArena: (config?: ArenaLaunchConfig) => void;
@@ -34,102 +39,108 @@ export default function LandingHero({
 
   const handleQuickJoin = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanCode = roomCode.trim().toUpperCase();
+    const cleanCode = roomCode.trim().replace(/^#/, '').toUpperCase();
     if (!cleanCode) return;
     onEnterArena({ joinRoomCode: cleanCode });
   };
 
   return (
-    <section className="relative w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-      {/* Left Column: Value Proposition & Launch Cluster */}
-      <div className="lg:col-span-6 flex flex-col gap-6">
-        {/* Tactical Badge */}
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-recessed border border-line-soft w-fit text-ludo-xs uppercase tracking-widest">
-          <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
-          <span className="text-ink-strong font-semibold">ONCHAIN TACTICAL ARENA</span>
-          <span className="text-ink-faint">|</span>
-          <span className="text-accent font-mono font-medium">SEASON 01</span>
+    <section className="relative w-full max-w-7xl mx-auto px-6 lg:px-8 pt-12 pb-16 lg:pt-20 lg:pb-24 grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-10 items-center">
+      {/* Left 6 Columns: Editorial Value Prop & Launch Actions */}
+      <div className="lg:col-span-6 flex flex-col gap-7">
+        {/* Quiet Status Pill */}
+        <div className="inline-flex items-center gap-2.5 px-3 py-1 rounded-full bg-surface-recessed border border-line-soft w-fit text-ludo-xs font-mono text-ink-muted">
+          <span className="w-1.5 h-1.5 rounded-full bg-accent" />
+          <span>Season 01 · Live on Base</span>
         </div>
 
-        {/* Display Headline */}
-        <div className="flex flex-col gap-2">
-          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold uppercase tracking-tight text-ink-strong leading-[1.08]">
-            The Onchain Arena for <span className="text-accent drop-shadow-[0_0_24px_rgba(0,229,255,0.4)]">High-Stakes</span> Ludo.
+        {/* Clean Display Headline & Copy */}
+        <div className="flex flex-col gap-4">
+          <h1 className="text-4xl sm:text-5xl xl:text-6xl font-extrabold tracking-tight text-ink-strong leading-[1.06]">
+            Tactical Ludo, built for{' '}
+            <span className="text-accent">onchain competition.</span>
           </h1>
-          <p className="text-sm sm:text-base text-ink-muted max-w-xl leading-relaxed mt-1">
-            Futuristic tactical warfare on Base. Server-authoritative commit-reveal dice, 2v2 diagonal team-up co-op, and non-custodial smart contract escrow pools.
+          <p className="text-base sm:text-lg text-ink-muted max-w-xl leading-relaxed">
+            Five deterministic game engines powered by Cloudflare Durable Object rooms, zero-gas passkey sessions, and non-custodial CHIPS escrow pools.
           </p>
         </div>
 
-        {/* Action Button Cluster */}
-        <div className="flex flex-wrap items-center gap-3 pt-2">
+        {/* Focused Primary & Secondary Actions */}
+        <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
+            data-press="hero"
             onClick={() => onEnterArena()}
-            className="px-6 py-3.5 rounded-xl text-ludo-sm uppercase tracking-widest label-chrome font-black bg-accent text-surface-page hover:brightness-110 transition-all shadow-[0_0_30px_rgba(0,229,255,0.45)]"
+            className="h-12 px-6 rounded-[10px] bg-accent text-accent-ink text-ludo-md font-bold inline-flex items-center gap-2.5 hover:brightness-105 transition-opacity cursor-pointer"
           >
-            ⚡ PLAY IN BROWSER
+            <PlayArenaIcon className="w-4 h-4" active />
+            <span>Play in Browser</span>
           </button>
+
+          <button
+            type="button"
+            data-press="tactile"
+            onClick={() => onEnterArena({ startBotMatch: true })}
+            className="h-12 px-5 rounded-[10px] bg-surface-recessed hover:bg-surface-hover border border-line-soft hover:border-line-strong text-ink-strong text-ludo-md font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+          >
+            <SimBotIcon className="w-4 h-4 text-accent" />
+            <span>Practice vs AI</span>
+          </button>
+
+          <button
+            type="button"
+            data-press="tactile"
+            onClick={() => onEnterArena({ spectateRoomCode: 'ARENA-POWER-4P' })}
+            className="h-12 px-4 rounded-[10px] text-ink-muted hover:text-ink-strong text-ludo-sm font-medium inline-flex items-center gap-2 transition-colors cursor-pointer"
+          >
+            <EyeSpectateIcon className="w-4 h-4 text-accent" />
+            <span>Watch Live</span>
+          </button>
+        </div>
+
+        {/* Quiet Inline Squad Invite Code + Mobile Handoff */}
+        <div className="pt-4 border-t border-line-soft flex flex-wrap items-center justify-between gap-4 max-w-xl">
+          <form onSubmit={handleQuickJoin} className="flex items-center gap-2">
+            <input
+              type="text"
+              value={roomCode}
+              onChange={(e) => setRoomCode(e.target.value)}
+              placeholder="Squad room code"
+              maxLength={12}
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              className="w-40 h-9 px-3 rounded-lg bg-surface-recessed border border-line-soft focus:border-accent focus:outline-none text-ludo-xs font-mono text-ink-strong placeholder:text-ink-faint"
+            />
+            <button
+              type="submit"
+              disabled={!roomCode.trim()}
+              className="h-9 px-3.5 rounded-lg bg-surface-panel border border-line-soft hover:border-accent text-ludo-xs font-semibold text-ink-strong disabled:opacity-40 transition-colors cursor-pointer"
+            >
+              Join Room
+            </button>
+          </form>
 
           <button
             type="button"
             onClick={onOpenQrModal}
-            className="flex items-center gap-2 px-5 py-3.5 rounded-xl text-ludo-sm uppercase tracking-wider font-bold bg-surface-recessed border border-line-soft hover:border-line-strong text-ink-strong transition-all"
+            className="inline-flex items-center gap-1.5 text-ludo-xs text-ink-muted hover:text-ink-strong transition-colors cursor-pointer"
           >
-            <span>📱</span>
-            <span>MOBILE / FARCASTER</span>
+            <PhoneLinkIcon className="w-3.5 h-3.5 text-accent" />
+            <span>Mobile &amp; Base App</span>
           </button>
-        </div>
-
-        {/* Quick Join Room Code Input Form */}
-        <form
-          onSubmit={handleQuickJoin}
-          className="flex items-center gap-2 p-1.5 rounded-2xl bg-surface-panel border border-line-soft max-w-md mt-2 shadow-lg"
-        >
-          <input
-            type="text"
-            value={roomCode}
-            onChange={(e) => setRoomCode(e.target.value)}
-            placeholder="ENTER ROOM CODE (E.G. X7K9)"
-            maxLength={8}
-            autoComplete="off"
-            autoCorrect="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            className="flex-1 bg-transparent px-3 py-2 text-ludo-sm text-ink-strong placeholder:text-ink-faint font-mono uppercase focus:outline-none"
-          />
-          <button
-            type="submit"
-            disabled={!roomCode.trim()}
-            className="px-4 py-2 rounded-xl text-ludo-xs uppercase tracking-wider font-bold bg-surface-recessed hover:bg-surface-hover text-accent border border-line-soft transition-all disabled:opacity-40"
-          >
-            JOIN ROOM →
-          </button>
-        </form>
-
-        {/* Quick Feature Proof List */}
-        <div className="grid grid-cols-3 gap-3 pt-2 text-ludo-xs text-ink-muted border-t border-line-soft">
-          <div className="flex items-center gap-1.5">
-            <span className="text-positive">✓</span>
-            <span>Zero-Gas Passkeys</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="text-positive">✓</span>
-            <span>Durable Object RNG</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="text-positive">✓</span>
-            <span>2v2 Team-Up Co-op</span>
-          </div>
         </div>
       </div>
 
-      {/* Right Column: Three.js Interactive 3D Cyber Board Host */}
-      <div className="lg:col-span-6 w-full h-[460px] sm:h-[520px] rounded-2xl border border-line-soft bg-surface-panel/40 backdrop-blur-md p-2 shadow-2xl relative">
-        <LandingHero3D
+      {/* Right 6 Columns: Frameless Interactive 3D Tactical Arena */}
+      <div className="lg:col-span-6 w-full">
+        <DesktopArenaShowcase
+          gameMode="power"
+          matchType="2v2"
           theme={theme}
           tokenStyle={tokenStyle}
-          onDiceRollResult={() => {}}
+          size="hero"
         />
       </div>
     </section>

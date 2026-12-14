@@ -11,61 +11,53 @@ import {
 const SECURITY_PILLARS = [
     {
         Icon: OverdriveBoltIcon,
-        title: 'MatchRoom Durable Objects',
-        subtitle: 'Server Authority & CSPRNG Dice',
-        desc: 'Single authoritative execution context for state, clock, and non-tamperable dice rolls. Mutates state atomically through Postgres RPCs.',
-        badge: 'ZERO CLIENT TRUST',
+        title: 'Durable Object Authority',
+        desc: 'Every online match runs inside an isolated Cloudflare MatchRoom with server-owned clocks and CSPRNG dice.',
     },
     {
         Icon: VaultShieldIcon,
-        title: 'Dual-Modal Wallet Guard',
-        subtitle: 'Pre-Flight Telemetry & Simulation',
-        desc: 'Every onchain transaction runs a dry-run RPC simulation before your wallet prompts. Inspect exact gas, asset deltas, and contract signatures.',
-        badge: 'NO BLIND SIGNING',
+        title: 'Pre-Flight Simulation',
+        desc: 'Transactions run dry-run RPC simulation before your wallet opens, surfacing exact asset deltas upfront.',
     },
     {
         Icon: ChipsHexIcon,
-        title: 'CDP Passkey Smart Accounts',
-        subtitle: 'Frictionless In-Game Wallets',
-        desc: 'Play instantly with device biometrics or passkeys. Enjoy zero-gas session signatures without wallet popups on every dice roll.',
-        badge: 'ZERO-GAS SESSIONS',
+        title: 'Passkey Smart Sessions',
+        desc: 'Sign in once with biometrics or external wallets and play entire matches with zero per-turn gas popups.',
     },
     {
         Icon: SlidersIcon,
-        title: 'Token Allowance Hub',
-        subtitle: 'Budget Control & 1-Click Revoke',
-        desc: 'Never grant unlimited token approvals. Choose explicit allowance caps (10k, 100k, 1M) or revoke any permission in one click.',
-        badge: '1-CLICK REVOKE',
+        title: 'Explicit Allowance Caps',
+        desc: 'No unlimited ERC-20 approvals. Choose bounded Match Vault caps and revoke permissions in one click.',
     },
 ] as const;
 
 const SIMULATOR_PRESETS = [
     {
         id: 'sig',
-        label: 'Session Auth (Zero Gas)',
-        mode: 'Signature Mode',
-        contract: 'Session v2 · SHA-256 Token',
+        label: 'Session Sign-In',
+        mode: 'Signature Only',
+        contract: 'Session v2 · SHA-256',
         sendDelta: '0 ETH · 0 CHIPS',
-        receiveDelta: 'Authenticated Seat Token',
-        revertCheck: 'PASS · Zero-gas EIP-191 / Passkey check',
+        receiveDelta: 'Authenticated Seat Session',
+        revertCheck: 'Verified · Zero-gas offchain signature',
     },
     {
         id: 'budget',
-        label: 'Ranked Budget (100k)',
-        mode: 'Transaction Mode',
-        contract: 'MatchPool Escrow (Verified)',
+        label: 'Vault Reserve (100K)',
+        mode: 'Onchain Escrow',
+        contract: 'MatchPool (Base 84532)',
         sendDelta: '100,000 CHIPS Cap',
-        receiveDelta: 'Multi-match instant entry',
-        revertCheck: 'PASS · Dry-run RPC simulation OK',
+        receiveDelta: 'Instant multi-match entry',
+        revertCheck: 'Verified · Pre-flight RPC simulation passed',
     },
     {
         id: 'revoke',
-        label: '1-Click Revoke (0 Cap)',
-        mode: 'Transaction Mode',
-        contract: 'CHIPS ERC-20 Allowance',
-        sendDelta: '0 CHIPS Cap (Revoked)',
-        receiveDelta: 'Allowance Reset to 0',
-        revertCheck: 'SAFE · Spender permission cleared',
+        label: '1-Click Revoke',
+        mode: 'Allowance Reset',
+        contract: 'CHIPS ERC-20',
+        sendDelta: '0 CHIPS Cap',
+        receiveDelta: 'Spender permission cleared',
+        revertCheck: 'Verified · Allowance reset to zero',
     },
 ] as const;
 
@@ -74,70 +66,51 @@ export default function LandingSecurityMatrix() {
     const preset = SIMULATOR_PRESETS.find((p) => p.id === activePresetId) || SIMULATOR_PRESETS[1];
 
     return (
-        <section id="security" className="w-full max-w-7xl mx-auto px-6 py-10">
-            <div id="fair-play" className="flex flex-col gap-2 max-w-2xl mb-8">
-                <span className="text-ludo-xs font-mono uppercase tracking-[0.2em] text-accent font-bold">
-                    // SECURITY &amp; WALLET ARCHITECTURE
+        <section id="security" className="w-full max-w-7xl mx-auto px-6 lg:px-8 py-20 lg:py-24 border-t border-line-soft">
+            <div id="fair-play" className="flex flex-col gap-2 max-w-xl mb-10">
+                <span className="text-ludo-xs font-mono uppercase tracking-[0.18em] text-accent">
+                    Architecture &amp; Security
                 </span>
-                <h2 className="text-ludo-2xl font-extrabold uppercase tracking-tight text-ink-strong">
-                    Audited Onchain Security. Pre-Flight Verified.
+                <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-ink-strong">
+                    Non-custodial stakes. Zero blind signing.
                 </h2>
-                <p className="text-ludo-sm text-ink-muted leading-relaxed">
-                    Built on Base Sepolia (<code className="font-mono text-accent">84532</code>) with universal wallet simulation and zero custodial risk.
+                <p className="text-sm sm:text-base text-ink-muted leading-relaxed">
+                    Every wallet interaction passes through{' '}
+                    <code className="font-mono text-accent">@3077/web3/txSimulator</code> on Base Sepolia.
                 </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
                 {SECURITY_PILLARS.map((pillar) => {
                     const Icon = pillar.Icon;
                     return (
-                        <div
-                            key={pillar.title}
-                            className="desktop-card p-5 flex flex-col justify-between gap-5"
-                        >
-                            <div className="flex flex-col gap-3.5">
-                                <div className="flex items-center justify-between">
-                                    <span className="w-8 h-8 rounded-lg bg-surface-recessed border border-line-soft flex items-center justify-center text-accent">
-                                        <Icon className="w-4 h-4" active />
-                                    </span>
-                                    <span className="px-2 py-0.5 rounded text-ludo-xs font-mono font-semibold bg-surface-recessed text-accent border border-line-soft">
-                                        {pillar.badge}
-                                    </span>
-                                </div>
-
-                                <div>
-                                    <h3 className="text-ludo-md font-bold uppercase tracking-wide text-ink-strong mb-1">
-                                        {pillar.title}
-                                    </h3>
-                                    <span className="text-ludo-xs text-accent font-semibold block mb-1.5">
-                                        {pillar.subtitle}
-                                    </span>
-                                    <p className="text-ludo-xs text-ink-muted leading-relaxed">
-                                        {pillar.desc}
-                                    </p>
-                                </div>
-                            </div>
-
-                            <div className="pt-2.5 border-t border-line-soft flex items-center justify-between text-ludo-xs font-mono text-ink-faint">
-                                <span>GATE</span>
-                                <span className="text-positive">VERIFIED</span>
+                        <div key={pillar.title} className="landing-card p-6 flex flex-col gap-4">
+                            <span className="w-9 h-9 rounded-[10px] bg-surface-recessed border border-line-soft flex items-center justify-center text-accent">
+                                <Icon className="w-4 h-4" active />
+                            </span>
+                            <div className="flex flex-col gap-1.5">
+                                <h3 className="text-ludo-lg font-bold text-ink-strong">
+                                    {pillar.title}
+                                </h3>
+                                <p className="text-ludo-sm text-ink-muted leading-relaxed">
+                                    {pillar.desc}
+                                </p>
                             </div>
                         </div>
                     );
                 })}
             </div>
 
-            <div className="desktop-card p-6 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
-                <div className="flex flex-col gap-2.5 max-w-md">
-                    <span className="text-ludo-xs font-mono uppercase tracking-widest text-accent font-bold">
-                        SignWaitModal · Pre-Flight Telemetry
+            <div className="landing-card p-7 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+                <div className="lg:col-span-6 flex flex-col gap-3">
+                    <span className="text-ludo-xs font-mono text-accent">
+                        Wallet Guard Preview
                     </span>
-                    <h3 className="text-ludo-lg font-bold uppercase tracking-wide text-ink-strong">
-                        Preview Every Transaction Before Signing
+                    <h3 className="text-xl font-bold text-ink-strong">
+                        Inspect exact balance changes before signing.
                     </h3>
-                    <p className="text-ludo-xs text-ink-muted leading-relaxed">
-                        Every provider call passes through{' '}
-                        <code className="font-mono text-accent">@3077/web3/txSimulator</code> before your wallet opens.
+                    <p className="text-ludo-sm text-ink-muted leading-relaxed max-w-lg">
+                        Switch between common game actions to see how pre-flight telemetry verifies contract calls prior to opening your wallet.
                     </p>
                     <div className="flex flex-wrap gap-2 pt-1">
                         {SIMULATOR_PRESETS.map((p) => (
@@ -145,7 +118,7 @@ export default function LandingSecurityMatrix() {
                                 key={p.id}
                                 type="button"
                                 onClick={() => setActivePresetId(p.id)}
-                                className={`px-3 py-1.5 rounded-lg text-ludo-xs font-mono border cursor-pointer transition-colors ${
+                                className={`h-8 px-3 rounded-lg text-ludo-xs font-medium border cursor-pointer transition-colors ${
                                     activePresetId === p.id
                                         ? 'bg-accent text-accent-ink border-accent font-bold'
                                         : 'bg-surface-recessed text-ink-muted border-line-soft hover:border-line-strong'
@@ -157,19 +130,17 @@ export default function LandingSecurityMatrix() {
                     </div>
                 </div>
 
-                <div className="w-full lg:w-[440px] p-4 rounded-xl bg-surface-recessed border border-line-strong font-mono text-ludo-xs flex flex-col gap-2">
-                    <div className="flex items-center justify-between border-b border-line-soft pb-2">
-                        <span className="text-accent font-bold uppercase">{preset.mode}</span>
-                        <span className="px-2 py-0.5 rounded bg-surface-panel text-positive border border-line-soft">
-                            {preset.contract}
-                        </span>
+                <div className="lg:col-span-6 p-5 rounded-[12px] bg-surface-page/75 border border-line-strong font-mono text-ludo-xs flex flex-col gap-2.5">
+                    <div className="flex items-center justify-between border-b border-line-soft pb-2.5">
+                        <span className="text-accent font-bold">{preset.mode}</span>
+                        <span className="text-ink-muted">{preset.contract}</span>
                     </div>
                     <div className="flex items-center justify-between">
-                        <span className="text-ink-faint">YOU SEND / CAP</span>
+                        <span className="text-ink-faint">Allowance / Outflow</span>
                         <span className="text-warn font-semibold">{preset.sendDelta}</span>
                     </div>
                     <div className="flex items-center justify-between">
-                        <span className="text-ink-faint">OUTCOME / GRANT</span>
+                        <span className="text-ink-faint">Expected Result</span>
                         <span className="text-ink-strong font-semibold">{preset.receiveDelta}</span>
                     </div>
                     <div className="pt-2 border-t border-line-soft text-positive font-semibold">

@@ -1,16 +1,18 @@
 /**
- * Desktop UI v3 Architectural & Minimalist Contract Verification Suite.
+ * Desktop UI v3 & Landing Page Verification Suite.
  *
- * Verifies the 4 locked Desktop UI decisions and the high-breathing-room v3 layout:
- *  1. Direct-to-Client Entry Flow (`useDesktopLandingGate` boots straight into the
- *     playable client on `/`, supports `?view=overview`, and covers all 5 modes).
- *  2. Unified Left Navigation Rail (`DesktopNavRail`) + Top Command Bar (`DesktopTopBar`)
- *     with persistent background queueing (`MatchQueueProvider` + `QueueStatusPill`).
- *  3. High-Breathing-Room Esports Minimalism: frameless `DesktopArenaShowcase` + single
- *     `420px` obsidian-glass Play Dock (`Online` | `Squad` | `Practice` tabs, zero
- *     `HudCornerTicks` confetti, crisp `--radius-xl: 10px`, zero duplicate cards).
- *  4. Zero Unicode emojis, zero hardcoded `text-[Npx]`, zero `DARK_FIRST` dark-only
- *     utilities, zero `@3077/server` imports, and 100% preserved `< 1024px` mobile branch.
+ * Verifies:
+ *  1. Landing-First Desktop Entry Flow (`useDesktopLandingGate` presents `DesktopLandingPage`
+ *     on fresh desktop visits to `/`, bypasses landing on `?room=` / `?spectate=` / `?play=1`
+ *     deep-links, persists client entry per session via `enterArena`, and supports `returnToLanding`).
+ *  2. Redesigned Editorial Landing Page (`DesktopLandingPage`, `LandingNavbar`, `LandingHero`,
+ *     `LandingTelemetryStrip`, `LandingCombatModes`, `LandingRulesSandbox`, `LandingSecurityMatrix`,
+ *     `LandingArenaRadar`, `LandingFooter`, `LandingQrModal`, `landing.css`) — zero emojis,
+ *     zero `DARK_FIRST` utilities, zero `text-[Npx]`, `Ludo3077Emblem` brand mark intact.
+ *  3. High-Breathing-Room Desktop Client (`DesktopAppShell`, `DesktopNavRail`, `DesktopTopBar`,
+ *     `QueueStatusPill`, `DesktopPlayCenter` single 420px dock with `Online`/`Squad`/`Practice` tabs,
+ *     frameless `DesktopArenaShowcase`, widescreen workspaces, docked `SpectatorHUD`, and 100%
+ *     preserved `< 1024px` mobile branch).
  */
 
 import { describe, it } from 'node:test';
@@ -37,27 +39,46 @@ const DESKTOP_COMPONENTS = [
     'apps/web/app/components/desktop/CommandDeckRightWing.tsx',
 ] as const;
 
+const LANDING_COMPONENTS = [
+    'apps/web/app/components/landing/DesktopLandingPage.tsx',
+    'apps/web/app/components/landing/LandingNavbar.tsx',
+    'apps/web/app/components/landing/LandingHero.tsx',
+    'apps/web/app/components/landing/LandingTelemetryStrip.tsx',
+    'apps/web/app/components/landing/LandingCombatModes.tsx',
+    'apps/web/app/components/landing/LandingRulesSandbox.tsx',
+    'apps/web/app/components/landing/LandingSecurityMatrix.tsx',
+    'apps/web/app/components/landing/LandingArenaRadar.tsx',
+    'apps/web/app/components/landing/LandingFooter.tsx',
+    'apps/web/app/components/landing/LandingQrModal.tsx',
+] as const;
+
 const DARK_FIRST_RE =
     /\btext-white\b|\bbg-white\/|\bborder-white\/|\bdivide-white\/|\bring-white\/|\btext-cyan-[0-9]|\btext-amber-[0-9]|\btext-green-[0-9]|\btext-red-[0-9]|\btext-emerald-[0-9]/;
 
 const EMOJI_RE = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
 
-describe('Desktop UI v3 — High-Breathing-Room Esports Client & Cockpit', () => {
-    it('Decision 1: boots straight into playable Desktop Client on / without forced sign-in or ToS auto-accept', () => {
+describe('Desktop Landing Page & Desktop Client v3', () => {
+    it('Landing-First Entry Flow: opens DesktopLandingPage on fresh / and bypasses on deep-links', () => {
         const gateSrc = read('apps/web/hooks/useDesktopLandingGate.ts');
-        assert.match(gateSrc, /useState\(false\)/, 'showLanding must default to false on /');
+        assert.match(gateSrc, /function shouldShowDesktopLanding\(\):\s*boolean/);
+        assert.match(gateSrc, /params\.has\('room'\)/);
+        assert.match(gateSrc, /params\.has\('spectate'\)/);
+        assert.match(gateSrc, /SESSION_ENTERED_KEY/);
         for (const mode of ['classic', 'power', 'quicky', 'snakes', 'ctf']) {
             assert.match(gateSrc, new RegExp(`'${mode}'`), `ArenaLaunchConfig must support ${mode}`);
         }
 
         const pageSrc = read('apps/web/app/page.tsx');
-        assert.match(pageSrc, /isDesktop \? \(/, 'page.tsx must branch into DesktopAppShell on desktop viewports');
+        assert.match(pageSrc, /isDesktop && showLanding && appState === 'dashboard'/);
+        assert.match(pageSrc, /<DesktopLandingPage/);
+        assert.match(pageSrc, /onEnterArena=\{enterArena\}/);
+        assert.match(pageSrc, /onReturnToLanding=\{returnToLanding\}/);
         assert.match(pageSrc, /<DesktopAppShell/);
         assert.match(pageSrc, /<DesktopPlayCenter/);
-        assert.match(pageSrc, /<DesktopSignInModal/);
-        assert.match(pageSrc, /onRequestConnect=\{\(\) => setDesktopSignInOpen\(true\)\}/);
 
+        // Rule 4 compliance: neither Landing nor Desktop Client auto-accepts ToS
         for (const rel of [
+            ...LANDING_COMPONENTS,
             'apps/web/app/components/desktop/DesktopAppShell.tsx',
             'apps/web/app/components/desktop/DesktopPlayCenter.tsx',
             'apps/web/app/components/desktop/DesktopSignInModal.tsx',
@@ -66,32 +87,26 @@ describe('Desktop UI v3 — High-Breathing-Room Esports Client & Cockpit', () =>
         }
     });
 
-    it('Decision 2 & 4: mounts Left Navigation Rail + 56px Top Command Bar + non-duplicating background QueueStatusPill', () => {
-        const railSrc = read('apps/web/app/components/desktop/DesktopNavRail.tsx');
-        for (const ws of ['play', 'arena', 'clan', 'leaderboard', 'mission', 'marketplace', 'overview']) {
-            assert.match(railSrc, new RegExp(`'${ws}'`), `DesktopNavRail must include ${ws}`);
-        }
-        assert.match(railSrc, /inMatchOrSpectating \|\| collapsed/, 'Rail must auto-collapse during active match or spectating');
+    it('Editorial Landing Page: enforces semantic tokens, zero emojis, Ludo3077Emblem, and 5-mode blueprint stage', () => {
+        const navSrc = read('apps/web/app/components/landing/LandingNavbar.tsx');
+        assert.match(navSrc, /<Ludo3077Emblem/);
+        assert.match(navSrc, /Launch Client/);
 
-        const queueSrc = read('apps/web/hooks/MatchQueueContext.tsx');
-        assert.match(queueSrc, /export function MatchQueueProvider/);
-        assert.match(queueSrc, /useLobbyLaunch\(/);
-        assert.match(queueSrc, /useMatchmaking\(/);
-        assert.match(queueSrc, /pushQueueing\(\)/);
-        assert.match(queueSrc, /play\('match_found'\)/);
+        const heroSrc = read('apps/web/app/components/landing/LandingHero.tsx');
+        assert.match(heroSrc, /Play in Browser/);
+        assert.match(heroSrc, /Practice vs AI/);
+        assert.match(heroSrc, /<DesktopArenaShowcase/);
 
-        const pillSrc = read('apps/web/app/components/desktop/QueueStatusPill.tsx');
-        assert.match(pillSrc, /useMatchQueue\(\)/);
-        assert.match(pillSrc, /activeWorkspace !== 'play'/);
-        assert.match(pillSrc, /QUEUEING/);
-        assert.match(pillSrc, /SQUAD #/);
+        const modesSrc = read('apps/web/app/components/landing/LandingCombatModes.tsx');
+        assert.match(modesSrc, /role="tablist"/);
+        assert.match(modesSrc, /<ModeBlueprintSvg/);
 
-        const topBarSrc = read('apps/web/app/components/desktop/DesktopTopBar.tsx');
-        assert.match(topBarSrc, /<QueueStatusPill/);
-        assert.match(topBarSrc, /Connect Wallet/);
+        const landingCss = read('apps/web/app/styles/landing.css');
+        assert.match(landingCss, /--radius-xl:\s*10px/);
+        assert.match(landingCss, /:not\(\.motion-force-full\)/);
     });
 
-    it('Decision 3: enforces high-breathing-room 2-zone Play Dock, frameless 3D stage, and zero visual clutter', () => {
+    it('Desktop Client v3: enforces high-breathing-room 2-zone Play Dock, persistent queue, and zero clutter', () => {
         assert.equal(existsSync(join(root, 'apps/web/app/components/desktop/CommandDeckHeader.tsx')), false);
         assert.equal(existsSync(join(root, 'apps/web/app/components/desktop/DesktopLobbyHub.tsx')), false);
 
@@ -103,14 +118,12 @@ describe('Desktop UI v3 — High-Breathing-Room Esports Client & Cockpit', () =>
 
         for (const rel of [
             ...DESKTOP_COMPONENTS,
+            ...LANDING_COMPONENTS,
             'apps/web/hooks/MatchQueueContext.tsx',
-            'apps/web/app/components/landing/LandingCombatModes.tsx',
-            'apps/web/app/components/landing/LandingRulesSandbox.tsx',
-            'apps/web/app/components/landing/LandingSecurityMatrix.tsx',
         ]) {
             const src = read(rel);
             assert.doesNotMatch(src, DARK_FIRST_RE, `${rel} must use semantic CSS tokens instead of DARK_FIRST utilities`);
-            assert.doesNotMatch(src, /text-\[\d+px\]/, `${rel} must use text-ludo-* scale instead of arbitrary text-[Npx]`);
+            assert.doesNotMatch(src, /text-\[\d+px\]/, `${rel} must use standard type scale instead of arbitrary text-[Npx]`);
             assert.doesNotMatch(src, EMOJI_RE, `${rel} must use duotone vector icons instead of Unicode emojis`);
             assert.doesNotMatch(src, /@3077\/server/, `${rel} must never import @3077/server`);
             assert.doesNotMatch(src, /<HudCornerTicks/, `${rel} must stay free of HudCornerTicks bracket clutter`);

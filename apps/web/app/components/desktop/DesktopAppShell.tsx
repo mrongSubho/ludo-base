@@ -13,6 +13,7 @@ interface DesktopAppShellProps {
     onSelectWorkspace: (workspace: DesktopWorkspaceId) => void;
     onToggleDrawer: (drawer: Exclude<DesktopDrawerId, null>) => void;
     onOpenSignIn: () => void;
+    onReturnToLanding?: () => void;
     isConnected: boolean;
     isGuest: boolean;
     finalAvatar: string | null;
@@ -43,6 +44,7 @@ export function DesktopAppShell({
     onSelectWorkspace,
     onToggleDrawer,
     onOpenSignIn,
+    onReturnToLanding,
     isConnected,
     isGuest,
     finalAvatar,
@@ -100,6 +102,7 @@ export function DesktopAppShell({
                 onSelectWorkspace={onSelectWorkspace}
                 onToggleDrawer={onToggleDrawer}
                 onOpenSignIn={onOpenSignIn}
+                onReturnToLanding={onReturnToLanding}
                 isConnected={isConnected}
                 isGuest={isGuest}
                 finalAvatar={finalAvatar}

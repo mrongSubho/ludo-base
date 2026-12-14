@@ -1,6 +1,6 @@
-/* ─── Ludo 3077 Desktop Landing Page Styles ───
-   Scoped scroll viewport and cyber-tactical layout surfaces.
-   Strictly complies with CSS_LAYOUT_ANIMATION_PLAN §3 and DESIGN.md §9. */
+/* ─── Ludo 3077 Desktop Landing Page Styles ────────────────────────────────
+   High-breathing-room editorial minimalism, obsidian glass surfaces, crisp
+   1px hairlines, and full 3077 / Retro-Futurism / Daybreak parity. */
 
 .ludo-landing-viewport {
   position: fixed;
@@ -10,18 +10,54 @@
   z-index: 30;
   overscroll-behavior: contain;
   touch-action: pan-y;
-  background-color: var(--surface-page);
   color: var(--ink-strong);
-  font-family: var(--font-chakra), system-ui, -apple-system, sans-serif;
+  background-color: var(--surface-page);
+  background-image:
+    radial-gradient(ellipse 75% 48% at 50% -6%, rgba(var(--accent-rgb), 0.11) 0%, transparent 68%),
+    linear-gradient(rgba(var(--accent-rgb), 0.022) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(var(--accent-rgb), 0.022) 1px, transparent 1px);
+  background-size: 100% 100%, 48px 48px, 48px 48px;
   scrollbar-gutter: stable;
+  /* Override legacy tokens.css --radius-xl: 20px so controls stay sharp */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 10px;
+  --radius-2xl: 14px;
 }
 
-/* Custom tactical scrollbar */
+body.theme-3077 .ludo-landing-viewport {
+  background-image:
+    radial-gradient(ellipse 72% 45% at 50% -4%, rgba(var(--accent-rgb), 0.12) 0%, transparent 66%),
+    radial-gradient(circle at 82% 22%, rgba(var(--accent-rgb), 0.05) 0%, transparent 45%),
+    linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+    linear-gradient(180deg, #05070a 0%, #070b11 60%, #05070a 100%);
+  background-size: 100% 100%, 100% 100%, 48px 48px, 48px 48px, 100% 100%;
+}
+
+body.theme-daybreak .ludo-landing-viewport {
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  background-image:
+    radial-gradient(ellipse 70% 45% at 50% -5%, rgba(var(--accent-rgb), 0.08) 0%, transparent 68%);
+  background-size: 100% 100%;
+}
+
+/* Override theme-3077 global h1/h2/h3 ALL-CAPS rule for clean editorial display headings */
+body.theme-3077 .ludo-landing-viewport h1,
+body.theme-3077 .ludo-landing-viewport h2,
+body.theme-3077 .ludo-landing-viewport h3 {
+  text-transform: none;
+  letter-spacing: -0.02em;
+}
+
+/* Subtle custom scrollbar */
 .ludo-landing-viewport::-webkit-scrollbar {
   width: 6px;
 }
 .ludo-landing-viewport::-webkit-scrollbar-track {
-  background: rgba(0, 0, 0, 0.4);
+  background: transparent;
 }
 .ludo-landing-viewport::-webkit-scrollbar-thumb {
   background: var(--line-strong);
@@ -31,32 +67,28 @@
   background: var(--accent);
 }
 
-/* Landing Section Card Glass */
+/* Obsidian Glass Card */
 .landing-card {
-  background-color: var(--surface-panel);
+  background: color-mix(in srgb, var(--surface-panel) 86%, transparent);
   border: 1px solid var(--line-soft);
-  border-radius: 14px;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  border-radius: var(--radius-2xl);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 16px 40px rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  transition: border-color 160ms ease, background-color 160ms ease;
 }
-.landing-card:hover {
+
+body.theme-daybreak .landing-card {
+  background: color-mix(in srgb, var(--surface-panel) 94%, transparent);
+  box-shadow: 0 8px 28px rgba(15, 23, 42, 0.06);
+}
+
+.landing-card-interactive:hover {
   border-color: var(--line-strong);
 }
 
-/* Tactical HUD Reticle lines */
-.landing-grid-overlay {
-  background-image:
-    linear-gradient(to right, var(--line-soft) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--line-soft) 1px, transparent 1px);
-  background-size: 40px 40px;
-}
-
-/* 3D Canvas Host Container */
-.landing-canvas-host {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  min-height: 480px;
-  border-radius: 16px;
-  overflow: hidden;
-  background: radial-gradient(circle at center, rgba(0, 229, 255, 0.05) 0%, transparent 70%);
+@media (prefers-reduced-motion: reduce) {
+  body:not(.motion-force-full) .ludo-landing-viewport * {
+    transition-duration: 0.01ms !important;
+  }
 }

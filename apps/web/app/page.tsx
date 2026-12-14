@@ -65,6 +65,10 @@ const DesktopOverviewWorkspace = dynamic(
     () => import('./components/desktop/DesktopOverviewWorkspace'),
     { ssr: false },
 );
+const DesktopLandingPage = dynamic(
+    () => import('./components/landing/DesktopLandingPage'),
+    { ssr: false },
+);
 import { MatchQueueProvider } from '@/hooks/MatchQueueContext';
 import { useDesktopLandingGate, type ArenaLaunchConfig } from '@/hooks/useDesktopLandingGate';
 import { usePreferences } from '@/hooks/usePreferences';
@@ -798,7 +802,7 @@ function ArenaPageContent() {
     setLobbyRevealing(true);
   }, []);
 
-  const { preferences: _preferences } = usePreferences();
+  const { preferences } = usePreferences();
   const isDesktop = useIsDesktop();
   const [desktopWorkspace, setDesktopWorkspace] = useState<DesktopWorkspaceId>('play');
   const [desktopDrawer, setDesktopDrawer] = useState<DesktopDrawerId>(null);
@@ -897,10 +901,16 @@ function ArenaPageContent() {
     }
   }, [pendingLaunchAction, isDesktop, isConnected, onboarded, handleWatchMatch, onStartGame, botDifficulty]);
 
-  useDesktopLandingGate({
+  const { showLanding, enterArena, returnToLanding } = useDesktopLandingGate({
     appState,
     onApplyLaunchConfig: handleApplyLaunchConfig,
   });
+
+  useEffect(() => {
+    if (isDesktop && showLanding) {
+      setShowSplash(false);
+    }
+  }, [isDesktop, showLanding]);
 
   const toggleDesktopDrawer = useCallback((drawer: Exclude<DesktopDrawerId, null>) => {
     setDesktopDrawer((prev) => (prev === drawer ? null : drawer));
@@ -1014,6 +1024,7 @@ function ArenaPageContent() {
   return (
     <>
       {showSplash &&
+        !(isDesktop && showLanding) &&
         (reducedMotion ? (
           <SplashScreen />
         ) : (
@@ -1042,10 +1053,16 @@ function ArenaPageContent() {
         <div className="boot-dot !w-[180px] !h-[180px] bottom-[15%] right-[5%] opacity-[0.015]" />
       </div>
 
-      {showSplash && !lobbyRevealing ? null : !desktopReady ? null : isDesktop ? (
+      {!desktopReady ? null : isDesktop && showLanding && appState === 'dashboard' ? (
+        <DesktopLandingPage
+          onEnterArena={enterArena}
+          theme={preferences?.theme}
+          tokenStyle={preferences?.tokenStyle === 'chess' ? 'chess' : 'orb'}
+        />
+      ) : showSplash && !lobbyRevealing ? null : isDesktop ? (
         /* ══════════════════════════════════════════════════════════════════════
-           DESKTOP CLIENT v2 (>= 1024px fine-pointer)
-           Boots directly into playable DesktopAppShell with persistent queue
+           DESKTOP CLIENT v3 (>= 1024px fine-pointer)
+           Entered from Landing Page CTA or direct room/spectate deep-link
            ══════════════════════════════════════════════════════════════════════ */
         <GuestWallProvider onRequestConnect={() => setDesktopSignInOpen(true)}>
           <MatchQueueProvider
@@ -1068,6 +1085,7 @@ function ArenaPageContent() {
               onSelectWorkspace={handleDesktopSelectWorkspace}
               onToggleDrawer={toggleDesktopDrawer}
               onOpenSignIn={() => setDesktopSignInOpen(true)}
+              onReturnToLanding={returnToLanding}
               isConnected={isConnected}
               isGuest={isGuest}
               finalAvatar={profile?.avatar_url || null}
@@ -1321,6 +1339,7 @@ function ArenaPageContent() {
                   {desktopWorkspace === 'overview' && (
                     <DesktopOverviewWorkspace
                       onLaunchConfig={handleApplyLaunchConfig}
+                      onReturnToLanding={returnToLanding}
                     />
                   )}
                 </DesktopPanelModeProvider>

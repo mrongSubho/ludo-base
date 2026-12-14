@@ -32,6 +32,7 @@ interface DesktopTopBarProps {
     onSelectWorkspace: (workspace: DesktopWorkspaceId) => void;
     onToggleDrawer: (drawer: Exclude<DesktopDrawerId, null>) => void;
     onOpenSignIn: () => void;
+    onReturnToLanding?: () => void;
     isConnected: boolean;
     isGuest: boolean;
     finalAvatar: string | null;
@@ -77,6 +78,7 @@ export function DesktopTopBar({
     onSelectWorkspace,
     onToggleDrawer,
     onOpenSignIn,
+    onReturnToLanding,
     isConnected,
     isGuest,
     finalAvatar,
@@ -161,8 +163,20 @@ export function DesktopTopBar({
                 <button
                     type="button"
                     onClick={() => {
-                        if (!inMatch && !inSpectate) onSelectWorkspace('play');
+                        if (inMatch || inSpectate) return;
+                        if (activeWorkspace === 'play' && onReturnToLanding) {
+                            onReturnToLanding();
+                        } else {
+                            onSelectWorkspace('play');
+                        }
                     }}
+                    title={
+                        !inMatch && !inSpectate
+                            ? activeWorkspace === 'play'
+                                ? 'Back to Landing Page'
+                                : 'Go to Play'
+                            : undefined
+                    }
                     className={`flex items-center gap-2.5 shrink-0 ${
                         !inMatch && !inSpectate ? 'cursor-pointer hover:opacity-90' : 'cursor-default'
                     }`}

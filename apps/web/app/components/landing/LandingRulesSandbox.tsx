@@ -21,53 +21,53 @@ const RULES_TABS = [
     {
         id: 'synergy',
         title: '2v2 Teammate Synergy',
-        subtitle: 'GB vs RY Tactical Co-op',
+        subtitle: 'Diagonal co-op & trap truce',
         code: 'TEAM_PAIRINGS',
         explanation:
-            'Teammates are fixed by protocol: Green+Blue vs Red+Yellow. Teammates sit diagonally opposite. Landing on a teammate’s tile creates a collaborative block, never an accidental capture. If either teammate gets all tokens home, the entire team wins.',
+            'Teammates sit diagonally opposite (Green + Blue vs Red + Yellow). Landing on an ally forms a tactical blockade rather than a capture, and once one partner finishes all tokens, their rolls continue driving their teammate home.',
         points: [
-            'Trap Truce: Teammates never capture each other',
-            'Diagonal Seating: Axis Green/Blue vs Red/Yellow',
-            'Joint Victory: First team with 8 total home tokens takes pool',
+            'Teammates never capture or trap each other',
+            'Fixed diagonal axis: Green/Blue vs Red/Yellow',
+            'First squad with all 8 tokens home takes the pot',
         ],
     },
     {
         id: 'gate',
-        title: 'Gate-Crossing Math',
-        subtitle: 'Home Stretch (52–57)',
+        title: 'Exact Home Entry',
+        subtitle: 'Home lane overshoot protection',
         code: 'calculateNextPosition()',
         explanation:
-            'Entering the home stretch is strictly governed by corner geometry. Tokens cannot overshoot the finish cell. A token at position 55 needing 2 steps to hit 57 will stay put if a 4 is rolled.',
+            'Tokens entering the final home stretch (cells 52–57) must land on cell 57 by exact count. Any roll that overshoots the finish cell holds position cleanly.',
         points: [
-            'Gate exit transitions smoothly into Home Lane 52–57',
-            'Exact Roll Required to reach Home Base 57',
-            'Overshoot protection refuses invalid moves automatically',
+            'Smooth perimeter-to-home lane transition',
+            'Exact face required to enter cell 57',
+            'Overshoot moves are deterministically refused',
         ],
     },
     {
         id: 'threesixes',
-        title: 'Three Consecutive Sixes',
-        subtitle: 'Anti-Monopoly Penalty',
+        title: 'Triple-Six Guard',
+        subtitle: 'Streak cap & turn rotation',
         code: 'handleThreeSixes()',
         explanation:
-            'Rolling a 6 grants a bonus turn. However, if a player rolls three 6s consecutively, the third roll is forfeited, all bonus turns are revoked immediately, and the turn rotates to the next seated player.',
+            'Rolling a 6 awards a bonus roll, up to two times in a row. A third consecutive 6 forfeits that roll and passes turn control to the next seat.',
         points: [
-            'Roll 1: Six — Token exits yard or advances + Roll Again',
-            'Roll 2: Six — Advance + Roll Again',
-            'Roll 3: Six — Forfeited immediately to next seat',
+            'First 6: deploy or advance + bonus roll',
+            'Second 6: advance + bonus roll',
+            'Third consecutive 6: turn rotates immediately',
         ],
     },
     {
         id: 'captures',
-        title: 'Safe Stars & Capture Bounties',
-        subtitle: 'Combat Tile Dynamics',
+        title: 'Star Sanctuaries & Captures',
+        subtitle: '8 safe zones + capture bonus roll',
         code: 'getStarIndices()',
         explanation:
-            'The 8 Star tiles on the 52-cell perimeter are non-combat sanctuaries where tokens cannot be captured. Anywhere else on the shared path, landing on an opponent sends them back to their yard and awards +1 bonus roll.',
+            'Eight star cells around the 52-tile track act as non-combat sanctuaries. On any other shared cell, landing on an opponent sends their token back to base and grants an immediate bonus roll.',
         points: [
-            '8 Designated Star Tiles provide total sanctuary',
-            'Capturing opponent returns token to yard (-1)',
-            'Successful capture awards immediate bonus turn',
+            '8 perimeter star tiles grant capture immunity',
+            'Captures return rival tokens to yard (-1)',
+            'Every capture awards +1 immediate bonus roll',
         ],
     },
 ] as const;
@@ -88,10 +88,10 @@ export default function LandingRulesSandbox({ onEnterArena }: LandingRulesSandbo
     );
     const gateOutcome =
         gateNext === gatePos
-            ? `BLOCKED OVERSHOOT (stays at #${gatePos} — needs ${57 - gatePos} to finish)`
+            ? `Overshoot blocked — stays at #${gatePos} (needs ${57 - gatePos})`
             : gateNext === 57
-              ? `GOAL REACHED! #${gatePos} + ${gateRoll} -> HOME BASE #57`
-              : `MOVED! #${gatePos} + ${gateRoll} -> HOME STRETCH #${gateNext}`;
+              ? `Goal reached — #${gatePos} + ${gateRoll} -> Home #57`
+              : `Advances — #${gatePos} + ${gateRoll} -> Home lane #${gateNext}`;
 
     const [sixCount, setSixCount] = useState<number>(0);
     const sixStep = useMemo(() => handleThreeSixes(sixCount, 6), [sixCount]);
@@ -103,112 +103,110 @@ export default function LandingRulesSandbox({ onEnterArena }: LandingRulesSandbo
     const activeTab = RULES_TABS.find((t) => t.id === activeTabId) || RULES_TABS[0];
 
     return (
-        <section id="sandbox" className="w-full max-w-7xl mx-auto px-6 py-10">
-            <div className="flex flex-col gap-2 max-w-2xl mb-8">
-                <span className="text-ludo-xs font-mono uppercase tracking-[0.2em] text-accent font-bold">
-                    // LIVE ENGINE SANDBOX
+        <section id="sandbox" className="w-full max-w-7xl mx-auto px-6 lg:px-8 py-20 lg:py-24 border-t border-line-soft">
+            <div className="flex flex-col gap-2 max-w-xl mb-10">
+                <span className="text-ludo-xs font-mono uppercase tracking-[0.18em] text-accent">
+                    Deterministic Engine
                 </span>
-                <h2 className="text-ludo-2xl font-extrabold uppercase tracking-tight text-ink-strong">
-                    Deterministic Rules. Verify Live.
+                <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-ink-strong">
+                    Verify every rule live in the browser.
                 </h2>
-                <p className="text-ludo-sm text-ink-muted leading-relaxed">
-                    Test-drive live calls directly against{' '}
-                    <code className="font-mono text-accent">@3077/engine/core</code>.
+                <p className="text-sm sm:text-base text-ink-muted leading-relaxed">
+                    Client previews and Cloudflare Durable Object rooms share the exact same{' '}
+                    <code className="font-mono text-accent">@3077/engine/core</code> functions.
                 </p>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-                <div className="lg:col-span-5 flex flex-col gap-2.5">
-                    {RULES_TABS.map((tab) => {
-                        const isActive = tab.id === activeTabId;
-                        return (
-                            <button
-                                key={tab.id}
-                                type="button"
-                                onClick={() => setActiveTabId(tab.id)}
-                                className={`w-full text-left p-4 rounded-xl border transition-colors flex flex-col gap-1 cursor-pointer ${
-                                    isActive
-                                        ? 'border-accent bg-surface-panel'
-                                        : 'border-line-soft bg-surface-recessed/60 hover:border-line-strong text-ink-muted'
-                                }`}
-                            >
-                                <div className="flex items-center justify-between gap-2">
-                                    <span
-                                        className={`text-ludo-sm font-bold uppercase tracking-wider ${
-                                            isActive ? 'text-accent' : 'text-ink-strong'
-                                        }`}
-                                    >
-                                        {tab.title}
-                                    </span>
-                                    <span className="font-mono text-ludo-xs text-ink-faint">{tab.code}</span>
-                                </div>
-                                <span className="text-ludo-xs text-ink-muted">{tab.subtitle}</span>
-                            </button>
-                        );
-                    })}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+                {/* Left 5 Cols: Clean Rule Selector */}
+                <div className="lg:col-span-5 flex flex-col justify-between gap-2.5">
+                    <div className="flex flex-col gap-2">
+                        {RULES_TABS.map((tab) => {
+                            const isActive = tab.id === activeTabId;
+                            return (
+                                <button
+                                    key={tab.id}
+                                    type="button"
+                                    onClick={() => setActiveTabId(tab.id)}
+                                    className={`w-full text-left p-4 rounded-[12px] border transition-colors flex flex-col gap-1 cursor-pointer ${
+                                        isActive
+                                            ? 'border-accent bg-surface-panel'
+                                            : 'border-line-soft bg-surface-recessed/45 hover:border-line-strong'
+                                    }`}
+                                >
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="text-ludo-md font-bold text-ink-strong">
+                                            {tab.title}
+                                        </span>
+                                        <span className="font-mono text-ludo-xs text-accent">
+                                            {tab.code}
+                                        </span>
+                                    </div>
+                                    <span className="text-ludo-xs text-ink-muted">{tab.subtitle}</span>
+                                </button>
+                            );
+                        })}
+                    </div>
 
-                    <div className="p-4 rounded-xl border border-line-soft bg-surface-recessed flex items-center justify-between gap-4 mt-1">
-                        <div>
-                            <span className="text-ludo-xs uppercase font-bold text-ink-strong block">
-                                Practice Live on the Board
+                    <div className="p-4 rounded-[12px] border border-line-soft bg-surface-recessed/45 flex items-center justify-between gap-4">
+                        <div className="flex flex-col gap-0.5">
+                            <span className="text-ludo-sm font-semibold text-ink-strong">
+                                Test on a live board
                             </span>
                             <span className="text-ludo-xs text-ink-muted">
-                                Launch an instant match against Pro AI bots.
+                                Instant offline match against AI bots.
                             </span>
                         </div>
                         <button
                             type="button"
                             onClick={() => onEnterArena({ startBotMatch: true })}
-                            className="h-9 px-3.5 rounded-lg text-ludo-xs uppercase font-bold bg-accent text-accent-ink hover:brightness-110 transition-opacity cursor-pointer shrink-0"
+                            className="h-9 px-4 rounded-lg text-ludo-xs font-bold bg-accent text-accent-ink hover:brightness-105 transition-opacity cursor-pointer shrink-0"
                         >
-                            Play vs AI
+                            Practice vs AI
                         </button>
                     </div>
                 </div>
 
-                <div className="lg:col-span-7 desktop-card p-6 flex flex-col justify-between gap-5">
+                {/* Right 7 Cols: Interactive Engine Evaluator */}
+                <div className="lg:col-span-7 landing-card p-7 flex flex-col justify-between gap-6">
                     <div className="flex flex-col gap-4">
-                        <div className="flex items-center justify-between border-b border-line-soft pb-3.5">
-                            <span className="text-ludo-lg font-extrabold uppercase tracking-wide text-ink-strong">
-                                {activeTab.title}
-                            </span>
-                            <span className="px-2.5 py-1 rounded-md text-ludo-xs font-mono font-semibold bg-surface-recessed text-accent border border-line-soft">
+                        <div className="flex items-center justify-between border-b border-line-soft pb-4">
+                            <h3 className="text-xl font-bold text-ink-strong">{activeTab.title}</h3>
+                            <span className="px-2.5 py-1 rounded-md text-ludo-xs font-mono bg-surface-recessed text-accent border border-line-soft">
                                 {activeTab.code}
                             </span>
                         </div>
 
-                        <p className="text-ludo-sm text-ink-muted leading-relaxed">
+                        <p className="text-sm text-ink-muted leading-relaxed">
                             {activeTab.explanation}
                         </p>
 
-                        <div className="flex flex-col gap-2 p-4 rounded-xl bg-surface-recessed border border-line-soft text-ludo-xs">
-                            <span className="font-bold uppercase tracking-wider text-ink-strong">
-                                Engine Invariants
-                            </span>
+                        <div className="flex flex-col gap-2 py-1">
                             {activeTab.points.map((pt) => (
-                                <div key={pt} className="flex items-center gap-2 text-ink-muted">
-                                    <CheckGlyphIcon className="w-3.5 h-3.5 text-positive shrink-0" />
+                                <div key={pt} className="flex items-center gap-2.5 text-ludo-sm text-ink-strong">
+                                    <CheckGlyphIcon className="w-4 h-4 text-positive shrink-0" />
                                     <span>{pt}</span>
                                 </div>
                             ))}
                         </div>
 
-                        <div className="p-4 rounded-xl border border-accent/35 bg-surface-recessed/80 font-mono text-ludo-xs flex flex-col gap-3">
-                            <div className="flex items-center justify-between">
-                                <span className="text-ink-faint uppercase">Live Engine Evaluator</span>
-                                <span className="text-positive font-semibold">@3077/engine</span>
+                        {/* Interactive Terminal Box */}
+                        <div className="p-4 rounded-[12px] border border-line-strong bg-surface-page/75 font-mono text-ludo-xs flex flex-col gap-3">
+                            <div className="flex items-center justify-between text-ink-faint">
+                                <span>Interactive Evaluator</span>
+                                <span className="text-positive">@3077/engine/core</span>
                             </div>
 
                             {activeTabId === 'synergy' && (
                                 <>
                                     <div className="flex flex-wrap items-center gap-2">
-                                        <span className="text-ink-muted">ACTING SEAT:</span>
+                                        <span className="text-ink-muted">Seat:</span>
                                         {(['green', 'blue', 'red', 'yellow'] as const).map((c) => (
                                             <button
                                                 key={c}
                                                 type="button"
                                                 onClick={() => setSynergyColor(c)}
-                                                className={`px-2.5 py-1 rounded-md uppercase border cursor-pointer transition-colors ${
+                                                className={`px-2.5 py-1 rounded-md capitalize border cursor-pointer transition-colors ${
                                                     synergyColor === c
                                                         ? 'bg-accent text-accent-ink border-accent font-bold'
                                                         : 'bg-surface-panel text-ink-muted border-line-soft hover:border-line-strong'
@@ -219,7 +217,7 @@ export default function LandingRulesSandbox({ onEnterArena }: LandingRulesSandbo
                                         ))}
                                     </div>
                                     <div className="text-accent font-semibold">
-                                        TEAM {teamNum} ({synergyColor.toUpperCase()} + {teammate.toUpperCase()}) · AXIS: {cc[synergyColor]} / {cc[teammate]} · TRAP TRUCE: IMMUNE
+                                        Team {teamNum}: {synergyColor.toUpperCase()} + {teammate.toUpperCase()} ({cc[synergyColor]} ↔ {cc[teammate]}) · Friendly capture: disabled
                                     </div>
                                 </>
                             )}
@@ -228,7 +226,7 @@ export default function LandingRulesSandbox({ onEnterArena }: LandingRulesSandbo
                                 <>
                                     <div className="flex flex-wrap items-center gap-3">
                                         <div className="flex items-center gap-1.5">
-                                            <span className="text-ink-muted">POS:</span>
+                                            <span className="text-ink-muted">Cell:</span>
                                             {[52, 53, 54, 55, 56].map((p) => (
                                                 <button
                                                     key={p}
@@ -245,7 +243,7 @@ export default function LandingRulesSandbox({ onEnterArena }: LandingRulesSandbo
                                             ))}
                                         </div>
                                         <div className="flex items-center gap-1.5">
-                                            <span className="text-ink-muted">ROLL:</span>
+                                            <span className="text-ink-muted">Roll:</span>
                                             {[1, 2, 3, 4, 5, 6].map((r) => (
                                                 <button
                                                     key={r}
@@ -263,7 +261,7 @@ export default function LandingRulesSandbox({ onEnterArena }: LandingRulesSandbo
                                         </div>
                                     </div>
                                     <div className={gateNext === gatePos ? 'text-warn font-semibold' : 'text-positive font-semibold'}>
-                                        calculateNextPosition({gatePos}, {gateRoll}, &apos;green&apos;) -&gt; {gateOutcome}
+                                        {gateOutcome}
                                     </div>
                                 </>
                             )}
@@ -278,7 +276,7 @@ export default function LandingRulesSandbox({ onEnterArena }: LandingRulesSandbo
                                                     prev >= MAX_CONSECUTIVE_SIXES - 1 ? 0 : prev + 1,
                                                 )
                                             }
-                                            className="px-3 py-1.5 rounded-lg bg-accent text-accent-ink font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer hover:brightness-110"
+                                            className="px-3 py-1.5 rounded-md bg-accent text-accent-ink font-bold inline-flex items-center gap-1.5 cursor-pointer hover:brightness-105"
                                         >
                                             <DiceCubeIcon className="w-3.5 h-3.5" active />
                                             <span>Roll 6 ({sixCount}/{MAX_CONSECUTIVE_SIXES})</span>
@@ -286,15 +284,15 @@ export default function LandingRulesSandbox({ onEnterArena }: LandingRulesSandbo
                                         <button
                                             type="button"
                                             onClick={() => setSixCount(0)}
-                                            className="px-2.5 py-1.5 rounded-lg bg-surface-panel text-ink-muted border border-line-soft uppercase cursor-pointer"
+                                            className="px-2.5 py-1.5 rounded-md bg-surface-panel text-ink-muted border border-line-soft cursor-pointer"
                                         >
-                                            Reset Streak
+                                            Reset
                                         </button>
                                     </div>
                                     <div className={sixStep.isThreeSixes ? 'text-warn font-semibold' : 'text-accent font-semibold'}>
                                         {sixStep.isThreeSixes
-                                            ? 'isThreeSixes=true -> 3rd Six! Move forfeited & streak reset to 0.'
-                                            : `handleThreeSixes(${sixCount}, 6) -> nextSixes=${sixStep.nextSixes}, bonusTurn=ACTIVE`}
+                                            ? '3rd consecutive 6 -> Move forfeited, streak reset to 0'
+                                            : `Consecutive 6s: ${sixStep.nextSixes} -> Bonus roll active`}
                                     </div>
                                 </>
                             )}
@@ -302,7 +300,7 @@ export default function LandingRulesSandbox({ onEnterArena }: LandingRulesSandbo
                             {activeTabId === 'captures' && (
                                 <>
                                     <div className="flex flex-wrap items-center gap-1.5">
-                                        <span className="text-ink-muted">PROBE CELL:</span>
+                                        <span className="text-ink-muted">Tile:</span>
                                         {[
                                             greenStars[0],
                                             greenStars[1],
@@ -325,26 +323,24 @@ export default function LandingRulesSandbox({ onEnterArena }: LandingRulesSandbo
                                         ))}
                                     </div>
                                     <div className={isProbeStar ? 'text-positive font-semibold' : 'text-warn font-semibold'}>
-                                        Tile #{probeTile} -&gt;{' '}
+                                        Tile #{probeTile}:{' '}
                                         {isProbeStar
-                                            ? 'STAR SANCTUARY (0 captures possible)'
-                                            : 'COMBAT TILE (Enemy captured to yard -1 + Bonus Roll)'}
+                                            ? 'Star Sanctuary (immune to capture)'
+                                            : 'Combat Tile (captures rival to yard + bonus roll)'}
                                     </div>
                                 </>
                             )}
                         </div>
                     </div>
 
-                    <div className="pt-3.5 border-t border-line-soft flex items-center justify-between">
-                        <span className="text-ludo-xs font-mono text-ink-faint">
-                            VERIFIED IN @3077/ENGINE SUITE
-                        </span>
+                    <div className="pt-3 border-t border-line-soft flex items-center justify-between text-ludo-xs">
+                        <span className="font-mono text-ink-faint">100% shared client/worker logic</span>
                         <button
                             type="button"
                             onClick={() => onEnterArena()}
-                            className="text-ludo-xs uppercase font-bold text-accent hover:underline cursor-pointer"
+                            className="font-semibold text-accent hover:underline cursor-pointer"
                         >
-                            Return to Play Center
+                            Open Play Client →
                         </button>
                     </div>
                 </div>

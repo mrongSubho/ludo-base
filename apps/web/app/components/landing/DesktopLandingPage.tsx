@@ -27,15 +27,12 @@ export default function DesktopLandingPage({
 
   return (
     <div className="ludo-landing-viewport">
-      {/* Sticky Tactical Header */}
       <LandingNavbar
         onEnterArena={() => onEnterArena()}
         onOpenQrModal={() => setIsQrModalOpen(true)}
       />
 
-      {/* Main Sections */}
       <main className="relative flex flex-col">
-        {/* Hero Section */}
         <LandingHero
           onEnterArena={onEnterArena}
           onOpenQrModal={() => setIsQrModalOpen(true)}
@@ -43,26 +40,22 @@ export default function DesktopLandingPage({
           theme={theme}
         />
 
-        {/* Live Telemetry Ribbon */}
         <LandingTelemetryStrip />
 
-        {/* 4 Combat Modes */}
         <LandingCombatModes onEnterArena={onEnterArena} />
 
-        {/* Interactive Engine Rules Sandbox */}
         <LandingRulesSandbox onEnterArena={onEnterArena} />
 
-        {/* Audited Security & Wallet Guard */}
         <LandingSecurityMatrix />
 
-        {/* Arena Radar & Standings */}
         <LandingArenaRadar onEnterArena={onEnterArena} />
       </main>
 
-      {/* Footer */}
-      <LandingFooter />
+      <LandingFooter
+        onEnterArena={onEnterArena}
+        onOpenQrModal={() => setIsQrModalOpen(true)}
+      />
 
-      {/* Mobile QR Modal */}
       <LandingQrModal
         isOpen={isQrModalOpen}
         onClose={() => setIsQrModalOpen(false)}
