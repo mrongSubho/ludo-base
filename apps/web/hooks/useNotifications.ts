@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '@3077/client/supabase';
+import { uniqueRealtimeTopic } from '@/lib/realtimeTopic';
 import { useAppSession } from './useAppSession';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 
@@ -143,7 +144,7 @@ export function useNotifications() {
         fetchAll();
         if (!me) return;
         const channel = supabase
-            .channel('notif-inbox-sync')
+            .channel(uniqueRealtimeTopic('notif-inbox-sync'))
             .on('postgres_changes', { event: '*', schema: 'public', table: 'pokes', filter: `receiver_id=eq.${me}` }, () => {
                 fetchAll();
             })

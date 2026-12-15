@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { supabase } from '@3077/client/supabase';
+import { uniqueRealtimeTopic } from '@/lib/realtimeTopic';
 import { useAccount } from 'wagmi';
 import type {
     Activity,
@@ -76,7 +77,7 @@ export function useBroadcastData(): BroadcastData {
 
     useEffect(() => {
         const channel = supabase
-            .channel('unified-chat')
+            .channel(uniqueRealtimeTopic('unified-chat'))
             .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'live_chat' }, (payload) => {
                 const m = payload.new as ChatMsg;
                 setChats(prev => (prev.some(x => x.id === m.id) ? prev : [...prev, m].slice(-40)));
@@ -118,7 +119,7 @@ export function useBroadcastData(): BroadcastData {
             }
         })();
         const channel = supabase
-            .channel('unified-rooms')
+            .channel(uniqueRealtimeTopic('unified-rooms'))
             .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'live_chat' }, (payload) => {
                 const r = toRoom(payload.new as RoomRow);
                 if (!r) return;
@@ -137,7 +138,7 @@ export function useBroadcastData(): BroadcastData {
 
     useEffect(() => {
         const channel = supabase
-            .channel('unified-searches')
+            .channel(uniqueRealtimeTopic('unified-searches'))
             .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'matchmaking_queue' }, async (payload) => {
                 const row = payload.new as QueueRow | null;
                 if (!row || row.status !== 'searching' || !row.player_id) return;
@@ -218,7 +219,7 @@ export function useJoinableCount(): number {
         };
         void recompute();
         const pollId = window.setInterval(recompute, 10000);
-        const ch = supabase.channel('live-count')
+        const ch = supabase.channel(uniqueRealtimeTopic('live-count'))
             .on('postgres_changes', { event: '*', schema: 'public', table: 'live_chat' }, debounced)
             .on('postgres_changes', { event: '*', schema: 'public', table: 'live_matches' }, debounced)
             .subscribe();
