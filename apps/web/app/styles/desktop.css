@@ -449,6 +449,18 @@
     display: none !important;
   }
 
+  /* Cockpit already shows seats (Left Wing) and Roll (Console); the inline
+     mobile player row + anchored dice bay only clipped against the stage edge.
+     The center slot stays mounted for AFK reclaim. */
+  .command-deck-stage .player-row {
+    min-height: 0 !important;
+    padding: 0 !important;
+  }
+
+  .command-deck-stage .player-wrapper {
+    display: none !important;
+  }
+
   .command-deck-wing-right {
     position: relative;
     width: 332px;

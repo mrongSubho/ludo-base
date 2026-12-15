@@ -17,6 +17,7 @@ import {
 } from '@3077/engine/powerDockLogic';
 import { PowerEmblem } from '../PowerInventoryDock';
 import { PilotAvatar } from '../PilotAvatar';
+import { SNAKES_FINISH_TILE } from '@3077/engine/engine/snakes';
 import {
     CtfFlagBeaconIcon,
     OverdriveBoltIcon,
@@ -38,32 +39,33 @@ interface CommandDeckLeftWingProps {
     targetingType?: PowerType | null;
 }
 
-const COLOR_ACCENTS: Record<
+/**
+ * Seat identity binds to the faction tokens, never to `--accent`.
+ * `--accent` is deployment-mode reactive (offline/practice turns it green), so
+ * mapping the blue seat to `text-accent` repainted GPT-4o's card green.
+ */
+const FACTION_STYLES: Record<
     PlayerColor,
-    { text: string; dot: string; border: string; name: string }
+    { color: string; border: string; name: string }
 > = {
     green: {
-        text: 'text-positive',
-        dot: 'bg-positive',
-        border: 'border-positive/40',
+        color: 'var(--ludo-base-green)',
+        border: 'color-mix(in srgb, var(--ludo-base-green) 45%, transparent)',
         name: 'GREEN',
     },
     blue: {
-        text: 'text-accent',
-        dot: 'bg-accent',
-        border: 'border-accent/40',
+        color: 'var(--ludo-base-blue)',
+        border: 'color-mix(in srgb, var(--ludo-base-blue) 45%, transparent)',
         name: 'BLUE',
     },
     red: {
-        text: 'text-negative',
-        dot: 'bg-negative',
-        border: 'border-negative/40',
+        color: 'var(--ludo-base-red)',
+        border: 'color-mix(in srgb, var(--ludo-base-red) 45%, transparent)',
         name: 'RED',
     },
     yellow: {
-        text: 'text-warn',
-        dot: 'bg-warn',
-        border: 'border-warn/40',
+        color: 'var(--ludo-base-yellow)',
+        border: 'color-mix(in srgb, var(--ludo-base-yellow) 45%, transparent)',
         name: 'YELLOW',
     },
 };
@@ -91,10 +93,18 @@ export default function CommandDeckLeftWing({
     const is2v2 = playerCount === '2v2';
     const ownColor = myPlayer?.color;
     const activeColor = localGameState.currentPlayer as PlayerColor;
-    const timeLeft =
+    // Bot / pass-and-play tables have no server turn deadline: timeLeft is 0,
+    // so the old `0s` amber badge was noise. Only count a clock when one exists.
+    const rawTimeLeft =
         typeof localGameState.timeLeft === 'number'
             ? Math.max(0, Math.ceil(localGameState.timeLeft))
-            : 15;
+            : 0;
+    const deadlineLeft =
+        typeof localGameState.deadlineAt === 'number'
+            ? Math.max(0, Math.ceil((localGameState.deadlineAt - Date.now()) / 1000))
+            : 0;
+    const timeLeft = Math.max(rawTimeLeft, deadlineLeft);
+    const hasTurnClock = timeLeft > 0;
 
     const normalizedShape =
         playerCount === '2v2'
@@ -107,6 +117,8 @@ export default function CommandDeckLeftWing({
         resolveBoardVariant(gameMode as EngineGameMode, normalizedShape);
     const finishIndex = getBoardProfile(variant).finishIndex;
     const isSnakes = variant === 'snakes10' || gameMode === 'snakes';
+    // Snakes 100 is a 1..100 tile race, not a Ludo 57-step home path.
+    const progressMax = isSnakes ? SNAKES_FINISH_TILE : finishIndex;
     const isCtf = gameMode === 'ctf';
 
     const [now, setNow] = useState(() => Date.now());
@@ -142,16 +154,19 @@ export default function CommandDeckLeftWing({
             (localGameState.positions?.[color] as number[]) || [-1, -1, -1, -1];
 
         const totalPawns = positions.length || 4;
+        const snakeTile = isSnakes ? Math.max(0, Number(positions[0] ?? 0)) : 0;
         const inYard = isSnakes
             ? 0
             : positions.filter((p) => Number(p) === -1).length;
-        const home = positions.filter((p) => Number(p) === finishIndex).length;
+        const home = isSnakes
+            ? snakeTile >= SNAKES_FINISH_TILE ? 1 : 0
+            : positions.filter((p) => Number(p) === finishIndex).length;
         const onTrack = isSnakes
-            ? Math.max(1, Number(positions[0] ?? 1))
+            ? snakeTile
             : positions.filter((p) => Number(p) >= 0 && Number(p) < finishIndex)
                   .length;
 
-        const styling = COLOR_ACCENTS[color] || COLOR_ACCENTS.green;
+        const styling = FACTION_STYLES[color] || FACTION_STYLES.green;
         const isMe = ownColor === color;
         const walletAddr = player.walletAddress;
         const canInspect =
@@ -175,25 +190,29 @@ export default function CommandDeckLeftWing({
                 <div className="flex items-center justify-between gap-2 mb-2.5">
                     <div className="flex items-center gap-2 min-w-0">
                         <div
-                            className={`relative w-7 h-7 rounded-lg bg-surface-panel border ${styling.border} flex items-center justify-center overflow-hidden shrink-0`}
+                            className="relative w-7 h-7 rounded-lg bg-surface-panel border flex items-center justify-center overflow-hidden shrink-0"
+                            style={{ borderColor: styling.border }}
                         >
-                            {player.isAi ? (
-                                <SimBotIcon className={`w-4 h-4 ${styling.text}`} />
-                            ) : player.avatar && (player.avatar.startsWith('http') || player.avatar.startsWith('/')) ? (
+                            {player.avatar &&
+                            (player.avatar.startsWith('http') || player.avatar.startsWith('/')) ? (
                                 <PilotAvatar
                                     avatarUrl={player.avatar}
                                     name={player.name}
                                     size="xs"
                                     className="!w-full !h-full !rounded-none !border-0 !ring-0"
                                 />
+                            ) : player.isAi ? (
+                                <span className="inline-flex" style={{ color: styling.color }}>
+                                    <SimBotIcon className="w-4 h-4" />
+                                </span>
                             ) : (
-                                <PilotAvatarFallbackIcon
-                                    className={`w-4 h-4 ${styling.text}`}
-                                    active={isTurn}
-                                />
+                                <span className="inline-flex" style={{ color: styling.color }}>
+                                    <PilotAvatarFallbackIcon className="w-4 h-4" active={isTurn} />
+                                </span>
                             )}
                             <span
-                                className={`absolute bottom-0 right-0 w-2 h-2 rounded-tl ${styling.dot}`}
+                                className="absolute bottom-0 right-0 w-2 h-2 rounded-tl"
+                                style={{ backgroundColor: styling.color }}
                                 aria-hidden="true"
                             />
                         </div>
@@ -204,12 +223,16 @@ export default function CommandDeckLeftWing({
                                     <button
                                         type="button"
                                         onClick={() => onOpenProfile?.(walletAddr)}
-                                        className={`font-bold text-ludo-xs truncate hover:underline cursor-pointer ${styling.text}`}
+                                        className="font-bold text-ludo-xs truncate hover:underline cursor-pointer"
+                                        style={{ color: styling.color }}
                                     >
                                         {player.name}
                                     </button>
                                 ) : (
-                                    <span className={`font-bold text-ludo-xs truncate ${styling.text}`}>
+                                    <span
+                                        className="font-bold text-ludo-xs truncate"
+                                        style={{ color: styling.color }}
+                                    >
                                         {player.name}
                                     </span>
                                 )}
@@ -237,12 +260,12 @@ export default function CommandDeckLeftWing({
                         {isTurn ? (
                             <span
                                 className={`px-2 py-0.5 rounded text-ludo-xs font-mono font-bold tabular-nums ${
-                                    timeLeft <= 5
+                                    hasTurnClock && timeLeft <= 5
                                         ? 'bg-warn text-accent-ink'
                                         : 'bg-accent text-accent-ink'
                                 }`}
                             >
-                                {timeLeft}s
+                                {hasTurnClock ? `${timeLeft}s` : 'TURN'}
                             </span>
                         ) : (
                             <span className="px-1.5 py-0.5 rounded text-ludo-xs font-mono font-semibold bg-surface-panel text-ink-faint border border-line-soft">
@@ -258,14 +281,15 @@ export default function CommandDeckLeftWing({
                         <div className="flex items-center justify-between text-ludo-xs font-mono">
                             <span className="text-ink-faint">TILE PROGRESS</span>
                             <span className="font-bold text-ink-strong tabular-nums">
-                                {onTrack} / {finishIndex}
+                                {onTrack} / {progressMax}
                             </span>
                         </div>
                         <div className="w-full h-1.5 rounded-full bg-surface-panel overflow-hidden">
                             <div
-                                className={`h-full w-full rounded-full origin-left ${styling.dot} transition-transform duration-200`}
+                                className="h-full w-full rounded-full origin-left transition-transform duration-200"
                                 style={{
-                                    transform: `scaleX(${Math.max(0.02, Math.min(1, onTrack / finishIndex))})`,
+                                    backgroundColor: styling.color,
+                                    transform: `scaleX(${Math.max(0, Math.min(1, onTrack / progressMax))})`,
                                 }}
                             />
                         </div>
@@ -292,9 +316,14 @@ export default function CommandDeckLeftWing({
                                             isHome
                                                 ? 'bg-positive border-positive'
                                                 : isActive
-                                                  ? `${styling.dot} border-transparent`
+                                                  ? 'border-transparent'
                                                   : 'bg-surface-panel border-line-strong opacity-45'
                                         }`}
+                                        style={
+                                            isActive && !isHome
+                                                ? { backgroundColor: styling.color }
+                                                : undefined
+                                        }
                                     />
                                 );
                             })}
