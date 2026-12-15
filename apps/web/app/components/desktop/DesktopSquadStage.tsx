@@ -337,6 +337,12 @@ export function DesktopSquadStage({
                     )}
                 </div>
 
+                {isHost && launch && !canStartMatch(lobbyState) && (
+                    <p className="text-center text-ludo-xs text-ink-faint">
+                        Waiting for every seat to be ready…
+                    </p>
+                )}
+
                 {isHost &&
                     (lobbyState.slots || []).some((s) => s.status === 'empty') &&
                     launch && (

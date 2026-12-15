@@ -292,6 +292,25 @@
     }
   }
 
+  /* One fixed dock frame across Online | Squad | Practice. Only the tab body
+     scrolls, so switching tabs never resizes the card or re-centers the stage. */
+  .desktop-play-dock {
+    height: min(780px, calc(100dvh - var(--desktop-topbar-h) - 3rem));
+    min-height: 440px;
+    overflow: hidden;
+  }
+
+  .desktop-play-dock-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    padding-right: 2px;
+  }
+
   /* ── Clean Obsidian Glass Card (Zero Clutter, Hairline Accent) ────────── */
   .desktop-card {
     position: relative;

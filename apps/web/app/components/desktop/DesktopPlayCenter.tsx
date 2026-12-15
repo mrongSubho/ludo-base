@@ -226,7 +226,8 @@ export function DesktopPlayCenter({
                 <button
                     type="button"
                     onClick={() => setShowAllStakes((v) => !v)}
-                    className="h-8 px-2 rounded-lg text-ludo-xs font-mono text-ink-faint hover:text-ink-strong transition-colors cursor-pointer"
+                    aria-expanded={showAllStakes}
+                    className="desktop-choice-pill h-8 px-2.5 text-ludo-xs font-mono font-semibold text-ink-muted hover:text-ink-strong cursor-pointer"
                 >
                     {showAllStakes ? 'Less' : 'More'}
                 </button>
@@ -282,7 +283,7 @@ export function DesktopPlayCenter({
             </div>
 
             {/* ── RIGHT DOCK: Single Clean Obsidian Glass Play Card (420px) ── */}
-            <section className="desktop-card p-6 flex flex-col gap-5">
+            <section className="desktop-card p-6 flex flex-col gap-5 desktop-play-dock">
                 {/* 1. Clean Underline Play Mode Tabs: Online | Squad | Practice */}
                 <div
                     role="tablist"
@@ -377,7 +378,11 @@ export function DesktopPlayCenter({
                     </div>
                 </div>
 
-                {/* 4. Focused Tab Content (Only ONE Workflow Rendered at a Time) */}
+                {/* 4. Focused Tab Content (Only ONE Workflow Rendered at a Time).
+                    The body owns the scroll so the dock keeps one fixed frame
+                    across Online | Squad | Practice and the shared Ruleset /
+                    Formation controls never scroll away. */}
+                <div className="desktop-play-dock-body">
                 {dockTab === 'online' && (
                     <div className="flex flex-col gap-5">
                         {stakeSelectorNode}
@@ -476,6 +481,7 @@ export function DesktopPlayCenter({
                         onOpenProfile={onOpenProfile}
                     />
                 )}
+                </div>
             </section>
 
             {/* Paid Match Compliance Gate */}
