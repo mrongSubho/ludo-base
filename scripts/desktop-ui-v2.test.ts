@@ -33,18 +33,17 @@ const DESKTOP_COMPONENTS = [
     'apps/web/app/components/desktop/DesktopPlayCenter.tsx',
     'apps/web/app/components/desktop/DesktopSquadStage.tsx',
     'apps/web/app/components/desktop/DesktopOverviewWorkspace.tsx',
+    'apps/web/app/components/desktop/PowerArmory.tsx',
     'apps/web/app/components/desktop/CommandDeckShell.tsx',
     'apps/web/app/components/desktop/CommandDeckConsole.tsx',
     'apps/web/app/components/desktop/CommandDeckRightWing.tsx',
-    'apps/web/app/components/desktop/PowerArmory.tsx',
 ] as const;
 
-/** Files under desktop/character/ (the top-level exact-list check ignores subdirs). */
-const CHARACTER_COMPONENTS = [
+const CHARACTER_STAGE_FILES = [
     'apps/web/app/components/desktop/character/characterVisuals.ts',
-    'apps/web/app/components/desktop/character/seatTypes.ts',
     'apps/web/app/components/desktop/character/useCharacterReactionEngine.ts',
     'apps/web/app/components/desktop/character/CharacterActorRig.tsx',
+    'apps/web/app/components/desktop/character/CharacterQuickThrowBar.tsx',
     'apps/web/app/components/desktop/character/CharacterHexPodiumSvg.tsx',
     'apps/web/app/components/desktop/character/CharacterHoloPodium.tsx',
     'apps/web/app/components/desktop/character/CharacterFlankTotem.tsx',
@@ -120,9 +119,10 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         assert.match(landingCss, /:not\(\.motion-force-full\)/);
     });
 
-    it('Desktop Client v3: enforces high-breathing-room 2-zone Play Dock, persistent queue, and zero clutter', () => {
+    it('Desktop Client v3 & Dynamic Character Stage: enforces Plans A/B/C, retired Left Wing, and zero clutter', () => {
         assert.equal(existsSync(join(root, 'apps/web/app/components/desktop/CommandDeckHeader.tsx')), false);
         assert.equal(existsSync(join(root, 'apps/web/app/components/desktop/DesktopLobbyHub.tsx')), false);
+        assert.equal(existsSync(join(root, 'apps/web/app/components/desktop/CommandDeckLeftWing.tsx')), false);
 
         const actualDesktopFiles = readdirSync(join(root, 'apps/web/app/components/desktop'))
             .filter((f) => f.endsWith('.tsx') || f.endsWith('.ts'))
@@ -130,16 +130,15 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
             .sort();
         assert.deepEqual(actualDesktopFiles, [...DESKTOP_COMPONENTS].sort());
 
-        const actualCharacterFiles = readdirSync(
-            join(root, 'apps/web/app/components/desktop/character'),
-        )
+        const actualCharacterFiles = readdirSync(join(root, 'apps/web/app/components/desktop/character'))
+            .filter((f) => f.endsWith('.tsx') || f.endsWith('.ts'))
             .map((f) => `apps/web/app/components/desktop/character/${f}`)
             .sort();
-        assert.deepEqual(actualCharacterFiles, [...CHARACTER_COMPONENTS].sort());
+        assert.deepEqual(actualCharacterFiles, [...CHARACTER_STAGE_FILES].sort());
 
         for (const rel of [
             ...DESKTOP_COMPONENTS,
-            ...CHARACTER_COMPONENTS,
+            ...CHARACTER_STAGE_FILES,
             ...LANDING_COMPONENTS,
             'apps/web/hooks/MatchQueueContext.tsx',
         ]) {
@@ -151,6 +150,29 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
             assert.doesNotMatch(src, /<HudCornerTicks/, `${rel} must stay free of HudCornerTicks bracket clutter`);
         }
 
+        const visualsSrc = read('apps/web/app/components/desktop/character/characterVisuals.ts');
+        assert.match(visualsSrc, /theme === 'light'/);
+        assert.match(visualsSrc, /'plan-c-1v1-commander'/);
+        assert.match(visualsSrc, /'plan-a-holo-hex'/);
+        assert.match(visualsSrc, /'plan-b-totem'/);
+        assert.match(visualsSrc, /resolveMatchCharacterVisuals/);
+
+        const rigSrc = read('apps/web/app/components/desktop/character/CharacterActorRig.tsx');
+        assert.match(rigSrc, /useReducedMotion/);
+        assert.match(rigSrc, /prefersReducedMotion/);
+        assert.match(rigSrc, /character-cutout-mirrored/);
+        assert.match(rigSrc, /character-ai-crest/);
+
+        const stageSrc = read('apps/web/app/components/desktop/character/DesktopCharacterStage.tsx');
+        assert.match(stageSrc, /visibilitychange/);
+        assert.match(stageSrc, /leftFlankWidth >= 196/);
+        assert.match(stageSrc, /<DuelVsTetherSvg/);
+        assert.match(stageSrc, /<BoardProjectileLayer/);
+
+        const tokensCss = read('apps/web/app/styles/tokens.css');
+        assert.match(tokensCss, /--ai-crest-bg:/);
+        assert.match(tokensCss, /--seat-blue:/);
+
         const showcaseSrc = read('apps/web/app/components/desktop/DesktopArenaShowcase.tsx');
         assert.match(showcaseSrc, /<BoardGrid/);
         assert.match(showcaseSrc, /<HomeBlock/);
@@ -159,42 +181,6 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         assert.match(showcaseSrc, /resolveBoardVariant/);
         assert.match(showcaseSrc, /3D Tilt/);
         assert.match(showcaseSrc, /Top-Down/);
-
-        // ── Dynamic Character Stage (Plan A/B/C) ──
-        assert.equal(
-            existsSync(join(root, 'apps/web/app/components/desktop/CommandDeckLeftWing.tsx')),
-            false,
-            'the duplicate Left Wing OPERATORS panel must be retired',
-        );
-
-        const visualsSrc = read('apps/web/app/components/desktop/character/characterVisuals.ts');
-        assert.match(visualsSrc, /resolveCharacterVisualTheme/);
-        assert.match(visualsSrc, /assignUniqueMatchPilots/);
-        assert.match(visualsSrc, /--ludo-base-/);
-        assert.doesNotMatch(
-            visualsSrc,
-            /Math\.random\(\)/,
-            'AI pilot mapping must be deterministic (zero randomness)',
-        );
-
-        const stageSrc = read('apps/web/app/components/desktop/character/DesktopCharacterStage.tsx');
-        assert.match(stageSrc, /data-character-anchor/);
-        assert.match(stageSrc, /requestAnimationFrame/);
-        assert.match(stageSrc, /--turn-progress/);
-        assert.match(stageSrc, /assignUniqueMatchPilots/);
-
-        const rigSrc = read('apps/web/app/components/desktop/character/CharacterActorRig.tsx');
-        assert.match(rigSrc, /useReducedMotion/);
-        assert.match(rigSrc, /scaleX\(-1\)/);
-        assert.match(rigSrc, /character-brand-crest/);
-        assert.doesNotMatch(rigSrc, /will-change/, 'rig must not declare will-change');
-
-        const armorySrc = read('apps/web/app/components/desktop/PowerArmory.tsx');
-        assert.match(armorySrc, /'strip' \| 'grid'/);
-
-        const tokensSrc = read('apps/web/app/styles/tokens.css');
-        assert.match(tokensSrc, /--ai-crest-bg/);
-        assert.match(tokensSrc, /--ai-crest-border/);
 
         const playSrc = read('apps/web/app/components/desktop/DesktopPlayCenter.tsx');
         assert.match(playSrc, /<DesktopArenaShowcase/);
@@ -205,6 +191,9 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
 
         const cssSrc = read('apps/web/app/styles/desktop.css');
         assert.match(cssSrc, /--radius-xl:\s*10px/);
+        assert.match(cssSrc, /--desktop-board-max:\s*680px/);
+        assert.match(cssSrc, /\.character-idle-breathe/);
+        assert.match(cssSrc, /animation-play-state:\s*paused/);
         assert.match(cssSrc, /grid-template-columns:\s*minmax\(0,\s*1fr\)\s*420px/);
         assert.match(cssSrc, /\.arena-3d-board-plane/);
         assert.match(cssSrc, /prefers-reduced-motion:\s*reduce/);
@@ -221,6 +210,10 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         const specSrc = read('apps/web/app/components/SpectatorHUD.tsx');
         assert.match(specSrc, /variant\?:\s*'overlay'\s*\|\s*'docked'/);
         assert.match(specSrc, /const isDocked = variant === 'docked'/);
+
+        const boardSrc = read('apps/web/app/components/Board.tsx');
+        assert.match(boardSrc, /stageFeed=\{\{/);
+        assert.match(boardSrc, /<PlayerRow/);
 
         const pageSrc = read('apps/web/app/page.tsx');
         assert.match(pageSrc, /variant="docked"/);

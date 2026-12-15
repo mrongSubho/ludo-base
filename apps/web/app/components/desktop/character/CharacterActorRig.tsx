@@ -1,517 +1,359 @@
 'use client';
 
-/**
- * CharacterActorRig.tsx
- *
- * 5-layer compositor-only character actor:
- *  - CSS-only idle breathing & sway (zero JS at idle)
- *  - opacity/transform-only aura and rim layers (no animated filter)
- *  - GSAP strictly for short transient reaction bursts
- *  - the inner portrait image is the ONLY mirrored element on the right flank
- */
-
 import React, { useEffect, useRef, useState } from 'react';
-import { gsap } from 'gsap';
-import type { PlayerColor } from '@3077/engine/types';
-import { getBoardProfile, resolveBoardVariant, type EngineGameMode } from '@3077/engine/core';
+import gsap from 'gsap';
+import { prefersReducedMotion } from '@3077/client/motion';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
-import {
-    factionColorVar,
-    type CharacterStatus,
-    type FlankSide,
-    type SeatCharacterVisual,
-} from './characterVisuals';
-import type { CharacterReaction } from './useCharacterReactionEngine';
-import type { CharacterSeatProps } from './seatTypes';
-import { AnchoredDiceBay } from '../../AnchoredDiceBay';
-import { SNAKES_FINISH_TILE } from '@3077/engine/engine/snakes';
-import {
-    PROJECTILES,
-    type EmoteEvent,
-    type ProjectileId,
-} from '@3077/tokens/emotes';
-import {
-    CtfFlagBeaconIcon,
-    OverdriveBoltIcon,
-    StickerOrbIcon,
-    VaultShieldIcon,
-} from '../../icons';
+import type { PlayerColor } from '@3077/engine/types';
+import { CtfFlagBeaconIcon } from '../../icons';
+import { SEAT_VARS, type ResolvedCharacterVisual } from './characterVisuals';
+import type { CharacterReactionSignal } from './useCharacterReactionEngine';
 
 export interface CharacterActorRigProps {
-    visual: SeatCharacterVisual;
     color: PlayerColor;
-    side: FlankSide;
+    visual: ResolvedCharacterVisual;
     isActive: boolean;
-    name: string;
-    reaction: CharacterReaction | null;
-    delayMs?: number;
-    className?: string;
-    /** Plan A clips the lower body to the hexagon while the head breaks out. */
-    clipVariant?: 'hex' | 'none';
-    statuses?: CharacterStatus[];
+    isWinner: boolean;
+    isDefeated: boolean;
+    side: 'left' | 'right';
+    /** True on right-side flanks so the cutout portrait image faces inward toward the board (NEVER mirrors crests or badges). */
+    mirrorCutout?: boolean;
+    size: 'podium' | 'totem' | 'commander';
+    reaction?: CharacterReactionSignal;
+    shielded?: boolean;
+    boostArmed?: boolean;
+    carryingFlag?: boolean;
+    pageHidden?: boolean;
+    /** Stagger index (0..3) so CSS breathing cycles are never in robotic sync. */
+    breathePhaseIndex?: number;
+    /** Optional pointer parallax offset (-1..1) from stage container. */
+    parallax?: { x: number; y: number };
 }
 
 export function CharacterActorRig({
-    visual,
     color,
-    side,
+    visual,
     isActive,
-    name,
+    isWinner,
+    isDefeated,
+    side,
+    mirrorCutout = false,
+    size,
     reaction,
-    delayMs = 0,
-    className = '',
-    clipVariant = 'none',
-    statuses = [],
+    shielded = false,
+    boostArmed = false,
+    carryingFlag = false,
+    pageHidden = false,
+    breathePhaseIndex = 0,
+    parallax,
 }: CharacterActorRigProps) {
     const reduced = useReducedMotion();
-    const reactionRef = useRef<HTMLDivElement | null>(null);
-    const sheenRef = useRef<HTMLDivElement | null>(null);
-    const reactionId = reaction?.id;
-    const reactionType = reaction?.type;
-    const reactionDetail = reaction?.detail;
+    const actorRef = useRef<HTMLDivElement>(null);
+    const flashRef = useRef<HTMLDivElement>(null);
+    const shockwaveRef = useRef<HTMLDivElement>(null);
+    const sheenRef = useRef<HTMLDivElement>(null);
+    const activeTimelineRef = useRef<gsap.core.Timeline | null>(null);
+    const [calloutText, setCalloutText] = useState<string | null>(null);
+    const seat = SEAT_VARS[color];
+
+    // Kill any in-flight GSAP timeline cleanly when page hides or unmounts
+    useEffect(() => {
+        if (pageHidden && activeTimelineRef.current) {
+            activeTimelineRef.current.kill();
+            activeTimelineRef.current = null;
+        }
+    }, [pageHidden]);
 
     useEffect(() => {
-        const el = reactionRef.current;
-        if (!el || !reactionType || reactionId === undefined || reduced) return;
-
-        const timeline = gsap.timeline({ defaults: { overwrite: 'auto' } });
-        const sheen = sheenRef.current;
-        if (sheen && (reactionType === 'turn_start' || reactionType === 'rolled_six')) {
-            timeline
-                .fromTo(
-                    sheen,
-                    { xPercent: -160, opacity: 0 },
-                    { xPercent: 160, opacity: 0.85, duration: 0.42, ease: 'power2.inOut' },
-                    0,
-                )
-                .to(sheen, { opacity: 0, duration: 0.12 }, 0.36);
-        }
-        switch (reactionType) {
-            case 'turn_start':
-                timeline
-                    .to(el, { scale: 1.06, duration: 0.18, ease: 'back.out(1.6)' })
-                    .to(el, { scale: 1, duration: 0.2, ease: 'power2.out' });
-                break;
-            case 'rolling':
-                timeline
-                    .to(el, { y: 4, scaleY: 0.97, duration: 0.12 })
-                    .to(el, { y: -5, scaleY: 1.02, duration: 0.16, ease: 'power2.out' })
-                    .to(el, { y: 0, scaleY: 1, duration: 0.12 });
-                break;
-            case 'rolled_six':
-                timeline
-                    .to(el, { y: -10, scale: 1.12, duration: 0.24, ease: 'back.out(2)' })
-                    .to(el, { y: 0, scale: 1, duration: 0.28, ease: 'power2.out' });
-                break;
-            case 'bust':
-                timeline
-                    .to(el, { y: 6, rotation: -3, duration: 0.16 })
-                    .to(el, { x: -4, duration: 0.08 })
-                    .to(el, { x: 4, duration: 0.08 })
-                    .to(el, { x: 0, y: 0, rotation: 0, duration: 0.2 });
-                break;
-            case 'capture_attacker':
-                timeline
-                    .to(el, { x: side === 'left' ? 20 : -20, rotation: side === 'left' ? 4 : -4, scale: 1.1, duration: 0.13, ease: 'power3.out' })
-                    .to(el, { x: 0, rotation: 0, scale: 1, duration: 0.32, ease: 'elastic.out(1, 0.45)' });
-                break;
-            case 'capture_victim':
-            case 'nuke_hit':
-                timeline
-                    .to(el, { x: side === 'left' ? -14 : 14, rotation: side === 'left' ? -5 : 5, duration: 0.12 })
-                    .to(el, { x: 5, duration: 0.07 })
-                    .to(el, { x: -4, duration: 0.07 })
-                    .to(el, { x: 0, rotation: 0, duration: 0.18 });
-                break;
-            case 'snakes_ladder':
-                timeline
-                    .to(el, { y: -14, scale: 1.1, duration: 0.24, ease: 'power2.out' })
-                    .to(el, { y: 0, scale: 1, duration: 0.24 });
-                break;
-            case 'snakes_bite':
-                timeline
-                    .to(el, { y: 10, rotation: side === 'left' ? -4 : 4, duration: 0.2 })
-                    .to(el, { y: 0, rotation: 0, duration: 0.24 });
-                break;
-            case 'ctf_steal':
-                timeline
-                    .to(el, { scale: 1.1, y: -6, duration: 0.2, ease: 'back.out(2)' })
-                    .to(el, { scale: 1, y: 0, duration: 0.24 });
-                break;
-            case 'projectile_hit':
-                timeline.to(el, {
-                    x: side === 'left' ? -8 : 8,
-                    rotation: side === 'left' ? -3 : 3,
-                    duration: 0.36,
-                    ease: 'elastic.out(1, 0.4)',
-                }).to(el, { x: 0, rotation: 0, duration: 0.01 });
-                break;
-            case 'finish':
-                timeline
-                    .to(el, { y: -9, scale: 1.09, duration: 0.2, ease: 'back.out(2)' })
-                    .to(el, { y: 0, scale: 1, duration: 0.22 });
-                break;
-            case 'victory':
-                timeline.to(el, { scale: 1.08, duration: 0.4, ease: 'sine.inOut', yoyo: true, repeat: 1 });
-                break;
-            default:
-                break;
-        }
-
-        const onVisibility = () => {
-            if (document.hidden) timeline.pause();
-            else timeline.resume();
+        return () => {
+            activeTimelineRef.current?.kill();
+            activeTimelineRef.current = null;
         };
-        document.addEventListener('visibilitychange', onVisibility);
+    }, []);
+
+    // Subtle pointer parallax via gsap.quickTo (strictly transform, zero React re-renders)
+    useEffect(() => {
+        const el = actorRef.current;
+        if (!el || reduced || prefersReducedMotion() || pageHidden || !parallax) return;
+        gsap.to(el, {
+            x: parallax.x * 3.5,
+            y: parallax.y * 2.5,
+            rotationY: parallax.x * 3.2,
+            duration: 0.35,
+            ease: 'power2.out',
+            overwrite: 'auto',
+        });
+    }, [parallax, reduced, pageHidden]);
+
+    // Transient combat reaction choreography (GSAP reserved strictly for 280ms–640ms bursts; compositor-only!)
+    useEffect(() => {
+        if (!reaction) return;
+
+        if (reaction.callout) {
+            setCalloutText(reaction.callout);
+            const clearId = window.setTimeout(() => setCalloutText(null), 1350);
+            if (reduced || prefersReducedMotion() || pageHidden) {
+                return () => window.clearTimeout(clearId);
+            }
+        }
+
+        if (reduced || prefersReducedMotion() || pageHidden) return;
+        const actor = actorRef.current;
+        if (!actor) return;
+
+        activeTimelineRef.current?.kill();
+        const dir = side === 'left' ? 1 : -1;
+        const tl = gsap.timeline({ defaults: { overwrite: 'auto' } });
+        activeTimelineRef.current = tl;
+
+        const playSheen = () => {
+            if (!sheenRef.current) return;
+            gsap.fromTo(
+                sheenRef.current,
+                { xPercent: -130, opacity: 0.55 },
+                { xPercent: 210, opacity: 0, duration: 0.52, ease: 'power2.out' },
+            );
+        };
+
+        const playShockwave = () => {
+            if (!shockwaveRef.current) return;
+            gsap.fromTo(
+                shockwaveRef.current,
+                { scale: 0.55, opacity: 0.85 },
+                { scale: 1.55, opacity: 0, duration: 0.48, ease: 'power2.out' },
+            );
+        };
+
+        const playHitFlash = () => {
+            if (!flashRef.current) return;
+            gsap.fromTo(
+                flashRef.current,
+                { opacity: 0.72 },
+                { opacity: 0, duration: 0.38, ease: 'power2.out' },
+            );
+        };
+
+        switch (reaction.kind) {
+            case 'turn_start':
+                playSheen();
+                tl.fromTo(
+                    actor,
+                    { scale: 0.96, x: 0 },
+                    { scale: 1.05, x: dir * 6, duration: 0.22, ease: 'back.out(1.7)' },
+                ).to(actor, { scale: 1, x: 0, duration: 0.26, ease: 'power2.out' });
+                break;
+
+            case 'rolling':
+                tl.to(actor, { scaleY: 0.96, y: 3, duration: 0.11, ease: 'power2.in' })
+                    .to(actor, { scaleY: 1.03, y: -6, rotation: dir * 2, duration: 0.14, ease: 'power2.out' })
+                    .to(actor, { scaleY: 1, y: 0, rotation: 0, duration: 0.18, ease: 'power2.out' });
+                break;
+
+            case 'rolled_six':
+                playShockwave();
+                playSheen();
+                tl.to(actor, { scale: 1.11, y: -10, duration: 0.18, ease: 'back.out(2.2)' })
+                    .to(actor, { scale: 1, y: 0, duration: 0.32, ease: 'elastic.out(1, 0.55)' });
+                break;
+
+            case 'bust':
+                playHitFlash();
+                tl.to(actor, { y: 7, rotation: -dir * 4, duration: 0.14, ease: 'power2.in' })
+                    .to(actor, { x: -4, duration: 0.06 })
+                    .to(actor, { x: 4, duration: 0.06 })
+                    .to(actor, { x: 0, y: 0, rotation: 0, duration: 0.2, ease: 'power2.out' });
+                break;
+
+            case 'capture_attacker':
+            case 'ctf_steal':
+                playShockwave();
+                playSheen();
+                tl.to(actor, { x: dir * 20, scale: 1.1, rotation: dir * 4, duration: 0.13, ease: 'power3.out' })
+                    .to(actor, { x: 0, scale: 1, rotation: 0, duration: 0.36, ease: 'elastic.out(1, 0.5)' });
+                break;
+
+            case 'capture_victim':
+            case 'nuke_hit': {
+                playHitFlash();
+                const amp = reaction.kind === 'nuke_hit' ? 16 : 12;
+                tl.to(actor, { x: -dir * amp, rotation: -dir * 5, duration: 0.1, ease: 'power3.out' })
+                    .to(actor, { x: dir * 5, rotation: dir * 2.5, duration: 0.07 })
+                    .to(actor, { x: -dir * 5, rotation: -dir * 2, duration: 0.07 })
+                    .to(actor, { x: 0, rotation: 0, duration: 0.24, ease: 'power2.out' });
+                break;
+            }
+
+            case 'snakes_ladder':
+            case 'finish':
+                playShockwave();
+                tl.to(actor, { y: -13, scale: 1.09, duration: 0.2, ease: 'power2.out' })
+                    .to(actor, { y: 0, scale: 1, duration: 0.28, ease: 'bounce.out' });
+                break;
+
+            case 'snakes_bite':
+                playHitFlash();
+                tl.to(actor, { y: 9, rotation: -dir * 4, duration: 0.16, ease: 'power2.in' })
+                    .to(actor, { y: 0, rotation: 0, duration: 0.28, ease: 'power2.out' });
+                break;
+
+            case 'projectile_hit':
+                playHitFlash();
+                tl.to(actor, { x: -dir * 9, rotation: -dir * 3.5, scale: 0.96, duration: 0.1, ease: 'power2.out' })
+                    .to(actor, { x: 0, rotation: 0, scale: 1, duration: 0.24, ease: 'elastic.out(1, 0.6)' });
+                break;
+
+            case 'victory':
+                playShockwave();
+                playSheen();
+                tl.to(actor, { y: -8, scale: 1.08, duration: 0.3, ease: 'back.out(1.8)' });
+                break;
+        }
 
         return () => {
-            document.removeEventListener('visibilitychange', onVisibility);
-            timeline.kill();
+            tl.kill();
         };
-    }, [reactionId, reactionType, reduced, side]);
+    }, [reaction, side, reduced, pageHidden]);
+
+    const imgDimension = size === 'commander' ? 256 : size === 'podium' ? 156 : 136;
+    const isCutout = visual.kind === 'pilot-cutout';
 
     return (
         <div
-            className={`character-actor ${className}`}
+            className="character-rig-root relative w-full h-full flex items-end justify-center pointer-events-none"
+            data-page-hidden={pageHidden ? 'true' : 'false'}
             data-active={isActive ? 'true' : 'false'}
-            data-kind={visual.kind}
-        >
-            <div
-                className="character-aura"
-                aria-hidden="true"
-                style={{
-                    background: `radial-gradient(ellipse at 50% 62%, ${factionColorVar(color)} 0%, transparent 68%)`,
-                }}
-            />
-            <div
-                className="character-rim"
-                aria-hidden="true"
-                style={{ boxShadow: `0 0 22px ${factionColorVar(color)}` }}
-            />
-
-            <div className={`character-mask ${clipVariant === 'hex' ? 'character-hex-mask' : ''}`}>
-                <div className="character-breathe" style={{ animationDelay: `${delayMs}ms` }}>
-                    <div className="character-sway" style={{ animationDelay: `${delayMs * 0.7}ms` }}>
-                        <div ref={reactionRef} className="character-reaction-target">
-                            {visual.imageSrc ? (
-                                <img
-                                    src={visual.imageSrc}
-                                    alt=""
-                                    width={300}
-                                    height={360}
-                                    draggable={false}
-                                    className="character-cutout-img"
-                                    style={visual.mirrorOnRight ? { transform: 'scaleX(-1)' } : undefined}
-                                />
-                            ) : (
-                                <div
-                                    className="character-monogram"
-                                    style={{ color: factionColorVar(color) }}
-                                    aria-hidden="true"
-                                >
-                                    {name.slice(0, 1).toUpperCase()}
-                                </div>
-                            )}
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div ref={sheenRef} className="character-specular" aria-hidden="true" />
-
-            {statuses.includes('shield') && (
-                <span className="character-status character-status-shield" title="Shield active" aria-label="Shield active">
-                    <VaultShieldIcon className="w-3.5 h-3.5" active />
-                </span>
-            )}
-            {statuses.includes('boost') && (
-                <span className="character-status character-status-boost" title="Boost active" aria-label="Boost active">
-                    <OverdriveBoltIcon className="w-3.5 h-3.5" active />
-                </span>
-            )}
-            {statuses.includes('ctf') && (
-                <span className="character-status character-status-ctf" title="Carrying flag" aria-label="Carrying flag">
-                    <CtfFlagBeaconIcon className="w-3.5 h-3.5" active />
-                </span>
-            )}
-            {statuses.includes('afk') && (
-                <span className="character-status character-status-afk" title="Autopilot active">
-                    AUTO-AI
-                </span>
-            )}
-
-            {reactionType === 'projectile_hit' && (
-                <span
-                    key={reactionId}
-                    className={`character-impact character-impact-${reactionDetail ?? 'default'}`}
-                    aria-hidden="true"
-                />
-            )}
-
-            {visual.brandSrc && (
-                <span className="character-brand-crest" title="AI Operator">
-                    <img src={visual.brandSrc} alt="" width={14} height={14} />
-                </span>
-            )}
-        </div>
-    );
-}
-
-// ─── Shared telemetry / speech pieces ───────────────────────────────────────
-
-export interface CharacterTelemetryProps {
-    name: string;
-    level: number;
-    color: PlayerColor;
-    isActive: boolean;
-    isMe: boolean;
-    timeLeft: number;
-    hasTurnClock: boolean;
-    playerCount: string | number;
-    positions: number[];
-    gameMode: string;
-    isSnakes: boolean;
-    kicks: number;
-    steals?: number;
-    teamTag?: 'A' | 'B' | null;
-    compact?: boolean;
-}
-
-export function CharacterTelemetry({
-    name,
-    level,
-    color,
-    isActive,
-    isMe,
-    timeLeft,
-    hasTurnClock,
-    playerCount,
-    positions,
-    gameMode,
-    isSnakes,
-    kicks,
-    steals = 0,
-    teamTag = null,
-    compact = false,
-}: CharacterTelemetryProps) {
-    const faction = factionColorVar(color);
-    const total = positions.length || 4;
-    const finishTarget = isSnakes
-        ? SNAKES_FINISH_TILE
-        : getBoardProfile(
-              resolveBoardVariant(
-                  gameMode as EngineGameMode,
-                  playerCount === '2v2'
-                      ? '2v2'
-                      : playerCount === '1v1' || playerCount === 2
-                        ? '1v1'
-                        : '4P',
-              ),
-          ).finishIndex;
-    const home = positions.filter((p) => Number(p) === finishTarget).length;
-    const tile = isSnakes ? Math.max(0, Number(positions[0] ?? 0)) : 0;
-    const isCtf = gameMode === 'ctf';
-    const isQuicky = gameMode === 'quicky';
-
-    return (
-        <div className={`character-telemetry flex flex-col items-center gap-1 min-w-0 ${compact ? 'text-center' : ''}`}>
-            <div className="flex items-center gap-1.5 min-w-0 max-w-full">
-                <span
-                    className="text-ludo-sm font-bold uppercase tracking-wide truncate"
-                    style={{ color: faction }}
-                >
-                    {name}
-                </span>
-                <span className="px-1.5 py-0.5 rounded bg-surface-recessed border border-line-soft text-ludo-xs font-mono text-ink-muted tabular-nums shrink-0">
-                    LV.{level}
-                </span>
-                {isMe && (
-                    <span className="px-1.5 py-0.5 rounded bg-accent-soft border border-accent/35 text-ludo-xs font-mono font-semibold text-accent leading-none shrink-0">
-                        YOU
-                    </span>
-                )}
-                {teamTag && playerCount === '2v2' && (
-                    <span className="px-1 py-0.5 rounded bg-surface-recessed border border-line-soft text-ludo-xs font-mono text-ink-faint leading-none shrink-0">
-                        {teamTag}
-                    </span>
-                )}
-            </div>
-
-            <div className="flex items-center gap-1.5 flex-wrap justify-center">
-                {isActive && (
-                    <span
-                        className={`px-1.5 py-0.5 rounded text-ludo-xs font-mono font-bold tabular-nums ${
-                            hasTurnClock && timeLeft <= 5
-                                ? 'bg-warn text-accent-ink'
-                                : 'bg-accent text-accent-ink'
-                        }`}
-                    >
-                        {hasTurnClock ? `${timeLeft}s` : 'TURN'}
-                    </span>
-                )}
-
-                {isSnakes ? (
-                    <span className="flex items-center gap-1.5">
-                        <span className="w-16 h-1.5 rounded-full bg-surface-recessed overflow-hidden">
-                            <span
-                                className="block h-full w-full origin-left rounded-full"
-                                style={{
-                                    backgroundColor: faction,
-                                    transform: `scaleX(${Math.max(0, Math.min(1, tile / SNAKES_FINISH_TILE))})`,
-                                }}
-                            />
-                        </span>
-                        <span className="text-ludo-xs font-mono text-ink-muted tabular-nums">
-                            {tile}/{SNAKES_FINISH_TILE}
-                        </span>
-                    </span>
-                ) : (
-                    <>
-                        <span className="flex items-center gap-1" aria-label="Token statuses">
-                            {positions.map((posRaw, idx) => {
-                                const pos = Number(posRaw);
-                                const inYard = pos === -1;
-                                return (
-                                    <span
-                                        key={idx}
-                                        className={`w-2 h-2 rounded-full border ${
-                                            inYard
-                                                ? 'bg-surface-panel border-line-strong opacity-45'
-                                                : 'border-transparent'
-                                        }`}
-                                        style={inYard ? undefined : { backgroundColor: faction }}
-                                    />
-                                );
-                            })}
-                        </span>
-                        <span className="text-ludo-xs font-mono text-ink-muted tabular-nums">
-                            {isQuicky
-                                ? `KICKS ${kicks}/3`
-                                : isCtf
-                                  ? `FLAG ${steals}`
-                                  : `HOME ${home}/${total}`}
-                        </span>
-                    </>
-                )}
-            </div>
-        </div>
-    );
-}
-
-export function CharacterSpeechBubble({
-    text,
-    side,
-}: {
-    text: string;
-    side: FlankSide;
-}) {
-    return (
-        <div className={`character-speech character-speech-${side}`} role="status">
-            {text}
-        </div>
-    );
-}
-
-export function CharacterEmoteBubble({ emote, side }: { emote: EmoteEvent; side: FlankSide }) {
-    return (
-        <div className={`character-emote character-emote-${side}`} role="status">
-            {emote.assetUrl ? (
-                <img src={emote.assetUrl} alt="" width={28} height={28} />
-            ) : (
-                <span>{emote.customText || emote.emoteId}</span>
-            )}
-        </div>
-    );
-}
-
-/** Compact opponent reaction radial. Never rendered for your own seat. */
-export function CharacterQuickThrow({
-    color,
-    side,
-    name,
-    onQuickThrow,
-    disabled = false,
-}: {
-    color: PlayerColor;
-    side: FlankSide;
-    name: string;
-    onQuickThrow?: (toColor: PlayerColor, projectileId: ProjectileId) => void;
-    disabled?: boolean;
-}) {
-    const [open, setOpen] = useState(false);
-    if (!onQuickThrow || disabled) return null;
-
-    return (
-        <div className={`character-quick-throw character-quick-throw-${side}`}>
-            {open && (
-                <div className="character-quick-throw-menu" role="menu" aria-label={`Throw reaction at ${name}`}>
-                    {PROJECTILES.map((projectile) => (
-                        <button
-                            key={projectile.id}
-                            type="button"
-                            role="menuitem"
-                            title={projectile.label}
-                            aria-label={projectile.label}
-                            className="character-quick-throw-item"
-                            style={{ color: projectile.accent }}
-                            onClick={() => {
-                                onQuickThrow(color, projectile.id);
-                                setOpen(false);
-                            }}
-                        >
-                            <StickerOrbIcon className="w-3.5 h-3.5" active />
-                        </button>
-                    ))}
-                </div>
-            )}
-            <button
-                type="button"
-                className="character-quick-throw-trigger"
-                aria-expanded={open}
-                aria-label={`Throw reaction at ${name}`}
-                onClick={() => setOpen((value) => !value)}
-            >
-                <StickerOrbIcon className="w-3.5 h-3.5" active={open} />
-            </button>
-        </div>
-    );
-}
-
-/** The single active-seat dice bay. Spectators and inactive seats get nothing. */
-export function CharacterDiceBay({ seat }: { seat: CharacterSeatProps }) {
-    const {
-        player,
-        corner,
-        side,
-        isActive,
-        isMe,
-        canRoll,
-        spectatorMode,
-        localGameState,
-        stageFeed,
-        onRollDice,
-    } = seat;
-
-    if (!isActive || spectatorMode || !onRollDice) return null;
-
-    return (
-        <AnchoredDiceBay
-            color={player.color}
-            corner={corner}
-            side={side === 'left' ? 'left' : 'right'}
-            rowEdge="bottom"
-            canRoll={canRoll}
-            isRolling={Boolean(localGameState.isRolling)}
-            diceValue={localGameState.diceValue ?? null}
-            boostActive={localGameState.activeBoost === player.color}
-            boostPendingDice={localGameState.boostPendingDice ?? null}
-            bustKey={
-                stageFeed.bustState?.color === player.color ? stageFeed.bustState.key : 0
+            data-defeated={isDefeated ? 'true' : 'false'}
+            style={
+                {
+                    '--seat-color': seat.colorVar,
+                    '--seat-rgb': seat.rgbVar,
+                    '--breathe-delay': `${-breathePhaseIndex * 0.85}s`,
+                } as React.CSSProperties
             }
-            turnRolls={stageFeed.turnRolls}
-            dangerSixes={Number(localGameState.consecutiveSixes || 0) >= 2}
-            hapticsEnabled={isMe && !player.isAi}
-            onRoll={onRollDice}
-        />
+        >
+            {/* Layer 0: Pre-blurred ambient rim glow — animated purely via opacity & scale (zero animated filter!) */}
+            <div
+                className={`character-rim-aura ${isActive || isWinner ? 'is-lit' : ''}`}
+                aria-hidden="true"
+            />
+
+            {/* Layer 0.5: Overdrive / Capture radial shockwave ring (opacity + scale only) */}
+            <div
+                ref={shockwaveRef}
+                className="character-shockwave-ring"
+                aria-hidden="true"
+            />
+
+            {/* Layer 2: CSS Breathing Idle Wrapper + GSAP Transient Reaction Actor */}
+            <div
+                ref={actorRef}
+                className={`character-actor-stage relative w-full h-full flex items-end justify-center ${
+                    isDefeated ? 'opacity-55' : ''
+                }`}
+            >
+                <div className="character-idle-breathe relative w-full h-full flex items-end justify-center">
+                    {visual.portraitSrc ? (
+                        <img
+                            src={visual.portraitSrc}
+                            alt={visual.portraitLabel}
+                            width={imgDimension}
+                            height={imgDimension}
+                            draggable={false}
+                            className={`character-cutout-img select-none ${
+                                isCutout
+                                    ? 'w-full h-full object-contain object-bottom'
+                                    : 'w-[82%] h-[82%] rounded-full object-cover mb-2 border border-line-strong'
+                            } ${mirrorCutout && isCutout ? 'character-cutout-mirrored' : ''}`}
+                        />
+                    ) : (
+                        <div
+                            className={`w-20 h-20 mb-4 rounded-full bg-gradient-to-tr ${
+                                visual.monogramBg || 'from-cyan-600 to-teal-400'
+                            } border border-line-strong flex items-center justify-center shadow-lg`}
+                        >
+                            <span className="text-ludo-3xl font-extrabold text-ink-strong select-none">
+                                {visual.initial}
+                            </span>
+                        </div>
+                    )}
+                </div>
+
+                {/* Specular diagonal sheen (translateX + opacity only) */}
+                <div className="character-sheen-clip" aria-hidden="true">
+                    <div ref={sheenRef} className="character-sheen-bar" />
+                </div>
+
+                {/* Crimson hit-flash overlay (opacity only — zero animated filter!) */}
+                <div ref={flashRef} className="character-hit-flash" aria-hidden="true" />
+            </div>
+
+            {/* Layer 3: Persistent Status VFX Overlays (Shield / Boost / CTF Flag) */}
+            {shielded && (
+                <svg
+                    viewBox="0 0 120 120"
+                    className="character-shield-overlay"
+                    aria-hidden="true"
+                >
+                    <polygon
+                        points="60,8 106,34 106,86 60,112 14,86 14,34"
+                        fill="rgba(0, 229, 255, 0.08)"
+                        stroke="var(--accent)"
+                        strokeWidth="2"
+                        strokeDasharray="6 4"
+                    />
+                </svg>
+            )}
+
+            {boostArmed && (
+                <div className="character-boost-streaks" aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                </div>
+            )}
+
+            {carryingFlag && (
+                <div
+                    className={`absolute top-1 ${
+                        side === 'left' ? 'right-1' : 'left-1'
+                    } z-20 px-1.5 py-1 rounded-lg bg-surface-panel/90 border border-warn/60 text-warn inline-flex items-center gap-1 shadow-md`}
+                    title="Carrying Capture Flag"
+                >
+                    <CtfFlagBeaconIcon className="w-3.5 h-3.5" active />
+                    <span className="text-ludo-xs font-mono font-bold">FLAG</span>
+                </div>
+            )}
+
+            {/* Transient Reaction Micro-Callout ("KICKED!", "ROLL 6!", "HOME!") */}
+            {calloutText && (
+                <div
+                    className="character-reaction-callout"
+                    role="status"
+                    aria-live="polite"
+                >
+                    {calloutText}
+                </div>
+            )}
+
+            {/* Non-Mirrored High-Contrast AI Brand Crest Medallion (--ai-crest-bg token, outer top corner) */}
+            {visual.aiBrandSrc && (
+                <div
+                    className={`character-ai-crest ${
+                        side === 'left' ? 'left-1.5' : 'right-1.5'
+                    }`}
+                    title={visual.aiBrandLabel ? `${visual.aiBrandLabel} AI Operator` : 'AI Operator'}
+                >
+                    <img
+                        src={visual.aiBrandSrc}
+                        alt={visual.aiBrandLabel || 'AI'}
+                        width={18}
+                        height={18}
+                        className="w-4 h-4 object-contain"
+                    />
+                </div>
+            )}
+        </div>
     );
 }
+
+export default CharacterActorRig;

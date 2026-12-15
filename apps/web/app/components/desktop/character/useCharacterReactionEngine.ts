@@ -1,23 +1,13 @@
 'use client';
 
-/**
- * useCharacterReactionEngine.ts
- *
- * Pure state-diff hook: subscribes to authoritative game-state transitions and
- * emits transient per-seat reactions for the character rigs. It never owns
- * game state and never writes back to the engine.
- *
- * Priority-queued: each seat keeps only its latest reaction (rigs key off the
- * monotonic `id`), which is enough for short 280–640ms bursts.
- */
-
 import { useEffect, useRef, useState } from 'react';
 import type { GameState, PlayerColor } from '@3077/engine/types';
+import type { PowerVfxEvent } from '@3077/engine/powerVfx';
+import type { ProjectileEvent, ProjectileId } from '@3077/tokens/emotes';
 import { getBoardProfile, resolveBoardVariant } from '@3077/engine/core';
 import { SNAKES_FINISH_TILE } from '@3077/engine/engine/snakes';
-import type { DesktopStageFeed } from './characterVisuals';
 
-export type CharacterReactionType =
+export type CharacterReactionKind =
     | 'turn_start'
     | 'rolling'
     | 'rolled_six'
@@ -32,160 +22,234 @@ export type CharacterReactionType =
     | 'finish'
     | 'victory';
 
-export interface CharacterReaction {
-    id: number;
-    type: CharacterReactionType;
-    color: PlayerColor;
-    /** Optional context: projectile id for impact splatter. */
-    detail?: string;
+export interface CharacterReactionSignal {
+    seq: number;
+    kind: CharacterReactionKind;
+    callout?: string;
+    projectileId?: ProjectileId;
 }
 
-export type CharacterReactionMap = Record<PlayerColor, CharacterReaction | null>;
+export type CharacterReactionMap = Partial<Record<PlayerColor, CharacterReactionSignal>>;
 
-const COLORS: readonly PlayerColor[] = ['green', 'blue', 'red', 'yellow'] as const;
+const ALL_COLORS: readonly PlayerColor[] = ['green', 'red', 'yellow', 'blue'];
 
-function emptyReactions(): CharacterReactionMap {
-    return { green: null, blue: null, red: null, yellow: null };
-}
-
-interface Snapshot {
+interface PrevSnapshot {
     currentPlayer: PlayerColor;
-    diceValue: number | null;
     isRolling: boolean;
+    diceValue: number | null;
     bustKey: number;
-    winner: PlayerColor | null;
-    positions: Record<string, number[]>;
-    powerIds: Set<number>;
-    projectileIds: Set<string>;
-    carrier: string | null;
+    kicks: Record<PlayerColor, number>;
+    gotKicked: Record<PlayerColor, number>;
+    finishedCounts: Record<PlayerColor, number>;
+    snakesKey: string | null;
+    ctfSeq: number | null;
+    winner: string | null;
+    seenNukeIds: Set<number>;
+    seenProjectileIds: Set<string>;
 }
 
-function snapshotOf(state: GameState, feed: DesktopStageFeed): Snapshot {
-    const positions: Record<string, number[]> = {};
-    for (const color of COLORS) {
-        positions[color] = [...((state.positions?.[color] as number[]) ?? [])];
-    }
+function readFinishedCounts(state: GameState): Record<PlayerColor, number> {
+    const variant = state.boardVariant ?? resolveBoardVariant(state.gameMode, state.playerCount);
+    const goal = variant === 'snakes10' ? SNAKES_FINISH_TILE : getBoardProfile(variant).finishIndex;
     return {
-        currentPlayer: state.currentPlayer,
-        diceValue: state.diceValue ?? null,
-        isRolling: Boolean(state.isRolling),
-        bustKey: feed.bustState?.key ?? 0,
-        winner: (state.winner as PlayerColor | null) ?? null,
-        positions,
-        powerIds: new Set(feed.powerVfxEvents.map((event) => event.id)),
-        projectileIds: new Set(feed.projectiles.map((event) => event.id)),
-        carrier: (state.ctfState?.carrier as string | null | undefined) ?? null,
+        green: (state.positions?.green ?? []).filter((p) => Number(p) === goal).length,
+        red: (state.positions?.red ?? []).filter((p) => Number(p) === goal).length,
+        yellow: (state.positions?.yellow ?? []).filter((p) => Number(p) === goal).length,
+        blue: (state.positions?.blue ?? []).filter((p) => Number(p) === goal).length,
     };
 }
 
-export function useCharacterReactionEngine(
-    localGameState: GameState,
-    feed: DesktopStageFeed,
-): CharacterReactionMap {
-    const [reactions, setReactions] = useState<CharacterReactionMap>(emptyReactions);
-    const prevRef = useRef<Snapshot | null>(null);
-    const idRef = useRef(0);
+function readKicks(state: GameState): Record<PlayerColor, number> {
+    return {
+        green: state.matchStats?.green?.kicks ?? 0,
+        red: state.matchStats?.red?.kicks ?? 0,
+        yellow: state.matchStats?.yellow?.kicks ?? 0,
+        blue: state.matchStats?.blue?.kicks ?? 0,
+    };
+}
+
+function readGotKicked(state: GameState): Record<PlayerColor, number> {
+    return {
+        green: state.matchStats?.green?.gotKicked ?? 0,
+        red: state.matchStats?.red?.gotKicked ?? 0,
+        yellow: state.matchStats?.yellow?.gotKicked ?? 0,
+        blue: state.matchStats?.blue?.gotKicked ?? 0,
+    };
+}
+
+/**
+ * Pure state-diff hook converting live GameState, powerVfxEvents, bustState,
+ * Snakes jumps, CTF steals, and social projectiles into transient per-seat
+ * reaction signals for CharacterActorRig.
+ */
+export function useCharacterReactionEngine(input: {
+    localGameState: GameState;
+    bustState: { color: PlayerColor; key: number } | null;
+    powerVfxEvents: PowerVfxEvent[];
+    projectiles: ProjectileEvent[];
+}): CharacterReactionMap {
+    const { localGameState, bustState, powerVfxEvents, projectiles } = input;
+    const seqRef = useRef(0);
+    const pendingTimersRef = useRef<number[]>([]);
+    const [reactions, setReactions] = useState<CharacterReactionMap>({});
+
+    const prevRef = useRef<PrevSnapshot | null>(null);
 
     useEffect(() => {
-        const prev = prevRef.current;
-        const next = snapshotOf(localGameState, feed);
-        prevRef.current = next;
-        if (!prev) return;
+        return () => {
+            pendingTimersRef.current.forEach((id) => window.clearTimeout(id));
+            pendingTimersRef.current = [];
+        };
+    }, []);
 
-        const events: { type: CharacterReactionType; color: PlayerColor; detail?: string }[] = [];
-        const push = (
-            type: CharacterReactionType,
-            color: PlayerColor | null | undefined,
-            detail?: string,
-        ) => {
-            if (color && COLORS.includes(color)) events.push({ type, color, detail });
+    useEffect(() => {
+        const curFinished = readFinishedCounts(localGameState);
+        const curKicks = readKicks(localGameState);
+        const curGotKicked = readGotKicked(localGameState);
+        const sj = localGameState.lastSnakesJump;
+        const curSnakesKey = sj
+            ? `${sj.color}:${sj.fromPos}:${sj.landedTile}:${sj.finalTile}:${sj.kind}`
+            : null;
+        const curCtfSeq = localGameState.ctfState?.lastEvent?.seq ?? null;
+        const curBustKey = bustState?.key ?? 0;
+
+        if (!prevRef.current) {
+            prevRef.current = {
+                currentPlayer: localGameState.currentPlayer,
+                isRolling: Boolean(localGameState.isRolling),
+                diceValue: localGameState.diceValue,
+                bustKey: curBustKey,
+                kicks: curKicks,
+                gotKicked: curGotKicked,
+                finishedCounts: curFinished,
+                snakesKey: curSnakesKey,
+                ctfSeq: curCtfSeq,
+                winner: localGameState.winner,
+                seenNukeIds: new Set(powerVfxEvents.filter((e) => e.kind === 'nuke').map((e) => e.id)),
+                seenProjectileIds: new Set(projectiles.map((p) => p.id)),
+            };
+            return;
+        }
+
+        const prev = prevRef.current;
+        const nextUpdates: CharacterReactionMap = {};
+        const emit = (color: PlayerColor, kind: CharacterReactionKind, callout?: string, projectileId?: ProjectileId) => {
+            nextUpdates[color] = {
+                seq: ++seqRef.current,
+                kind,
+                callout,
+                projectileId,
+            };
         };
 
-        if (next.winner && !prev.winner) push('victory', next.winner);
+        // 1. Victory
+        if (localGameState.winner && localGameState.winner !== prev.winner) {
+            const winColor = localGameState.winner as PlayerColor;
+            if (ALL_COLORS.includes(winColor)) {
+                emit(winColor, 'victory', 'VICTORY');
+            }
+        } else {
+            // 2. Turn change spotlight
+            if (localGameState.currentPlayer !== prev.currentPlayer) {
+                emit(localGameState.currentPlayer, 'turn_start');
+            }
 
-        if (next.currentPlayer !== prev.currentPlayer && !next.winner) {
-            push('turn_start', next.currentPlayer);
-        }
+            // 3. Dice rolling anticipation
+            if (localGameState.isRolling && !prev.isRolling) {
+                emit(localGameState.currentPlayer, 'rolling');
+            }
 
-        if (!prev.isRolling && next.isRolling) push('rolling', next.currentPlayer);
-        if (prev.isRolling && !next.isRolling && next.diceValue === 6) {
-            push('rolled_six', next.currentPlayer);
-        }
+            // 4. Rolled a 6 overdrive
+            if (
+                localGameState.diceValue === 6 &&
+                (prev.diceValue !== 6 || prev.isRolling)
+            ) {
+                emit(localGameState.currentPlayer, 'rolled_six', 'ROLL 6!');
+            }
 
-        if (next.bustKey !== prev.bustKey && next.bustKey > 0) {
-            push('bust', feed.bustState?.color ?? next.currentPlayer);
-        }
+            // 5. Triple-6 bust
+            if (bustState && bustState.key !== prev.bustKey) {
+                emit(bustState.color, 'bust', 'BUST!');
+            }
 
-        const variant =
-            localGameState.boardVariant ??
-            resolveBoardVariant(localGameState.gameMode, localGameState.playerCount);
-        const finishTarget = variant === 'snakes10' ? SNAKES_FINISH_TILE : getBoardProfile(variant).finishIndex;
+            // 6. Kicks / captures (attacker lunge + victim recoil)
+            for (const c of ALL_COLORS) {
+                if (curKicks[c] > prev.kicks[c]) {
+                    emit(c, 'capture_attacker', 'KICKED!');
+                }
+                if (curGotKicked[c] > prev.gotKicked[c]) {
+                    emit(c, 'capture_victim', 'HIT!');
+                }
+                if (curFinished[c] > prev.finishedCounts[c]) {
+                    emit(c, 'finish', 'HOME!');
+                }
+            }
 
-        for (const color of COLORS) {
-            const before = prev.positions[color] ?? [];
-            const after = next.positions[color] ?? [];
-            const len = Math.max(before.length, after.length);
-
-            let homeBefore = 0;
-            let homeAfter = 0;
-            let victim = false;
-
-            for (let i = 0; i < len; i += 1) {
-                const b = Number(before[i] ?? -1);
-                const a = Number(after[i] ?? -1);
-                if (b === finishTarget) homeBefore += 1;
-                if (a === finishTarget) homeAfter += 1;
-                if (b > 0 && a === -1) victim = true;
-
-                if (variant === 'snakes10') {
-                    const jump = a - b;
-                    if (b >= 0 && jump > 0 && jump > (next.diceValue ?? 6)) {
-                        push('snakes_ladder', color);
-                    } else if (b > 0 && jump < 0) {
-                        push('snakes_bite', color);
+            // 7. Nuke impact
+            for (const ev of powerVfxEvents) {
+                if (ev.kind === 'nuke' && !prev.seenNukeIds.has(ev.id)) {
+                    prev.seenNukeIds.add(ev.id);
+                    const struck = new Set(ev.victimCells.map((cell) => cell.color));
+                    for (const color of struck) {
+                        emit(color, 'nuke_hit', 'NUKED!');
                     }
                 }
             }
 
-            if (homeAfter > homeBefore) push('finish', color);
-            if (victim) {
-                push('capture_victim', color);
-                if (next.currentPlayer !== color) push('capture_attacker', next.currentPlayer);
+            // 8. Snakes ladder / bite
+            if (sj && curSnakesKey !== prev.snakesKey) {
+                if (sj.kind === 'ladder') emit(sj.color, 'snakes_ladder', `CLIMB ${sj.finalTile}`);
+                else if (sj.kind === 'snake') emit(sj.color, 'snakes_bite', `BITTEN ${sj.finalTile}`);
+            }
+
+            // 9. CTF steal
+            const ctfEv = localGameState.ctfState?.lastEvent;
+            if (ctfEv && curCtfSeq !== prev.ctfSeq && ctfEv.kind === 'steal') {
+                emit(ctfEv.actor, 'ctf_steal', 'FLAG STEAL!');
+                if (ctfEv.victim) emit(ctfEv.victim, 'capture_victim', 'LOST FLAG');
             }
         }
 
-        for (const event of feed.powerVfxEvents) {
-            if (prev.powerIds.has(event.id)) continue;
-            if (event.kind === 'nuke') {
-                for (const cell of event.victimCells) push('nuke_hit', cell.color);
+        // 10. Social projectile arrival (timed to ~520ms flight impact)
+        for (const proj of projectiles) {
+            if (!prev.seenProjectileIds.has(proj.id)) {
+                prev.seenProjectileIds.add(proj.id);
+                const targetColor = proj.toColor as PlayerColor;
+                if (ALL_COLORS.includes(targetColor)) {
+                    const tid = window.setTimeout(() => {
+                        setReactions((cur) => ({
+                            ...cur,
+                            [targetColor]: {
+                                seq: ++seqRef.current,
+                                kind: 'projectile_hit',
+                                projectileId: proj.projectileId,
+                            },
+                        }));
+                    }, 520);
+                    pendingTimersRef.current.push(tid);
+                }
             }
         }
 
-        for (const event of feed.projectiles) {
-            if (prev.projectileIds.has(event.id)) continue;
-            push('projectile_hit', event.toColor as PlayerColor, event.projectileId);
+        prevRef.current = {
+            currentPlayer: localGameState.currentPlayer,
+            isRolling: Boolean(localGameState.isRolling),
+            diceValue: localGameState.diceValue,
+            bustKey: curBustKey,
+            kicks: curKicks,
+            gotKicked: curGotKicked,
+            finishedCounts: curFinished,
+            snakesKey: curSnakesKey,
+            ctfSeq: curCtfSeq,
+            winner: localGameState.winner,
+            seenNukeIds: prev.seenNukeIds,
+            seenProjectileIds: prev.seenProjectileIds,
+        };
+
+        if (Object.keys(nextUpdates).length > 0) {
+            setReactions((cur) => ({ ...cur, ...nextUpdates }));
         }
-
-        if (next.carrier && next.carrier !== prev.carrier) {
-            push('ctf_steal', next.carrier as PlayerColor);
-        }
-
-        if (events.length === 0) return;
-
-        setReactions(() => {
-            const map = emptyReactions();
-            for (const event of events) {
-                idRef.current += 1;
-                map[event.color] = {
-                    id: idRef.current,
-                    type: event.type,
-                    color: event.color,
-                    detail: event.detail,
-                };
-            }
-            return map;
-        });
-    }, [localGameState, feed]);
+    }, [localGameState, bustState, powerVfxEvents, projectiles]);
 
     return reactions;
 }

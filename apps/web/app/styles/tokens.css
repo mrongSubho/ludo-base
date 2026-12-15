@@ -89,11 +89,6 @@
   --ludo-blue-contrast: #FFFFFF;
   --ludo-yellow-contrast: #000000;
 
-  /* AI brand crest plate: intentionally theme-independent dark obsidian so the
-     white legion marks keep > 7:1 contrast even in Daybreak. */
-  --ai-crest-bg: #0f172a;
-  --ai-crest-border: rgba(148, 163, 184, 0.38);
-
   /* ─── 2. Global UI Tokens ─── */
   --ludo-path-bg: #f8fafc; /* Standard Off-White Path */
   --ludo-pad-bg: #f3f4f6;  /* Standard Light Pad */
@@ -176,6 +171,18 @@
   --warn: #fbbf24;
   --positive: #4ade80;
   --negative: #f87171;
+  /* Theme-independent AI brand crest plate (keeps white SVG/PNG logos >7:1 in Daybreak) */
+  --ai-crest-bg: #0f172a;
+  --ai-crest-border: rgba(148, 163, 184, 0.38);
+  /* Faction seat tokens isolated from --accent so offline deploy theme never corrupts Blue */
+  --seat-green: #00ff66;
+  --seat-blue: #0099ff;
+  --seat-red: #ff0055;
+  --seat-yellow: #ffd000;
+  --seat-green-rgb: 0, 255, 102;
+  --seat-blue-rgb: 0, 153, 255;
+  --seat-red-rgb: 255, 0, 85;
+  --seat-yellow-rgb: 255, 208, 0;
   /* ─── Error-surface tokens (REA-08 boundaries) ───
      One card for every error boundary: the scoped PanelErrorBoundary
      overlays, the route boundary (app/error.tsx) and — literally inlined —
