@@ -84,9 +84,19 @@ export default function CommandDeckShell({
     stageFeed = EMPTY_STAGE_FEED,
 }: CommandDeckShellProps) {
     const chatInputRef = useRef<HTMLInputElement | null>(null);
+    const seenCommsAtRef = useRef(0);
     const { preferences } = usePreferences();
     const [commsOpen, setCommsOpen] = useState(false);
     const [isWide, setIsWide] = useState(false);
+
+    useEffect(() => {
+        if (commsOpen) seenCommsAtRef.current = Date.now();
+    }, [commsOpen]);
+
+    // Unread badge counts chat bubbles newer than the last time COMMS was open.
+    const unreadComms = commsOpen
+        ? 0
+        : stageFeed.chatBubbles.filter((entry) => entry.t > seenCommsAtRef.current).length;
 
     useEffect(() => {
         if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -192,6 +202,11 @@ export default function CommandDeckShell({
                     >
                         <ChatIcon className="w-3.5 h-3.5" active={commsOpen} />
                         <span>COMMS</span>
+                        {unreadComms > 0 && (
+                            <span className="command-comms-badge" aria-label={`${unreadComms} unread`}>
+                                {unreadComms > 9 ? '9+' : unreadComms}
+                            </span>
+                        )}
                         <span className="keycap-badge">C</span>
                     </button>
                 </div>
