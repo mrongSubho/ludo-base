@@ -75,16 +75,25 @@ interface BoardProjectileLayerProps {
     projectiles: ProjectileEvent[];
     uiSlots: Record<string, PlayerColor | null>;
     counterRotationDeg?: number;
+    /** Optional root containing `[data-character-anchor]` targets (desktop stage). */
+    anchorRootRef?: React.RefObject<HTMLElement | null>;
+    /** Selector for anchor targets. When omitted, percentage corner anchors are used. */
+    anchorSelector?: string;
 }
 
 export function BoardProjectileLayer({
     projectiles,
     uiSlots,
     counterRotationDeg = 0,
+    anchorRootRef,
+    anchorSelector,
 }: BoardProjectileLayerProps) {
     const reduced = useReducedMotion();
     const containerRef = useRef<HTMLDivElement>(null);
     const [boxSize, setBoxSize] = useState({ w: 600, h: 600 });
+    const [anchorCenters, setAnchorCenters] = useState<
+        Partial<Record<CornerKey, { xPct: number; yPct: number }>>
+    >({});
 
     useEffect(() => {
         const el = containerRef.current;
@@ -100,6 +109,43 @@ export function BoardProjectileLayer({
         ro.observe(el);
         return () => ro.disconnect();
     }, []);
+
+    // Measure live character anchors; any missing corner falls back to the
+    // percentage CORNER_ANCHOR map, so projectiles never drop or crash.
+    useEffect(() => {
+        const root = anchorRootRef?.current;
+        const layer = containerRef.current;
+        if (!root || !layer || !anchorSelector) return;
+
+        const measureAnchors = () => {
+            const layerRect = layer.getBoundingClientRect();
+            if (!layerRect.width || !layerRect.height) return;
+            const next: Partial<Record<CornerKey, { xPct: number; yPct: number }>> = {};
+            root.querySelectorAll<HTMLElement>(anchorSelector).forEach((target) => {
+                const key = target.dataset.characterAnchor as CornerKey | undefined;
+                if (!key) return;
+                const rect = target.getBoundingClientRect();
+                if (!rect.width || !rect.height) return;
+                next[key] = {
+                    xPct: ((rect.left + rect.width / 2 - layerRect.left) / layerRect.width) * 100,
+                    yPct: ((rect.top + rect.height / 2 - layerRect.top) / layerRect.height) * 100,
+                };
+            });
+            setAnchorCenters(next);
+        };
+
+        measureAnchors();
+        window.addEventListener('resize', measureAnchors);
+        return () => window.removeEventListener('resize', measureAnchors);
+    }, [anchorRootRef, anchorSelector, projectiles]);
+
+    const resolveAnchor = (corner: CornerKey) => {
+        const live = anchorCenters[corner];
+        if (live) {
+            return { xPct: live.xPct, yPct: live.yPct, x: `${live.xPct}%`, y: `${live.yPct}%` };
+        }
+        return CORNER_ANCHOR[corner];
+    };
 
     const now = Date.now();
     const active = projectiles.filter((p) => now - p.t < PROJECTILE_TTL_MS + 250);
@@ -118,9 +164,9 @@ export function BoardProjectileLayer({
                     const fromCorner = cornerForColor(uiSlots, ev.fromColor);
                     const toCorner = cornerForColor(uiSlots, ev.toColor);
                     if (!toCorner) return null;
-                    const toAnchor = CORNER_ANCHOR[toCorner];
+                    const toAnchor = resolveAnchor(toCorner);
                     const fromAnchor = fromCorner
-                        ? CORNER_ANCHOR[fromCorner]
+                        ? resolveAnchor(fromCorner)
                         : { xPct: 50, yPct: 50, x: '50%', y: '50%' };
 
                     if (reduced) {

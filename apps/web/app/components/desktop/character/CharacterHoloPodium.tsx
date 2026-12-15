@@ -1,0 +1,92 @@
+'use client';
+
+/**
+ * CharacterHoloPodium.tsx — Plan A (3077 · 4P/2v2).
+ * CNC hex podium + 2.5D break-out actor + telemetry + active dice bay.
+ */
+
+import React from 'react';
+import type { CharacterSeatProps } from './seatTypes';
+import { CharacterHexPodiumSvg } from './CharacterHexPodiumSvg';
+import {
+    CharacterActorRig,
+    CharacterDiceBay,
+    CharacterSpeechBubble,
+    CharacterTelemetry,
+} from './CharacterActorRig';
+import { teamTagFor } from './characterVisuals';
+import { chatTtlMs } from '@3077/client/chat';
+
+export function CharacterHoloPodium(seat: CharacterSeatProps) {
+    const {
+        player,
+        visual,
+        reaction,
+        side,
+        corner,
+        isActive,
+        isMe,
+        timeLeft,
+        hasTurnClock,
+        localGameState,
+        stageFeed,
+        playerCount,
+        gameMode,
+    } = seat;
+
+    const positions = (localGameState.positions?.[player.color] as number[]) || [];
+    const isSnakes =
+        localGameState.boardVariant === 'snakes10' || gameMode === 'snakes';
+    const bubble = [...stageFeed.chatBubbles]
+        .reverse()
+        .find((entry) => entry.color === player.color);
+    const freshBubble =
+        bubble && Date.now() - bubble.t < chatTtlMs(bubble.text) ? bubble.text : null;
+    const kicks = localGameState.matchStats?.[player.color]?.kicks ?? 0;
+    const steals = localGameState.ctfState?.stealsByColor?.[player.color] ?? 0;
+
+    return (
+        <div
+            className="character-seat character-seat-hex"
+            data-side={side}
+            data-active={isActive ? 'true' : 'false'}
+            data-character-anchor={corner}
+        >
+            {freshBubble && <CharacterSpeechBubble text={freshBubble} side={side} />}
+
+            <div className="character-seat-stage">
+                <CharacterHexPodiumSvg color={player.color} isActive={isActive} />
+                <CharacterActorRig
+                    visual={visual}
+                    color={player.color}
+                    side={side}
+                    isActive={isActive}
+                    name={player.name}
+                    reaction={reaction}
+                    delayMs={corner.charCodeAt(0) * 40 + corner.charCodeAt(1) * 90}
+                    className="character-actor-hex"
+                />
+                <CharacterDiceBay seat={seat} />
+            </div>
+
+            <CharacterTelemetry
+                name={player.name}
+                level={player.level}
+                color={player.color}
+                isActive={isActive}
+                isMe={isMe}
+                timeLeft={timeLeft}
+                hasTurnClock={hasTurnClock}
+                playerCount={playerCount}
+                positions={positions}
+                gameMode={gameMode}
+                isSnakes={isSnakes}
+                kicks={kicks}
+                steals={steals}
+                teamTag={teamTagFor(player.color)}
+            />
+        </div>
+    );
+}
+
+export default CharacterHoloPodium;

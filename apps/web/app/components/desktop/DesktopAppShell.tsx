@@ -30,6 +30,8 @@ interface DesktopAppShellProps {
     roomCode?: string | null;
     spectators?: number;
     matchConnectionStatus?: string;
+    /** 2v2 home counts for the Top Bar aggregate (Decision 1.3). */
+    teamAggregate?: { alpha: number; omega: number } | null;
     streamNode?: React.ReactNode;
     onExitMatch?: () => void;
     topNotices?: React.ReactNode;
@@ -61,6 +63,7 @@ export function DesktopAppShell({
     roomCode,
     spectators,
     matchConnectionStatus,
+    teamAggregate,
     streamNode,
     onExitMatch,
     topNotices,
@@ -118,6 +121,7 @@ export function DesktopAppShell({
                 roomCode={roomCode}
                 spectators={spectators}
                 matchConnectionStatus={matchConnectionStatus}
+                teamAggregate={teamAggregate}
                 streamNode={streamNode}
                 onExitMatch={onExitMatch}
             />

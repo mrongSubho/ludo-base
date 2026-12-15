@@ -64,6 +64,7 @@ import { EmojiPickerPopover } from './EmojiPicker';
 import { RichChatField } from './RichChatField';
 import { encodeChatDraft, insertDraftEmote, retainChatDraftEmotes, isEmoteId, type ChatDraftEmote, type EmoteEvent, type EmoteId } from '@3077/tokens/emotes';
 import { BoardProjectileLayer } from './BoardProjectileLayer';
+import type { DesktopStageFeed } from './desktop/character/characterVisuals';
 import type { ChatEvent } from '@3077/client/chat';
 import { clampChatText } from '@3077/client/chat';
 import { getHopSamples } from '@3077/client/perf/budget';
@@ -798,6 +799,7 @@ export default function Board({
                 }
             }}
         >
+            {!(isDesktop && desktopDeck) && (
             <PlayerRow
                 corners={['TL', 'TR']}
                 uiSlots={uiSlots}
@@ -814,6 +816,7 @@ export default function Board({
                 onQuickThrow={(toColor, projectileId) => handleThrowProjectile(projectileId, toColor)}
                 showMicroName={liveBoardVariant === 'snakes10'}
             />
+            )}
 
             <BoardTerminalHud line1={primaryTurnLine} line2={feedEvent} />
 
@@ -991,11 +994,13 @@ export default function Board({
                         matchStats={localGameState.matchStats}
                     />
 
+                    {!(isDesktop && desktopDeck) && (
                     <BoardProjectileLayer
                         projectiles={projectiles}
                         uiSlots={uiSlots}
                         counterRotationDeg={liveBoardVariant === 'snakes10' ? 0 : counterRotationDeg}
                     />
+                    )}
 
                     {lxpGain !== null && (
                         <motion.div
@@ -1058,6 +1063,7 @@ export default function Board({
                 claimUnlocksInMin={secondsLeft > 0 ? Math.ceil(secondsLeft / 60) : undefined}
             />
 
+            {!(isDesktop && desktopDeck) && (
             <PlayerRow
                 corners={['BL', 'BR']}
                 uiSlots={uiSlots}
@@ -1086,6 +1092,7 @@ export default function Board({
                     </AnimatePresence>
                 }
             />
+            )}
 
             {!spectatorMode && (<div className={`match-footer ${chatOpen ? 'match-footer-chat' : ''}`}>
                 {chatOpen ? (
@@ -1212,6 +1219,29 @@ export default function Board({
     );
 
     if (isDesktop && desktopDeck) {
+        // One contract object for the character stage instead of ten loose
+        // props. The stage owns presentation; the engine state stays here.
+        const desktopStageFeed: DesktopStageFeed = {
+            turnRolls: displayedTurnRolls,
+            bustState,
+            chatBubbles,
+            emoteFloats,
+            projectiles,
+            powerVfxEvents,
+            canInteract: isPresentationSynced,
+            onQuickThrow: (toColor, projectileId) =>
+                handleThrowProjectile(projectileId, toColor),
+            afkReclaimNode:
+                isMeTier1Afk && myAfk && myPlayer?.color ? (
+                    <AfkReclaimBar
+                        afkStats={myAfk}
+                        getNow={getRoomServerNow}
+                        onReclaim={() => cancelAfk(myPlayer.color)}
+                        reducedMotion={reduced}
+                    />
+                ) : undefined,
+        };
+
         return (
             <CommandDeckShell
                 players={players}
@@ -1227,6 +1257,7 @@ export default function Board({
                 spectators={desktopDeck.spectators}
                 spectatorMode={spectatorMode}
                 matchConnectionStatus={desktopDeck.matchConnectionStatus}
+                stageFeed={desktopStageFeed}
                 onExitMatch={(localGameState.winner || spectatorMode) ? onExitMatch : (desktopDeck.onRequestExit ?? onExitMatch)}
                 onReturnToLanding={desktopDeck.onReturnToLanding}
                 onOpenSettings={desktopDeck.onOpenSettings}

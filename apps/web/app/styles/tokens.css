@@ -89,6 +89,11 @@
   --ludo-blue-contrast: #FFFFFF;
   --ludo-yellow-contrast: #000000;
 
+  /* AI brand crest plate: intentionally theme-independent dark obsidian so the
+     white legion marks keep > 7:1 contrast even in Daybreak. */
+  --ai-crest-bg: #0f172a;
+  --ai-crest-border: rgba(148, 163, 184, 0.38);
+
   /* ─── 2. Global UI Tokens ─── */
   --ludo-path-bg: #f8fafc; /* Standard Off-White Path */
   --ludo-pad-bg: #f3f4f6;  /* Standard Light Pad */

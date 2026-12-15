@@ -1,14 +1,18 @@
 'use client';
 
-import React, { useRef } from 'react';
-import CommandDeckLeftWing from './CommandDeckLeftWing';
+import React, { useEffect, useRef, useState } from 'react';
 import CommandDeckConsole from './CommandDeckConsole';
 import CommandDeckRightWing, { CombatLogEvent } from './CommandDeckRightWing';
+import DesktopCharacterStage from './character/DesktopCharacterStage';
+import type { DesktopStageFeed } from './character/characterVisuals';
+import { PowerArmory } from './PowerArmory';
 import { useDesktopHotkeys } from '@/hooks/useDesktopHotkeys';
+import { usePreferences } from '@/hooks/usePreferences';
 import { Player } from '@/hooks/useGameEngine';
 import { GameState, PowerType, BoardPlayer } from '@3077/engine/types';
 import { ColorCorner, Corner } from '@3077/engine/boardLayout';
 import { PlayerColor } from '@3077/engine/core';
+import { ChatIcon } from '../icons';
 
 interface CommandDeckShellProps {
     children: React.ReactNode;
@@ -41,7 +45,18 @@ interface CommandDeckShellProps {
     targetingType?: PowerType | null;
     combatEvents?: CombatLogEvent[];
     externalRightWing?: React.ReactNode;
+    stageFeed?: DesktopStageFeed;
 }
+
+const EMPTY_STAGE_FEED: DesktopStageFeed = {
+    turnRolls: [],
+    bustState: null,
+    chatBubbles: [],
+    emoteFloats: [],
+    projectiles: [],
+    powerVfxEvents: [],
+    canInteract: false,
+};
 
 export default function CommandDeckShell({
     children,
@@ -55,7 +70,6 @@ export default function CommandDeckShell({
     spectatorMode = false,
     onExitMatch,
     onOpenSettings,
-    onOpenProfile,
     onRollDice,
     onSelectToken,
     onUsePower,
@@ -67,8 +81,21 @@ export default function CommandDeckShell({
     targetingType = null,
     combatEvents,
     externalRightWing,
+    stageFeed = EMPTY_STAGE_FEED,
 }: CommandDeckShellProps) {
     const chatInputRef = useRef<HTMLInputElement | null>(null);
+    const { preferences } = usePreferences();
+    const [commsOpen, setCommsOpen] = useState(false);
+    const [isWide, setIsWide] = useState(false);
+
+    useEffect(() => {
+        if (typeof window === 'undefined' || !window.matchMedia) return;
+        const mq = window.matchMedia('(min-width: 1280px)');
+        const update = () => setIsWide(mq.matches);
+        update();
+        mq.addEventListener('change', update);
+        return () => mq.removeEventListener('change', update);
+    }, []);
 
     useDesktopHotkeys({
         enabled: !spectatorMode,
@@ -81,36 +108,68 @@ export default function CommandDeckShell({
             }
         },
         onOpenChat: () => {
-            chatInputRef.current?.focus();
+            setCommsOpen(true);
+            requestAnimationFrame(() => chatInputRef.current?.focus());
         },
         onEscape: onOpenSettings || onExitMatch,
         canRoll,
         legalTokenIndices,
     });
 
-    return (
-        <div className="command-deck-root" data-spectating={spectatorMode ? 'true' : 'false'}>
-            <div className="command-deck-grid">
-                {/* Left Wing: Operator Dossier Cards & SVG Power Armory */}
-                <CommandDeckLeftWing
-                    players={players}
-                    colorCorner={colorCorner}
-                    uiSlots={uiSlots}
-                    localGameState={localGameState}
-                    myPlayer={myPlayer}
-                    playerCount={playerCount}
-                    gameMode={gameMode}
-                    onUsePower={onUsePower}
-                    onOpenProfile={onOpenProfile}
-                    canUsePowers={canUsePowers}
-                    targetingType={targetingType}
-                />
+    const is1v1 = playerCount === '1v1' || playerCount === 2;
+    const armoryVariant: 'strip' | 'grid' = is1v1 && isWide ? 'grid' : 'strip';
+    const myColor = myPlayer?.color as PlayerColor | undefined;
+    const myPowers =
+        gameMode === 'power' && myColor
+            ? (localGameState.playerPowers?.[myColor] ?? [])
+            : [];
 
-                {/* Center Stage: Fluid Square Board + Minimalist Action Console */}
+    return (
+        <div
+            className="command-deck-root"
+            data-spectating={spectatorMode ? 'true' : 'false'}
+            data-comms-open={commsOpen ? 'true' : 'false'}
+        >
+            <div className="command-deck-grid">
+                {/* Stage: character flanks around the board, armory, console */}
                 <div className="command-deck-stage">
-                    <div className="w-full flex-1 min-h-0 flex flex-col items-center justify-center">
+                    <DesktopCharacterStage
+                        players={players}
+                        colorCorner={colorCorner}
+                        uiSlots={uiSlots}
+                        localGameState={localGameState}
+                        myPlayer={myPlayer}
+                        playerCount={playerCount}
+                        gameMode={gameMode}
+                        stageFeed={stageFeed}
+                        theme={preferences?.theme}
+                        canRoll={canRoll}
+                        spectatorMode={spectatorMode}
+                        canUsePowers={canUsePowers}
+                        targetingType={targetingType}
+                        onUsePower={onUsePower}
+                        onRollDice={onRollDice}
+                        armoryVariant={armoryVariant}
+                    >
                         {children}
-                    </div>
+                    </DesktopCharacterStage>
+
+                    {stageFeed.afkReclaimNode && (
+                        <div className="w-full max-w-xl mx-auto shrink-0">
+                            {stageFeed.afkReclaimNode}
+                        </div>
+                    )}
+
+                    {gameMode === 'power' && armoryVariant === 'strip' && (
+                        <PowerArmory
+                            variant="strip"
+                            powers={myPowers}
+                            canUsePowers={canUsePowers}
+                            targetingType={targetingType}
+                            onUsePower={onUsePower}
+                            color={myColor}
+                        />
+                    )}
 
                     {!spectatorMode && onRollDice && onSelectToken && (
                         <CommandDeckConsole
@@ -123,7 +182,28 @@ export default function CommandDeckShell({
                             legalTokenIndices={legalTokenIndices}
                         />
                     )}
+
+                    <button
+                        type="button"
+                        className="command-comms-toggle"
+                        onClick={() => setCommsOpen((prev) => !prev)}
+                        aria-expanded={commsOpen}
+                        title="Toggle communications"
+                    >
+                        <ChatIcon className="w-3.5 h-3.5" active={commsOpen} />
+                        <span>COMMS</span>
+                        <span className="keycap-badge">C</span>
+                    </button>
                 </div>
+
+                {commsOpen && !isWide && (
+                    <button
+                        type="button"
+                        aria-label="Close communications"
+                        className="command-comms-backdrop"
+                        onClick={() => setCommsOpen(false)}
+                    />
+                )}
 
                 {/* Right Wing: Tactical Comms / Feed OR Docked Spectator Broadcast Desk */}
                 <CommandDeckRightWing

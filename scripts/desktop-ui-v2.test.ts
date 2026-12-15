@@ -34,9 +34,23 @@ const DESKTOP_COMPONENTS = [
     'apps/web/app/components/desktop/DesktopSquadStage.tsx',
     'apps/web/app/components/desktop/DesktopOverviewWorkspace.tsx',
     'apps/web/app/components/desktop/CommandDeckShell.tsx',
-    'apps/web/app/components/desktop/CommandDeckLeftWing.tsx',
     'apps/web/app/components/desktop/CommandDeckConsole.tsx',
     'apps/web/app/components/desktop/CommandDeckRightWing.tsx',
+    'apps/web/app/components/desktop/PowerArmory.tsx',
+] as const;
+
+/** Files under desktop/character/ (the top-level exact-list check ignores subdirs). */
+const CHARACTER_COMPONENTS = [
+    'apps/web/app/components/desktop/character/characterVisuals.ts',
+    'apps/web/app/components/desktop/character/seatTypes.ts',
+    'apps/web/app/components/desktop/character/useCharacterReactionEngine.ts',
+    'apps/web/app/components/desktop/character/CharacterActorRig.tsx',
+    'apps/web/app/components/desktop/character/CharacterHexPodiumSvg.tsx',
+    'apps/web/app/components/desktop/character/CharacterHoloPodium.tsx',
+    'apps/web/app/components/desktop/character/CharacterFlankTotem.tsx',
+    'apps/web/app/components/desktop/character/DuelCommanderRig.tsx',
+    'apps/web/app/components/desktop/character/DuelVsTetherSvg.tsx',
+    'apps/web/app/components/desktop/character/DesktopCharacterStage.tsx',
 ] as const;
 
 const LANDING_COMPONENTS = [
@@ -116,8 +130,16 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
             .sort();
         assert.deepEqual(actualDesktopFiles, [...DESKTOP_COMPONENTS].sort());
 
+        const actualCharacterFiles = readdirSync(
+            join(root, 'apps/web/app/components/desktop/character'),
+        )
+            .map((f) => `apps/web/app/components/desktop/character/${f}`)
+            .sort();
+        assert.deepEqual(actualCharacterFiles, [...CHARACTER_COMPONENTS].sort());
+
         for (const rel of [
             ...DESKTOP_COMPONENTS,
+            ...CHARACTER_COMPONENTS,
             ...LANDING_COMPONENTS,
             'apps/web/hooks/MatchQueueContext.tsx',
         ]) {
@@ -137,6 +159,42 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         assert.match(showcaseSrc, /resolveBoardVariant/);
         assert.match(showcaseSrc, /3D Tilt/);
         assert.match(showcaseSrc, /Top-Down/);
+
+        // ── Dynamic Character Stage (Plan A/B/C) ──
+        assert.equal(
+            existsSync(join(root, 'apps/web/app/components/desktop/CommandDeckLeftWing.tsx')),
+            false,
+            'the duplicate Left Wing OPERATORS panel must be retired',
+        );
+
+        const visualsSrc = read('apps/web/app/components/desktop/character/characterVisuals.ts');
+        assert.match(visualsSrc, /resolveCharacterVisualTheme/);
+        assert.match(visualsSrc, /assignUniqueMatchPilots/);
+        assert.match(visualsSrc, /--ludo-base-/);
+        assert.doesNotMatch(
+            visualsSrc,
+            /Math\.random\(\)/,
+            'AI pilot mapping must be deterministic (zero randomness)',
+        );
+
+        const stageSrc = read('apps/web/app/components/desktop/character/DesktopCharacterStage.tsx');
+        assert.match(stageSrc, /data-character-anchor/);
+        assert.match(stageSrc, /requestAnimationFrame/);
+        assert.match(stageSrc, /--turn-progress/);
+        assert.match(stageSrc, /assignUniqueMatchPilots/);
+
+        const rigSrc = read('apps/web/app/components/desktop/character/CharacterActorRig.tsx');
+        assert.match(rigSrc, /useReducedMotion/);
+        assert.match(rigSrc, /scaleX\(-1\)/);
+        assert.match(rigSrc, /character-brand-crest/);
+        assert.doesNotMatch(rigSrc, /will-change/, 'rig must not declare will-change');
+
+        const armorySrc = read('apps/web/app/components/desktop/PowerArmory.tsx');
+        assert.match(armorySrc, /'strip' \| 'grid'/);
+
+        const tokensSrc = read('apps/web/app/styles/tokens.css');
+        assert.match(tokensSrc, /--ai-crest-bg/);
+        assert.match(tokensSrc, /--ai-crest-border/);
 
         const playSrc = read('apps/web/app/components/desktop/DesktopPlayCenter.tsx');
         assert.match(playSrc, /<DesktopArenaShowcase/);

@@ -93,7 +93,7 @@ import { getDemoExhibitionByRoomCode } from '@3077/protocol/arena/demoArenas';
 import type { ArenaDirectoryRoom } from '@3077/protocol/arena/types';
 import { buildStreamMessage } from '@3077/protocol/matchProof';
 import { isSeatPermanentlyLocked } from '@3077/engine/afkPolicy';
-import { isTop2PodiumMode } from '@3077/engine/core';
+import { getBoardProfile, isTop2PodiumMode, resolveBoardVariant } from '@3077/engine/core';
 import { clearActiveOnlineMatch, clearOfflineMatchSnapshot } from '@3077/client/activeMatchStorage';
 import { RejoinMatchModal } from './components/RejoinMatchModal';
 import { useToast } from './components/Toast';
@@ -1009,6 +1009,27 @@ function ArenaPageContent() {
   );
 
   const liveOpenRoomCount = broadcastData.rooms.filter((r) => r.open).length;
+
+  // 2v2 team aggregate lives in the Top Command Bar now that the Left Wing is
+  // retired (Decision 1.3). Derived from the same authoritative state the
+  // board renders, using TEAM_PAIRINGS GB vs RY.
+  const teamAggregate = (() => {
+    if (!isDesktop || appState !== 'game' || playerCount !== '2v2' || !gameState) {
+      return null;
+    }
+    const variant =
+      gameState.boardVariant ?? resolveBoardVariant(gameState.gameMode, gameState.playerCount);
+    const finishIndex = getBoardProfile(variant).finishIndex;
+    const countHome = (colors: Array<'green' | 'blue' | 'red' | 'yellow'>) =>
+      colors.reduce((total, color) => {
+        const positions = (gameState.positions?.[color] as number[] | undefined) ?? [];
+        return total + positions.filter((pos) => Number(pos) === finishIndex).length;
+      }, 0);
+    return {
+      alpha: countHome(['green', 'blue']),
+      omega: countHome(['red', 'yellow']),
+    };
+  })();
   const activePoolId =
     matchPoolAddress() && roomId
       ? derivePoolId({
@@ -1114,6 +1135,7 @@ function ArenaPageContent() {
               }
               spectators={appState === 'spectating' ? spectatorCount : liveSpectators}
               matchConnectionStatus={matchConnectionStatus}
+              teamAggregate={teamAggregate}
               streamNode={
                 appState === 'game' ? (
                   <StreamToggle

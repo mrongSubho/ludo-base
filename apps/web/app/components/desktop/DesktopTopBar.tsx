@@ -49,6 +49,8 @@ interface DesktopTopBarProps {
     roomCode?: string | null;
     spectators?: number;
     matchConnectionStatus?: string;
+    /** 2v2 home counts for the Top Bar aggregate (Decision 1.3). */
+    teamAggregate?: { alpha: number; omega: number } | null;
     streamNode?: React.ReactNode;
     onExitMatch?: () => void;
 }
@@ -94,6 +96,7 @@ export function DesktopTopBar({
     roomCode,
     spectators = 0,
     matchConnectionStatus,
+    teamAggregate,
     streamNode,
     onExitMatch,
 }: DesktopTopBarProps) {
@@ -209,6 +212,18 @@ export function DesktopTopBar({
             <div className="flex items-center justify-center min-w-0">
                 {inMatch || inSpectate ? (
                     <div className="flex items-center gap-2.5 text-ludo-xs font-mono">
+                        {inMatch && teamAggregate && (
+                            <div className="flex items-center gap-2 px-2.5 py-1 rounded-lg bg-surface-recessed border border-line-soft tabular-nums">
+                                <span className="text-ink-faint uppercase">2v2</span>
+                                <span className="font-bold text-positive">
+                                    ALPHA {teamAggregate.alpha}/8
+                                </span>
+                                <span className="text-ink-faint">·</span>
+                                <span className="font-bold text-warn">
+                                    OMEGA {teamAggregate.omega}/8
+                                </span>
+                            </div>
+                        )}
                         {inMatch && (
                             <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-recessed border border-line-soft">
                                 <span className="text-ink-faint uppercase">POT</span>
