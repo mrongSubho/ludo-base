@@ -173,13 +173,40 @@ export function DesktopPlayCenter({
     const playableChips =
         isConnected && !isGuest ? walletChips + vaultChips : profile?.coins ?? 0;
 
-    const stakeTiers = showAllStakes ? ENTRY_FEE_TIERS : VISIBLE_STAKE_TIERS;
+    const baseStakeTiers = showAllStakes ? [...ENTRY_FEE_TIERS] : [...VISIBLE_STAKE_TIERS];
+    const stakeTiers =
+        !showAllStakes && wager > 0 && !baseStakeTiers.some((tier) => tier === wager)
+            ? [...baseStakeTiers, wager].sort((a, b) => a - b)
+            : baseStakeTiers;
     const activeMode = COMBAT_MODES.find((m) => m.id === gameMode) ?? COMBAT_MODES[0];
     const isQueueActive = Boolean(queue?.isQueueActive);
+    const configLocked = isQueueActive || hasSquadRoom;
     // B4: guests and unconnected visitors may browse and play free modes, but a
     // staked tier is a wallet-only action (the GuestWall would intercept it
     // anyway) — lock it here so the stake bar reads honestly.
     const identityRequired = !isConnected || isGuest;
+
+    useEffect(() => {
+        if (identityRequired && wager > 0 && !isQueueActive && !hasSquadRoom) {
+            setWager(0);
+        }
+    }, [identityRequired, wager, isQueueActive, hasSquadRoom, setWager]);
+
+    useEffect(() => {
+        const nextMode =
+            dockTab === 'practice'
+                ? 'offline'
+                : dockTab === 'squad' || matchType === '2v2'
+                  ? 'team'
+                  : 'arena';
+        setDeployModeTheme(nextMode, false);
+    }, [dockTab, matchType]);
+
+    useEffect(() => {
+        return () => {
+            setDeployModeTheme('arena', false);
+        };
+    }, []);
 
     const stakeSelectorNode = (
         <div className="flex flex-col gap-2">
@@ -200,6 +227,7 @@ export function DesktopPlayCenter({
                 {stakeTiers.map((tier) => {
                     const selected = wager === tier;
                     const stakedLocked = tier > 0 && identityRequired;
+                    const disabled = stakedLocked || configLocked;
                     const unaffordable =
                         tier > 0 && isConnected && !isGuest && playableChips < tier;
                     return (
@@ -207,11 +235,18 @@ export function DesktopPlayCenter({
                             key={tier}
                             type="button"
                             onClick={() => setWager(tier)}
-                            disabled={stakedLocked}
-                            title={stakedLocked ? 'Connect a wallet to play staked matches' : undefined}
+                            disabled={disabled}
+                            aria-pressed={selected}
+                            title={
+                                configLocked
+                                    ? 'Cancel search or leave squad room to change stake'
+                                    : stakedLocked
+                                      ? 'Connect a wallet to play staked matches'
+                                      : undefined
+                            }
                             data-selected={selected ? 'true' : 'false'}
                             className={`desktop-choice-pill h-8 px-2.5 text-ludo-xs font-mono font-semibold tabular-nums ${
-                                stakedLocked
+                                disabled
                                     ? 'opacity-45 cursor-not-allowed'
                                     : unaffordable && !selected
                                       ? 'opacity-45 hover:opacity-90 cursor-pointer'
@@ -226,8 +261,11 @@ export function DesktopPlayCenter({
                 <button
                     type="button"
                     onClick={() => setShowAllStakes((v) => !v)}
+                    disabled={configLocked}
                     aria-expanded={showAllStakes}
-                    className="desktop-choice-pill h-8 px-2.5 text-ludo-xs font-mono font-semibold text-ink-muted hover:text-ink-strong cursor-pointer"
+                    className={`desktop-choice-pill h-8 px-2.5 text-ludo-xs font-mono font-semibold text-ink-muted hover:text-ink-strong ${
+                        configLocked ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'
+                    }`}
                 >
                     {showAllStakes ? 'Less' : 'More'}
                 </button>
@@ -304,12 +342,7 @@ export function DesktopPlayCenter({
                                 type="button"
                                 role="tab"
                                 aria-selected={active}
-                                onClick={() => {
-                                    setDockTab(tab.id);
-                                    if (tab.id === 'practice') setDeployModeTheme('offline');
-                                    else if (tab.id === 'squad' || matchType === '2v2') setDeployModeTheme('team');
-                                    else setDeployModeTheme('arena');
-                                }}
+                                onClick={() => setDockTab(tab.id)}
                                 className={`h-10 -mb-px text-ludo-sm font-semibold inline-flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
                                     active
                                         ? 'border-accent text-ink-strong'
@@ -327,7 +360,12 @@ export function DesktopPlayCenter({
 
                 {/* 2. Clean Ruleset Selector (Icon + Name Only) */}
                 <div className="flex flex-col gap-2">
-                    <span className="text-ludo-xs font-medium text-ink-muted">Ruleset</span>
+                    <div className="flex items-center justify-between">
+                        <span className="text-ludo-xs font-medium text-ink-muted">Ruleset</span>
+                        {configLocked && (
+                            <span className="text-ludo-xs font-mono text-ink-faint">Locked</span>
+                        )}
+                    </div>
                     <div className="grid grid-cols-5 gap-1.5">
                         {COMBAT_MODES.map(({ id, label, Icon }) => {
                             const selected = gameMode === id;
@@ -335,10 +373,14 @@ export function DesktopPlayCenter({
                                 <button
                                     key={id}
                                     type="button"
+                                    disabled={configLocked}
                                     onClick={() => setGameMode(id)}
                                     aria-pressed={selected}
                                     data-selected={selected ? 'true' : 'false'}
-                                    className="desktop-choice-pill py-2.5 px-1.5 flex flex-col items-center justify-center gap-1.5 cursor-pointer"
+                                    title={configLocked ? 'Cancel search or leave squad room to switch ruleset' : undefined}
+                                    className={`desktop-choice-pill py-2.5 px-1.5 flex flex-col items-center justify-center gap-1.5 ${
+                                        configLocked ? 'opacity-55 cursor-not-allowed' : 'cursor-pointer'
+                                    }`}
                                 >
                                     <Icon
                                         className={`w-4 h-4 ${selected ? 'text-accent' : 'text-ink-muted'}`}
@@ -363,13 +405,14 @@ export function DesktopPlayCenter({
                                 <button
                                     key={f.id}
                                     type="button"
-                                    onClick={() => {
-                                        if (dockTab !== 'practice') setDeployModeTheme(f.deployTone);
-                                        setMatchType(f.id);
-                                    }}
+                                    disabled={configLocked}
+                                    onClick={() => setMatchType(f.id)}
                                     aria-pressed={selected}
                                     data-selected={selected ? 'true' : 'false'}
-                                    className="desktop-choice-pill h-9 px-3 text-ludo-xs font-semibold flex items-center justify-center cursor-pointer"
+                                    title={configLocked ? 'Cancel search or leave squad room to switch formation' : undefined}
+                                    className={`desktop-choice-pill h-9 px-3 text-ludo-xs font-semibold flex items-center justify-center ${
+                                        configLocked ? 'opacity-55 cursor-not-allowed' : 'cursor-pointer'
+                                    }`}
                                 >
                                     {f.label}
                                 </button>
@@ -389,16 +432,20 @@ export function DesktopPlayCenter({
 
                         {isQueueActive && queue ? (
                             <div className="p-4 rounded-[12px] bg-surface-recessed border border-accent/45 flex flex-col gap-3">
-                                <div className="flex items-center justify-between">
-                                    <div className="flex items-center gap-2">
-                                        <span className="w-2 h-2 rounded-full bg-accent desktop-live-dot" />
-                                        <span className="text-ludo-sm font-semibold text-ink-strong">
+                                <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                        <span className="w-2 h-2 rounded-full bg-accent desktop-live-dot shrink-0" />
+                                        <span className="text-ludo-sm font-semibold text-ink-strong truncate">
                                             {queue.mmStatus === 'matched'
-                                                ? 'Match found — connecting'
-                                                : 'Searching for players'}
+                                                ? queue.secondsToJoin !== null
+                                                    ? `Match found — entering (${queue.secondsToJoin}s)`
+                                                    : 'Match found — connecting'
+                                                : queue.mmStatus === 'expanding'
+                                                  ? 'Widening match pool…'
+                                                  : 'Searching for players'}
                                         </span>
                                     </div>
-                                    <span className="text-ludo-xs font-mono font-bold text-accent tabular-nums">
+                                    <span className="text-ludo-xs font-mono font-bold text-accent tabular-nums shrink-0">
                                         {formatDuration(queue.searchTime)}
                                     </span>
                                 </div>
@@ -424,14 +471,16 @@ export function DesktopPlayCenter({
                                                 Play Pro AI
                                             </Button>
                                         )}
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        onClick={queue.cancelActiveQueue}
-                                        className="ml-auto text-ink-muted hover:text-negative"
-                                    >
-                                        Cancel
-                                    </Button>
+                                    {queue.mmStatus !== 'matched' && (
+                                        <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            onClick={queue.cancelActiveQueue}
+                                            className="ml-auto text-ink-muted hover:text-negative"
+                                        >
+                                            Cancel
+                                        </Button>
+                                    )}
                                 </div>
                             </div>
                         ) : (
@@ -439,15 +488,17 @@ export function DesktopPlayCenter({
                                 variant="primary"
                                 size="lg"
                                 fullWidth
+                                disabled={hasSquadRoom}
                                 leftIcon={<ChipsHexIcon className="w-4 h-4" active />}
                                 onClick={() => {
-                                    setDeployModeTheme(matchType === '2v2' ? 'team' : 'arena');
                                     launch?.handleStartQuickMatch(gameMode, matchType, wager);
                                 }}
                             >
-                                {wager > 0
-                                    ? `Find Match · ${formatCompactChips(wager)} CHIPS`
-                                    : 'Find Match'}
+                                {hasSquadRoom
+                                    ? 'Leave Squad Room to Queue'
+                                    : wager > 0
+                                      ? `Find Match · ${formatCompactChips(wager)} CHIPS`
+                                      : 'Find Match'}
                             </Button>
                         )}
                     </div>
@@ -462,8 +513,14 @@ export function DesktopPlayCenter({
                         stakeSelector={stakeSelectorNode}
                         botDifficulty={botDifficulty}
                         onChangeBotDifficulty={onChangeBotDifficulty}
-                        onStartPracticeBots={(diff) => onStartGame(true, diff)}
-                        onStartPassAndPlay={onStartPassAndPlay}
+                        onStartPracticeBots={(diff) => {
+                            if (isQueueActive) return;
+                            onStartGame(true, diff);
+                        }}
+                        onStartPassAndPlay={() => {
+                            if (isQueueActive) return;
+                            onStartPassAndPlay();
+                        }}
                         onOpenProfile={onOpenProfile}
                     />
                 )}
@@ -476,8 +533,14 @@ export function DesktopPlayCenter({
                         wager={wager}
                         botDifficulty={botDifficulty}
                         onChangeBotDifficulty={onChangeBotDifficulty}
-                        onStartPracticeBots={(diff) => onStartGame(true, diff)}
-                        onStartPassAndPlay={onStartPassAndPlay}
+                        onStartPracticeBots={(diff) => {
+                            if (isQueueActive) return;
+                            onStartGame(true, diff);
+                        }}
+                        onStartPassAndPlay={() => {
+                            if (isQueueActive) return;
+                            onStartPassAndPlay();
+                        }}
                         onOpenProfile={onOpenProfile}
                     />
                 )}

@@ -6,7 +6,9 @@ import { FiTv, FiStar } from "react-icons/fi";
 import { LuMonitor, LuRefreshCw, LuUsers, LuEye, LuCrown } from "react-icons/lu";
 import { supabase } from "@3077/client/supabase";
 import { getFollowed, toggleFollow } from "@3077/client/follow";
-import { useAccount } from "wagmi";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useGuestWall } from "@/hooks/GuestWallContext";
+import { uniqueRealtimeTopic } from "@/lib/realtimeTopic";
 import { LiveArenaStage, type StageRoom } from "./LiveArenaStage";
 import { ArenaRoomCard } from "./arena/ArenaRoomCard";
 import { MatchInspectionSheet } from "./arena/MatchInspectionSheet";
@@ -39,7 +41,8 @@ const PredictorsStrip = ({ refreshSignal }: { refreshSignal: number }) => {
     const [board, setBoard] = useState<
         { rank: number; player_id: string; username: string; avatar_url: string | null; wins: number; profit: number }[]
     >([]);
-    const { address } = useAccount();
+    const { address, isGuest } = useCurrentUser();
+    const activeAddress = !isGuest && address ? address : undefined;
     const [followed, setFollowed] = useState<string[]>([]);
 
     useEffect(() => {
@@ -51,8 +54,8 @@ const PredictorsStrip = ({ refreshSignal }: { refreshSignal: number }) => {
                 /* decorative strip */
             }
         })();
-        setFollowed(getFollowed(address));
-    }, [address, refreshSignal]);
+        setFollowed(getFollowed(activeAddress));
+    }, [activeAddress, refreshSignal]);
 
     if (board.length === 0) return null;
 
@@ -79,10 +82,10 @@ const PredictorsStrip = ({ refreshSignal }: { refreshSignal: number }) => {
                                 {p.profit >= 0 ? "+" : ""}
                                 {p.profit.toLocaleString()}
                             </span>
-                            {address && (
+                            {activeAddress && (
                                 <button
                                     type="button"
-                                    onClick={() => setFollowed(toggleFollow(address, p.player_id))}
+                                    onClick={() => setFollowed(toggleFollow(activeAddress, p.player_id))}
                                     aria-label={
                                         followed.includes(p.player_id.toLowerCase())
                                             ? `Unfollow ${p.username}`
@@ -115,13 +118,14 @@ export const LiveArenaContent = ({
     onStats,
 }: LiveArenaContentProps) => {
     const isDesktop = useIsDesktop();
+    const { guard } = useGuestWall();
     const [directory, setDirectory] = useState<ArenaDirectoryResponse | null>(null);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
     const [refreshSignal, setRefreshSignal] = useState(0);
     const [view, setView] = useState<"list" | "stage">("list");
     const [filter, setFilter] = useState<ArenaFilter>("all");
-    const [inspectRoom, setInspectRoom] = useState<ArenaDirectoryRoom | null>(null);
+    const [inspectRoomId, setInspectRoomId] = useState<string | null>(null);
     const [inspectClanTag, setInspectClanTag] = useState<string | null>(null);
     const refreshingRef = useRef(false);
 
@@ -202,7 +206,7 @@ export const LiveArenaContent = ({
         const fallbackInitTimer = window.setTimeout(runInitialFetch, 1500);
 
         const changesChannel = supabase
-            .channel("live-arena-unified-directory")
+            .channel(uniqueRealtimeTopic("live-arena-unified-directory"))
             .on("postgres_changes", { event: "*", schema: "public", table: "live_matches" }, () => {
                 scheduleHydrate(300);
             })
@@ -242,6 +246,11 @@ export const LiveArenaContent = ({
     }, [fetchDirectory]);
 
     const rooms = useMemo(() => directory?.rooms || [], [directory]);
+
+    const inspectRoom = useMemo(
+        () => (inspectRoomId ? rooms.find((r) => r.id === inspectRoomId) ?? null : null),
+        [rooms, inspectRoomId],
+    );
 
     useEffect(() => {
         const stats = directory?.stats;
@@ -312,6 +321,7 @@ export const LiveArenaContent = ({
                 onClosePanel?.();
                 return;
             }
+            if (!guard("online-play")) return;
             if (room.joinMode === "party" && room.roomCode) {
                 window.dispatchEvent(
                     new CustomEvent("join_party", {
@@ -331,7 +341,7 @@ export const LiveArenaContent = ({
             }
             onClosePanel?.();
         },
-        [onJoinDemoMatch, onClosePanel],
+        [guard, onJoinDemoMatch, onClosePanel],
     );
 
     const openTotal = rooms.filter((r) => r.kind === "open").length;
@@ -344,7 +354,7 @@ export const LiveArenaContent = ({
             <div className="flex-1 min-h-0 flex flex-col relative z-10 overflow-hidden">
                 {/* Single Clean 52px Underline Toolbar */}
                 <div className="px-6 h-[52px] border-b border-line-soft bg-surface-panel/45 flex items-center justify-between gap-4 shrink-0">
-                    <div className="flex items-center gap-6 h-full overflow-x-auto no-scrollbar">
+                    <div role="tablist" aria-label="Arena filters" className="flex items-center gap-6 h-full overflow-x-auto no-scrollbar">
                         {(
                             [
                                 { id: "all", label: `All (${rooms.length})` },
@@ -358,6 +368,8 @@ export const LiveArenaContent = ({
                                 <button
                                     key={f.id}
                                     type="button"
+                                    role="tab"
+                                    aria-selected={active}
                                     onClick={() => {
                                         setView("list");
                                         setFilter(f.id);
@@ -391,6 +403,7 @@ export const LiveArenaContent = ({
 
                         <button
                             type="button"
+                            aria-pressed={view === "stage"}
                             onClick={() => setView((v) => (v === "stage" ? "list" : "stage"))}
                             className={`h-8 px-3 rounded-lg border font-mono text-ludo-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                                 view === "stage"
@@ -440,7 +453,7 @@ export const LiveArenaContent = ({
                                         desktopLayout="featured"
                                         onInspect={(r) => {
                                             if (r.allowInspect === false) return;
-                                            setInspectRoom(r);
+                                            setInspectRoomId(r.id);
                                         }}
                                         onJoinSeat={handleJoinSeat}
                                         onWatch={handleWatch}
@@ -449,7 +462,7 @@ export const LiveArenaContent = ({
                                 )}
 
                                 {gridRooms.length > 0 && (
-                                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+                                    <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2 gap-3.5">
                                         {gridRooms.map((room) => (
                                             <ArenaRoomCard
                                                 key={room.id}
@@ -457,7 +470,7 @@ export const LiveArenaContent = ({
                                                 desktopLayout="card"
                                                 onInspect={(r) => {
                                                     if (r.allowInspect === false) return;
-                                                    setInspectRoom(r);
+                                                    setInspectRoomId(r.id);
                                                 }}
                                                 onJoinSeat={handleJoinSeat}
                                                 onWatch={handleWatch}
@@ -500,7 +513,7 @@ export const LiveArenaContent = ({
 
                 <MatchInspectionSheet
                     room={inspectRoom}
-                    onClose={() => setInspectRoom(null)}
+                    onClose={() => setInspectRoomId(null)}
                     onJoinSeat={handleJoinSeat}
                     onWatch={handleWatch}
                     onOpenProfile={onOpenProfile}
@@ -592,7 +605,7 @@ export const LiveArenaContent = ({
                                 room={room}
                                 onInspect={(r) => {
                                     if (r.allowInspect === false) return;
-                                    setInspectRoom(r);
+                                    setInspectRoomId(r.id);
                                 }}
                                 onJoinSeat={handleJoinSeat}
                                 onWatch={handleWatch}
@@ -639,7 +652,7 @@ export const LiveArenaContent = ({
 
             {/* Pinned Mobile Footer */}
             <div className="w-full px-3 py-2 bg-surface-recessed border-t border-line-soft flex items-center justify-between gap-2 relative z-20 shrink-0">
-                <span className="arena-stats-8px font-mono text-ink-faint uppercase truncate">
+                <span className="text-ludo-xs font-mono text-ink-faint uppercase truncate">
                     Tap [+] to Join Open Seats · Tap Card to Inspect
                 </span>
 
@@ -660,7 +673,7 @@ export const LiveArenaContent = ({
 
             <MatchInspectionSheet
                 room={inspectRoom}
-                onClose={() => setInspectRoom(null)}
+                onClose={() => setInspectRoomId(null)}
                 onJoinSeat={handleJoinSeat}
                 onWatch={handleWatch}
                 onOpenProfile={onOpenProfile}

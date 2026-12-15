@@ -116,8 +116,8 @@ export function ClanDossierContent({
     // Inline Crest Editor
     const [editingCrest, setEditingCrest] = useState(false);
     const [crestEmblem, setCrestEmblem] = useState<string>(clan.crest?.emblem || "shield");
-    const [crestPrimary, setCrestPrimary] = useState<string>(clan.crest?.primary || "#00E5FF");
-    const [crestSecondary, setCrestSecondary] = useState<string>(clan.crest?.secondary || "#0D1117");
+    const [crestPrimary, setCrestPrimary] = useState<string>(clan.crest?.primary || CREST_PALETTES[0].primary);
+    const [crestSecondary, setCrestSecondary] = useState<string>(clan.crest?.secondary || CREST_PALETTES[0].secondary);
     const [savingCrest, setSavingCrest] = useState(false);
 
     // Inline Rebrand / Rename Form
@@ -130,12 +130,14 @@ export function ClanDossierContent({
     const [joinBusy, setJoinBusy] = useState(false);
     const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
-    const accentColor = clan.crest?.primary || "#00E5FF";
+    const accentColor = clan.crest?.primary || "var(--accent)";
     const cap = dossier.levelConfig?.member_cap ?? 20;
-    const nextCxp = dossier.nextLevelConfig?.cxp_required ?? Math.max(1000, clan.cxp + 500);
-    const cxpPct = dossier.nextLevelConfig
-        ? Math.min(100, Math.round((clan.cxp / Math.max(1, nextCxp)) * 100))
-        : 100;
+    const currentLevelFloor = dossier.levelConfig?.cxp_required ?? 0;
+    const nextCxp = dossier.nextLevelConfig?.cxp_required ?? null;
+    const cxpPct =
+        nextCxp && nextCxp > currentLevelFloor
+            ? Math.min(100, Math.max(0, Math.round(((clan.cxp - currentLevelFloor) / (nextCxp - currentLevelFloor)) * 100)))
+            : 100;
     const seatPct = Math.min(100, Math.round((clan.member_count / Math.max(1, cap)) * 100));
     const unlockedHonors = dossier.honors.filter((h) => h.unlocked).length;
     const honorPct = Math.round((unlockedHonors / Math.max(1, dossier.honors.length)) * 100);
@@ -268,7 +270,7 @@ export function ClanDossierContent({
                     desktopBento
                         ? undefined
                         : {
-                              backgroundImage: `radial-gradient(circle at top right, ${accentColor}1A, transparent 60%)`,
+                              backgroundImage: `radial-gradient(circle at top right, color-mix(in srgb, ${accentColor} 12%, transparent), transparent 60%)`,
                           }
                 }
             >
@@ -368,7 +370,14 @@ export function ClanDossierContent({
                             <button
                                 type="button"
                                 onClick={() => {
-                                    setEditingCrest((v) => !v);
+                                    setEditingCrest((v) => {
+                                        if (!v) {
+                                            setCrestEmblem(clan.crest?.emblem || "shield");
+                                            setCrestPrimary(clan.crest?.primary || CREST_PALETTES[0].primary);
+                                            setCrestSecondary(clan.crest?.secondary || CREST_PALETTES[0].secondary);
+                                        }
+                                        return !v;
+                                    });
                                     setEditingRebrand(false);
                                 }}
                                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-ludo-xs font-mono font-bold transition-colors cursor-pointer ${
@@ -439,6 +448,7 @@ export function ClanDossierContent({
                                 onClick={() => void onRefresh()}
                                 className="p-1.5 rounded-lg border border-line-soft bg-surface-recessed text-ink-muted hover:text-ink-strong transition-colors cursor-pointer"
                                 title="Refresh Dossier"
+                                aria-label="Refresh Dossier"
                             >
                                 <LuRefreshCw className="w-3.5 h-3.5" />
                             </button>
@@ -446,8 +456,12 @@ export function ClanDossierContent({
                     </div>
                 </div>
 
-                {!desktopBento && clan.bio && (
-                    <p className="text-ludo-xs text-ink-muted italic leading-snug">
+                {clan.bio && (
+                    <p
+                        className={`${
+                            desktopBento ? "2xl:hidden " : ""
+                        }text-ludo-xs text-ink-muted italic leading-snug`}
+                    >
                         &ldquo;{clan.bio}&rdquo;
                     </p>
                 )}
@@ -549,6 +563,7 @@ export function ClanDossierContent({
                         <div className="grid grid-cols-3 gap-2">
                             <input
                                 type="text"
+                                aria-label="Clan name"
                                 value={newName}
                                 onChange={(e) => setNewName(e.target.value)}
                                 minLength={3}
@@ -563,6 +578,7 @@ export function ClanDossierContent({
                             />
                             <input
                                 type="text"
+                                aria-label="Clan tag"
                                 value={newTag}
                                 onChange={(e) => setNewTag(e.target.value.toUpperCase())}
                                 minLength={2}
@@ -635,13 +651,15 @@ export function ClanDossierContent({
                     <span className="text-ludo-xs font-mono font-bold uppercase tracking-[0.16em] text-ink-muted">
                         Syndicate Telemetry
                     </span>
-                    <div className="inline-flex items-center gap-1 rounded-xl border border-line-soft bg-surface-recessed p-1">
+                    <div role="tablist" aria-label="Dossier views" className="inline-flex items-center gap-1 rounded-xl border border-line-soft bg-surface-recessed p-1">
                         {subTabs.map((t) => {
                             const active = subTab === t.id;
                             return (
                                 <button
                                     key={t.id}
                                     type="button"
+                                    role="tab"
+                                    aria-selected={active}
                                     onClick={() => setSubTab(t.id)}
                                     className={`inline-flex items-center gap-1.5 py-1 px-2.5 rounded-lg text-ludo-xs font-bold uppercase tracking-wide transition-colors cursor-pointer ${
                                         active
@@ -657,13 +675,15 @@ export function ClanDossierContent({
                     </div>
                 </div>
             ) : (
-                <div className="grid grid-cols-4 gap-1 rounded-xl border border-line-soft bg-surface-recessed p-1">
+                <div role="tablist" aria-label="Dossier views" className="grid grid-cols-4 gap-1 rounded-xl border border-line-soft bg-surface-recessed p-1">
                     {subTabs.map((t) => {
                         const active = subTab === t.id;
                         return (
                             <button
                                 key={t.id}
                                 type="button"
+                                role="tab"
+                                aria-selected={active}
                                 onClick={() => setSubTab(t.id)}
                                 className={`flex items-center justify-center gap-1.5 py-1.5 px-1.5 rounded-lg text-ludo-xs font-bold uppercase tracking-wide transition-colors ${
                                     active
@@ -827,13 +847,60 @@ export function ClanDossierContent({
             )}
 
             {subTab === "economy" && (
-                <div className="space-y-3">
-                    <ClanTreasuryDonut
-                        breakdown={dossier.treasuryBreakdown}
-                        canViewTreasury={canViewTreasury}
-                        isCommander={mode === "account" && isCommander}
-                        onToggleVisibility={onToggleTreasuryPrivacy ? handleTogglePrivacy : undefined}
-                    />
+                <div className={desktopBento ? "grid grid-cols-1 lg:grid-cols-2 gap-4 items-start" : "space-y-3"}>
+                    <div className={desktopBento ? "space-y-4" : "space-y-3"}>
+                        <ClanTreasuryDonut
+                            breakdown={dossier.treasuryBreakdown}
+                            canViewTreasury={canViewTreasury}
+                            isCommander={mode === "account" && isCommander}
+                            onToggleVisibility={onToggleTreasuryPrivacy ? handleTogglePrivacy : undefined}
+                        />
+
+                        {mode === "account" && isCommander && (
+                            <div className="rounded-2xl border border-line-soft bg-surface-panel p-3.5 space-y-2">
+                                <div className="flex items-center justify-between gap-2">
+                                    <div className="text-ludo-xs uppercase font-mono font-bold text-ink-strong">
+                                        Rebrand Fee Escalation
+                                    </div>
+                                    {onRenameClan && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setNewName(clan.name);
+                                                setNewTag(clan.tag);
+                                                setEditingRebrand(true);
+                                                setEditingCrest(false);
+                                            }}
+                                            className="px-2.5 py-1 rounded-lg border border-warn/40 bg-warn/15 text-warn text-ludo-xs font-mono font-bold cursor-pointer"
+                                        >
+                                            Rebrand Now
+                                        </button>
+                                    )}
+                                </div>
+                                <div className="grid grid-cols-4 gap-1.5 text-center font-mono text-ludo-xs">
+                                    {[2000, 3000, 5000, 8000].map((fee, idx) => {
+                                        const completed = Number(clan.rename_count || 0) > idx;
+                                        const isNext = Number(clan.rename_count || 0) === idx;
+                                        return (
+                                            <div
+                                                key={fee}
+                                                className={`rounded-lg border py-1.5 px-1 ${
+                                                    isNext
+                                                        ? "bg-warn/20 border-warn/50 text-warn font-bold"
+                                                        : completed
+                                                          ? "bg-positive/10 border-positive/30 text-positive"
+                                                          : "bg-surface-recessed border-line-soft text-ink-muted"
+                                                }`}
+                                            >
+                                                <div>#{idx + 1}</div>
+                                                <div>{formatCompactNum(fee)}</div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        )}
+                    </div>
 
                     {canViewTreasury && dossier.treasuryBreakdown && (
                         <div className="rounded-2xl border border-line-soft bg-surface-panel p-3.5 space-y-2">
@@ -881,84 +948,46 @@ export function ClanDossierContent({
                             )}
                         </div>
                     )}
-
-                    {mode === "account" && isCommander && (
-                        <div className="rounded-2xl border border-line-soft bg-surface-panel p-3.5 space-y-2">
-                            <div className="flex items-center justify-between gap-2">
-                                <div className="text-ludo-xs uppercase font-mono font-bold text-ink-strong">
-                                    Rebrand Fee Escalation
-                                </div>
-                                {onRenameClan && (
-                                    <button
-                                        type="button"
-                                        onClick={() => setEditingRebrand(true)}
-                                        className="px-2.5 py-1 rounded-lg border border-warn/40 bg-warn/15 text-warn text-ludo-xs font-mono font-bold"
-                                    >
-                                        Rebrand Now
-                                    </button>
-                                )}
-                            </div>
-                            <div className="grid grid-cols-4 gap-1.5 text-center font-mono text-ludo-xs">
-                                {[2000, 3000, 5000, 8000].map((fee, idx) => {
-                                    const completed = Number(clan.rename_count || 0) > idx;
-                                    const isNext = Number(clan.rename_count || 0) === idx;
-                                    return (
-                                        <div
-                                            key={fee}
-                                            className={`rounded-lg border py-1.5 px-1 ${
-                                                isNext
-                                                    ? "bg-warn/20 border-warn/50 text-warn font-bold"
-                                                    : completed
-                                                      ? "bg-positive/10 border-positive/30 text-positive"
-                                                      : "bg-surface-recessed border-line-soft text-ink-muted"
-                                            }`}
-                                        >
-                                            <div>#{idx + 1}</div>
-                                            <div>{formatCompactNum(fee)}</div>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    )}
                 </div>
             )}
 
             {subTab === "honors" && (
-                <div className="space-y-3">
-                    <ClanLevelRoadmap
-                        currentLevel={clan.level}
-                        currentCxp={clan.cxp}
-                        levels={dossier.levelRoadmap}
-                    />
+                <div className={desktopBento ? "grid grid-cols-1 lg:grid-cols-2 gap-4 items-start" : "space-y-3"}>
+                    <div className={desktopBento ? "space-y-4" : "space-y-3"}>
+                        <ClanLevelRoadmap
+                            currentLevel={clan.level}
+                            currentCxp={clan.cxp}
+                            levels={dossier.levelRoadmap}
+                        />
 
-                    {/* Honors Medals Grid */}
-                    <div className="rounded-2xl border border-line-soft bg-surface-panel p-3.5 space-y-2.5">
-                        <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-1.5 text-ludo-xs uppercase tracking-wider text-ink-muted font-mono font-bold">
-                                <LuAward className="w-3.5 h-3.5 text-warn" />
-                                <span>Syndicate Honors ({unlockedHonors}/{dossier.honors.length})</span>
-                            </div>
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                            {dossier.honors.map((h) => (
-                                <div
-                                    key={h.id}
-                                    className={`rounded-xl border px-2.5 py-2 flex items-center gap-2 ${
-                                        h.unlocked
-                                            ? "bg-warn/15 border-warn/40 text-ink-strong"
-                                            : "bg-surface-recessed border-line-soft text-ink-muted opacity-65"
-                                    }`}
-                                >
-                                    <span className={h.unlocked ? "text-warn shrink-0" : "text-ink-faint shrink-0"}>
-                                        {renderHonorIcon(h.icon, "w-4 h-4")}
-                                    </span>
-                                    <div className="min-w-0">
-                                        <div className="text-ludo-xs font-bold truncate">{h.title}</div>
-                                        <div className="text-ludo-xs text-ink-faint truncate">{h.subtitle}</div>
-                                    </div>
+                        {/* Honors Medals Grid */}
+                        <div className="rounded-2xl border border-line-soft bg-surface-panel p-3.5 space-y-2.5">
+                            <div className="flex items-center justify-between">
+                                <div className="flex items-center gap-1.5 text-ludo-xs uppercase tracking-wider text-ink-muted font-mono font-bold">
+                                    <LuAward className="w-3.5 h-3.5 text-warn" />
+                                    <span>Syndicate Honors ({unlockedHonors}/{dossier.honors.length})</span>
                                 </div>
-                            ))}
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                                {dossier.honors.map((h) => (
+                                    <div
+                                        key={h.id}
+                                        className={`rounded-xl border px-2.5 py-2 flex items-center gap-2 ${
+                                            h.unlocked
+                                                ? "bg-warn/15 border-warn/40 text-ink-strong"
+                                                : "bg-surface-recessed border-line-soft text-ink-muted opacity-65"
+                                        }`}
+                                    >
+                                        <span className={h.unlocked ? "text-warn shrink-0" : "text-ink-faint shrink-0"}>
+                                            {renderHonorIcon(h.icon, "w-4 h-4")}
+                                        </span>
+                                        <div className="min-w-0">
+                                            <div className="text-ludo-xs font-bold truncate">{h.title}</div>
+                                            <div className="text-ludo-xs text-ink-faint truncate">{h.subtitle}</div>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
                         </div>
                     </div>
 
@@ -986,7 +1015,7 @@ export function ClanDossierContent({
                                                 <button
                                                     type="button"
                                                     onClick={() => onInspectMember(m.wallet_address)}
-                                                    className="text-ludo-xs font-bold text-ink-strong hover:text-accent truncate transition-colors"
+                                                    className="text-ludo-xs font-bold text-ink-strong hover:text-accent truncate transition-colors cursor-pointer"
                                                 >
                                                     {name}
                                                 </button>

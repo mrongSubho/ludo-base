@@ -74,13 +74,13 @@ const BOARD_PALETTES = {
         core: '#5ce1ff',
     },
     light: {
-        bg: '#ebe8f5',
-        chassis: '#f8f7fc',
-        rim: '#64748b',
-        track: '#e2dfee',
-        trackStroke: 'rgba(71, 85, 105, 0.28)',
-        yards: ['#e11d48', '#059669', '#d97706', '#0284c7'],
-        core: '#0284c7',
+        bg: '#f4f1ea',
+        chassis: '#faf7f0',
+        rim: '#0d6d87',
+        track: '#eae5dc',
+        trackStroke: 'rgba(13, 109, 135, 0.24)',
+        yards: ['#dc2626', '#047857', '#b45309', '#0d6d87'],
+        core: '#0d6d87',
     },
 } as const;
 
@@ -242,6 +242,9 @@ export const PreviewStage = ({ haloPx, rarity }: { haloPx: string; rarity: Rarit
             className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full blur-2xl pointer-events-none"
             style={{ width: haloPx, height: haloPx, background: RARITY_HALO[rarity] }}
         />
-        <div className="absolute bottom-[16%] left-1/2 -translate-x-1/2 w-[58%] h-[10px] rounded-full bg-black/55 blur-[6px] pointer-events-none" />
+        <div
+            className="absolute bottom-[16%] left-1/2 -translate-x-1/2 w-[58%] h-[10px] rounded-full blur-[6px] pointer-events-none"
+            style={{ background: 'color-mix(in srgb, var(--ink-strong) 22%, transparent)' }}
+        />
     </>
 );

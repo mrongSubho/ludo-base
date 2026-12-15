@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useMissionVoucherClaim } from '@/hooks/useMissionVoucher';
 import { missionClaimAddress } from '@3077/web3/missionVoucher';
 import { isMissionSystemConfigured } from '@3077/web3/missionSystem';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAppSession } from '@/hooks/useAppSession';
 import { useGuestWall } from '@/hooks/GuestWallContext';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { PanelChildTabs, TabCount } from './PanelTabs';
 import { OnboardingPanel } from './OnboardingPanel';
 import { ThinkingOrb } from './ThinkingOrb';
@@ -21,6 +22,7 @@ import {
     LuUsers,
     LuTarget,
     LuClock,
+    LuRefreshCw,
 } from 'react-icons/lu';
 import { missionBadgeFor, type MissionBadgeKey } from '@3077/engine/missionBadge';
 import { Button } from './Button';
@@ -113,18 +115,13 @@ function getWeeklyResetString(): string {
     return `${String(hours).padStart(2, '0')}h ${String(minutes).padStart(2, '0')}m`;
 }
 
-export default function MissionPanel({ isOpen, onClose, onSwitchTab }: MissionPanelProps) {
-    const { address, isGuest } = useCurrentUser();
-    const { ensureAppSession } = useAppSession();
-    const { guard } = useGuestWall();
-    const toast = useToast();
-
-    const [activeMissionTab, setActiveMissionTab] = useState<MissionTab>('daily');
-    const [missions, setMissions] = useState<Mission[]>([]);
-    const [isLoadingMissions, setIsLoadingMissions] = useState(false);
-    const [claimingId, setClaimingId] = useState<string | null>(null);
-    const { claim: claimVoucher } = useMissionVoucherClaim();
-    const [missionsLocked, setMissionsLocked] = useState(false);
+const MissionResetTimer = React.memo(function MissionResetTimer({
+    activeMissionTab,
+    isOpen,
+}: {
+    activeMissionTab: MissionTab;
+    isOpen: boolean;
+}) {
     const [resetTimerStr, setResetTimerStr] = useState<string>('');
 
     useEffect(() => {
@@ -132,47 +129,100 @@ export default function MissionPanel({ isOpen, onClose, onSwitchTab }: MissionPa
             setResetTimerStr('');
             return;
         }
-
         const updateTimer = () => {
             if (activeMissionTab === 'daily') setResetTimerStr(getDailyResetString());
             else if (activeMissionTab === 'weekly') setResetTimerStr(getWeeklyResetString());
             else setResetTimerStr('');
         };
-
         updateTimer();
-        const interval = setInterval(updateTimer, 1000);
-        return () => clearInterval(interval);
+        const interval = window.setInterval(updateTimer, 1000);
+        return () => window.clearInterval(interval);
     }, [isOpen, activeMissionTab]);
 
-    const onChain = useMissionOnChainState(address, missions.map((m) => m.id));
+    if (!resetTimerStr) return null;
+
+    return (
+        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-recessed border border-line-soft text-ludo-xs font-mono font-bold text-ink-muted tracking-wider shrink-0">
+            <LuClock className="w-3 h-3 text-accent shrink-0" />
+            <span className="text-ink-faint uppercase">Resets in</span>
+            <span className="text-accent font-mono tabular-nums">{resetTimerStr}</span>
+        </div>
+    );
+});
+
+export default function MissionPanel({ isOpen, onClose, onSwitchTab }: MissionPanelProps) {
+    const isDesktop = useIsDesktop();
+    const { address, isGuest } = useCurrentUser();
+    const activeAddress = !isGuest && address ? address : undefined;
+    const { ensureAppSession } = useAppSession();
+    const { guard } = useGuestWall();
+    const toast = useToast();
+
+    const [activeMissionTab, setActiveMissionTab] = useState<MissionTab>('daily');
+    const [missions, setMissions] = useState<Mission[]>([]);
+    const [isLoadingMissions, setIsLoadingMissions] = useState(false);
+    const [fetchError, setFetchError] = useState<string | null>(null);
+    const [claimingId, setClaimingId] = useState<string | null>(null);
+    const { claim: claimVoucher } = useMissionVoucherClaim();
+    const [missionsLocked, setMissionsLocked] = useState(false);
+    const fetchAbortRef = useRef<AbortController | null>(null);
+
+    const missionIds = useMemo(() => missions.map((m) => m.id), [missions]);
+    const onChain = useMissionOnChainState(activeAddress, missionIds);
 
     const fetchMissions = useCallback(async () => {
-        if (!address) return;
+        fetchAbortRef.current?.abort();
+        if (!activeAddress) {
+            setMissions([]);
+            setMissionsLocked(false);
+            setFetchError(null);
+            setIsLoadingMissions(false);
+            return;
+        }
+        const controller = new AbortController();
+        fetchAbortRef.current = controller;
         setIsLoadingMissions(true);
+        setFetchError(null);
         try {
             const sessionId = await ensureAppSession();
+            if (controller.signal.aborted) return;
             if (!sessionId) {
                 setMissions([]);
                 setMissionsLocked(true);
                 return;
             }
             setMissionsLocked(false);
-            const response = await fetch(`/api/missions/list?wallet=${encodeURIComponent(address)}`, {
+            const response = await fetch(`/api/missions/list?wallet=${encodeURIComponent(activeAddress)}`, {
                 headers: { Authorization: `Bearer ${sessionId}`, 'x-session-id': sessionId },
+                signal: controller.signal,
             });
-            if (response.ok) {
-                setMissions(await response.json());
+            if (controller.signal.aborted) return;
+            if (!response.ok) {
+                throw new Error(`Failed to load missions (HTTP ${response.status})`);
+            }
+            const data = await response.json();
+            if (!controller.signal.aborted) {
+                setMissions(Array.isArray(data) ? data : []);
             }
         } catch (err) {
+            if (controller.signal.aborted) return;
             console.error('Failed to fetch missions:', err);
+            setFetchError(err instanceof Error && err.message ? err.message : 'Unable to sync missions.');
         } finally {
-            setIsLoadingMissions(false);
+            if (!controller.signal.aborted) {
+                setIsLoadingMissions(false);
+            }
         }
-    }, [address, ensureAppSession]);
+    }, [activeAddress, ensureAppSession]);
 
     useEffect(() => {
-        if (isOpen && address) void fetchMissions();
-    }, [isOpen, address, fetchMissions]);
+        if (isOpen) {
+            void fetchMissions();
+        }
+        return () => {
+            fetchAbortRef.current?.abort();
+        };
+    }, [isOpen, fetchMissions]);
 
     useEffect(() => {
         const handleUpdate = () => {
@@ -185,7 +235,7 @@ export default function MissionPanel({ isOpen, onClose, onSwitchTab }: MissionPa
     if (!isOpen) return null;
 
     const handleClaim = async (missionId: string) => {
-        if (!address || claimingId) return;
+        if (!activeAddress || claimingId) return;
         if (!guard('arena-claim')) return;
         setClaimingId(missionId);
         try {
@@ -200,7 +250,7 @@ export default function MissionPanel({ isOpen, onClose, onSwitchTab }: MissionPa
                     const res = await fetch('/api/missions/daily-bonus', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ walletAddress: address, sessionId }),
+                        body: JSON.stringify({ walletAddress: activeAddress, sessionId }),
                     });
                     const data = await res.json();
                     if (!res.ok) throw new Error(data?.error || 'Daily check-in failed');
@@ -237,10 +287,28 @@ export default function MissionPanel({ isOpen, onClose, onSwitchTab }: MissionPa
     };
 
     const handleGo = (missionId: string) => {
-        onClose();
-        if (missionId.includes('social') || missionId.includes('poke')) {
-            onSwitchTab?.('friends');
+        const key = missionId.toLowerCase();
+        if (key.includes('dm') || key.includes('message') || key.includes('chat')) {
+            onClose();
+            onSwitchTab?.('messages');
+            return;
         }
+        if (key.includes('social') || key.includes('poke') || key.includes('friend')) {
+            onClose();
+            onSwitchTab?.('friends');
+            return;
+        }
+        if (key.includes('predict') || key.includes('spectate') || key.includes('watch') || key.includes('arena')) {
+            onClose();
+            onSwitchTab?.('arena');
+            return;
+        }
+        if (key.includes('clan') || key.includes('syndicate')) {
+            onClose();
+            onSwitchTab?.('clan');
+            return;
+        }
+        onClose();
     };
 
     const visibleMissions =
@@ -253,20 +321,197 @@ export default function MissionPanel({ isOpen, onClose, onSwitchTab }: MissionPa
     const isMissionDone = (m: Mission) => {
         const oc = onChain.configured ? onChain.states[m.id] : undefined;
         if (oc) return oc.claimed;
-        if (m.id === 'daily_bonus' || m.id.startsWith('daily_bonus')) {
-            return Boolean(m.is_claimed);
-        }
-        const target = typeof m.target === 'number' ? m.target : 1;
-        return (m.progress ?? 0) >= target || Boolean(m.is_claimed);
+        return Boolean(m.is_claimed);
     };
     const dailyLeft = missions.filter((m) => m.id.startsWith('daily') && !isMissionDone(m)).length;
     const weeklyLeft = missions.filter((m) => !m.id.startsWith('daily') && !isMissionDone(m)).length;
+
+    const renderMissionsBody = () => (
+        <div className="flex flex-col gap-3 pb-2">
+            {!isDesktop && (
+                <HudSectionLabel
+                    right={<MissionResetTimer activeMissionTab={activeMissionTab} isOpen={isOpen} />}
+                >
+                    {visibleMissions.length} mission{visibleMissions.length === 1 ? '' : 's'}
+                </HudSectionLabel>
+            )}
+
+            {fetchError && (
+                <div
+                    role="alert"
+                    className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-negative/15 border border-negative/35 text-negative text-ludo-xs font-mono"
+                >
+                    <span className="truncate">{fetchError}</span>
+                    <button
+                        type="button"
+                        onClick={() => void fetchMissions()}
+                        className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-panel border border-negative/40 text-negative font-bold uppercase hover:bg-negative/10 cursor-pointer"
+                    >
+                        <LuRefreshCw className="w-3 h-3" />
+                        <span>Retry</span>
+                    </button>
+                </div>
+            )}
+
+            {isLoadingMissions && missions.length === 0 ? (
+                <div className="flex flex-col items-center justify-center gap-3 py-16 rounded-2xl bg-surface-recessed border border-line-soft">
+                    <ThinkingOrb state="searching" size={32} tone="accent" label="Loading missions" />
+                    <span className="text-ludo-xs font-mono font-bold text-ink-faint uppercase tracking-[0.2em]">
+                        Syncing Directives…
+                    </span>
+                </div>
+            ) : missionsLocked ? (
+                <div className="flex flex-col items-center justify-center text-center py-12 px-6 rounded-2xl bg-surface-recessed border border-line-soft">
+                    <div className="w-12 h-12 rounded-2xl bg-accent-soft border border-accent/35 flex items-center justify-center mb-3 text-accent">
+                        <LuShieldCheck className="w-6 h-6" />
+                    </div>
+                    <h3 className="text-ink-strong font-extrabold text-ludo-md mb-1">
+                        Session Inactive
+                    </h3>
+                    <p className="text-ink-muted text-ludo-xs max-w-[260px] mb-4">
+                        Missions require an active session to track objectives and verify claim vouchers.
+                    </p>
+                    <Button
+                        size="sm"
+                        variant="primary"
+                        onClick={async () => {
+                            const sid = await ensureAppSession({ context: 'missions', force: true });
+                            if (sid) {
+                                void fetchMissions();
+                            }
+                        }}
+                        className="uppercase tracking-widest"
+                    >
+                        Activate Session
+                    </Button>
+                </div>
+            ) : visibleMissions.length === 0 ? (
+                <div className="flex flex-col items-center justify-center text-center py-14 px-6 rounded-2xl bg-surface-recessed border border-line-soft">
+                    <div className="w-12 h-12 rounded-2xl bg-surface-panel border border-line-soft flex items-center justify-center mb-3 text-ink-faint">
+                        <LuShieldCheck className="w-6 h-6" />
+                    </div>
+                    <h3 className="text-ink-strong font-extrabold text-ludo-md mb-1">
+                        {isGuest ? 'Connect wallet to track missions' : 'All Caught Up!'}
+                    </h3>
+                    <p className="text-ink-faint text-ludo-xs max-w-[260px] mb-4">
+                        {isGuest
+                            ? 'Connect a wallet to start earning daily and weekly CHIPS rewards.'
+                            : 'Check back after the next reset for fresh directives.'}
+                    </p>
+                    {isGuest && (
+                        <Button
+                            size="sm"
+                            variant="primary"
+                            onClick={() => {
+                                guard('arena-claim');
+                            }}
+                            className="uppercase tracking-widest"
+                        >
+                            Connect Wallet
+                        </Button>
+                    )}
+                </div>
+            ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-3 items-stretch">
+                    {visibleMissions.map((mission) => {
+                        const oc = onChain.configured ? onChain.states[mission.id] : undefined;
+                        const useOnChain = Boolean(oc);
+                        const rawProgress = useOnChain ? oc!.progress : mission.progress || 0;
+                        const rawTarget = typeof mission.target === 'number' ? mission.target : 1;
+                        const onChainCompleted = useOnChain && oc!.completed;
+                        const onChainClaimed = useOnChain && oc!.claimed;
+                        const dbClaimed = Boolean(mission.is_claimed);
+                        const isClaimed = useOnChain ? onChainClaimed : dbClaimed;
+                        const isDailyBonus =
+                            mission.id === 'daily_bonus' || mission.id.startsWith('daily_bonus');
+                        const isCompleted = isDailyBonus
+                            ? !isClaimed
+                            : onChainCompleted || rawProgress >= rawTarget || isClaimed;
+
+                        let targetVal: number;
+                        let progressVal: number;
+                        if (isDailyBonus) {
+                            targetVal = 1;
+                            progressVal = 1;
+                        } else {
+                            targetVal = rawTarget <= 0 ? 1 : rawTarget;
+                            progressVal =
+                                isCompleted || isClaimed
+                                    ? Math.max(rawProgress, targetVal)
+                                    : rawProgress;
+                        }
+                        const badge = missionBadgeFor(mission.id);
+
+                        return (
+                            <MissionCard
+                                key={mission.id}
+                                title={mission.title}
+                                description={mission.description}
+                                icon={MISSION_BADGE_ICON[badge.key]}
+                                iconContainerClassName={`${badge.bg} ${badge.color} border-line-soft`}
+                                rewardAmount={mission.rewardAmount}
+                                rewardTone={mission.rewardType === 'chips' ? 'chips' : 'amber'}
+                                rewardIcon={
+                                    mission.rewardType === 'chips' ? (
+                                        <ChipsHexIcon className="w-3 h-3 text-accent" active />
+                                    ) : (
+                                        <LuTrophy className="w-3 h-3 text-warn" />
+                                    )
+                                }
+                                progress={progressVal}
+                                target={targetVal}
+                                isCompleted={isCompleted}
+                                isClaimed={isClaimed}
+                                isClaiming={claimingId === mission.id}
+                                actionSlot={
+                                    <Button
+                                        variant={isCompleted && !isClaimed ? 'primary' : 'secondary'}
+                                        size="sm"
+                                        loading={claimingId === mission.id}
+                                        loadingIcon={<ThinkingOrb state="solving" size={20} />}
+                                        disabled={isClaimed}
+                                        onClick={
+                                            isClaimed
+                                                ? undefined
+                                                : isCompleted
+                                                  ? () => void handleClaim(mission.id)
+                                                  : () => handleGo(mission.id)
+                                        }
+                                        className={`min-w-[74px] rounded-xl ${
+                                            isClaimed
+                                                ? 'opacity-60 cursor-not-allowed'
+                                                : isCompleted
+                                                  ? 'bg-positive border-positive text-accent-ink hover:brightness-110'
+                                                  : ''
+                                        }`}
+                                    >
+                                        {isClaimed ? (
+                                            <span className="inline-flex items-center gap-1 text-ink-muted">
+                                                CLAIMED
+                                                <CheckGlyphIcon className="w-3 h-3 text-positive" />
+                                            </span>
+                                        ) : isCompleted ? (
+                                            'CLAIM'
+                                        ) : (
+                                            'GO'
+                                        )}
+                                    </Button>
+                                }
+                            />
+                        );
+                    })}
+                </div>
+            )}
+        </div>
+    );
 
     return (
         <GamePanelShell
             scopeClass="ludo-arena-scope ludo-mission-scope"
             kicker="// DIRECTIVES"
             hideOrbs
+            hideWorkspaceHeader={isDesktop}
+            bodyScroll={!isDesktop}
             onClose={onClose}
             title={
                 <span className="flex items-center gap-2">
@@ -293,178 +538,87 @@ export default function MissionPanel({ isOpen, onClose, onSwitchTab }: MissionPa
                 </span>
             }
         >
-            <PanelChildTabs
-                ariaLabel="Mission cadence"
-                value={activeMissionTab}
-                onPick={setActiveMissionTab}
-                options={[
-                    {
-                        value: 'daily',
-                        label: 'daily',
-                        pill: <TabCount active={activeMissionTab === 'daily'}>{dailyLeft}</TabCount>,
-                    },
-                    {
-                        value: 'weekly',
-                        label: 'weekly',
-                        pill: <TabCount active={activeMissionTab === 'weekly'}>{weeklyLeft}</TabCount>,
-                    },
-                    { value: 'onboard', label: 'onboard' },
-                ]}
-            />
-
-            {activeMissionTab === 'onboard' ? (
-                <OnboardingPanel />
-            ) : (
-                <div className="flex flex-col gap-2.5 pb-2">
-                    <HudSectionLabel
-                        right={
-                            resetTimerStr ? (
-                                <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-surface-recessed border border-line-soft text-ludo-xs font-mono font-bold text-ink-muted tracking-wider shrink-0">
-                                    <LuClock className="w-3 h-3 text-accent shrink-0" />
-                                    <span className="text-ink-faint uppercase">Resets in</span>
-                                    <span className="text-accent font-mono tabular-nums">{resetTimerStr}</span>
-                                </div>
-                            ) : undefined
-                        }
-                    >
-                        {visibleMissions.length} mission{visibleMissions.length === 1 ? '' : 's'}
-                    </HudSectionLabel>
-
-                    {isLoadingMissions && missions.length === 0 ? (
-                        <div className="flex items-center justify-center py-16">
-                            <div className="w-8 h-8 border-2 border-line-soft border-t-accent rounded-full animate-spin" />
-                        </div>
-                    ) : missionsLocked ? (
-                        <div className="flex flex-col items-center justify-center text-center py-12 px-6 rounded-2xl bg-surface-recessed border border-line-soft">
-                            <div className="w-12 h-12 rounded-2xl bg-accent-soft border border-accent/35 flex items-center justify-center mb-3 text-accent">
-                                <LuShieldCheck className="w-6 h-6" />
-                            </div>
-                            <h3 className="text-ink-strong font-extrabold text-ludo-md mb-1">
-                                Session Inactive
-                            </h3>
-                            <p className="text-ink-muted text-ludo-xs max-w-[240px] mb-4">
-                                Missions require an active session to track objectives and verify claim vouchers.
-                            </p>
-                            <Button
-                                size="sm"
-                                variant="primary"
-                                onClick={async () => {
-                                    const sid = await ensureAppSession({ context: 'missions', force: true });
-                                    if (sid) {
-                                        void fetchMissions();
-                                    }
-                                }}
-                                className="uppercase tracking-widest"
-                            >
-                                Activate Session
-                            </Button>
-                        </div>
-                    ) : visibleMissions.length === 0 ? (
-                        <div className="flex flex-col items-center justify-center text-center py-14 px-6 rounded-2xl bg-surface-recessed border border-line-soft">
-                            <div className="w-12 h-12 rounded-2xl bg-surface-panel border border-line-soft flex items-center justify-center mb-3 text-ink-faint">
-                                <LuShieldCheck className="w-6 h-6" />
-                            </div>
-                            <h3 className="text-ink-strong font-extrabold text-ludo-md mb-1">
-                                {isGuest ? 'Connect wallet to track missions' : 'All Caught Up!'}
-                            </h3>
-                            <p className="text-ink-faint text-ludo-xs max-w-[220px]">
-                                {isGuest
-                                    ? 'Connect a wallet to start earning mission rewards.'
-                                    : 'Check back later for new missions.'}
-                            </p>
-                        </div>
-                    ) : (
-                        <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-2.5 items-start">
-                            {visibleMissions.map((mission) => {
-                                const oc = onChain.configured ? onChain.states[mission.id] : undefined;
-                                const useOnChain = Boolean(oc);
-                                const rawProgress = useOnChain ? oc!.progress : mission.progress || 0;
-                                const rawTarget = typeof mission.target === 'number' ? mission.target : 1;
-                                const onChainCompleted = useOnChain && oc!.completed;
-                                const onChainClaimed = useOnChain && oc!.claimed;
-                                const dbClaimed = Boolean(mission.is_claimed);
-                                const isClaimed = useOnChain ? onChainClaimed : dbClaimed;
-                                const isDailyBonus =
-                                    mission.id === 'daily_bonus' || mission.id.startsWith('daily_bonus');
-                                const isCompleted = isDailyBonus
-                                    ? !isClaimed
-                                    : onChainCompleted || rawProgress >= rawTarget || isClaimed;
-
-                                let targetVal: number;
-                                let progressVal: number;
-                                if (isDailyBonus) {
-                                    targetVal = isClaimed ? 1 : 0;
-                                    progressVal = isClaimed ? 1 : 0;
-                                } else {
-                                    targetVal = rawTarget <= 0 ? 1 : rawTarget;
-                                    progressVal =
-                                        isCompleted || isClaimed
-                                            ? Math.max(rawProgress, targetVal)
-                                            : rawProgress;
-                                }
-                                const badge = missionBadgeFor(mission.id);
-
+            {isDesktop ? (
+                <div className="flex-1 min-h-0 flex flex-col overflow-hidden max-w-[1480px] mx-auto w-full">
+                    {/* Single Integrated 52px Underline Toolbar */}
+                    <div className="h-[52px] shrink-0 px-6 border-b border-line-soft bg-surface-panel/45 flex items-center justify-between gap-4">
+                        <div role="tablist" aria-label="Mission cadence" className="flex items-center gap-6 h-full min-w-0">
+                            {([
+                                { value: 'daily', label: 'Daily Directives', count: dailyLeft },
+                                { value: 'weekly', label: 'Weekly Ops', count: weeklyLeft },
+                                { value: 'onboard', label: 'Onboarding & Referrals', count: null },
+                            ] as Array<{ value: MissionTab; label: string; count: number | null }>).map((tab) => {
+                                const active = activeMissionTab === tab.value;
                                 return (
-                                    <MissionCard
-                                        key={mission.id}
-                                        title={mission.title}
-                                        description={mission.description}
-                                        icon={MISSION_BADGE_ICON[badge.key]}
-                                        iconContainerClassName={`${badge.bg} ${badge.color} border-line-soft`}
-                                        rewardAmount={mission.rewardAmount}
-                                        rewardTone={mission.rewardType === 'chips' ? 'chips' : 'amber'}
-                                        rewardIcon={
-                                            mission.rewardType === 'chips' ? (
-                                                <ChipsHexIcon className="w-3 h-3 text-accent" active />
-                                            ) : (
-                                                <LuTrophy className="w-3 h-3 text-warn" />
-                                            )
-                                        }
-                                        progress={progressVal}
-                                        target={targetVal}
-                                        isCompleted={isCompleted}
-                                        isClaimed={isClaimed}
-                                        isClaiming={claimingId === mission.id}
-                                        actionSlot={
-                                            <Button
-                                                variant={isCompleted && !isClaimed ? 'primary' : 'secondary'}
-                                                size="sm"
-                                                loading={claimingId === mission.id}
-                                                loadingIcon={<ThinkingOrb state="solving" size={20} />}
-                                                disabled={isClaimed}
-                                                onClick={
-                                                    isClaimed
-                                                        ? undefined
-                                                        : isCompleted
-                                                          ? () => void handleClaim(mission.id)
-                                                          : () => handleGo(mission.id)
-                                                }
-                                                className={`min-w-[74px] rounded-xl ${
-                                                    isClaimed
-                                                        ? 'opacity-60 cursor-not-allowed'
-                                                        : isCompleted
-                                                          ? 'bg-positive border-positive text-accent-ink hover:brightness-110'
-                                                          : ''
-                                                }`}
-                                            >
-                                                {isClaimed ? (
-                                                    <span className="inline-flex items-center gap-1 text-ink-muted">
-                                                        CLAIMED
-                                                        <CheckGlyphIcon className="w-3 h-3 text-positive" />
-                                                    </span>
-                                                ) : isCompleted ? (
-                                                    'CLAIM'
-                                                ) : (
-                                                    'GO'
-                                                )}
-                                            </Button>
-                                        }
-                                    />
+                                    <button
+                                        key={tab.value}
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={active}
+                                        onClick={() => {
+                                            if (tab.value !== activeMissionTab) {
+                                                getSoundEngine().play('ui_tab_switch');
+                                            }
+                                            setActiveMissionTab(tab.value);
+                                        }}
+                                        className={`relative h-full inline-flex items-center gap-2 text-ludo-xs font-extrabold uppercase tracking-[0.12em] whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
+                                            active ? 'text-ink-strong' : 'text-ink-muted hover:text-ink-strong'
+                                        }`}
+                                    >
+                                        <span>{tab.label}</span>
+                                        {tab.count !== null && (
+                                            <TabCount active={active}>{tab.count}</TabCount>
+                                        )}
+                                        {active && (
+                                            <span className="absolute bottom-0 inset-x-0 h-[2px] bg-accent rounded-full" />
+                                        )}
+                                    </button>
                                 );
                             })}
                         </div>
-                    )}
+
+                        <div className="flex items-center gap-2.5 shrink-0">
+                            <span className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-recessed border border-line-soft text-ludo-xs font-mono font-bold text-accent tabular-nums">
+                                <span>{dailyLeft + weeklyLeft} LEFT</span>
+                            </span>
+                            {onChain.configured && (
+                                <span className="hidden 2xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-recessed border border-line-soft text-ludo-xs font-mono font-bold text-ink-muted uppercase">
+                                    <span className="hud-status-breath w-1.5 h-1.5 rounded-full bg-accent" />
+                                    <span>On-Chain</span>
+                                </span>
+                            )}
+                            <MissionResetTimer activeMissionTab={activeMissionTab} isOpen={isOpen} />
+                        </div>
+                    </div>
+
+                    {/* Single Scrollable Workspace Body */}
+                    <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-6 py-5">
+                        {activeMissionTab === 'onboard' ? <OnboardingPanel /> : renderMissionsBody()}
+                    </div>
                 </div>
+            ) : (
+                <>
+                    <PanelChildTabs
+                        ariaLabel="Mission cadence"
+                        value={activeMissionTab}
+                        onPick={setActiveMissionTab}
+                        options={[
+                            {
+                                value: 'daily',
+                                label: 'daily',
+                                pill: <TabCount active={activeMissionTab === 'daily'}>{dailyLeft}</TabCount>,
+                            },
+                            {
+                                value: 'weekly',
+                                label: 'weekly',
+                                pill: <TabCount active={activeMissionTab === 'weekly'}>{weeklyLeft}</TabCount>,
+                            },
+                            { value: 'onboard', label: 'onboard' },
+                        ]}
+                    />
+
+                    {activeMissionTab === 'onboard' ? <OnboardingPanel /> : renderMissionsBody()}
+                </>
             )}
         </GamePanelShell>
     );

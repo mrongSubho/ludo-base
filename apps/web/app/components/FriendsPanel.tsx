@@ -189,9 +189,11 @@ export default function FriendsPanel({ onClose, onDM, onOpenProfile, onSpectate 
     const [pokingId, setPokingId] = useState<string | null>(null);
     const [pokedToday, setPokedToday] = useState<string[]>([]);
     const [addingWallet, setAddingWallet] = useState<string | null>(null);
+    const [requestBusyId, setRequestBusyId] = useState<string | null>(null);
     const [justSent, setJustSent] = useState<string[]>([]);
     const [onlineOnly, setOnlineOnly] = useState(false);
     const [activeOnly, setActiveOnly] = useState(false);
+    const topicSuffixRef = React.useRef(`${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
 
     const toFriend = React.useCallback((f: DirectoryRowInput): Friend => {
         let currentStatus: Friend['status'] = f.status || 'Offline';
@@ -262,7 +264,7 @@ export default function FriendsPanel({ onClose, onDM, onOpenProfile, onSpectate 
             return matches(f.displayName, f.wallet_address);
         }),
     );
-    const selfLower = connectedAddress?.toLowerCase();
+    const selfLower = !isGuest && connectedAddress ? connectedAddress.toLowerCase() : undefined;
     const visibleGlobal = discoveryDirectory.filter((f) => {
         const low = f.wallet_address.toLowerCase();
         if (selfLower && low === selfLower) return false;
@@ -273,7 +275,7 @@ export default function FriendsPanel({ onClose, onDM, onOpenProfile, onSpectate 
     const visibleOutgoing = pendingOutgoing.filter((r) => matches(r.name, r.wallet_address));
 
     const fetchPokes = React.useCallback(async () => {
-        if (!connectedAddress) return;
+        if (!connectedAddress || isGuest) return;
         try {
             const sid = sessionId || peekAppSession();
             if (!sid) return;
@@ -290,10 +292,10 @@ export default function FriendsPanel({ onClose, onDM, onOpenProfile, onSpectate 
         } catch (err) {
             console.error('Fetch pokes error:', err);
         }
-    }, [connectedAddress, sessionId, peekAppSession]);
+    }, [connectedAddress, isGuest, sessionId, peekAppSession]);
 
     const fetchFriends = React.useCallback(async () => {
-        if (!connectedAddress) return;
+        if (!connectedAddress || isGuest) return;
         try {
             const currentAddrLower = connectedAddress.toLowerCase();
             const sid = sessionId || peekAppSession();
@@ -382,29 +384,52 @@ export default function FriendsPanel({ onClose, onDM, onOpenProfile, onSpectate 
         } catch (err) {
             console.error('Error fetching friends:', err);
         }
-    }, [connectedAddress, fetchPokes, sessionId, peekAppSession, toFriend]);
+    }, [connectedAddress, isGuest, fetchPokes, sessionId, peekAppSession, toFriend]);
 
     useEffect(() => {
-        const initialAddr = connectedAddress || '0x0000000000000000000000000000000000000001';
+        setOnchainFriends([]);
+        setAcceptedDirectoryWallets([]);
+        setPendingIncoming([]);
+        setPendingOutgoing([]);
+        setIncomingPokes([]);
+        setPokedToday([]);
+        setJustSent([]);
+    }, [connectedAddress, isGuest]);
+
+    useEffect(() => {
+        let cancelled = false;
+        const activeWallet = !isGuest && connectedAddress ? connectedAddress : null;
+        const initialAddr = activeWallet || '0x0000000000000000000000000000000000000001';
         fetch(`/api/friends?wallet=${encodeURIComponent(initialAddr)}&walletAddress=${encodeURIComponent(initialAddr)}`)
             .then((res) => (res.ok ? res.json() : null))
             .then((data) => {
-                if (Array.isArray(data?.gameFriends) && data.gameFriends.length > 0) {
+                if (!cancelled && Array.isArray(data?.gameFriends) && data.gameFriends.length > 0) {
                     setDirectoryFriends(data.gameFriends);
                 }
             })
             .catch(() => {});
 
+        if (!activeWallet) {
+            return () => {
+                cancelled = true;
+            };
+        }
+
+        const walletLc = activeWallet.toLowerCase();
+        const suffix = topicSuffixRef.current;
+
         void fetchFriends();
         const friendshipRefresh = window.setInterval(() => void fetchFriends(), 15000);
 
         const channel = supabase
-            .channel('players-status-sync')
+            .channel(`players-status-sync-${walletLc}-${suffix}`)
             .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'players' }, (payload) => {
                 const updated = payload.new as { wallet_address: string; status: Friend['status']; current_room_code?: string | null };
+                if (!updated?.wallet_address) return;
+                const updatedLc = updated.wallet_address.toLowerCase();
                 setOnchainFriends((prev) =>
                     prev.map((f) =>
-                        f.wallet_address.toLowerCase() === updated.wallet_address.toLowerCase()
+                        f.wallet_address.toLowerCase() === updatedLc
                             ? {
                                   ...f,
                                   status: updated.status,
@@ -417,10 +442,10 @@ export default function FriendsPanel({ onClose, onDM, onOpenProfile, onSpectate 
             .subscribe();
 
         const pokeChannel = supabase
-            .channel('pokes-sync')
+            .channel(`pokes-sync-${walletLc}-${suffix}`)
             .on(
                 'postgres_changes',
-                { event: '*', schema: 'public', table: 'pokes', filter: `receiver_id=eq.${connectedAddress?.toLowerCase()}` },
+                { event: '*', schema: 'public', table: 'pokes', filter: `receiver_id=eq.${walletLc}` },
                 () => {
                     void fetchPokes();
                 },
@@ -428,47 +453,78 @@ export default function FriendsPanel({ onClose, onDM, onOpenProfile, onSpectate 
             .subscribe();
 
         return () => {
+            cancelled = true;
             supabase.removeChannel(channel);
             supabase.removeChannel(pokeChannel);
             window.clearInterval(friendshipRefresh);
         };
-    }, [connectedAddress, fetchFriends, fetchPokes, sessionId]);
+    }, [connectedAddress, isGuest, fetchFriends, fetchPokes, sessionId]);
 
     const handleAcceptRequest = async (id: string) => {
+        if (!connectedAddress || requestBusyId) return;
+        if (!guard('friend-add')) return;
+        setRequestBusyId(id);
         try {
             const sid = await ensureAppSession({ context: 'social' });
-            const response =
-                sid &&
-                (await fetch('/api/friendships', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ walletAddress: connectedAddress, sessionId: sid, action: 'accept', friendshipId: id }),
-                }));
-            if (response && response.ok) {
-                setPendingIncoming((prev) => prev.filter((r) => r.id !== id));
-                void fetchFriends();
+            if (!sid) {
+                toast('Activate your session to accept requests', 'error');
+                return;
             }
-        } catch (err) {
-            console.error(err);
+            const response = await fetch('/api/friendships', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${sid}`,
+                    'x-session-id': sid,
+                },
+                body: JSON.stringify({ walletAddress: connectedAddress, sessionId: sid, action: 'accept', friendshipId: id }),
+            });
+            const data = await response.json().catch(() => ({}));
+            if (response.ok) {
+                setPendingIncoming((prev) => prev.filter((r) => r.id !== id));
+                toast('Friend request accepted!', 'success');
+                void fetchFriends();
+            } else {
+                toast(data?.error || 'Failed to accept request', 'error');
+            }
+        } catch (err: unknown) {
+            toast(err instanceof Error ? err.message : 'Failed to accept request', 'error');
+        } finally {
+            setRequestBusyId(null);
         }
     };
 
     const handleRejectCancelRequest = async (id: string, isIncoming: boolean) => {
+        if (!connectedAddress || requestBusyId) return;
+        if (!guard('friend-add')) return;
+        setRequestBusyId(id);
         try {
             const sid = await ensureAppSession({ context: 'social' });
-            const response =
-                sid &&
-                (await fetch('/api/friendships', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ walletAddress: connectedAddress, sessionId: sid, action: 'remove', friendshipId: id }),
-                }));
-            if (response && response.ok) {
+            if (!sid) {
+                toast('Activate your session to update requests', 'error');
+                return;
+            }
+            const response = await fetch('/api/friendships', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${sid}`,
+                    'x-session-id': sid,
+                },
+                body: JSON.stringify({ walletAddress: connectedAddress, sessionId: sid, action: 'remove', friendshipId: id }),
+            });
+            const data = await response.json().catch(() => ({}));
+            if (response.ok) {
                 if (isIncoming) setPendingIncoming((prev) => prev.filter((r) => r.id !== id));
                 else setPendingOutgoing((prev) => prev.filter((r) => r.id !== id));
+                toast(isIncoming ? 'Request declined' : 'Request cancelled', 'success');
+            } else {
+                toast(data?.error || 'Failed to update request', 'error');
             }
-        } catch (err) {
-            console.error(err);
+        } catch (err: unknown) {
+            toast(err instanceof Error ? err.message : 'Failed to update request', 'error');
+        } finally {
+            setRequestBusyId(null);
         }
     };
 
@@ -566,10 +622,15 @@ export default function FriendsPanel({ onClose, onDM, onOpenProfile, onSpectate 
 
     const renderFriendList = (friends: Friend[]) => {
         if (friends.length === 0) {
+            const hasFilter = Boolean(q) || onlineOnly || activeOnly;
             return (
                 <EmptyState
-                    title="No friends here yet"
-                    body="Add players from Global and they will show up here."
+                    title={hasFilter ? 'No matching friends' : 'No friends here yet'}
+                    body={
+                        hasFilter
+                            ? 'Clear your search or status filter to see all friends.'
+                            : 'Add players from Global and they will show up here.'
+                    }
                 />
             );
         }
@@ -595,7 +656,7 @@ export default function FriendsPanel({ onClose, onDM, onOpenProfile, onSpectate 
                             <div
                                 className={`absolute left-0 top-2.5 bottom-2.5 w-[3px] rounded-r-full ${STATUS_BEAM[friend.status]}`}
                             />
-                            <div className="flex items-center gap-2.5 p-3 pl-3.5">
+                            <div className="flex items-center gap-2 p-3 pl-3.5">
                                 <button
                                     type="button"
                                     onClick={() => onOpenProfile?.(friend.wallet_address)}
@@ -614,7 +675,7 @@ export default function FriendsPanel({ onClose, onDM, onOpenProfile, onSpectate 
                                             </span>
                                             {hasIncomingPoke && (
                                                 <span className="px-1.5 py-0.5 rounded-full bg-accent-soft border border-accent/35 text-accent text-ludo-xs font-mono font-bold uppercase tracking-wider shrink-0">
-                                                    Poked you
+                                                    Poked
                                                 </span>
                                             )}
                                         </div>
@@ -632,7 +693,7 @@ export default function FriendsPanel({ onClose, onDM, onOpenProfile, onSpectate 
                                     </div>
                                 </button>
 
-                                <div className="flex items-center gap-1.5 shrink-0">
+                                <div className="flex items-center gap-1 shrink-0">
                                     <button
                                         type="button"
                                         onClick={() => void handlePoke(friend.wallet_address)}
@@ -645,7 +706,7 @@ export default function FriendsPanel({ onClose, onDM, onOpenProfile, onSpectate 
                                                   : 'Poke friend'
                                         }
                                         aria-label={hasIncomingPoke ? 'Poke back' : 'Poke friend'}
-                                        className={`h-8 px-2.5 rounded-full border font-mono text-ludo-xs font-bold uppercase tracking-wider inline-flex items-center gap-1 transition-all active:scale-95 shrink-0 ${
+                                        className={`h-8 px-2 rounded-full border font-mono text-ludo-xs font-bold uppercase tracking-wider inline-flex items-center gap-1 transition-all active:scale-95 shrink-0 ${
                                             hasIncomingPoke
                                                 ? 'bg-accent text-accent-ink border-accent shadow-[0_0_12px_color-mix(in_srgb,var(--accent)_35%,transparent)] hover:brightness-110'
                                                 : alreadyPoked
@@ -679,10 +740,12 @@ export default function FriendsPanel({ onClose, onDM, onOpenProfile, onSpectate 
                                         onClick={() => guard('dm', () => onDM?.(friend.wallet_address))}
                                         title="Direct Message"
                                         aria-label={`Message ${friend.displayName}`}
-                                        className="h-8 px-2.5 rounded-full border bg-surface-panel text-accent border-accent/40 hover:bg-accent hover:text-accent-ink font-mono text-ludo-xs font-bold uppercase tracking-wider inline-flex items-center gap-1 transition-all active:scale-95 shrink-0"
+                                        className={`h-8 rounded-full border bg-surface-panel text-accent border-accent/40 hover:bg-accent hover:text-accent-ink font-mono text-ludo-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1 transition-all active:scale-95 shrink-0 ${
+                                            canSpectate ? 'w-8 px-0' : 'px-2.5'
+                                        }`}
                                     >
                                         <ChatIcon className="w-3.5 h-3.5" active />
-                                        <span>DM</span>
+                                        {!canSpectate && <span>DM</span>}
                                     </button>
                                 </div>
                             </div>
@@ -765,8 +828,9 @@ export default function FriendsPanel({ onClose, onDM, onOpenProfile, onSpectate 
                                 {incomingId ? (
                                     <button
                                         type="button"
+                                        disabled={requestBusyId === incomingId}
                                         onClick={() => void handleAcceptRequest(incomingId)}
-                                        className="h-8 px-3 rounded-full bg-accent text-accent-ink font-mono text-ludo-xs font-bold uppercase tracking-wider inline-flex items-center gap-1 hover:brightness-110 active:scale-95 transition-all shrink-0 shadow-[0_0_12px_color-mix(in_srgb,var(--accent)_30%,transparent)]"
+                                        className="h-8 px-3 rounded-full bg-accent text-accent-ink font-mono text-ludo-xs font-bold uppercase tracking-wider inline-flex items-center gap-1 hover:brightness-110 active:scale-95 transition-all shrink-0 shadow-[0_0_12px_color-mix(in_srgb,var(--accent)_30%,transparent)] disabled:opacity-50"
                                     >
                                         <AcceptIcon />
                                         <span>Accept</span>
@@ -840,6 +904,7 @@ export default function FriendsPanel({ onClose, onDM, onOpenProfile, onSpectate 
                                 <div className="flex items-center gap-1.5 shrink-0">
                                     <ActionIconBtn
                                         onClick={() => void handleAcceptRequest(req.id)}
+                                        disabled={requestBusyId === req.id}
                                         title="Accept"
                                         label="Accept request"
                                         tone="accept"
@@ -848,6 +913,7 @@ export default function FriendsPanel({ onClose, onDM, onOpenProfile, onSpectate 
                                     </ActionIconBtn>
                                     <ActionIconBtn
                                         onClick={() => void handleRejectCancelRequest(req.id, true)}
+                                        disabled={requestBusyId === req.id}
                                         title="Decline"
                                         label="Decline request"
                                         tone="reject"
@@ -862,6 +928,7 @@ export default function FriendsPanel({ onClose, onDM, onOpenProfile, onSpectate 
                                     </span>
                                     <ActionIconBtn
                                         onClick={() => void handleRejectCancelRequest(req.id, false)}
+                                        disabled={requestBusyId === req.id}
                                         title="Cancel"
                                         label="Cancel request"
                                         tone="reject"
@@ -942,6 +1009,7 @@ export default function FriendsPanel({ onClose, onDM, onOpenProfile, onSpectate 
                         type="text"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
+                        aria-label="Search pilots or wallet address"
                         placeholder="Search pilots or 0x address…"
                         autoComplete="off"
                         autoCorrect="off"
@@ -979,7 +1047,7 @@ export default function FriendsPanel({ onClose, onDM, onOpenProfile, onSpectate 
                                 icon={
                                     <span
                                         className={`w-1.5 h-1.5 rounded-full ${
-                                            onlineOnly ? 'bg-positive animate-pulse' : 'bg-ink-faint'
+                                            onlineOnly ? 'bg-positive hud-status-breath' : 'bg-ink-faint'
                                         }`}
                                     />
                                 }

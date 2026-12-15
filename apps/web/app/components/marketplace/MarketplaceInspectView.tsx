@@ -23,6 +23,7 @@ interface MarketplaceInspectViewProps {
     preferencesTokens: string;
     salePrice?: number;
     canAfford: boolean;
+    isProcessing?: boolean;
     wallet: string | null;
     transactionResult: 'success' | 'error' | null;
     errorNote: string;
@@ -49,13 +50,14 @@ export function MarketplaceInspectView({
     preferencesTokens,
     salePrice,
     canAfford,
+    isProcessing = false,
     wallet,
     transactionResult,
     errorNote,
     shortfallText,
     onCloseDetail,
     onSelectCurrency,
-    onOpenSell,
+    onOpenSell: _onOpenSell,
     onBuy,
     onConfirmItem,
 }: MarketplaceInspectViewProps) {
@@ -109,23 +111,22 @@ export function MarketplaceInspectView({
                     <HudCornerTicks />
                     <div
                         className="absolute inset-0 pointer-events-none"
-                        style={{ background: 'radial-gradient(circle at 50% 28%, rgba(255,255,255,0.14), transparent 65%)' }}
+                        style={{ background: 'radial-gradient(circle at 50% 28%, color-mix(in srgb, var(--ink-strong) 12%, transparent), transparent 65%)' }}
                     />
-                    <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black/55 pointer-events-none" />
+                    <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-surface-page/55 pointer-events-none" />
                     <PreviewStage haloPx="190px" rarity={selectedItem.rarity} />
                     <div className="relative h-52 flex items-center justify-center">
                         {renderMarketItemPreview(selectedItem, selectedItem.type === 'themes' ? 104 : 88)}
                     </div>
-                    {isLoadout && (equipped || showcased) && (
-                        <div className="absolute top-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-positive/25 border border-positive/60 text-positive text-ludo-xs font-extrabold uppercase tracking-widest shadow-lg backdrop-blur-sm">
+                    {(equipped || showcased) ? (
+                        <div className="absolute top-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-surface-panel/92 border border-positive/60 text-positive text-ludo-xs font-extrabold uppercase tracking-widest shadow-lg backdrop-blur-sm">
                             {equipped ? 'Active' : 'Showcasing'}
                         </div>
-                    )}
-                    {!isLoadout && owned && (
-                        <div className="absolute top-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-surface-panel/90 border border-line-soft text-ink-strong text-ludo-xs font-extrabold uppercase tracking-widest shadow-lg backdrop-blur-sm">
+                    ) : owned ? (
+                        <div className="absolute top-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-surface-panel/92 border border-line-soft text-ink-strong text-ludo-xs font-extrabold uppercase tracking-widest shadow-lg backdrop-blur-sm">
                             Owned
                         </div>
-                    )}
+                    ) : null}
                 </div>
 
                 {/* Title */}
@@ -135,7 +136,7 @@ export function MarketplaceInspectView({
                         <span className="w-1 h-1 bg-line-strong rounded-full" />
                         <span className="text-ludo-xs text-accent font-bold">@{selectedItem.creator}</span>
                     </div>
-                    <h1 className="text-2xl font-extrabold text-ink-strong">{selectedItem.name}</h1>
+                    <h2 className="text-ludo-2xl font-extrabold text-ink-strong">{selectedItem.name}</h2>
                     <p className="text-ink-muted text-ludo-md leading-relaxed mt-1.5">{selectedItem.description}</p>
                 </div>
 
@@ -144,7 +145,7 @@ export function MarketplaceInspectView({
                     <div className="flex items-center justify-between mb-2">
                         <h4 className="text-ludo-xs text-accent font-extrabold uppercase tracking-widest">In match</h4>
                         <span className="flex items-center gap-1.5">
-                            <span className={`w-1.5 h-1.5 rounded-full ${statusLive ? 'bg-positive shadow-[0_0_8px_rgba(74,222,128,0.8)]' : owned ? 'bg-warn shadow-[0_0_8px_rgba(251,191,36,0.8)]' : 'bg-line-strong'}`} />
+                            <span className={`w-1.5 h-1.5 rounded-full ${statusLive ? 'bg-positive shadow-[0_0_8px_color-mix(in_srgb,var(--positive)_75%,transparent)]' : owned ? 'bg-warn shadow-[0_0_8px_color-mix(in_srgb,var(--warn)_75%,transparent)]' : 'bg-line-strong'}`} />
                             <span className="text-ludo-xs font-extrabold uppercase tracking-widest text-ink-muted">
                                 {statusLive ? 'Live' : owned ? 'In vault' : 'Not owned'}
                             </span>
@@ -171,6 +172,7 @@ export function MarketplaceInspectView({
                                     <button
                                         key={cur}
                                         type="button"
+                                        aria-pressed={active}
                                         onClick={() => onSelectCurrency(cur)}
                                         className={`px-2 py-0.5 rounded-md text-ludo-xs font-extrabold uppercase tracking-wider transition-colors ${active ? 'bg-accent text-accent-ink' : 'text-ink-muted hover:text-ink-strong'}`}
                                     >
@@ -181,15 +183,15 @@ export function MarketplaceInspectView({
                         </div>
                     </div>
                     <div className="flex items-baseline justify-between gap-2 mt-2">
-                        <div className="flex items-center gap-2">
-                            <ChipsHexIcon className="w-4 h-4 text-accent shrink-0" active />
-                            <span className="porcelain-hero text-3xl font-extrabold text-ink-strong font-mono tabular-nums">
+                        <div className="flex items-center gap-2 min-w-0">
+                            {currency === 'CHIPS' && <ChipsHexIcon className="w-4 h-4 text-accent shrink-0" active />}
+                            <span className="porcelain-hero text-3xl font-extrabold text-ink-strong font-mono tabular-nums truncate">
                                 {formatMarketAmount(selectedItem.price, currency).split(' ')[0]}
                             </span>
-                            <span className="text-sm font-bold text-ink-muted">{currency}</span>
+                            <span className="text-ludo-sm font-bold text-ink-muted shrink-0">{currency}</span>
                         </div>
                         {salePrice !== undefined && (
-                            <span className="text-ludo-xs font-bold text-ink-faint font-mono">
+                            <span className="text-ludo-xs font-bold text-ink-faint font-mono shrink-0">
                                 last sale {salePrice.toLocaleString()}
                             </span>
                         )}
@@ -200,13 +202,13 @@ export function MarketplaceInspectView({
                             {formatBalanceShort(activeBalanceWei, currency)} {currency}
                         </span>
                     </div>
-                    {!owned && !canAfford && (
+                    {!owned && wallet && !canAfford && (
                         <p className="mt-1.5 text-ludo-sm font-bold text-negative">
                             You need {shortfallText} more on Base Sepolia.
                         </p>
                     )}
                     {transactionResult === 'error' && (
-                        <p className="mt-1.5 text-ludo-sm font-bold text-negative">
+                        <p role="alert" className="mt-1.5 text-ludo-sm font-bold text-negative">
                             {errorNote || 'Purchase failed — check your connection and try again.'}
                         </p>
                     )}
@@ -231,7 +233,7 @@ export function MarketplaceInspectView({
                 {/* Lore */}
                 <div className="mt-4 rounded-2xl bg-accent-soft/25 border border-accent/20 p-4">
                     <h4 className="text-ludo-xs text-accent font-extrabold uppercase tracking-widest mb-1.5">Item Lore</h4>
-                    <p className="text-xs text-ink-muted italic leading-relaxed">{selectedItem.lore}</p>
+                    <p className="text-ludo-xs text-ink-muted italic leading-relaxed">{selectedItem.lore}</p>
                 </div>
 
                 {/* Activity */}
@@ -262,24 +264,26 @@ export function MarketplaceInspectView({
 
             {/* Footer */}
             <div className="px-5 py-4 border-t border-line-soft bg-surface-panel/95 backdrop-blur-md shrink-0">
-                {!isLoadout ? (
-                    owned ? (
-                        <Button variant="primary" size="lg" fullWidth onClick={() => onOpenSell(selectedItem)} className="uppercase">
-                            SELL
-                        </Button>
-                    ) : (
-                        <Button
-                            variant="primary" size="lg" fullWidth
-                            onClick={onBuy}
-                            disabled={!canAfford || !wallet}
-                        >
-                            {!wallet ? 'CONNECT WALLET TO BUY' : `BUY · ${formatMarketAmount(selectedItem.price, currency)}`}
-                        </Button>
-                    )
+                {!owned && !isLoadout ? (
+                    <Button
+                        variant="primary"
+                        size="lg"
+                        fullWidth
+                        loading={isProcessing}
+                        onClick={onBuy}
+                        disabled={isProcessing || (Boolean(wallet) && !canAfford)}
+                    >
+                        {!wallet ? 'CONNECT WALLET TO BUY' : `BUY · ${formatMarketAmount(selectedItem.price, currency)}`}
+                    </Button>
                 ) : selectedItem.equipValue ? (
                     equipped ? (
-                        <div className="w-full py-3.5 rounded-2xl bg-positive/15 border border-positive/40 text-positive font-extrabold text-sm uppercase tracking-widest text-center">
-                            Active in matches
+                        <div className="flex flex-col gap-1.5">
+                            <div className="w-full py-3 rounded-2xl bg-positive/15 border border-positive/40 text-positive font-extrabold text-ludo-sm uppercase tracking-widest text-center">
+                                Active in matches
+                            </div>
+                            <p className="text-center text-ludo-xs text-ink-faint">
+                                P2P resale listings unlock on Base mainnet.
+                            </p>
                         </div>
                     ) : (
                         <Button variant="primary" size="lg" fullWidth onClick={() => onConfirmItem(selectedItem)} className="uppercase">
@@ -287,8 +291,13 @@ export function MarketplaceInspectView({
                         </Button>
                     )
                 ) : showcased ? (
-                    <div className="w-full py-3.5 rounded-2xl bg-positive/15 border border-positive/40 text-positive font-extrabold text-sm uppercase tracking-widest text-center">
-                        Showcasing in vault
+                    <div className="flex flex-col gap-1.5">
+                        <div className="w-full py-3 rounded-2xl bg-positive/15 border border-positive/40 text-positive font-extrabold text-ludo-sm uppercase tracking-widest text-center">
+                            Showcasing in vault
+                        </div>
+                        <p className="text-center text-ludo-xs text-ink-faint">
+                            P2P resale listings unlock on Base mainnet.
+                        </p>
                     </div>
                 ) : (
                     <Button variant="primary" size="lg" fullWidth onClick={() => onConfirmItem(selectedItem)} className="uppercase">

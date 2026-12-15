@@ -15,6 +15,7 @@ import { CheckGlyphIcon, DiceCubeIcon } from '../icons';
 
 interface LandingRulesSandboxProps {
     onEnterArena: (config?: ArenaLaunchConfig) => void;
+    ctaLabel?: string;
 }
 
 const RULES_TABS = [
@@ -72,7 +73,10 @@ const RULES_TABS = [
     },
 ] as const;
 
-export default function LandingRulesSandbox({ onEnterArena }: LandingRulesSandboxProps) {
+export default function LandingRulesSandbox({
+    onEnterArena,
+    ctaLabel = 'Open Play Client →',
+}: LandingRulesSandboxProps) {
     const [activeTabId, setActiveTabId] = useState<string>('synergy');
     const cc = useMemo(() => assignCornersForShape('2v2'), []);
 
@@ -120,13 +124,15 @@ export default function LandingRulesSandbox({ onEnterArena }: LandingRulesSandbo
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
                 {/* Left 5 Cols: Clean Rule Selector */}
                 <div className="lg:col-span-5 flex flex-col justify-between gap-2.5">
-                    <div className="flex flex-col gap-2">
+                    <div role="tablist" aria-label="Engine rules" className="flex flex-col gap-2">
                         {RULES_TABS.map((tab) => {
                             const isActive = tab.id === activeTabId;
                             return (
                                 <button
                                     key={tab.id}
                                     type="button"
+                                    role="tab"
+                                    aria-selected={isActive}
                                     onClick={() => setActiveTabId(tab.id)}
                                     className={`w-full text-left p-4 rounded-[12px] border transition-colors flex flex-col gap-1 cursor-pointer ${
                                         isActive
@@ -340,7 +346,7 @@ export default function LandingRulesSandbox({ onEnterArena }: LandingRulesSandbo
                             onClick={() => onEnterArena()}
                             className="font-semibold text-accent hover:underline cursor-pointer"
                         >
-                            Open Play Client →
+                            {ctaLabel}
                         </button>
                     </div>
                 </div>

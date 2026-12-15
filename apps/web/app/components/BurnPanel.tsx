@@ -10,7 +10,8 @@ import { BurnFeed } from "./BurnFeed";
 export function BurnPanel({ onClose }: { onClose: () => void }) {
     return (
         <GamePanelShell
-            scopeClass="chips-burn-panel"
+            scopeClass="ludo-burn-scope chips-burn-panel"
+            kicker="// TOKEN TELEMETRY"
             maxWidthPx={500}
             hideOrbs
             title={<span style={{ color: "var(--ink-strong)" }}>Burn &amp; Explorer</span>}

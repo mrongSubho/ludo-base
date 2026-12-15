@@ -773,7 +773,7 @@ body.theme-3077 :is(
   .ludo-quit-scope,
   .ludo-broadcast-scope,
   .ludo-clan-scope
-) {
+):not(.desktop-workspace-surface):not(.desktop-drawer-sheet) {
   background: rgba(8, 11, 18, 0.96) !important;
   background-image: none !important;
   backdrop-filter: blur(24px) !important;

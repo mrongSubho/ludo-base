@@ -9,8 +9,8 @@ import { useDesktopHotkeys } from '@/hooks/useDesktopHotkeys';
 import { Player } from '@/hooks/useGameEngine';
 import { GameState, PowerType, BoardPlayer } from '@3077/engine/types';
 import { ColorCorner, Corner } from '@3077/engine/boardLayout';
-import { getBoardProfile, PlayerColor, resolveBoardVariant } from '@3077/engine/core';
-import { ChatIcon, CloseReticleIcon } from '../icons';
+import { PlayerColor } from '@3077/engine/core';
+import { ChatIcon } from '../icons';
 
 interface CommandDeckShellProps {
     children: React.ReactNode;
@@ -75,30 +75,7 @@ export default function CommandDeckShell({
     const chatInputRef = useRef<HTMLInputElement | null>(null);
     const [commsOverlayOpen, setCommsOverlayOpen] = useState(false);
     const [hasUnreadComms, setHasUnreadComms] = useState(false);
-
-    // Publish 2v2 team aggregate home count to DesktopTopBar (Decision 1)
-    useEffect(() => {
-        if (playerCount !== '2v2') return;
-        const variant =
-            localGameState.boardVariant ??
-            resolveBoardVariant(localGameState.gameMode, '2v2');
-        const finishIndex = getBoardProfile(variant).finishIndex;
-        const countFor = (colors: PlayerColor[]) =>
-            colors.reduce(
-                (acc, c) =>
-                    acc +
-                    ((localGameState.positions?.[c] as number[]) || []).filter(
-                        (p) => Number(p) === finishIndex,
-                    ).length,
-                0,
-            );
-        const alpha = countFor(['green', 'blue']);
-        const omega = countFor(['red', 'yellow']);
-        const total = ((localGameState.positions?.green as number[])?.length || 4) * 2;
-        window.dispatchEvent(
-            new CustomEvent('ludo-2v2-score', { detail: { alpha, omega, total } }),
-        );
-    }, [playerCount, localGameState.positions, localGameState.boardVariant, localGameState.gameMode]);
+    const [focusChatNonce, setFocusChatNonce] = useState(0);
 
     // Mark unread dot on <1280px COMMS toggle pill when a chat arrives while overlay is closed
     useEffect(() => {
@@ -108,6 +85,18 @@ export default function CommandDeckShell({
         window.addEventListener('ludo-chat', onChat);
         return () => window.removeEventListener('ludo-chat', onChat);
     }, [commsOverlayOpen]);
+
+    // Allow Escape dismissal of the < 1280px COMMS overlay even in spectatorMode
+    useEffect(() => {
+        if (!spectatorMode || !commsOverlayOpen) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                setCommsOverlayOpen(false);
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [spectatorMode, commsOverlayOpen]);
 
     useDesktopHotkeys({
         enabled: !spectatorMode,
@@ -122,7 +111,7 @@ export default function CommandDeckShell({
         onOpenChat: () => {
             setCommsOverlayOpen(true);
             setHasUnreadComms(false);
-            window.setTimeout(() => chatInputRef.current?.focus(), 40);
+            setFocusChatNonce((n) => n + 1);
         },
         onEscape: () => {
             if (commsOverlayOpen) {
@@ -150,27 +139,25 @@ export default function CommandDeckShell({
 
     return (
         <div className="command-deck-root">
-            {/* Compact < 1280px COMMS overlay trigger (keeps 1024px–1279px row math cleanly closed) */}
-            <button
-                type="button"
-                onClick={() => {
-                    setCommsOverlayOpen((prev) => !prev);
-                    setHasUnreadComms(false);
-                }}
-                aria-expanded={commsOverlayOpen}
-                aria-label={commsOverlayOpen ? 'Close match comms' : 'Open match comms'}
-                className="command-deck-comms-toggle xl:hidden fixed top-[68px] right-4 z-[185] h-8 px-3 rounded-lg bg-surface-panel/90 backdrop-blur-md border border-line-strong text-ludo-xs font-mono font-bold text-ink-strong inline-flex items-center gap-1.5 shadow-lg cursor-pointer hover:border-accent transition-colors"
-            >
-                {commsOverlayOpen ? (
-                    <CloseReticleIcon className="w-3.5 h-3.5 text-ink-muted" />
-                ) : (
+            {/* Compact < 1280px COMMS overlay trigger (hidden while overlay is open to avoid header overlap) */}
+            {!commsOverlayOpen && (
+                <button
+                    type="button"
+                    onClick={() => {
+                        setCommsOverlayOpen(true);
+                        setHasUnreadComms(false);
+                    }}
+                    aria-expanded={false}
+                    aria-label="Open match comms"
+                    className="command-deck-comms-toggle xl:hidden fixed top-[68px] right-4 z-[185] h-8 px-3 rounded-lg bg-surface-panel/90 backdrop-blur-md border border-line-strong text-ludo-xs font-mono font-bold text-ink-strong inline-flex items-center gap-1.5 shadow-lg cursor-pointer hover:border-accent transition-colors"
+                >
                     <ChatIcon className="w-3.5 h-3.5 text-accent" active={hasUnreadComms} />
-                )}
-                <span>{commsOverlayOpen ? 'CLOSE' : 'COMMS'}</span>
-                {!commsOverlayOpen && hasUnreadComms && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-accent desktop-live-dot" />
-                )}
-            </button>
+                    <span>COMMS</span>
+                    {hasUnreadComms && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-accent desktop-live-dot" />
+                    )}
+                </button>
+            )}
 
             <div className="command-deck-grid">
                 {/* Reclaimed Dynamic Character Stage: [Left Flank] — [Square Board] — [Right Flank] + Console */}
@@ -216,6 +203,8 @@ export default function CommandDeckShell({
                         myColor={myPlayer?.color}
                         combatEvents={combatEvents}
                         chatInputRef={chatInputRef}
+                        focusChatNonce={focusChatNonce}
+                        onCloseOverlay={commsOverlayOpen ? () => setCommsOverlayOpen(false) : undefined}
                         externalRightWing={externalRightWing}
                     />
                 </div>

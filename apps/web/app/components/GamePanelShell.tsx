@@ -1,6 +1,6 @@
 "use client";
 
-import React, { ReactNode, createContext, useContext, useEffect, useRef, useState } from "react";
+import React, { ReactNode, createContext, useContext, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 import { Button } from "./Button";
@@ -74,6 +74,7 @@ export function GamePanelShell({
 
     const [mounted, setMounted] = useState(false);
     const drawerRef = useRef<HTMLElement | null>(null);
+    const titleId = useId();
 
     useEffect(() => {
         setMounted(true);
@@ -111,7 +112,7 @@ export function GamePanelShell({
             if (focusables.length === 0) return;
             const first = focusables[0];
             const last = focusables[focusables.length - 1];
-            if (e.shiftKey && document.activeElement === first) {
+            if (e.shiftKey && (document.activeElement === first || document.activeElement === node)) {
                 e.preventDefault();
                 last.focus();
             } else if (!e.shiftKey && document.activeElement === last) {
@@ -123,7 +124,13 @@ export function GamePanelShell({
         window.addEventListener("keydown", onKeyDown);
         return () => {
             window.removeEventListener("keydown", onKeyDown);
-            previouslyFocused?.focus?.();
+            const active = document.activeElement as HTMLElement | null;
+            const movedToAnotherDialog = Boolean(
+                active && active !== node && active.closest('[role="dialog"]'),
+            );
+            if (!movedToAnotherDialog && previouslyFocused && previouslyFocused.isConnected) {
+                previouslyFocused.focus?.();
+            }
         };
     }, [resolvedDesktopMode]);
 
@@ -204,6 +211,7 @@ export function GamePanelShell({
                     className={`${scopeClass} desktop-drawer-sheet`}
                     role="dialog"
                     aria-modal="true"
+                    aria-labelledby={titleId}
                 >
                     <div className="px-5 py-3.5 border-b border-line-soft flex items-center justify-between gap-3 shrink-0">
                         <div className="min-w-0 flex flex-col">
@@ -212,7 +220,7 @@ export function GamePanelShell({
                                     {kicker}
                                 </p>
                             )}
-                            <h2 className="text-ludo-lg font-bold text-ink-strong flex items-center gap-2">
+                            <h2 id={titleId} className="text-ludo-lg font-bold text-ink-strong flex items-center gap-2">
                                 {title}
                             </h2>
                             {subtitle && (
@@ -236,7 +244,7 @@ export function GamePanelShell({
                     <div
                         className={`panel-body-3077 flex-1 min-h-0 relative z-10 flex flex-col ${
                             bodyScroll
-                                ? "overflow-y-auto px-5 pt-3.5 pb-5 gap-4"
+                                ? "overflow-y-auto no-scrollbar px-5 pt-3.5 pb-5 gap-4"
                                 : "overflow-hidden px-0 pt-0 pb-0 gap-0"
                         }`}
                     >

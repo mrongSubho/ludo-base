@@ -60,7 +60,7 @@ export default function PublicProfileModal({
     onDM,
 }: PublicProfileModalProps) {
     const { ensureAppSession } = useAppSession();
-    const { address: currentUserAddress } = useCurrentUser();
+    const { address: currentUserAddress, isGuest } = useCurrentUser();
     const { guard } = useGuestWall();
     const [mounted, setMounted] = useState(false);
     useEffect(() => setMounted(true), []);
@@ -85,8 +85,10 @@ export default function PublicProfileModal({
         setTimeout(() => setActionFeedback(null), 2600);
     };
 
+    const viewerWallet = !isGuest && currentUserAddress ? currentUserAddress : null;
+
     useEffect(() => {
-        if (!isOpen || !userAddress || !currentUserAddress) {
+        if (!isOpen || !userAddress) {
             setProfile(null);
             setTargetMatches([]);
             setIsFriend(false);
@@ -103,13 +105,15 @@ export default function PublicProfileModal({
         let cancelled = false;
         const fetchProfileData = async () => {
             setProfileLoading(true);
-            setFriendValidationLoading(true);
+            setFriendValidationLoading(Boolean(viewerWallet));
 
             let sessionId: string | null = null;
-            try {
-                sessionId = await ensureAppSession().catch(() => null);
-            } catch {
-                sessionId = null;
+            if (viewerWallet) {
+                try {
+                    sessionId = await ensureAppSession().catch(() => null);
+                } catch {
+                    sessionId = null;
+                }
             }
 
             // 1. Fetch public dossier via /api/profile/public (enforces is_public + includes clan_tag)
@@ -138,13 +142,23 @@ export default function PublicProfileModal({
                 if (!cancelled) setProfileLoading(false);
             }
 
+            if (!viewerWallet) {
+                if (!cancelled) {
+                    setIsBlocked(false);
+                    setIsFriend(false);
+                    setIsPending(false);
+                    setFriendValidationLoading(false);
+                }
+                return;
+            }
+
             // 2. Fetch block status via session-gated moderation route
             try {
                 if (!sessionId) {
                     if (!cancelled) setIsBlocked(false);
                 } else {
                     const params = new URLSearchParams({
-                        walletAddress: currentUserAddress,
+                        walletAddress: viewerWallet,
                         sessionId,
                         target: userAddress,
                     });
@@ -167,13 +181,13 @@ export default function PublicProfileModal({
 
                 const [friendsRes, friendshipsRes] = await Promise.all([
                     fetch(
-                        `/api/friends?wallet=${encodeURIComponent(currentUserAddress)}&walletAddress=${encodeURIComponent(currentUserAddress)}`,
+                        `/api/friends?wallet=${encodeURIComponent(viewerWallet)}&walletAddress=${encodeURIComponent(viewerWallet)}`,
                         authHeaders ? { headers: authHeaders } : undefined,
                     )
                         .then((r) => (r.ok ? r.json() : null))
                         .catch(() => null),
                     sessionId
-                        ? fetch(`/api/friendships?walletAddress=${encodeURIComponent(currentUserAddress)}`, {
+                        ? fetch(`/api/friendships?walletAddress=${encodeURIComponent(viewerWallet)}`, {
                               headers: authHeaders,
                           })
                               .then((r) => (r.ok ? r.json() : null))
@@ -239,7 +253,7 @@ export default function PublicProfileModal({
         return () => {
             cancelled = true;
         };
-    }, [isOpen, userAddress, currentUserAddress, ensureAppSession]);
+    }, [isOpen, userAddress, viewerWallet, ensureAppSession]);
 
     const progression = getProgression(profile?.lxp || 0, profile?.rxp || 0);
     const chipsBal = useChipsBalanceFor(userAddress);
@@ -251,8 +265,8 @@ export default function PublicProfileModal({
 
     const isSelf =
         !!userAddress &&
-        !!currentUserAddress &&
-        userAddress.toLowerCase() === currentUserAddress.toLowerCase();
+        !!viewerWallet &&
+        userAddress.toLowerCase() === viewerWallet.toLowerCase();
 
     const isPrivateRedacted = Boolean(profile?.private_redacted && !isSelf && !isFriend);
     const requestsDisabled = profile?.allow_requests === false && !isSelf && !isFriend && !isPending;
@@ -642,7 +656,7 @@ export default function PublicProfileModal({
             {/* Backdrop */}
             <div
                 onClick={onClose}
-                className="fixed inset-0 z-[200] bg-surface-page/70"
+                className="fixed inset-0 z-[1090] bg-surface-page/70"
                 style={{ backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)' }}
             />
 
@@ -651,7 +665,7 @@ export default function PublicProfileModal({
                 role="dialog"
                 aria-modal="true"
                 aria-label={`${displayName} dossier`}
-                className="panel-shell-3077 ludo-pubprofile-scope fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100%-32px)] max-w-sm max-h-[84dvh] rounded-[32px] z-[210] flex flex-col overflow-hidden"
+                className="panel-shell-3077 ludo-pubprofile-scope fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100%-32px)] max-w-sm max-h-[84dvh] rounded-[32px] z-[1100] flex flex-col overflow-hidden"
                 style={{
                     background: 'var(--panel-bg)',
                     border: '1px solid var(--panel-border)',

@@ -378,9 +378,12 @@ export function useLobbyLaunch(params: {
         setShowTeamUpOptions(false);
     }, [lobbyState?.roomCode, roomId, vault, toast, leaveGame]);
 
+    const [isCreatingRoom, setIsCreatingRoom] = useState(false);
+
     const handleHostTeamUp = useCallback(() => {
         if (hostCreationInFlightRef.current || lobbyState?.matchId) return;
         hostCreationInFlightRef.current = true;
+        setIsCreatingRoom(true);
         const code = generateRoomCode();
         void (async () => {
             try {
@@ -412,9 +415,64 @@ export function useLobbyLaunch(params: {
                 toast(msg || 'Match fee approval required to host a paid room.', 'error');
             } finally {
                 hostCreationInFlightRef.current = false;
+                setIsCreatingRoom(false);
             }
         })();
     }, [lobbyState?.matchId, wager, vault, createLobbyRoom, matchType, gameMode, toast]);
+
+    const handleCreateAndHostTeamUp = useCallback(() => {
+        if (hostCreationInFlightRef.current || lobbyState?.matchId) return;
+        guard('teamup', async () => {
+            if (hostCreationInFlightRef.current || lobbyState?.matchId) return;
+            hostCreationInFlightRef.current = true;
+            setIsCreatingRoom(true);
+            const code = generateRoomCode();
+            try {
+                const session = await ensureAppSession({ context: 'teamup' });
+                if (!session) {
+                    toast('Sign-in cancelled. You must approve the request to host a squad room.', 'error');
+                    return;
+                }
+                if (wager > 0) {
+                    const compliant = await compliance.ensureCompliance(session);
+                    if (!compliant) {
+                        toast('Age 18+ and Terms confirmation required for paid matches.', 'error');
+                        return;
+                    }
+                    const key = `room:${code}`;
+                    reservedTeamUpRef.current.add(key);
+                    await vault.ensureVaultAndReserve({ matchKey: key, entryFeeChips: wager });
+                }
+                setShowTeamUpOptions(true);
+                const created = await createLobbyRoom({
+                    roomCode: code,
+                    matchType,
+                    gameMode,
+                    entryFee: wager,
+                    joinPolicy: 'invite',
+                });
+                if (!created) {
+                    const key = `room:${code}`;
+                    if (reservedTeamUpRef.current.has(key)) {
+                        reservedTeamUpRef.current.delete(key);
+                        void vault.releaseMatchStake(key);
+                    }
+                    toast('Could not create TeamUp room. You may already have an active match.', 'error');
+                }
+            } catch (err: unknown) {
+                const key = `room:${code}`;
+                if (reservedTeamUpRef.current.has(key)) {
+                    reservedTeamUpRef.current.delete(key);
+                    void vault.releaseMatchStake(key);
+                }
+                const msg = err instanceof Error ? err.message : undefined;
+                toast(msg || 'Match fee approval required to host a paid room.', 'error');
+            } finally {
+                hostCreationInFlightRef.current = false;
+                setIsCreatingRoom(false);
+            }
+        });
+    }, [guard, ensureAppSession, compliance, lobbyState?.matchId, wager, vault, createLobbyRoom, matchType, gameMode, toast]);
 
     const handleStartTeamUpMatch = useCallback(() => {
         void (async () => {
@@ -453,6 +511,7 @@ export function useLobbyLaunch(params: {
         roomId,
         isLobbyConnected,
         isHost,
+        isCreatingRoom,
         lobbyState,
         sendInvite,
         swapPlayers,
@@ -480,6 +539,7 @@ export function useLobbyLaunch(params: {
         handleFillWithQuickMatch,
         handleCloseTeamUp,
         handleHostTeamUp,
+        handleCreateAndHostTeamUp,
         handleStartTeamUpMatch,
         handleLowerTeamUpFee,
     };

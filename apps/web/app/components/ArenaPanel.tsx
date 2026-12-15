@@ -44,7 +44,7 @@ function ArenaPanelInner({
     onJoinDemoMatch,
     onOpenProfile,
     initialTab = "arena",
-    externalBroadcastData,
+    broadcastData,
 }: {
     isOpen: boolean;
     onClose: () => void;
@@ -52,11 +52,9 @@ function ArenaPanelInner({
     onJoinDemoMatch?: (room: import("@3077/protocol/arena/types").ArenaDirectoryRoom) => void;
     onOpenProfile?: (address: string) => void;
     initialTab?: ArenaHubTab;
-    externalBroadcastData?: BroadcastData;
+    broadcastData: BroadcastData;
 }) {
     const isDesktop = useIsDesktop();
-    const fallbackBroadcast = useBroadcastData();
-    const broadcastData = externalBroadcastData ?? fallbackBroadcast;
 
     const [activeHubTab, setActiveHubTab] = useState<ArenaHubTab>(initialTab);
     const [liveStats, setLiveStats] = useState({ live: 0, watching: 0, vol: 0, open: 0 });
@@ -81,8 +79,6 @@ function ArenaPanelInner({
         [],
     );
 
-    if (!isOpen) return null;
-
     const openRoomsInFeed = broadcastData.rooms.filter((r) => r.open).length;
     const totalCommsSignals = broadcastData.chats.length + openRoomsInFeed;
 
@@ -97,7 +93,7 @@ function ArenaPanelInner({
                 </span>
             )}
             subtitle={(
-                <span className="arena-stats-8px inline-flex items-center gap-1.5 font-mono uppercase">
+                <span className="text-ludo-xs inline-flex items-center gap-1.5 font-mono uppercase">
                     {(liveStats.live > 0 || liveStats.open > 0) && (
                         <span className="hud-status-breath w-1 h-1 rounded-full bg-accent" />
                     )}
@@ -121,7 +117,7 @@ function ArenaPanelInner({
             hideWorkspaceHeader={isDesktop}
         >
             {isDesktop ? (
-                <div className="flex-1 min-h-0 flex flex-col xl:flex-row overflow-hidden">
+                <div className="flex-1 min-h-0 flex flex-col xl:flex-row overflow-hidden max-w-[1480px] mx-auto w-full">
                     {/* Narrow desktop (1024-1279px) keeps tab switcher */}
                     <div className="xl:hidden px-4 py-2 border-b border-line-soft shrink-0">
                         <PanelTabs
@@ -171,7 +167,7 @@ function ArenaPanelInner({
 
                     {/* Right Widescreen Column: Pinned Live Comms & Party Broadcasts */}
                     <aside
-                        className={`w-full xl:w-[372px] shrink-0 min-h-0 flex-col border-l border-line-soft bg-surface-panel/45 overflow-hidden ${
+                        className={`w-full xl:w-[372px] shrink-0 min-h-0 flex-col xl:border-l border-line-soft bg-surface-panel/45 overflow-hidden ${
                             activeHubTab === "comms" ? "flex" : "hidden xl:flex"
                         }`}
                     >
@@ -252,7 +248,8 @@ function ArenaPanelInner({
     );
 }
 
-export default function ArenaPanel(props: ArenaPanelProps) {
+function ArenaPanelWithFallbackBroadcast(props: Omit<ArenaPanelProps, "broadcastData">) {
+    const fallbackBroadcast = useBroadcastData();
     return (
         <ArenaPanelInner
             isOpen={props.isOpen}
@@ -261,7 +258,34 @@ export default function ArenaPanel(props: ArenaPanelProps) {
             onJoinDemoMatch={props.onJoinDemoMatch}
             onOpenProfile={props.onOpenProfile}
             initialTab={props.initialTab}
-            externalBroadcastData={props.broadcastData}
+            broadcastData={fallbackBroadcast}
+        />
+    );
+}
+
+export default function ArenaPanel(props: ArenaPanelProps) {
+    if (!props.isOpen) return null;
+    if (props.broadcastData) {
+        return (
+            <ArenaPanelInner
+                isOpen={props.isOpen}
+                onClose={props.onClose}
+                onWatchMatch={props.onWatchMatch}
+                onJoinDemoMatch={props.onJoinDemoMatch}
+                onOpenProfile={props.onOpenProfile}
+                initialTab={props.initialTab}
+                broadcastData={props.broadcastData}
+            />
+        );
+    }
+    return (
+        <ArenaPanelWithFallbackBroadcast
+            isOpen={props.isOpen}
+            onClose={props.onClose}
+            onWatchMatch={props.onWatchMatch}
+            onJoinDemoMatch={props.onJoinDemoMatch}
+            onOpenProfile={props.onOpenProfile}
+            initialTab={props.initialTab}
         />
     );
 }

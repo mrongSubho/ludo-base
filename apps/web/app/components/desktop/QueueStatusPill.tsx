@@ -53,42 +53,54 @@ export function QueueStatusPill({
     } = queue;
 
     const lobbyState = launch.lobbyState;
+    const activeMatchType = launch.hybridParams?.matchType ?? matchType;
     const modeShort = MODE_LABELS[gameMode] ?? gameMode.toUpperCase();
     const stakeLabel = activeWager > 0 ? `${formatCompactChips(activeWager)} CHIPS` : 'FREE';
 
     // Case 1: Active Matchmaking Search — persistent compact pill across all workspaces
     if (isQueueActive) {
         const isMatched = mmStatus === 'matched';
-        const canBackfillFreeAi = activeWager === 0 && searchTime >= 12 && !isMatched;
+        const canBackfillFreeAi = activeWager === 0 && searchTime >= 10 && !isMatched;
+        const statusHeading = isMatched
+            ? 'MATCH LOCKED'
+            : mmStatus === 'expanding'
+              ? 'WIDENING'
+              : 'QUEUEING';
 
         return (
             <div
-                className="flex items-center gap-2.5 px-3.5 py-1 rounded-full bg-surface-recessed border border-accent/45"
+                className="flex items-center gap-2 px-3 py-1 rounded-full bg-surface-recessed border border-accent/45 min-w-0 max-w-full overflow-hidden"
                 role="status"
-                aria-live="polite"
             >
+                <span className="sr-only" aria-live="polite" aria-atomic="true">
+                    {isMatched
+                        ? `Match found for ${activeMatchType} ${modeShort}`
+                        : mmStatus === 'expanding'
+                          ? `Expanding search for ${activeMatchType} ${modeShort}`
+                          : `Searching for ${activeMatchType} ${modeShort}`}
+                </span>
                 <span className="w-2 h-2 rounded-full bg-accent desktop-live-dot shrink-0" aria-hidden="true" />
 
-                <div className="flex items-center gap-2 text-ludo-xs font-mono">
-                    <span className="font-bold uppercase tracking-wider text-accent">
-                        {isMatched ? 'MATCH LOCKED' : mmStatus === 'expanding' ? 'WIDENING' : 'QUEUEING'}
+                <div className="flex items-center gap-1.5 text-ludo-xs font-mono min-w-0 truncate">
+                    <span className="font-bold uppercase tracking-wider text-accent shrink-0">
+                        {statusHeading}
                     </span>
                     {isMatched && secondsToJoin !== null && (
                         <span
-                            className="px-1.5 py-0.5 rounded bg-surface-panel border border-warn/45 font-bold text-warn tabular-nums"
+                            className="px-1.5 py-0.5 rounded bg-surface-panel border border-warn/45 font-bold text-warn tabular-nums shrink-0"
                             title="Seconds left to enter your assigned room"
                         >
                             {secondsToJoin}s
                         </span>
                     )}
-                    <span className="text-ink-faint">·</span>
-                    <span className="font-semibold text-ink-strong">
-                        {matchType} {modeShort}
+                    <span className="text-ink-faint shrink-0">·</span>
+                    <span className="font-semibold text-ink-strong truncate">
+                        {activeMatchType} {modeShort}
                     </span>
-                    <span className="text-ink-faint">·</span>
-                    <span className="text-ink-muted tabular-nums">{stakeLabel}</span>
-                    <span className="text-ink-faint">·</span>
-                    <span className="font-bold text-ink-strong tabular-nums">
+                    <span className="hidden xl:inline text-ink-faint shrink-0">·</span>
+                    <span className="hidden xl:inline text-ink-muted tabular-nums shrink-0">{stakeLabel}</span>
+                    <span className="text-ink-faint shrink-0">·</span>
+                    <span className="font-bold text-ink-strong tabular-nums shrink-0">
                         {formatDuration(searchTime)}
                     </span>
                 </div>
@@ -100,7 +112,7 @@ export function QueueStatusPill({
                         loading={isBackfillingBots}
                         leftIcon={<SimBotIcon className="w-3.5 h-3.5 text-accent" />}
                         onClick={() => void triggerBotBackfill()}
-                        className="!h-7 !px-2 text-ludo-xs"
+                        className="!h-7 !px-2 text-ludo-xs shrink-0"
                     >
                         Play AI
                     </Button>
@@ -111,7 +123,7 @@ export function QueueStatusPill({
                         variant="ghost"
                         size="sm"
                         onClick={onJumpToPlay}
-                        className="!h-7 !px-2 text-ludo-xs text-accent"
+                        className="!h-7 !px-2 text-ludo-xs text-accent shrink-0"
                     >
                         Open
                     </Button>
@@ -124,7 +136,7 @@ export function QueueStatusPill({
                         onClick={cancelActiveQueue}
                         aria-label="Cancel matchmaking search"
                         title="Cancel matchmaking search"
-                        className="!w-6 !h-6 rounded-full text-ink-muted hover:text-negative"
+                        className="!w-6 !h-6 rounded-full text-ink-muted hover:text-negative shrink-0"
                     >
                         <CloseReticleIcon className="w-3.5 h-3.5" />
                     </Button>
@@ -139,11 +151,14 @@ export function QueueStatusPill({
         const totalSlots = (lobbyState.slots || []).length || (lobbyState.matchType === '1v1' ? 2 : 4);
         const code = lobbyState.roomCode;
 
-        const copyInvite = () => {
+        const copyInvite = async () => {
             try {
-                const url = new URL(window.location.href);
+                const url = new URL('/', window.location.origin);
                 url.searchParams.set('room', code);
-                void navigator.clipboard.writeText(url.toString());
+                if (lobbyState.roomSecret) {
+                    url.searchParams.set('s', lobbyState.roomSecret);
+                }
+                await navigator.clipboard.writeText(url.toString());
                 toast(`Room #${code} invite link copied`, 'info');
             } catch {
                 toast(`Room code: ${code}`, 'info');
@@ -152,17 +167,16 @@ export function QueueStatusPill({
 
         return (
             <div
-                className="flex items-center gap-2.5 px-3 py-1 rounded-lg bg-surface-recessed border border-line-strong"
+                className="flex items-center gap-2 px-3 py-1 rounded-lg bg-surface-recessed border border-line-strong min-w-0 max-w-full overflow-hidden"
                 role="status"
-                aria-live="polite"
             >
                 <span className="w-2 h-2 rounded-full bg-positive desktop-live-dot shrink-0" aria-hidden="true" />
 
-                <div className="flex items-center gap-2 text-ludo-xs font-mono">
-                    <span className="font-bold uppercase tracking-wider text-ink-strong">
+                <div className="flex items-center gap-1.5 text-ludo-xs font-mono min-w-0 truncate">
+                    <span className="font-bold uppercase tracking-wider text-ink-strong truncate">
                         SQUAD #{code}
                     </span>
-                    <span className="text-accent font-bold tabular-nums">
+                    <span className="text-accent font-bold tabular-nums shrink-0">
                         {joinedCount}/{totalSlots}
                     </span>
                 </div>
@@ -171,8 +185,8 @@ export function QueueStatusPill({
                     variant="ghost"
                     size="sm"
                     leftIcon={<CopyClipboardIcon className="w-3.5 h-3.5" />}
-                    onClick={copyInvite}
-                    className="!h-7 !px-2 text-ludo-xs"
+                    onClick={() => void copyInvite()}
+                    className="!h-7 !px-2 text-ludo-xs shrink-0"
                 >
                     Invite
                 </Button>
@@ -181,7 +195,7 @@ export function QueueStatusPill({
                     variant="secondary"
                     size="sm"
                     onClick={onJumpToPlay}
-                    className="!h-7 !px-2.5 text-ludo-xs"
+                    className="!h-7 !px-2.5 text-ludo-xs shrink-0"
                 >
                     Return
                 </Button>
@@ -192,7 +206,7 @@ export function QueueStatusPill({
                     onClick={launch.handleCloseTeamUp}
                     aria-label="Leave squad room"
                     title="Leave squad room"
-                    className="!w-7 !h-7 rounded-md text-ink-muted hover:text-negative"
+                    className="!w-7 !h-7 rounded-md text-ink-muted hover:text-negative shrink-0"
                 >
                     <CloseReticleIcon className="w-3.5 h-3.5" />
                 </Button>

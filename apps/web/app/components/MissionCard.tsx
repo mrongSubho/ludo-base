@@ -107,7 +107,10 @@ export function MissionCard({
             {/* Subtitle + Unified Progress Bar + Action CTA */}
             <div className="flex flex-col gap-2 relative z-[1]">
                 {description && (
-                    <p className="text-ludo-xs font-medium text-ink-muted leading-snug tabular-nums truncate">
+                    <p
+                        title={description}
+                        className="text-ludo-xs font-medium text-ink-muted leading-snug tabular-nums line-clamp-2"
+                    >
                         {description}
                     </p>
                 )}

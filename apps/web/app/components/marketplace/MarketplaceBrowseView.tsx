@@ -23,6 +23,7 @@ import {
 
 interface MarketplaceBrowseViewProps {
     isDesktop?: boolean;
+    isProcessing?: boolean;
     selectedItemId?: string | null;
     mode: Mode;
     activeTab: MarketTab;
@@ -64,6 +65,7 @@ interface MarketplaceBrowseViewProps {
 
 export function MarketplaceBrowseView({
     isDesktop = false,
+    isProcessing = false,
     selectedItemId = null,
     mode,
     activeTab,
@@ -107,7 +109,7 @@ export function MarketplaceBrowseView({
             <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
                 {/* Row 1: Underline Store/Loadout Tabs + Pay Currency Pills + Base Sepolia Pill */}
                 <div className="h-[52px] shrink-0 px-6 border-b border-line-soft bg-surface-panel/45 flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-6 h-full min-w-0">
+                    <div role="tablist" aria-label="Marketplace mode" className="flex items-center gap-6 h-full min-w-0">
                         {([
                             { value: 'market', label: 'Store', count: marketData.length },
                             { value: 'loadout', label: 'My Loadout', count: totalOwned },
@@ -117,6 +119,8 @@ export function MarketplaceBrowseView({
                                 <button
                                     key={tab.value}
                                     type="button"
+                                    role="tab"
+                                    aria-selected={active}
                                     onClick={() => onSwitchMode(tab.value)}
                                     className={`relative h-full inline-flex items-center gap-2 text-ludo-xs font-extrabold uppercase tracking-[0.12em] transition-colors cursor-pointer shrink-0 ${
                                         active ? 'text-ink-strong' : 'text-ink-muted hover:text-ink-strong'
@@ -148,6 +152,7 @@ export function MarketplaceBrowseView({
                                     <button
                                         key={cur}
                                         type="button"
+                                        aria-pressed={active}
                                         onClick={() => onSelectCurrency(cur)}
                                         className={`px-2.5 py-1 rounded-lg text-ludo-xs font-extrabold uppercase tracking-wider transition-colors cursor-pointer ${
                                             active
@@ -169,7 +174,7 @@ export function MarketplaceBrowseView({
 
                 {/* Row 2: Category Chips + Search / Sort / Filter */}
                 <div className="shrink-0 px-6 py-3 border-b border-line-soft bg-surface-panel/30 flex flex-wrap items-center justify-between gap-3">
-                    <div ref={railRef} className="flex items-center gap-2 flex-wrap">
+                    <div ref={railRef} role="tablist" aria-label="Gear categories" className="flex items-center gap-2 flex-wrap">
                         {TAB_META.map((t) => {
                             const active = activeTab === t.id;
                             const n = mode === 'loadout' ? counts[t.id].owned : counts[t.id].total;
@@ -178,6 +183,8 @@ export function MarketplaceBrowseView({
                                     key={t.id}
                                     ref={active ? activeChipRef : undefined}
                                     type="button"
+                                    role="tab"
+                                    aria-selected={active}
                                     onClick={() => onSelectTab(t.id)}
                                     className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-ludo-xs font-bold uppercase tracking-wider transition-colors cursor-pointer ${
                                         active
@@ -202,6 +209,7 @@ export function MarketplaceBrowseView({
                                 type="text"
                                 value={search}
                                 onChange={(e) => onSearchChange(e.target.value)}
+                                aria-label="Search gear"
                                 placeholder="Search gear…"
                                 autoComplete="off"
                                 autoCorrect="off"
@@ -264,10 +272,10 @@ export function MarketplaceBrowseView({
                             <div className="w-16 h-16 rounded-2xl bg-surface-recessed border border-line-soft flex items-center justify-center mb-4 text-ink-faint">
                                 {TAB_META.find((t) => t.id === activeTab)?.icon}
                             </div>
-                            <h3 className="text-ink-strong font-extrabold text-sm mb-1">
+                            <h3 className="text-ink-strong font-extrabold text-ludo-md mb-1">
                                 {mode === 'loadout' ? `No ${activeTab} in your vault yet` : 'Nothing matches those filters'}
                             </h3>
-                            <p className="text-ink-muted text-xs mb-5 max-w-[260px]">
+                            <p className="text-ink-muted text-ludo-xs mb-5 max-w-[260px]">
                                 {mode === 'loadout'
                                     ? 'Grab gear from the store — anything you acquire lands here, ready to equip.'
                                     : 'Try a different search or clear the active filters.'}
@@ -283,17 +291,22 @@ export function MarketplaceBrowseView({
                             )}
                         </div>
                     ) : (
-                        <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 pb-2">
+                        <div className="grid grid-cols-2 2xl:grid-cols-3 gap-4 pb-2">
                             {visibleItems.map((item) => {
                                 const owned = isOwnedId(item.id);
                                 const equipped = isEquipped(item);
                                 const isLoadout = mode === 'loadout';
                                 const showcased = showcasedId === item.id;
                                 const isSelected = selectedItemId === item.id;
-                                const marked = equipped || (isLoadout && showcased);
+                                const marked = equipped || showcased;
+                                const canActivateOwned = (Boolean(item.equipValue) && !equipped) || (!item.equipValue && !showcased);
                                 const quickLabel = !isLoadout
                                     ? owned
-                                        ? 'Inspect / Sell'
+                                        ? canActivateOwned
+                                            ? item.equipValue
+                                                ? 'Equip'
+                                                : 'Showcase'
+                                            : 'Inspect'
                                         : `Buy · ${formatCurrencyCompact(item.price, currency)}`
                                     : item.equipValue
                                       ? equipped
@@ -305,14 +318,17 @@ export function MarketplaceBrowseView({
 
                                 const runQuick = (e: React.MouseEvent) => {
                                     e.stopPropagation();
+                                    if (isProcessing) return;
                                     if (!isLoadout) {
                                         if (!owned) {
-                                            if (wallet && hasEnoughFor(item.price)) onBuyItem(item);
+                                            if (!wallet || hasEnoughFor(item.price)) onBuyItem(item);
                                             else onSelectItem(item);
+                                        } else if (canActivateOwned) {
+                                            onConfirmItem(item);
                                         } else {
-                                            onOpenSell(item);
+                                            onSelectItem(item);
                                         }
-                                    } else if ((item.equipValue && !equipped) || (!item.equipValue && !showcased)) {
+                                    } else if (canActivateOwned) {
                                         onConfirmItem(item);
                                     }
                                 };
@@ -320,8 +336,18 @@ export function MarketplaceBrowseView({
                                 return (
                                     <div
                                         key={item.id}
+                                        role="button"
+                                        tabIndex={0}
                                         onClick={() => onSelectItem(item)}
-                                        className={`card-3077 group relative rounded-2xl bg-surface-panel/80 border overflow-hidden cursor-pointer transition-all hover:bg-surface-hover ${
+                                        onKeyDown={(e) => {
+                                            if (e.target !== e.currentTarget) return;
+                                            if (e.key === 'Enter' || e.key === ' ') {
+                                                e.preventDefault();
+                                                onSelectItem(item);
+                                            }
+                                        }}
+                                        aria-label={`Inspect ${item.name}`}
+                                        className={`card-3077 group relative rounded-2xl bg-surface-panel/80 border overflow-hidden cursor-pointer transition-all hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-accent ${
                                             isSelected
                                                 ? 'border-accent ring-1 ring-accent'
                                                 : marked
@@ -335,25 +361,25 @@ export function MarketplaceBrowseView({
                                         <div className={`relative ${item.previewColor} aspect-[16/11] flex items-center justify-center overflow-hidden`}>
                                             <div
                                                 className="absolute inset-0 pointer-events-none"
-                                                style={{ background: 'radial-gradient(circle at 50% 35%, rgba(255,255,255,0.12), transparent 68%)' }}
+                                                style={{ background: 'radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--ink-strong) 10%, transparent), transparent 68%)' }}
                                             />
-                                            <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black/45 pointer-events-none" />
+                                            <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-surface-page/50 pointer-events-none" />
                                             {item.rarity === 'legendary' && <div className="absolute inset-0 bg-warn/10 pointer-events-none" />}
                                             <PreviewStage haloPx="136px" rarity={item.rarity} />
 
-                                            {/* Full Rarity Label */}
-                                            <div className={`absolute top-2.5 left-3 z-20 px-2 py-0.5 rounded-md font-mono text-ludo-xs font-extrabold uppercase tracking-wider backdrop-blur-sm border ${rarityPillClass(item.rarity)}`}>
+                                            {/* Full Rarity Label (opaque panel backing for Daybreak contrast) */}
+                                            <div className={`absolute top-2.5 left-3 z-20 px-2 py-0.5 rounded-md font-mono text-ludo-xs font-extrabold uppercase tracking-wider bg-surface-panel/92 backdrop-blur-sm border ${rarityPillClass(item.rarity)}`}>
                                                 {item.rarity}
                                             </div>
 
                                             {/* Status Pill */}
                                             {marked ? (
-                                                <div className="absolute top-2.5 right-3 z-20 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-positive/20 border border-positive/55 text-positive text-ludo-xs font-mono font-extrabold uppercase tracking-wider backdrop-blur-sm">
+                                                <div className="absolute top-2.5 right-3 z-20 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface-panel/92 border border-positive/55 text-positive text-ludo-xs font-mono font-extrabold uppercase tracking-wider backdrop-blur-sm">
                                                     <CheckGlyphIcon className="w-3 h-3" />
                                                     <span>{equipped ? 'Equipped' : 'Showcased'}</span>
                                                 </div>
                                             ) : owned ? (
-                                                <div className="absolute top-2.5 right-3 z-20 px-2 py-0.5 rounded-md bg-surface-panel/90 border border-line-soft backdrop-blur-sm text-ludo-xs font-mono font-extrabold uppercase tracking-wider text-ink-strong">
+                                                <div className="absolute top-2.5 right-3 z-20 px-2 py-0.5 rounded-md bg-surface-panel/92 border border-line-soft backdrop-blur-sm text-ludo-xs font-mono font-extrabold uppercase tracking-wider text-ink-strong">
                                                     Owned
                                                 </div>
                                             ) : null}
@@ -364,14 +390,16 @@ export function MarketplaceBrowseView({
                                         </div>
 
                                         {/* Clean Card Footer */}
-                                        <div className="p-3.5 flex items-center justify-between gap-3">
+                                        <div className="p-3.5 flex items-center justify-between gap-2.5">
                                             <div className="min-w-0">
                                                 <h3 className="text-ludo-sm font-extrabold text-ink-strong truncate">
                                                     {item.name}
                                                 </h3>
-                                                <div className="flex items-center gap-1.5 mt-1">
-                                                    <ChipsHexIcon className="w-3.5 h-3.5 text-accent shrink-0" active />
-                                                    <span className="text-ludo-sm font-extrabold text-ink-strong font-mono tabular-nums">
+                                                <div className="flex items-center gap-1.5 mt-1 min-w-0">
+                                                    {currency === 'CHIPS' && (
+                                                        <ChipsHexIcon className="w-3.5 h-3.5 text-accent shrink-0" active />
+                                                    )}
+                                                    <span className="text-ludo-sm font-extrabold text-ink-strong font-mono tabular-nums truncate">
                                                         {formatCurrencyCompact(item.price, currency)}
                                                     </span>
                                                 </div>
@@ -380,8 +408,9 @@ export function MarketplaceBrowseView({
                                             {quickLabel && (
                                                 <button
                                                     type="button"
+                                                    disabled={isProcessing}
                                                     onClick={runQuick}
-                                                    className="shrink-0 px-2.5 py-1.5 rounded-lg border border-line-soft bg-surface-recessed hover:border-accent/50 hover:bg-accent-soft hover:text-accent text-ludo-xs font-extrabold uppercase tracking-wider text-ink-strong transition-colors cursor-pointer"
+                                                    className="shrink-0 px-2.5 py-1.5 rounded-lg border border-line-soft bg-surface-recessed hover:border-accent/50 hover:bg-accent-soft hover:text-accent text-ludo-xs font-extrabold uppercase tracking-wider text-ink-strong transition-colors cursor-pointer disabled:opacity-50"
                                                 >
                                                     {quickLabel}
                                                 </button>
@@ -438,10 +467,10 @@ export function MarketplaceBrowseView({
                                     variant="primary"
                                     size="sm"
                                     onClick={() => onCompleteSet(missing, missingTotal)}
-                                    disabled={!wallet || !hasEnoughFor(missingTotal)}
+                                    disabled={isProcessing || (Boolean(wallet) && !hasEnoughFor(missingTotal))}
                                     className="shrink-0 px-4 whitespace-nowrap"
                                 >
-                                    {hasEnoughFor(missingTotal)
+                                    {!wallet || hasEnoughFor(missingTotal)
                                         ? `Complete Set · ${formatCurrencyCompact(missingTotal, currency)}`
                                         : `Locked · Need ${shortfallText(missingTotal)}`}
                                 </Button>

@@ -16,13 +16,13 @@ body.theme-daybreak .ludo-invite-scope .invite-accept-btn {
 body.theme-daybreak .ludo-invite-scope .invite-accept-btn:hover {
   background-color: var(--accent-bright);
 }
-.ludo-wallet-scope, .ludo-burn-scope .mt-8 { margin-top: 2rem; }
-.ludo-wallet-scope, .ludo-burn-scope .mt-3 { margin-top: 0.75rem; }
-.ludo-wallet-scope, .ludo-burn-scope .px-6 { padding-inline: 1.5rem; }
-.ludo-wallet-scope, .ludo-burn-scope .px-8 { padding-inline: 2rem; }
-.ludo-wallet-scope, .ludo-burn-scope .py-2 { padding-block: 0.5rem; }
-.ludo-wallet-scope, .ludo-burn-scope .py-5 { padding-block: 1.25rem; }
-.ludo-wallet-scope, .ludo-burn-scope .py-10 { padding-block: 2.5rem; }
+:is(.ludo-wallet-scope, .ludo-burn-scope) .mt-8 { margin-top: 2rem; }
+:is(.ludo-wallet-scope, .ludo-burn-scope) .mt-3 { margin-top: 0.75rem; }
+:is(.ludo-wallet-scope, .ludo-burn-scope) .px-6 { padding-inline: 1.5rem; }
+:is(.ludo-wallet-scope, .ludo-burn-scope) .px-8 { padding-inline: 2rem; }
+:is(.ludo-wallet-scope, .ludo-burn-scope) .py-2 { padding-block: 0.5rem; }
+:is(.ludo-wallet-scope, .ludo-burn-scope) .py-5 { padding-block: 1.25rem; }
+:is(.ludo-wallet-scope, .ludo-burn-scope) .py-10 { padding-block: 2.5rem; }
 
 /* ─── Global Gutter for Rounded Elements (Guaranteed Minimum) ─── */
 

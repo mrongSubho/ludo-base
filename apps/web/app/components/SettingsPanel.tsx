@@ -117,7 +117,7 @@ const ShieldIcon = () => (
 );
 
 const LogOutIcon = () => (
-    <svg className="w-4 h-4 text-negative" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
         <polyline points="16 17 21 12 16 7" />
         <line x1="21" y1="12" x2="9" y2="12" />
@@ -271,12 +271,13 @@ function HelpView() {
                     return (
                         <div key={item.q}>
                             <button
+                                type="button"
                                 onClick={() => setOpen(isOpen ? null : i)}
                                 aria-expanded={isOpen}
                                 className="w-full flex items-center justify-between gap-3 p-3.5 text-left hover:bg-surface-hover active:bg-surface-active transition-colors"
                             >
                                 <span className="text-ludo-md font-bold text-ink-strong">{item.q}</span>
-                                <span className={`text-accent transition-transform ${isOpen ? 'rotate-180' : ''}`}>
+                                <span className={`text-accent transition-transform ${isOpen ? 'rotate-90' : ''}`}>
                                     <ChevronIcon />
                                 </span>
                             </button>
@@ -297,8 +298,8 @@ function HelpView() {
 const FEEDBACK_TOPICS = ['Bug report', 'Idea', 'Payout issue', 'Other'] as const;
 
 function FeedbackView() {
-    const { address } = useCurrentUser();
-    const { ensureAppSession } = useAppSession();
+    const { address, isGuest } = useCurrentUser();
+    const { peekAppSession } = useAppSession();
     const [topic, setTopic] = useState<string>(FEEDBACK_TOPICS[0]);
     const [message, setMessage] = useState('');
     const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
@@ -309,11 +310,11 @@ function FeedbackView() {
         setStatus('sending');
         try {
             // Best-effort attribution only — feedback is anonymous by contract
-            // (guests and signed-out visitors can submit; never gate on session).
-            const sessionId = await ensureAppSession().catch(() => null);
+            // (guests and signed-out visitors can submit without triggering a SIWE prompt).
+            const sessionId = !isGuest ? peekAppSession() : null;
             const response = await fetch('/api/feedback', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ walletAddress: address ?? null, sessionId, topic, message: clean }),
+                body: JSON.stringify({ walletAddress: !isGuest ? (address ?? null) : null, sessionId, topic, message: clean }),
             });
             if (!response.ok) throw new Error('Feedback submission failed');
             setStatus('sent');
@@ -328,7 +329,7 @@ function FeedbackView() {
             <SectionLabel>Feedback</SectionLabel>
             {status === 'sent' ? (
                 <div className="rounded-2xl border border-positive/35 bg-positive/10 p-4 text-center">
-                    <p className="text-sm font-extrabold text-positive uppercase tracking-widest">Received</p>
+                    <p className="text-ludo-md font-extrabold text-positive uppercase tracking-widest">Received</p>
                     <p className="mt-1 text-ludo-md font-medium text-ink-muted">
                         Thanks — the crew reads every note. Send another any time.
                     </p>
@@ -347,6 +348,7 @@ function FeedbackView() {
                         {FEEDBACK_TOPICS.map(t => (
                             <button
                                 key={t}
+                                type="button"
                                 onClick={() => setTopic(t)}
                                 aria-pressed={topic === t}
                                 className={`px-3 py-1.5 rounded-full text-ludo-sm font-extrabold uppercase tracking-wider border transition-all active:scale-95 ${topic === t ? 'bg-accent-soft border-accent/60 text-accent' : 'bg-surface-recessed border-line-soft text-ink-muted hover:text-ink-strong'}`}
@@ -360,6 +362,7 @@ function FeedbackView() {
                         onChange={e => setMessage(e.target.value)}
                         rows={5}
                         maxLength={2000}
+                        aria-label="Feedback message"
                         placeholder="Tell us what to fix next…"
                         autoComplete="off"
                         autoCorrect="off"
@@ -394,10 +397,14 @@ export function SettingsPanel({
     onClose,
     onLeaveMatch,
     onOpenWallet,
+    onOpenSignIn,
+    matchRole,
 }: {
     onClose: () => void;
     onLeaveMatch?: () => void;
     onOpenWallet?: () => void;
+    onOpenSignIn?: () => void;
+    matchRole?: 'playing' | 'spectating';
 }) {
     const { preferences, updatePreference } = usePreferences();
     const security = useSecurityPrefs();
@@ -429,6 +436,7 @@ export function SettingsPanel({
 
     /** Security toggles: device unlock when a passkey is already enrolled. */
     const guardSecurityToggle = async (apply: () => void) => {
+        setPasskeyMsg(null);
         if (passkeyCount > 0) {
             const ok = await bio.unlock();
             if (!ok) {
@@ -446,6 +454,7 @@ export function SettingsPanel({
     // Appearance, Leave Match only. No Support/About, and no Sign Out —
     // signing out mid-match is forbidden; leave the match first.
     const inGame = !!onLeaveMatch;
+    const isSpectating = matchRole === 'spectating';
     // Sub-views keep Help / Feedback / About / Terms / Privacy inside the
     // GamePanelShell so the user never leaves the app shell.
     const [view, setView] = useState<'main' | 'help' | 'feedback' | ArenaDocTab>('main');
@@ -486,16 +495,19 @@ export function SettingsPanel({
                     {inGame && (
                         <>
                             <span className="w-1 h-1 rounded-full bg-line-strong" />
-                            <span className="font-bold text-ink-muted">In match</span>
+                            <span className="font-bold text-ink-muted">
+                                {isSpectating ? 'Spectating' : 'In match'}
+                            </span>
                         </>
                     )}
                 </span>
             )}
             onClose={onClose}
+            bodyScroll={false}
             hideOrbs
         >
             {/* Scrollable Content */}
-            <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-5 pt-3 pb-5 relative z-10 flex flex-col gap-4">
+            <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-5 pt-3.5 pb-5 relative z-10 flex flex-col gap-4">
                 {view === 'main' ? (
                     <>
                         {/* Preferences */}
@@ -555,7 +567,7 @@ export function SettingsPanel({
                                 />
                                 <div
                                     className={`px-3.5 py-2.5 pl-12 bg-surface-recessed/50 flex items-center justify-between gap-3 transition-opacity ${
-                                        preferences.haptics ? '' : 'opacity-45 pointer-events-none'
+                                        preferences.haptics ? '' : 'opacity-45'
                                     }`}
                                     aria-disabled={!preferences.haptics}
                                 >
@@ -567,16 +579,29 @@ export function SettingsPanel({
                                             Crisp tick on touch button release
                                         </div>
                                     </div>
-                                    <Switch
-                                        on={preferences.haptics && preferences.pressHaptics}
-                                        onToggle={() =>
-                                            updatePreference(
-                                                'ludo-press-haptic',
-                                                preferences.pressHaptics ? 'off' : 'on',
-                                            )
-                                        }
-                                        label="Button Micro-Ticks"
-                                    />
+                                    {preferences.haptics ? (
+                                        <Switch
+                                            on={preferences.pressHaptics}
+                                            onToggle={() =>
+                                                updatePreference(
+                                                    'ludo-press-haptic',
+                                                    preferences.pressHaptics ? 'off' : 'on',
+                                                )
+                                            }
+                                            label="Button Micro-Ticks"
+                                        />
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            role="switch"
+                                            aria-checked={false}
+                                            aria-label="Button Micro-Ticks"
+                                            disabled
+                                            className="w-11 h-6 rounded-full bg-surface-recessed border border-line-soft p-0.5 cursor-not-allowed shrink-0 flex items-center"
+                                        >
+                                            <span className="w-4 h-4 rounded-full bg-ink-faint/60 block" />
+                                        </button>
+                                    )}
                                 </div>
                             </div>
                         </section>
@@ -631,7 +656,7 @@ export function SettingsPanel({
                                             Reduced Motion
                                         </span>
                                         <span
-                                            className={`text-ludo-2xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
+                                            className={`text-ludo-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
                                                 osReduced
                                                     ? 'bg-accent-soft text-accent border-accent/30'
                                                     : 'bg-surface-hover text-ink-muted border-line-soft'
@@ -775,15 +800,21 @@ export function SettingsPanel({
                                                                 </div>
                                                                 <button
                                                                     type="button"
-                                                                    className="shrink-0 text-ludo-xs font-bold uppercase text-negative px-1.5 py-1"
+                                                                    className="shrink-0 text-ludo-xs font-bold uppercase text-negative px-1.5 py-1 disabled:opacity-40"
                                                                     disabled={passkeyBusy}
                                                                     onClick={async () => {
                                                                         setPasskeyBusy(true);
+                                                                        setPasskeyMsg(null);
                                                                         try {
                                                                             await deletePasskeyAsync(pk.credentialId);
                                                                             await refetchPasskeys();
-                                                                        } catch {
-                                                                            /* ignore */
+                                                                            setPasskeyMsg('Passkey removed.');
+                                                                        } catch (err) {
+                                                                            setPasskeyMsg(
+                                                                                err instanceof Error && err.message
+                                                                                    ? err.message
+                                                                                    : 'Could not remove passkey.',
+                                                                            );
                                                                         } finally {
                                                                             setPasskeyBusy(false);
                                                                         }
@@ -801,15 +832,20 @@ export function SettingsPanel({
                                                             onClick={async () => {
                                                                 setPasskeyBusy(true);
                                                                 setPasskeyMsg(null);
+                                                                const existingIds = new Set(
+                                                                    ((passkeys || []) as { credentialId: string }[]).map((p) => p.credentialId),
+                                                                );
                                                                 try {
                                                                     await enrollPasskey();
-                                                                    await refetchPasskeys();
+                                                                    const refetched = await refetchPasskeys();
                                                                     try {
-                                                                        const list = (passkeys || []) as { credentialId: string }[];
-                                                                        const last = list[list.length - 1];
-                                                                        if (last?.credentialId) {
+                                                                        const list = ((refetched?.data ?? passkeys) || []) as { credentialId: string }[];
+                                                                        const added =
+                                                                            list.find((p) => !existingIds.has(p.credentialId)) ??
+                                                                            list[list.length - 1];
+                                                                        if (added?.credentialId) {
                                                                             localStorage.setItem(
-                                                                                `ludo-passkey-name-${last.credentialId}`,
+                                                                                `ludo-passkey-name-${added.credentialId}`,
                                                                                 list.length <= 1 ? 'This device' : `Passkey ${list.length}`,
                                                                             );
                                                                         }
@@ -834,9 +870,6 @@ export function SettingsPanel({
 
                                                         {!passkeySupported.data && (
                                                             <p className="pt-1 text-ludo-xs text-warn">Not available in this browser</p>
-                                                        )}
-                                                        {passkeyMsg && (
-                                                            <p className="pt-1 text-ludo-xs text-ink-muted">{passkeyMsg}</p>
                                                         )}
                                                     </div>
                                                 )}
@@ -874,6 +907,15 @@ export function SettingsPanel({
                                         </>
                                     )}
                                 </div>
+                                {passkeyMsg && (
+                                    <p
+                                        role="status"
+                                        aria-live="polite"
+                                        className="mt-2 px-2.5 py-1.5 rounded-xl bg-surface-recessed border border-line-soft text-ludo-xs font-bold text-ink-muted"
+                                    >
+                                        {passkeyMsg}
+                                    </p>
+                                )}
                             </section>
                         )}
 
@@ -901,7 +943,7 @@ export function SettingsPanel({
                             </>
                         )}
 
-                        {/* Leave match (in-game only). */}
+                        {/* Leave match / exit watch (in-game only). */}
                         {onLeaveMatch && (
                             <Button
                                 variant="secondary"
@@ -914,46 +956,62 @@ export function SettingsPanel({
                                     onLeaveMatch();
                                 }}
                             >
-                                Leave Match
+                                {isSpectating ? 'Exit Watch' : 'Leave Match'}
                             </Button>
                         )}
 
-                        {/* Sign out: lobby only — mid-match exits go via Leave Match. */}
+                        {/* Sign in (guest) or Sign out (signed-in): lobby only — mid-match exits go via Leave Match. */}
                         {!inGame && (
-                            <button
-                                className="w-full flex flex-col items-center justify-center gap-1 py-3.5 rounded-2xl bg-negative/10 border border-negative/25 hover:bg-negative/20 active:scale-[0.99] transition-all text-negative disabled:opacity-45 disabled:cursor-not-allowed"
-                                onClick={async () => {
-                                    // T3-A5: Revoke server session & clear local SIWE token before signing out.
-                                    try {
-                                        const sid = peekAppSession();
-                                        await fetch('/api/auth/logout', {
-                                            method: 'POST',
-                                            headers: sid ? { Authorization: `Bearer ${sid}` } : undefined,
-                                        });
-                                    } catch {
-                                        /* best-effort server revocation */
-                                    }
-                                    clearAppSession();
-                                    if (isGuest) exitGuest();
-                                    void cdpSignOut().catch(() => undefined);
-                                    try {
-                                        disconnect();
-                                    } catch {
-                                        /* not connected */
-                                    }
-                                    onClose();
-                                }}
-                            >
-                                <span className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-[0.18em]">
-                                    <LogOutIcon />
-                                    {isGuest ? 'Sign In' : 'Sign Out'}
-                                </span>
-                                {!isGuest && player.address && (
-                                    <span className="settings-signout-addr max-w-full px-3 text-ludo-xs font-mono leading-tight break-all">
-                                        {player.address}
+                            isGuest ? (
+                                <Button
+                                    variant="primary"
+                                    size="lg"
+                                    fullWidth
+                                    onClick={() => {
+                                        exitGuest();
+                                        onClose();
+                                        onOpenSignIn?.();
+                                    }}
+                                    className="rounded-2xl uppercase tracking-[0.18em]"
+                                >
+                                    Sign In
+                                </Button>
+                            ) : (
+                                <button
+                                    type="button"
+                                    className="w-full flex flex-col items-center justify-center gap-1 py-3.5 rounded-2xl bg-negative/10 border border-negative/25 hover:bg-negative/20 active:scale-[0.99] transition-all text-negative disabled:opacity-45 disabled:cursor-not-allowed"
+                                    onClick={async () => {
+                                        // T3-A5: Revoke server session & clear local SIWE token before signing out.
+                                        try {
+                                            const sid = peekAppSession();
+                                            await fetch('/api/auth/logout', {
+                                                method: 'POST',
+                                                headers: sid ? { Authorization: `Bearer ${sid}` } : undefined,
+                                            });
+                                        } catch {
+                                            /* best-effort server revocation */
+                                        }
+                                        clearAppSession();
+                                        void cdpSignOut().catch(() => undefined);
+                                        try {
+                                            disconnect();
+                                        } catch {
+                                            /* not connected */
+                                        }
+                                        onClose();
+                                    }}
+                                >
+                                    <span className="flex items-center gap-2 text-ludo-sm font-extrabold uppercase tracking-[0.18em]">
+                                        <LogOutIcon />
+                                        Sign Out
                                     </span>
-                                )}
-                            </button>
+                                    {player.address && (
+                                        <span className="settings-signout-addr max-w-full px-3 text-ludo-xs font-mono leading-tight break-all">
+                                            {player.address}
+                                        </span>
+                                    )}
+                                </button>
+                            )
                         )}
 
                         {/* Version footer: always last, lobby + in-match */}

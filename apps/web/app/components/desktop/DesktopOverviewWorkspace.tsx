@@ -19,7 +19,7 @@ export function DesktopOverviewWorkspace({
     onReturnToLanding,
 }: DesktopOverviewWorkspaceProps) {
     return (
-        <div className="flex-1 min-h-0 w-full overflow-y-auto pb-12">
+        <div className="desktop-editorial-surface flex-1 min-h-0 w-full overflow-y-auto pb-12">
             <section className="w-full max-w-7xl mx-auto px-6 lg:px-8 pt-8 pb-4">
                 <div className="desktop-card p-7 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
                     <div className="flex items-start sm:items-center gap-5 max-w-2xl">
@@ -71,7 +71,7 @@ export function DesktopOverviewWorkspace({
 
             <LandingCombatModes onEnterArena={onLaunchConfig} />
 
-            <LandingRulesSandbox onEnterArena={onLaunchConfig} />
+            <LandingRulesSandbox onEnterArena={onLaunchConfig} ctaLabel="Back to Play →" />
 
             <LandingSecurityMatrix />
         </div>

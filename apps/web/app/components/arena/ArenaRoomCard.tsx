@@ -92,20 +92,9 @@ function DesktopSeatTile({
 
     const avatarRef = resolveDesktopSeatAvatar(seat, seatIndex);
     const cleanName = (seat.username || "Pilot").replace(/^Bot\s+/i, "");
-
-    return (
-        <div
-            onClick={(e) => {
-                if (onOpenProfile && seat.walletAddress) {
-                    e.stopPropagation();
-                    onOpenProfile(seat.walletAddress);
-                }
-            }}
-            className={`flex flex-col items-center gap-1 shrink-0 ${widthCls} ${
-                onOpenProfile && seat.walletAddress ? "cursor-pointer group/seat" : ""
-            }`}
-            title={seat.clanTag ? `[${seat.clanTag}] ${seat.username}` : seat.username}
-        >
+    const canOpenProfile = Boolean(onOpenProfile && seat.walletAddress);
+    const seatContent = (
+        <>
             <div className="relative">
                 <div
                     className={`${boxCls} overflow-hidden border border-line-strong bg-surface-recessed flex items-center justify-center group-hover/seat:border-accent transition-colors`}
@@ -131,6 +120,32 @@ function DesktopSeatTile({
                     {seat.clanTag}
                 </span>
             )}
+        </>
+    );
+
+    if (canOpenProfile) {
+        return (
+            <button
+                type="button"
+                onClick={(e) => {
+                    e.stopPropagation();
+                    if (seat.walletAddress) onOpenProfile?.(seat.walletAddress);
+                }}
+                aria-label={`Open ${cleanName} profile`}
+                className={`flex flex-col items-center gap-1 shrink-0 ${widthCls} cursor-pointer group/seat bg-transparent border-0 p-0 text-center`}
+                title={seat.clanTag ? `[${seat.clanTag}] ${seat.username}` : seat.username}
+            >
+                {seatContent}
+            </button>
+        );
+    }
+
+    return (
+        <div
+            className={`flex flex-col items-center gap-1 shrink-0 ${widthCls}`}
+            title={seat.clanTag ? `[${seat.clanTag}] ${seat.username}` : seat.username}
+        >
+            {seatContent}
         </div>
     );
 }
@@ -171,7 +186,7 @@ function SeatAvatarSlot({
                 >
                     <LuPlus className="w-3.5 h-3.5" />
                 </span>
-                <span className="arena-seat-label font-mono text-ink-muted truncate w-full text-center">
+                <span className="text-ludo-xs leading-tight font-mono text-ink-muted truncate w-full text-center">
                     {canJoin ? "Join" : "Open"}
                 </span>
             </button>
@@ -179,20 +194,9 @@ function SeatAvatarSlot({
     }
 
     const initials = (seat.username || "PL").slice(0, 2).toUpperCase();
-
-    return (
-        <div
-            onClick={(e) => {
-                if (onOpenProfile && seat.walletAddress) {
-                    e.stopPropagation();
-                    onOpenProfile(seat.walletAddress);
-                }
-            }}
-            className={`flex flex-col items-center gap-0.5 shrink-0 w-[40px] ${
-                onOpenProfile ? "cursor-pointer" : ""
-            }`}
-            title={seat.clanTag ? `[${seat.clanTag}] ${seat.username}` : seat.username}
-        >
+    const canOpenProfile = Boolean(onOpenProfile && seat.walletAddress);
+    const slotContent = (
+        <>
             <div className="relative">
                 <div
                     className="hud-avatar-frame w-8 h-8 rounded-full overflow-hidden flex items-center justify-center font-mono text-ludo-xs font-bold border bg-surface-recessed text-ink-strong"
@@ -221,7 +225,7 @@ function SeatAvatarSlot({
 
                 {seat.clanTag && (
                     <span
-                        className="arena-clan-badge absolute -top-1.5 -right-1.5 z-10 px-1 py-[1px] rounded-[4px] bg-surface-page/95 border font-mono font-extrabold uppercase tracking-wider shadow-sm max-w-[34px] truncate"
+                        className="text-ludo-xs leading-none absolute -top-1.5 -right-1.5 z-10 px-1 py-[1px] rounded-[4px] bg-surface-page/95 border font-mono font-extrabold uppercase tracking-wider shadow-sm max-w-[34px] truncate"
                         style={{
                             borderColor: `${accentColor}88`,
                             color: accentColor,
@@ -233,9 +237,35 @@ function SeatAvatarSlot({
                 )}
             </div>
 
-            <span className="arena-seat-label font-mono text-ink-strong truncate w-full text-center">
+            <span className="text-ludo-xs leading-tight font-mono text-ink-strong truncate w-full text-center">
                 {seat.username}
             </span>
+        </>
+    );
+
+    if (canOpenProfile) {
+        return (
+            <button
+                type="button"
+                onClick={(e) => {
+                    e.stopPropagation();
+                    if (seat.walletAddress) onOpenProfile?.(seat.walletAddress);
+                }}
+                aria-label={`Open ${seat.username} profile`}
+                className="flex flex-col items-center gap-0.5 shrink-0 w-[40px] cursor-pointer bg-transparent border-0 p-0 text-center"
+                title={seat.clanTag ? `[${seat.clanTag}] ${seat.username}` : seat.username}
+            >
+                {slotContent}
+            </button>
+        );
+    }
+
+    return (
+        <div
+            className="flex flex-col items-center gap-0.5 shrink-0 w-[40px]"
+            title={seat.clanTag ? `[${seat.clanTag}] ${seat.username}` : seat.username}
+        >
+            {slotContent}
         </div>
     );
 }
@@ -251,6 +281,7 @@ export function ArenaRoomCard({
     const isOpen = room.kind === "open";
     const canJoin = isOpen && room.seats.length < room.maxSeats;
     const allowInspect = room.allowInspect !== false;
+    const canWatch = allowInspect && Boolean(room.roomCode);
     const allowBetting = room.allowBetting !== false;
     const isBetOpen = allowBetting && room.betWindowStatus === "open";
     const accent = room.tier.accentColor;
@@ -294,6 +325,7 @@ export function ArenaRoomCard({
                 role="button"
                 tabIndex={0}
                 onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
                     if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
                         onInspect(room);
@@ -342,6 +374,11 @@ export function ArenaRoomCard({
                             <ChipsHexIcon className="w-3 h-3 shrink-0" active={room.wager > 0} />
                             <span>{room.wager > 0 ? `${formatArenaChips(room.wager)} CHIPS` : "FREE"}</span>
                         </span>
+                        {room.isDemoAi && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-surface-recessed border border-line-soft font-mono text-ludo-xs font-bold uppercase text-ink-muted">
+                                AI
+                            </span>
+                        )}
                         {isBetOpen && (
                             <span className="px-2 py-0.5 rounded-md bg-positive/15 border border-positive/35 text-positive text-ludo-xs font-mono font-bold uppercase tabular-nums">
                                 {room.totalBetVolume > 0 ? `BET POT ${formatArenaChips(room.totalBetVolume)}` : "BET OPEN"}
@@ -355,6 +392,11 @@ export function ArenaRoomCard({
                                 <LuLock className="w-3.5 h-3.5 text-warn" title="Private Room" />
                             ) : (
                                 <LuGlobe className="w-3.5 h-3.5 text-ink-faint" title="Public Table" />
+                            )}
+                            {room.streamingEnabled ? (
+                                <LuEye className="w-3.5 h-3.5 text-accent" />
+                            ) : (
+                                <LuEyeOff className="w-3.5 h-3.5 text-ink-faint" />
                             )}
                             <span>{room.spectatorCount}</span>
                         </div>
@@ -371,25 +413,30 @@ export function ArenaRoomCard({
                         {isOpen ? (
                             <button
                                 type="button"
+                                disabled={!canJoin}
                                 onClick={(e) => {
                                     e.stopPropagation();
-                                    onJoinSeat(room);
+                                    if (canJoin) onJoinSeat(room);
                                 }}
-                                className="h-9 px-4 rounded-lg bg-accent hover:brightness-105 text-accent-ink font-mono text-ludo-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 transition-opacity cursor-pointer"
+                                className={`h-9 px-4 rounded-lg font-mono text-ludo-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 transition-opacity ${
+                                    canJoin
+                                        ? "bg-accent hover:brightness-105 text-accent-ink cursor-pointer"
+                                        : "bg-surface-recessed border border-line-soft text-ink-faint cursor-not-allowed opacity-60"
+                                }`}
                             >
-                                <LuPlus className="w-3.5 h-3.5" />
-                                <span>Join</span>
+                                {canJoin && <LuPlus className="w-3.5 h-3.5" />}
+                                <span>{canJoin ? "Join" : "Full"}</span>
                             </button>
                         ) : (
                             <button
                                 type="button"
-                                disabled={!allowInspect}
+                                disabled={!canWatch}
                                 onClick={(e) => {
                                     e.stopPropagation();
-                                    if (allowInspect && room.roomCode) onWatch(room.roomCode);
+                                    if (canWatch && room.roomCode) onWatch(room.roomCode);
                                 }}
                                 className={`h-9 px-4 rounded-lg font-mono text-ludo-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors ${
-                                    !allowInspect
+                                    !canWatch
                                         ? "bg-surface-recessed border border-line-soft text-ink-faint cursor-not-allowed opacity-60"
                                         : isFeatured || isBetOpen
                                           ? "bg-accent hover:brightness-105 text-accent-ink cursor-pointer"
@@ -397,8 +444,13 @@ export function ArenaRoomCard({
                                 }`}
                             >
                                 <LuEye className="w-3.5 h-3.5" />
-                                <span>{!allowInspect ? "Private" : isBetOpen ? "Watch & Predict" : "Watch Match"}</span>
+                                <span>{!allowInspect ? "Private" : !room.roomCode ? "Unavailable" : isBetOpen ? "Watch & Predict" : "Watch Match"}</span>
                             </button>
+                        )}
+                        {!allowBetting && (
+                            <span className="text-ludo-xs font-mono text-ink-faint uppercase">
+                                No Bets
+                            </span>
                         )}
                         {room.totalBetVolume > 0 && !isBetOpen && (
                             <span className="text-ludo-xs font-mono text-ink-faint tabular-nums">
@@ -418,6 +470,7 @@ export function ArenaRoomCard({
             data-press="none"
             tabIndex={0}
             onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return;
                 if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
                     onInspect(room);
@@ -594,45 +647,50 @@ export function ArenaRoomCard({
                     {isOpen ? (
                         <button
                             type="button"
+                            disabled={!canJoin}
                             onClick={(e) => {
                                 e.stopPropagation();
-                                onJoinSeat(room);
+                                if (canJoin) onJoinSeat(room);
                             }}
-                            className="fee-preset-3077 px-2.5 py-1.5 rounded-lg bg-accent hover:opacity-90 text-accent-ink font-mono text-ludo-xs font-bold uppercase tracking-wider inline-flex items-center gap-1 shadow-[0_0_12px_color-mix(in_srgb,var(--accent)_26%,transparent)] transition-all active:scale-95"
+                            className={`fee-preset-3077 px-2.5 py-1.5 rounded-lg font-mono text-ludo-xs font-bold uppercase tracking-wider inline-flex items-center gap-1 transition-all active:scale-95 ${
+                                canJoin
+                                    ? "bg-accent hover:opacity-90 text-accent-ink shadow-[0_0_12px_color-mix(in_srgb,var(--accent)_26%,transparent)]"
+                                    : "bg-surface-recessed border border-line-soft text-ink-faint cursor-not-allowed opacity-70"
+                            }`}
                         >
-                            <LuPlus className="w-3 h-3" />
-                            <span>Join</span>
+                            {canJoin && <LuPlus className="w-3 h-3" />}
+                            <span>{canJoin ? "Join" : "Full"}</span>
                         </button>
                     ) : (
                         <button
                             type="button"
-                            disabled={!allowInspect}
+                            disabled={!canWatch}
                             onClick={(e) => {
                                 e.stopPropagation();
-                                if (allowInspect && room.roomCode) onWatch(room.roomCode);
+                                if (canWatch && room.roomCode) onWatch(room.roomCode);
                             }}
-                            title={allowInspect ? (isBetOpen ? "Watch match & place predictions" : "Watch live match") : "Inspect disabled by host"}
+                            title={canWatch ? (isBetOpen ? "Watch match & place predictions" : "Watch live match") : "Inspect disabled by host"}
                             className={`fee-preset-3077 px-2.5 py-1.5 rounded-lg font-mono text-ludo-xs font-bold uppercase tracking-wider inline-flex items-center gap-1 transition-all active:scale-95 ${
-                                !allowInspect
+                                !canWatch
                                     ? "bg-surface-recessed border border-line-soft text-ink-faint cursor-not-allowed opacity-70"
                                     : isBetOpen
-                                    ? "bg-positive hover:opacity-90 text-accent-ink shadow-[0_0_12px_rgba(52,211,153,0.28)]"
+                                    ? "bg-positive hover:opacity-90 text-accent-ink shadow-[0_0_12px_color-mix(in_srgb,var(--positive)_28%,transparent)]"
                                     : "bg-accent-soft hover:bg-accent/20 border border-accent/45 text-accent"
                             }`}
                         >
                             <LuEye className="w-3 h-3" />
-                            <span>{!allowInspect ? "No Inspect" : isBetOpen ? "Watch & Bet" : "Watch"}</span>
+                            <span>{!allowInspect ? "No Inspect" : !room.roomCode ? "Unavailable" : isBetOpen ? "Watch & Bet" : "Watch"}</span>
                         </button>
                     )}
 
                     {!allowBetting && (
-                        <span className="arena-seat-label font-mono text-ink-faint uppercase">
+                        <span className="text-ludo-xs leading-tight font-mono text-ink-faint uppercase">
                             No Bets
                         </span>
                     )}
 
                     {room.totalBetVolume > 0 && (
-                        <span className="arena-seat-label font-mono text-ink-faint tabular-nums">
+                        <span className="text-ludo-xs leading-tight font-mono text-ink-faint tabular-nums">
                             Pot {formatArenaChips(room.totalBetVolume)}
                         </span>
                     )}

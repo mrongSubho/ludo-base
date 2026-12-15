@@ -86,10 +86,10 @@ function calcWinProb(
 }
 
 const COLOR_STYLES: Record<string, { bg: string; text: string }> = {
-    green:  { bg: '#22c55e', text: '#000' },
-    red:    { bg: '#ef4444', text: '#fff' },
-    yellow: { bg: '#eab308', text: '#000' },
-    blue:   { bg: '#3b82f6', text: '#fff' },
+    green:  { bg: 'var(--seat-green, #16a34a)', text: 'var(--accent-ink)' },
+    red:    { bg: 'var(--seat-red, #dc2626)', text: 'var(--accent-ink)' },
+    yellow: { bg: 'var(--seat-yellow, #b45309)', text: 'var(--accent-ink)' },
+    blue:   { bg: 'var(--seat-blue, #0284c7)', text: 'var(--accent-ink)' },
 };
 
 function formatCompactChips(n: number): string {
@@ -688,14 +688,14 @@ export const SpectatorHUD = ({
 
                     <div className="flex items-center justify-between gap-2 px-3.5 pb-2 pt-0.5">
                         <div className="flex items-center gap-2 min-w-0">
-                            <span className={`w-2 h-2 rounded-full shrink-0 ${windowOpen ? 'bg-pink-400 animate-pulse' : 'bg-accent'}`} />
+                            <span className={`w-2 h-2 rounded-full shrink-0 ${windowOpen ? 'bg-warn hud-status-breath' : 'bg-accent'}`} />
                             <span className="text-ludo-xs font-bold text-accent uppercase tracking-[0.14em] truncate">
                                 {isOneLine
                                     ? (windowOpen ? `Bet Live · ${(timeLeft / 1000).toFixed(0)}s` : `Watch #${roomCode}`)
                                     : `Live Sync · #${roomCode}`}
                             </span>
                             {!isOneLine && windowOpen && (
-                                <span className="text-ludo-xs font-mono font-bold text-pink-400 tabular-nums shrink-0">
+                                <span className="text-ludo-xs font-mono font-bold text-warn tabular-nums shrink-0">
                                     {(timeLeft / 1000).toFixed(0)}s
                                 </span>
                             )}
@@ -805,7 +805,7 @@ export const SpectatorHUD = ({
                             <div
                                 className={`px-3.5 py-3 rounded-2xl border flex flex-col gap-2.5 transition-all ${
                                     windowOpen
-                                        ? 'bg-pink-500/10 border-pink-500/45'
+                                        ? 'bg-warn/10 border-warn/45'
                                         : 'bg-surface-recessed border-line-soft'
                                 }`}
                             >
@@ -815,8 +815,8 @@ export const SpectatorHUD = ({
                                     </span>
                                     {windowOpen ? (
                                         <div className="flex items-center gap-1 shrink-0">
-                                            <FiZap className="w-3.5 h-3.5 text-pink-400" />
-                                            <span className="text-ludo-xs font-mono font-bold text-pink-400 tabular-nums">
+                                            <FiZap className="w-3.5 h-3.5 text-warn" />
+                                            <span className="text-ludo-xs font-mono font-bold text-warn tabular-nums">
                                                 {(timeLeft / 1000).toFixed(0)}s
                                             </span>
                                         </div>
@@ -833,7 +833,7 @@ export const SpectatorHUD = ({
                                             className="h-full w-full rounded-full origin-left transition-transform duration-100"
                                             style={{
                                                 transform: `scaleX(${Math.max(0, Math.min(1, progressPct / 100))})`,
-                                                background: 'linear-gradient(90deg, #ec4899, #f97316)',
+                                                background: 'linear-gradient(90deg, var(--accent), var(--warn))',
                                             }}
                                         />
                                     </div>
@@ -863,11 +863,13 @@ export const SpectatorHUD = ({
                                                 type="button"
                                                 disabled={isBetting || !windowOpen}
                                                 onClick={() => void placeBet(choice.value, choice.label, 'winner')}
-                                                className={`px-2.5 py-2 min-h-[46px] rounded-xl text-ludo-xs font-bold border transition-all flex flex-col justify-between gap-1 active:scale-95 disabled:opacity-55 text-left text-ink-strong ${
-                                                    isPicked ? 'bg-pink-500/20' : 'bg-surface-panel hover:bg-surface-hover'
+                                                className={`px-2.5 py-2 min-h-[46px] rounded-xl text-ludo-xs font-bold border transition-all flex flex-col justify-between gap-1 active:scale-95 disabled:opacity-55 text-left text-ink-strong cursor-pointer ${
+                                                    isPicked ? 'bg-warn/15' : 'bg-surface-panel hover:bg-surface-hover'
                                                 }`}
                                                 style={{
-                                                    borderColor: isPicked ? '#ec4899' : `${COLOR_STYLES[primaryColor]?.bg ?? 'var(--line-strong)'}66`,
+                                                    borderColor: isPicked
+                                                        ? 'var(--warn)'
+                                                        : `color-mix(in srgb, ${COLOR_STYLES[primaryColor]?.bg ?? 'var(--line-strong)'} 42%, transparent)`,
                                                 }}
                                             >
                                                 <span className="flex items-center justify-between gap-1 w-full">
@@ -876,7 +878,7 @@ export const SpectatorHUD = ({
                                                             <span
                                                                 key={c}
                                                                 className="w-2.5 h-2.5 rounded-full shrink-0 border border-line-strong"
-                                                                style={{ background: COLOR_STYLES[c]?.bg ?? '#fff' }}
+                                                                style={{ background: COLOR_STYLES[c]?.bg ?? 'var(--ink-strong)' }}
                                                             />
                                                         ))}
                                                         <span className="capitalize truncate">{choice.label}</span>
@@ -913,9 +915,9 @@ export const SpectatorHUD = ({
                                                             setCustomMode(false);
                                                             setBetAmount(p);
                                                         }}
-                                                        className={`py-1.5 min-h-[34px] rounded-lg text-ludo-xs font-mono font-bold uppercase border transition-all ${
+                                                        className={`py-1.5 min-h-[34px] rounded-lg text-ludo-xs font-mono font-bold uppercase border transition-all cursor-pointer ${
                                                             active
-                                                                ? 'bg-pink-500/20 border-pink-500 text-pink-400'
+                                                                ? 'bg-warn/15 border-warn text-warn'
                                                                 : 'bg-surface-panel border-line-soft text-ink-muted hover:text-ink-strong'
                                                         }`}
                                                     >
@@ -931,9 +933,9 @@ export const SpectatorHUD = ({
                                                     const parsed = Math.floor(Number(customInput));
                                                     if (Number.isFinite(parsed) && parsed > 0) setBetAmount(parsed);
                                                 }}
-                                                className={`py-1.5 min-h-[34px] rounded-lg text-ludo-xs font-mono font-bold uppercase border transition-all ${
+                                                className={`py-1.5 min-h-[34px] rounded-lg text-ludo-xs font-mono font-bold uppercase border transition-all cursor-pointer ${
                                                     customMode
-                                                        ? 'bg-pink-500/20 border-pink-500 text-pink-400'
+                                                        ? 'bg-warn/15 border-warn text-warn'
                                                         : 'bg-surface-panel border-line-soft text-ink-muted hover:text-ink-strong'
                                                 }`}
                                             >
@@ -945,6 +947,7 @@ export const SpectatorHUD = ({
                                             <div className="flex items-center gap-1.5">
                                                 <input
                                                     type="number"
+                                                    aria-label="Custom CHIPS wager"
                                                     min={SPECTATOR_BET_MIN_CHIPS}
                                                     max={SPECTATOR_BET_MAX_CHIPS}
                                                     step={1}
@@ -961,7 +964,7 @@ export const SpectatorHUD = ({
                                                     autoCorrect="off"
                                                     autoCapitalize="none"
                                                     spellCheck={false}
-                                                    className="flex-1 min-w-0 bg-surface-panel border border-pink-500/45 rounded-xl px-2.5 py-1.5 text-ludo-xs font-mono text-ink-strong placeholder:text-ink-faint outline-none focus:border-pink-400"
+                                                    className="flex-1 min-w-0 bg-surface-panel border border-warn/45 rounded-xl px-2.5 py-1.5 text-ludo-xs font-mono text-ink-strong placeholder:text-ink-faint outline-none focus:border-warn"
                                                 />
                                                 <span className="text-ludo-xs font-mono text-ink-muted shrink-0">
                                                     CHIPS
@@ -1051,7 +1054,7 @@ export const SpectatorHUD = ({
                                                 key={msg.id}
                                                 initial={{ opacity: 0, scale: 0.95 }}
                                                 animate={{ opacity: 1, scale: 1 }}
-                                                className="text-center text-ludo-xs font-bold uppercase tracking-wider text-pink-400 py-0.5"
+                                                className="text-center text-ludo-xs font-bold uppercase tracking-wider text-warn py-0.5"
                                             >
                                                 {msg.text}
                                             </motion.div>

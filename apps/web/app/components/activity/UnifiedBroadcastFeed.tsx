@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useState, useRef, useMemo } from 'react';
-import { useAccount } from 'wagmi';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAppSession } from '@/hooks/useAppSession';
 import { describeSendFailure } from '@3077/web3/sendErrors';
@@ -20,11 +19,10 @@ import {
 } from './activityTypes';
 
 export const UnifiedBroadcastFeed = ({ onOpenProfile, onJoin, data }: { onOpenProfile?: (address: string) => void; onJoin?: () => void; data: BroadcastData }) => {
-    const { address } = useAccount();
-    const { address: identityAddress } = useCurrentUser();
+    const { address: identityAddress, isGuest } = useCurrentUser();
     const { guard } = useGuestWall();
     const { peekAppSession, ensureAppSession } = useAppSession();
-    const me = (address || '').toLowerCase();
+    const me = !isGuest && identityAddress ? identityAddress.toLowerCase() : '';
     const { chats, rooms, searches, activities, country } = data;
 
     const [matchesOnly, setMatchesOnly] = useState(false);
@@ -34,13 +32,60 @@ export const UnifiedBroadcastFeed = ({ onOpenProfile, onJoin, data }: { onOpenPr
     const [inputEmotes, setInputEmotes] = useState<ChatDraftEmote[]>([]);
     const [cooldown, setCooldown] = useState(0);
     const [sendError, setSendError] = useState<string | null>(null);
+    const [blockedWallets, setBlockedWallets] = useState<Set<string>>(() => new Set());
     const feedScrollRef = useRef<HTMLDivElement>(null);
+    const shouldStickToBottomRef = useRef(true);
 
     useEffect(() => {
         const onOpenMatches = () => setMatchesOnly(true);
         window.addEventListener('open_live_matches', onOpenMatches);
         return () => window.removeEventListener('open_live_matches', onOpenMatches);
     }, []);
+
+    useEffect(() => {
+        if (!me) {
+            setBlockedWallets(new Set());
+            return;
+        }
+        const sid = peekAppSession();
+        if (!sid) return;
+        let cancelled = false;
+        (async () => {
+            try {
+                const res = await fetch(`/api/moderation/block?wallet=${encodeURIComponent(me)}`, {
+                    headers: {
+                        Authorization: `Bearer ${sid}`,
+                        'x-session-id': sid,
+                    },
+                });
+                if (!res.ok) return;
+                const payload = await res.json();
+                const list: string[] = Array.isArray(payload?.blocked)
+                    ? payload.blocked
+                    : Array.isArray(payload?.blockedWallets)
+                      ? payload.blockedWallets
+                      : Array.isArray(payload)
+                        ? payload
+                        : [];
+                const normalized = list
+                    .map((entry: unknown) => {
+                        if (typeof entry === 'string') return entry.toLowerCase();
+                        if (entry && typeof entry === 'object') {
+                            const row = entry as { blocked_wallet?: string; wallet_address?: string; address?: string };
+                            return (row.blocked_wallet || row.wallet_address || row.address || '').toLowerCase();
+                        }
+                        return '';
+                    })
+                    .filter(Boolean);
+                if (!cancelled) setBlockedWallets(new Set(normalized));
+            } catch {
+                /* moderation list optional */
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [me, peekAppSession]);
 
     useEffect(() => {
         if (cooldown > 0) {
@@ -50,10 +95,12 @@ export const UnifiedBroadcastFeed = ({ onOpenProfile, onJoin, data }: { onOpenPr
     }, [cooldown]);
 
     const sendChat = async () => {
-        const text = encodeChatDraft(input.trim(), inputEmotes).slice(0, 140);
+        const prevInput = input;
+        const prevEmotes = inputEmotes;
+        const text = encodeChatDraft(prevInput.trim(), prevEmotes).slice(0, 140);
         if (!text || cooldown > 0) return;
         if (!guard('dm')) return;
-        const wallet = (identityAddress || '').toLowerCase();
+        const wallet = me;
         if (!wallet) return;
         const optimisticId = `opt-chat-${Date.now()}`;
         const optimisticMsg: ChatMsg = {
@@ -85,8 +132,14 @@ export const UnifiedBroadcastFeed = ({ onOpenProfile, onJoin, data }: { onOpenPr
                 if (typeof window !== 'undefined') {
                     window.dispatchEvent(new CustomEvent('ludo-live-chat-optimistic-rollback', { detail: { id: optimisticId } }));
                 }
-                const err = await res.json().catch(() => ({}));
-                if (res.status === 429 && err.waitLeft) setCooldown(err.waitLeft);
+                const err = await res.clone().json().catch(() => ({}));
+                if (res.status === 429 && err.waitLeft) {
+                    setCooldown(err.waitLeft);
+                } else {
+                    setCooldown(0);
+                    setInput(prevInput);
+                    setInputEmotes(prevEmotes);
+                }
                 const { message } = await describeSendFailure(res);
                 setSendError(message);
             } else {
@@ -101,6 +154,9 @@ export const UnifiedBroadcastFeed = ({ onOpenProfile, onJoin, data }: { onOpenPr
             if (typeof window !== 'undefined') {
                 window.dispatchEvent(new CustomEvent('ludo-live-chat-optimistic-rollback', { detail: { id: optimisticId } }));
             }
+            setCooldown(0);
+            setInput(prevInput);
+            setInputEmotes(prevEmotes);
             setSendError("Can't reach the game server. Check your connection and try again.");
         }
     };
@@ -128,17 +184,21 @@ export const UnifiedBroadcastFeed = ({ onOpenProfile, onJoin, data }: { onOpenPr
         const meLower = me;
         for (const m of chats) {
             if ((m as ChatMsg).room_code) continue;
-            const mineMsg = (m.sender_id || '').toLowerCase() === meLower;
+            const senderLower = (m.sender_id || '').toLowerCase();
+            if (senderLower && blockedWallets.has(senderLower)) continue;
+            const mineMsg = senderLower === meLower;
             if (matchesOnly) continue;
             if (localOnly && !mineMsg && (m.country || 'XX') !== country) continue;
             out.push({ key: `c-${m.id}`, ts: m.created_at ? new Date(m.created_at).getTime() : 0, kind: 'chat', msg: m });
         }
         for (const r of rooms) {
             if (r.senderId && r.senderId === meLower) continue;
+            if (r.senderId && blockedWallets.has(r.senderId)) continue;
             if (localOnly && (r.country || 'XX') !== country) continue;
             out.push({ key: `r-${r.key}`, ts: r.createdAt, kind: 'room', room: r });
         }
         for (const s of searches) {
+            if (s.playerId && blockedWallets.has(s.playerId.toLowerCase())) continue;
             out.push({ key: `s-${s.key}`, ts: s.createdAt, kind: 'search', search: s });
         }
         if (matchesOnly) {
@@ -148,12 +208,22 @@ export const UnifiedBroadcastFeed = ({ onOpenProfile, onJoin, data }: { onOpenPr
         }
         out.sort((x, y) => x.ts - y.ts);
         return out;
-    }, [chats, rooms, searches, activities, matchesOnly, localOnly, country, me]);
+    }, [chats, rooms, searches, activities, matchesOnly, localOnly, country, me, blockedWallets]);
+
+    const lastItemKey = items[items.length - 1]?.key ?? '';
 
     useEffect(() => {
         const el = feedScrollRef.current;
-        if (el) el.scrollTop = el.scrollHeight;
-    }, [items.length]);
+        if (el && shouldStickToBottomRef.current) {
+            el.scrollTop = el.scrollHeight;
+        }
+    }, [items.length, lastItemKey]);
+
+    const handleFeedScroll = () => {
+        const el = feedScrollRef.current;
+        if (!el) return;
+        shouldStickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 48;
+    };
 
     const emptyHint = matchesOnly
         ? (localOnly ? 'No live matches nearby right now.' : 'Quiet airwaves — rooms and searches land here live.')
@@ -163,33 +233,39 @@ export const UnifiedBroadcastFeed = ({ onOpenProfile, onJoin, data }: { onOpenPr
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
             <div className="px-5 pt-3 flex items-center justify-end gap-1.5">
                 <button
+                    type="button"
                     onClick={() => setLocalOnly(v => !v)}
                     aria-pressed={localOnly}
                     title={localOnly ? 'Show global feed' : 'Show only nearby'}
-                    className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-ludo-xs font-extrabold uppercase tracking-widest transition-all border ${localOnly ? 'bg-positive/20 text-positive border-positive/40' : 'bg-surface-panel text-ink-muted border-line-soft hover:text-ink-strong'}`}
+                    className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-ludo-xs font-extrabold uppercase tracking-widest transition-all border cursor-pointer ${localOnly ? 'bg-positive/20 text-positive border-positive/40' : 'bg-surface-panel text-ink-muted border-line-soft hover:text-ink-strong'}`}
                 >
-                    <span className={`w-1.5 h-1.5 rounded-full ${localOnly ? 'bg-positive animate-pulse' : 'bg-line-strong'}`} />
+                    <span className={`w-1.5 h-1.5 rounded-full ${localOnly ? 'bg-positive hud-status-breath' : 'bg-line-strong'}`} />
                     Local{country !== 'XX' ? ` · ${country}` : ''}
                 </button>
                 <button
+                    type="button"
                     onClick={() => setMatchesOnly(v => !v)}
                     aria-pressed={matchesOnly}
                     title={matchesOnly ? 'Show everything' : 'Show only matches'}
-                    className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-ludo-xs font-extrabold uppercase tracking-widest transition-all border ${matchesOnly ? 'bg-accent-soft text-accent border-accent/45' : 'bg-surface-panel text-ink-muted border-line-soft hover:text-ink-strong'}`}
+                    className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-ludo-xs font-extrabold uppercase tracking-widest transition-all border cursor-pointer ${matchesOnly ? 'bg-accent-soft text-accent border-accent/45' : 'bg-surface-panel text-ink-muted border-line-soft hover:text-ink-strong'}`}
                 >
-                    <span className={`w-1.5 h-1.5 rounded-full ${matchesOnly ? 'bg-accent animate-pulse' : 'bg-line-strong'}`} />
+                    <span className={`w-1.5 h-1.5 rounded-full ${matchesOnly ? 'bg-accent hud-status-breath' : 'bg-line-strong'}`} />
                     Matches
                 </button>
             </div>
 
-            <div ref={feedScrollRef} className="flex-1 min-h-0 overflow-y-auto no-scrollbar pt-2 px-5 mb-2">
+            <div
+                ref={feedScrollRef}
+                onScroll={handleFeedScroll}
+                className="flex-1 min-h-0 overflow-y-auto no-scrollbar pt-2 px-5 mb-2"
+            >
                 {items.length === 0 ? (
                     <div className="flex flex-col items-center justify-center text-center py-16 px-6">
                         <div className="w-16 h-16 rounded-3xl bg-surface-panel border border-line-soft flex items-center justify-center mb-4 text-ink-faint">
                             <ModeGlyph mode="classic" />
                         </div>
-                        <h3 className="text-ink-strong font-extrabold text-sm mb-1">Quiet airwaves</h3>
-                        <p className="text-ink-muted text-xs max-w-[220px]">{emptyHint}</p>
+                        <h3 className="text-ink-strong font-extrabold text-ludo-md mb-1">Quiet airwaves</h3>
+                        <p className="text-ink-muted text-ludo-xs max-w-[220px]">{emptyHint}</p>
                     </div>
                 ) : (
                     <div className="flex flex-col gap-2 pb-2">
@@ -225,6 +301,7 @@ export const UnifiedBroadcastFeed = ({ onOpenProfile, onJoin, data }: { onOpenPr
                                 return (
                                     <button
                                         key={it.key}
+                                        type="button"
                                         data-press="none"
                                         onClick={() => joinRoom(r.roomCode)}
                                         title={`Join ${r.hostName}'s room`}
@@ -256,6 +333,7 @@ export const UnifiedBroadcastFeed = ({ onOpenProfile, onJoin, data }: { onOpenPr
                                     return (
                                         <button
                                             key={it.key}
+                                            type="button"
                                             data-press="none"
                                             onClick={() => joinSearch(s)}
                                             title={`Join ${s.hostName}'s party`}
@@ -311,8 +389,9 @@ export const UnifiedBroadcastFeed = ({ onOpenProfile, onJoin, data }: { onOpenPr
                                             </span>
                                         ) : (
                                             <button
+                                                type="button"
                                                 onClick={() => joinSearch(s)}
-                                                className="shrink-0 px-4 py-2 rounded-xl bg-accent-soft border border-accent/40 text-ludo-xs font-extrabold uppercase tracking-[0.15em] text-accent hover:bg-accent hover:text-accent-ink active:scale-95 transition-all"
+                                                className="shrink-0 px-4 py-2 rounded-xl bg-accent-soft border border-accent/40 text-ludo-xs font-extrabold uppercase tracking-[0.15em] text-accent hover:bg-accent hover:text-accent-ink active:scale-95 transition-all cursor-pointer"
                                             >
                                                 {s.roomCode ? 'Join Party' : 'Join'}
                                             </button>
@@ -414,6 +493,7 @@ export const UnifiedBroadcastFeed = ({ onOpenProfile, onJoin, data }: { onOpenPr
 
             <div className="px-4 pt-2.5 pb-3 border-t border-line-soft shrink-0 bg-surface-panel/50">
                 <TacticalChatComposer
+                    compact
                     value={input}
                     emotes={inputEmotes}
                     emojiOpen={emojiOpen}

@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useCurrentUser, useExportEvmAccount, useVerifyPasskey } from "@coinbase/cdp-hooks";
+import { useCurrentUser as useCdpCurrentUser, useExportEvmAccount, useVerifyPasskey } from "@coinbase/cdp-hooks";
 import { resolvePlayerIdentity } from "@3077/tokens/playerIdentity";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useMfaStepUp } from "@/hooks/useMfaStepUp";
 import { usePushReady } from "@/hooks/usePushReady";
 import { useAppSession } from "@/hooks/useAppSession";
@@ -66,8 +67,10 @@ const BackIcon = () => (
 );
 
 export default function WalletSecurityPanel() {
-    const { currentUser } = useCurrentUser();
+    const { currentUser } = useCdpCurrentUser();
+    const { address: activeUserAddress, isGuest } = useCurrentUser();
     const id = resolvePlayerIdentity(currentUser);
+    const pushWalletAddress = !isGuest && activeUserAddress ? activeUserAddress : id.address;
     const ownerEoa = id.cdpOwnerEoa as `0x${string}` | undefined;
     const { exportEvmAccount } = useExportEvmAccount();
     const { verifyPasskeyAsync } = useVerifyPasskey();
@@ -242,29 +245,31 @@ export default function WalletSecurityPanel() {
             <section>
                 <HudSectionLabel>Notifications</HudSectionLabel>
                 <div className="rounded-2xl border border-line-soft bg-surface-recessed overflow-hidden divide-y divide-line-soft">
-                    <div className="flex items-center gap-3 p-3.5">
-                        <IconTile>
-                            <BellIcon />
-                        </IconTile>
-                        <div className="flex-1 min-w-0">
-                            <div className="text-ludo-md font-bold text-ink-strong truncate">Turn & claim nudges</div>
-                            <div className="text-ludo-xs font-bold text-ink-faint truncate">
-                                {push.remote === "subscribed"
-                                    ? "Remote push on"
-                                    : push.permission === "granted"
-                                      ? "This device only"
-                                      : "Permission off"}
+                    <div className="flex flex-col gap-3 p-3.5">
+                        <div className="flex items-center gap-3 min-w-0">
+                            <IconTile>
+                                <BellIcon />
+                            </IconTile>
+                            <div className="flex-1 min-w-0">
+                                <div className="text-ludo-md font-bold text-ink-strong truncate">Turn &amp; claim nudges</div>
+                                <div className="text-ludo-xs font-bold text-ink-faint truncate">
+                                    {push.remote === "subscribed"
+                                        ? "Remote push on"
+                                        : push.permission === "granted"
+                                          ? "This device only"
+                                          : "Permission off"}
+                                </div>
                             </div>
                         </div>
-                        <div className="flex gap-1.5 shrink-0">
+                        <div className="grid grid-cols-3 gap-1.5">
                             <button
                                 type="button"
-                                className="rounded-lg bg-accent-soft border border-accent/35 text-accent px-2.5 py-1.5 text-ludo-xs font-bold uppercase disabled:opacity-40"
-                                disabled={!id.address}
+                                className="rounded-lg bg-accent-soft border border-accent/35 text-accent px-2.5 py-1.5 text-ludo-xs font-bold uppercase disabled:opacity-40 cursor-pointer"
+                                disabled={!pushWalletAddress}
                                 onClick={async () => {
                                     setNote(null);
                                     const r = await push.enableRemotePush({
-                                        walletAddress: id.address || "",
+                                        walletAddress: pushWalletAddress || "",
                                         sessionId: appSession.peekAppSession(),
                                     });
                                     setNote(r.ok ? "Remote push enabled." : push.error || "Could not enable push");
@@ -274,12 +279,12 @@ export default function WalletSecurityPanel() {
                             </button>
                             <button
                                 type="button"
-                                className="rounded-lg border border-line-soft text-ink-strong hover:bg-surface-hover px-2.5 py-1.5 text-ludo-xs font-bold uppercase disabled:opacity-40"
-                                disabled={!id.address}
+                                className="rounded-lg border border-line-soft bg-surface-panel text-ink-strong hover:bg-surface-hover px-2.5 py-1.5 text-ludo-xs font-bold uppercase disabled:opacity-40 cursor-pointer"
+                                disabled={!pushWalletAddress}
                                 onClick={async () => {
                                     setNote(null);
                                     const err = await push.sendTestPush({
-                                        walletAddress: id.address || "",
+                                        walletAddress: pushWalletAddress || "",
                                         sessionId: appSession.peekAppSession(),
                                     });
                                     setNote(err || "Test notification sent.");
@@ -289,12 +294,12 @@ export default function WalletSecurityPanel() {
                             </button>
                             <button
                                 type="button"
-                                className="rounded-lg border border-line-soft text-ink-muted hover:text-ink-strong px-2.5 py-1.5 text-ludo-xs font-bold uppercase disabled:opacity-40"
-                                disabled={!id.address}
+                                className="rounded-lg border border-line-soft bg-surface-panel text-ink-muted hover:text-ink-strong px-2.5 py-1.5 text-ludo-xs font-bold uppercase disabled:opacity-40 cursor-pointer"
+                                disabled={!pushWalletAddress}
                                 onClick={async () => {
                                     setNote(null);
                                     await push.disableRemotePush({
-                                        walletAddress: id.address || "",
+                                        walletAddress: pushWalletAddress || "",
                                         sessionId: appSession.peekAppSession(),
                                     });
                                     setNote("Remote push disabled.");

@@ -109,7 +109,13 @@ describe('3077 Tactical Command Console & Deployment-Mode Theme', () => {
             wallet.indexOf('{screen === "allowance" && ('),
         );
         assert.match(walletMoreSlice, /className="w-5 h-5 text-accent"[\s\S]*?title="Vault & Claim Hub"/);
-        assert.doesNotMatch(walletMoreSlice, /text-warn/);
+        // Burn is the single deliberate warn-colored action in More.
+        assert.equal(
+            (walletMoreSlice.match(/text-warn/g) || []).length,
+            1,
+            'only the Burn row may use warn in Wallet More',
+        );
+        assert.match(walletMoreSlice, /text-warn[\s\S]*?title="Burn & Token Explorer"/);
 
         const claimHub = read('apps/web/app/components/ClaimHubSheet.tsx');
         assert.match(claimHub, /bg-accent-soft border border-accent\/30 flex items-center justify-center text-accent shrink-0/);

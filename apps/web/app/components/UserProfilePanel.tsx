@@ -63,11 +63,13 @@ export default function UserProfilePanel({
     onOpenMarketplace,
     onOpenWallet,
     onOpenProfile,
+    onOpenSignIn,
 }: {
     onClose: () => void;
     onOpenMarketplace?: () => void;
     onOpenWallet?: () => void;
     onOpenProfile?: (address: string) => void;
+    onOpenSignIn?: () => void;
 }) {
     const { profile, address, displayName: finalName, isGuest } = useCurrentUser();
     const totalChips = useTotalChips();
@@ -102,7 +104,7 @@ export default function UserProfilePanel({
     const coins = profile?.coins || 0;
     const compactChips = formatCompactChips(totalChips.totalChips);
 
-    // ── Identity editor (callsign + avatar customizer overlay) ────────────────
+    // ── Identity editor (in-drawer callsign + avatar sub-view) ────────────────
     const [editing, setEditing] = useState(false);
     const [avatarSeries, setAvatarSeries] = useState<PlayerAvatarSeries>('pilots');
     const [draftName, setDraftName] = useState('');
@@ -144,12 +146,14 @@ export default function UserProfilePanel({
         setSaving(true);
         setSaveError(null);
         try {
+            const sessionId = await ensureAppSession();
+            if (!sessionId) throw new Error('Sign-in required to save profile');
             const response = await fetch('/api/profile', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     walletAddress: address,
-                    sessionId: await ensureAppSession(),
+                    sessionId,
                     username: clean,
                     avatarUrl: draftAvatarId ? encodeAvatar(draftAvatarId) : profile?.avatar_url || null,
                 }),
@@ -240,7 +244,10 @@ export default function UserProfilePanel({
     const [recentMatches, setRecentMatches] = useState<RecentMatchRow[]>([]);
 
     useEffect(() => {
-        if (!address) return;
+        if (!address || isGuest) {
+            setRecentMatches([]);
+            return;
+        }
         let cancelled = false;
         (async () => {
             try {
@@ -258,7 +265,7 @@ export default function UserProfilePanel({
         return () => {
             cancelled = true;
         };
-    }, [address]);
+    }, [address, isGuest]);
 
     const streak = useMemo(() => {
         const me = (address || '').toLowerCase();
@@ -315,7 +322,7 @@ export default function UserProfilePanel({
         ),
         ai: winGame(
             aiRows.filter((m) => (m.winner_address || '').toLowerCase() === meLc).length,
-            profile?.ai_played || 0,
+            Math.max(profile?.ai_played || 0, aiRows.length),
         ),
         form: winGame(wins, games),
     };
@@ -341,36 +348,79 @@ export default function UserProfilePanel({
     };
 
     return (
-        <>
         <GamePanelShell
             scopeClass="ludo-profile-scope"
-            kicker="// PILOT DOSSIER"
+            kicker={editing ? '// PILOT IDENTITY' : '// PILOT DOSSIER'}
             hideOrbs
-            onClose={onClose}
+            bodyScroll={!editing}
+            onClose={() => {
+                if (editing) {
+                    if (!saving) setEditing(false);
+                } else {
+                    onClose();
+                }
+            }}
             title={
-                <span className="flex items-center gap-2">
-                    <span className="w-7 h-7 rounded-xl bg-accent-soft border border-accent/40 flex items-center justify-center text-accent shrink-0">
-                        <PilotAvatarFallbackIcon className="w-4 h-4" active />
+                editing ? (
+                    <span className="inline-flex items-center gap-2">
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => {
+                                if (!saving) setEditing(false);
+                            }}
+                            disabled={saving}
+                            aria-label="Back to profile"
+                            className="bg-surface-hover border border-line-soft !w-8 !h-8"
+                        >
+                            <svg
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2.5"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                className="w-4 h-4"
+                            >
+                                <line x1="19" y1="12" x2="5" y2="12" />
+                                <polyline points="12 19 5 12 12 5" />
+                            </svg>
+                        </Button>
+                        <span>Edit Profile</span>
                     </span>
-                    <span>Profile</span>
-                </span>
+                ) : (
+                    <span className="flex items-center gap-2">
+                        <span className="w-7 h-7 rounded-xl bg-accent-soft border border-accent/40 flex items-center justify-center text-accent shrink-0">
+                            <PilotAvatarFallbackIcon className="w-4 h-4" active />
+                        </span>
+                        <span>Profile</span>
+                    </span>
+                )
             }
             subtitle={
-                <span className="flex items-center gap-2 min-w-0 text-ludo-xs font-mono uppercase tracking-[0.16em]">
-                    <span className="text-ink-muted font-bold truncate">{finalName}</span>
-                    {profile?.clan_tag && (
-                        <span className="px-1.5 py-0.5 rounded-sm bg-accent-soft border border-accent/35 text-accent font-bold shrink-0">
-                            [{profile.clan_tag}]
-                        </span>
-                    )}
-                    <span className="text-accent font-bold shrink-0">Lv. {progression.level}</span>
-                </span>
+                editing ? (
+                    <span className="text-ludo-xs font-mono uppercase tracking-[0.16em] text-ink-muted truncate">
+                        Customize Callsign &amp; Pilot Emblem
+                    </span>
+                ) : (
+                    <span className="flex items-center gap-2 min-w-0 text-ludo-xs font-mono uppercase tracking-[0.16em]">
+                        <span className="text-ink-muted font-bold truncate">{finalName}</span>
+                        {profile?.clan_tag && (
+                            <span className="px-1.5 py-0.5 rounded-sm bg-accent-soft border border-accent/35 text-accent font-bold shrink-0">
+                                [{profile.clan_tag}]
+                            </span>
+                        )}
+                        <span className="text-accent font-bold shrink-0">Lv. {progression.level}</span>
+                    </span>
+                )
             }
         >
+            {!editing && (
+            <>
             {/* Guest pass -> connect banner */}
             {isGuest && (
                 <div className="guest-connect-banner flex items-center gap-2.5 pl-3 pr-1.5 py-2 rounded-2xl border border-warn/40 bg-warn/10">
-                    <span className="w-2 h-2 rounded-full bg-warn animate-pulse shrink-0" />
+                    <span className="w-2 h-2 rounded-full bg-warn hud-status-breath shrink-0" />
                     <span className="guest-connect-text flex-1 min-w-0 text-ludo-xs font-bold text-ink-strong leading-tight">
                         Guest pass — connect a wallet to keep coins, wins &amp; rank.
                     </span>
@@ -380,6 +430,7 @@ export default function UserProfilePanel({
                         onClick={() => {
                             onClose();
                             exitGuest();
+                            onOpenSignIn?.();
                         }}
                     >
                         Connect
@@ -417,102 +468,104 @@ export default function UserProfilePanel({
             {activeTab === 'overview' && (
                 <div className="flex flex-col gap-3">
                     {/* Hero Dossier Card */}
-                    <div className="rounded-2xl bg-surface-recessed border border-line-soft p-3.5 flex items-center gap-3">
-                        <button
-                            type="button"
-                            onClick={openEditor}
-                            aria-label="Change pilot avatar"
-                            className="relative shrink-0 rounded-full group cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                        >
-                            <PilotAvatar
-                                avatarUrl={finalAvatar}
-                                name={finalName}
-                                size="lg"
-                                tier={progression.tier}
-                                className="transition-transform group-hover:scale-[1.03]"
-                            />
-                            <span
-                                aria-hidden="true"
-                                className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-surface-panel border border-line-strong text-accent flex items-center justify-center shadow"
+                    <div className="rounded-2xl bg-surface-recessed border border-line-soft p-3.5 flex flex-col gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                            <button
+                                type="button"
+                                onClick={openEditor}
+                                aria-label="Change pilot avatar"
+                                className="relative shrink-0 rounded-full group cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                             >
-                                <svg
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="2.2"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    className="w-2.5 h-2.5"
-                                >
-                                    <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-                                </svg>
-                            </span>
-                        </button>
-                        <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                                <h3 className="text-ludo-lg font-extrabold text-ink-strong truncate">
-                                    {finalName}
-                                </h3>
-                                {profile?.clan_tag && (
-                                    <span className="px-1.5 py-0.5 rounded-sm bg-accent-soft border border-accent/35 text-ludo-xs font-mono font-bold text-accent shrink-0">
-                                        [{profile.clan_tag}]
-                                    </span>
-                                )}
-                                <button
-                                    type="button"
-                                    onClick={openEditor}
-                                    aria-label="Edit name and avatar"
-                                    className="shrink-0 w-7 h-7 flex items-center justify-center rounded-full bg-surface-hover border border-line-soft text-ink-muted hover:text-ink-strong hover:border-line-strong transition-colors"
+                                <PilotAvatar
+                                    avatarUrl={finalAvatar}
+                                    name={finalName}
+                                    size="lg"
+                                    tier={progression.tier}
+                                    className="transition-transform group-hover:scale-[1.03]"
+                                />
+                                <span
+                                    aria-hidden="true"
+                                    className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-surface-panel border border-line-strong text-accent flex items-center justify-center shadow"
                                 >
                                     <svg
                                         viewBox="0 0 24 24"
                                         fill="none"
                                         stroke="currentColor"
-                                        strokeWidth="2"
+                                        strokeWidth="2.2"
                                         strokeLinecap="round"
                                         strokeLinejoin="round"
-                                        className="w-3.5 h-3.5"
+                                        className="w-2.5 h-2.5"
                                     >
                                         <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
                                     </svg>
-                                </button>
-                            </div>
-                            {savedFlash && (
-                                <div className="text-ludo-xs font-bold text-positive uppercase tracking-[0.16em] mt-0.5">
-                                    Callsign synced
-                                </div>
-                            )}
-                            <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                                <span className="inline-flex items-center gap-1 text-ludo-xs font-bold uppercase tracking-wider text-accent">
-                                    <RankTierIcon tier={progression.tier} className="w-3.5 h-3.5 shrink-0" />
-                                    <span>
-                                        {progression.tier} {progression.subRank}
-                                    </span>
                                 </span>
-                                <span className="text-ink-faint" aria-hidden="true">·</span>
-                                <span className="text-ludo-xs text-ink-muted font-mono font-bold">
-                                    Lv. {progression.level}
-                                </span>
-                                {address && !isGuest && (
-                                    <>
-                                        <span className="text-ink-faint" aria-hidden="true">·</span>
-                                        <button
-                                            type="button"
-                                            onClick={handleCopyAddress}
-                                            className="text-ludo-xs font-mono text-ink-faint hover:text-ink-strong transition-colors"
-                                            title="Copy wallet address"
+                            </button>
+                            <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                    <h3 className="text-ludo-lg font-extrabold text-ink-strong truncate">
+                                        {finalName}
+                                    </h3>
+                                    {profile?.clan_tag && (
+                                        <span className="px-1.5 py-0.5 rounded-sm bg-accent-soft border border-accent/35 text-ludo-xs font-mono font-bold text-accent shrink-0">
+                                            [{profile.clan_tag}]
+                                        </span>
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={openEditor}
+                                        aria-label="Edit name and avatar"
+                                        className="shrink-0 w-7 h-7 flex items-center justify-center rounded-full bg-surface-hover border border-line-soft text-ink-muted hover:text-ink-strong hover:border-line-strong transition-colors"
+                                    >
+                                        <svg
+                                            viewBox="0 0 24 24"
+                                            fill="none"
+                                            stroke="currentColor"
+                                            strokeWidth="2"
+                                            strokeLinecap="round"
+                                            strokeLinejoin="round"
+                                            className="w-3.5 h-3.5"
                                         >
-                                            {copiedAddr
-                                                ? 'Copied'
-                                                : `${address.slice(0, 6)}…${address.slice(-4)}`}
-                                        </button>
-                                    </>
+                                            <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+                                        </svg>
+                                    </button>
+                                </div>
+                                {savedFlash && (
+                                    <div className="text-ludo-xs font-bold text-positive uppercase tracking-[0.16em] mt-0.5">
+                                        Callsign synced
+                                    </div>
                                 )}
+                                <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                    <span className="inline-flex items-center gap-1 text-ludo-xs font-bold uppercase tracking-wider text-accent">
+                                        <RankTierIcon tier={progression.tier} className="w-3.5 h-3.5 shrink-0" />
+                                        <span>
+                                            {progression.tier} {progression.subRank}
+                                        </span>
+                                    </span>
+                                    <span className="text-ink-faint" aria-hidden="true">·</span>
+                                    <span className="text-ludo-xs text-ink-muted font-mono font-bold">
+                                        Lv. {progression.level}
+                                    </span>
+                                    {address && !isGuest && (
+                                        <>
+                                            <span className="text-ink-faint" aria-hidden="true">·</span>
+                                            <button
+                                                type="button"
+                                                onClick={handleCopyAddress}
+                                                className="text-ludo-xs font-mono text-ink-faint hover:text-ink-strong transition-colors"
+                                                title="Copy wallet address"
+                                            >
+                                                {copiedAddr
+                                                    ? 'Copied'
+                                                    : `${address.slice(0, 6)}…${address.slice(-4)}`}
+                                            </button>
+                                        </>
+                                    )}
+                                </div>
                             </div>
                         </div>
 
                         {/* Unified CHIPS + Coins telemetry pills */}
-                        <div className="flex flex-col items-end gap-1.5 shrink-0">
+                        <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-line-soft">
                             <button
                                 type="button"
                                 onClick={onOpenWallet}
@@ -529,7 +582,7 @@ export default function UserProfilePanel({
                                     CHIPS
                                 </span>
                             </button>
-                            <div className="flex items-center gap-1.5 bg-surface-panel px-2.5 py-0.5 rounded-full border border-line-soft">
+                            <div className="flex items-center gap-1.5 bg-surface-panel px-2.5 py-1 rounded-full border border-line-soft">
                                 <span className="w-1.5 h-1.5 rounded-full bg-warn" />
                                 <span className="text-ludo-xs font-bold text-ink-muted tabular-nums">
                                     {coins.toLocaleString()} Coins
@@ -667,21 +720,20 @@ export default function UserProfilePanel({
 
                     {/* Wired Privacy & Comms Controls */}
                     <section className="flex flex-col gap-2">
-                        <HudSectionLabel
-                            right={
-                                privacyMsg ? (
-                                    <span
-                                        className={`text-ludo-xs font-bold uppercase tracking-wider ${
-                                            privacyMsg.error ? 'text-negative' : 'text-positive'
-                                        }`}
-                                    >
-                                        {privacyMsg.text}
-                                    </span>
-                                ) : undefined
-                            }
-                        >
-                            Privacy &amp; Comms
-                        </HudSectionLabel>
+                        <HudSectionLabel>Privacy &amp; Comms</HudSectionLabel>
+                        {privacyMsg && (
+                            <div
+                                role="status"
+                                aria-live="polite"
+                                className={`px-3 py-1.5 rounded-xl border text-ludo-xs font-bold uppercase tracking-wider ${
+                                    privacyMsg.error
+                                        ? 'bg-negative/10 border-negative/30 text-negative'
+                                        : 'bg-positive/10 border-positive/30 text-positive'
+                                }`}
+                            >
+                                {privacyMsg.text}
+                            </div>
+                        )}
 
                         <div className="rounded-2xl bg-surface-recessed border border-line-soft overflow-hidden divide-y divide-line-soft">
                             <div className="flex items-center justify-between gap-3 p-3">
@@ -860,299 +912,268 @@ export default function UserProfilePanel({
                     </section>
                 </div>
             )}
-        </GamePanelShell>
+            </>
+            )}
 
-        {/* Dedicated Edit Profile Overlay Page */}
-        {editing && (
-            <GamePanelShell
-                overlay
-                scopeClass="ludo-profile-scope"
-                kicker="// PILOT IDENTITY"
-                hideOrbs
-                compactHeader
-                bodyScroll={false}
-                onClose={() => {
-                    if (!saving) setEditing(false);
-                }}
-                title={
-                    <span className="flex items-center gap-2">
-                        <span className="w-7 h-7 rounded-xl bg-accent-soft border border-accent/40 flex items-center justify-center text-accent shrink-0">
-                            <svg
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="2"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                className="w-4 h-4"
-                            >
-                                <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-                            </svg>
-                        </span>
-                        <span>Edit Profile</span>
-                    </span>
-                }
-                subtitle={
-                    <span className="text-ludo-xs font-mono uppercase tracking-[0.16em] text-ink-muted truncate">
-                        Customize Callsign &amp; Pilot Emblem
-                    </span>
-                }
-            >
-                <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-4 sm:px-5 pt-3.5 pb-4 flex flex-col gap-4">
-                    {/* Hero Live Badge Preview */}
-                    <section className="rounded-2xl bg-surface-recessed border border-line-strong p-3.5 flex items-center gap-3.5">
-                        <PilotAvatar
-                            avatarUrl={previewAvatarUrl}
-                            name={previewName}
-                            size="xl"
-                            tier={progression.tier}
-                        />
-                        <div className="flex-1 min-w-0 flex flex-col gap-1">
-                            <div className="flex items-center justify-between gap-2">
-                                <span className="text-ludo-xs font-mono uppercase tracking-[0.18em] text-ink-faint">
-                                    Live Badge Preview
-                                </span>
-                                <span className="px-2 py-0.5 rounded-full bg-surface-panel border border-line-soft text-ludo-xs font-mono font-bold text-accent shrink-0">
-                                    Lv.{progression.level}
-                                </span>
-                            </div>
-                            <div className="flex items-center gap-1.5 min-w-0">
-                                <span className="text-ludo-lg font-extrabold text-ink-strong truncate">
-                                    {previewName}
-                                </span>
-                                {profile?.clan_tag && (
-                                    <span className="px-1.5 py-0.5 rounded-sm bg-accent-soft border border-accent/35 text-accent text-ludo-xs font-mono font-bold shrink-0">
-                                        [{profile.clan_tag}]
-                                    </span>
-                                )}
-                            </div>
-                            <div className="flex items-center gap-1.5 flex-wrap text-ludo-xs font-bold">
-                                <span className="inline-flex items-center gap-1 text-accent uppercase tracking-wider">
-                                    <RankTierIcon tier={progression.tier} className="w-3.5 h-3.5 shrink-0" />
-                                    <span>{progression.tier}</span>
-                                </span>
-                                {previewAvatarDef && (
-                                    <>
-                                        <span className="text-ink-faint" aria-hidden="true">·</span>
-                                        <span className="text-ink-muted truncate">
-                                            {previewAvatarDef.label}
-                                            {previewAvatarDef.tagline ? ` · ${previewAvatarDef.tagline}` : ''}
-                                        </span>
-                                    </>
-                                )}
-                            </div>
-                        </div>
-                    </section>
-
-                    {/* Callsign Field */}
-                    <section className="flex flex-col gap-2">
-                        <HudSectionLabel
-                            right={
-                                <span className="text-ludo-xs font-mono text-ink-faint tabular-nums">
-                                    {draftName.trim().length}/{NAME_RULES.max}
-                                </span>
-                            }
-                        >
-                            Callsign
-                        </HudSectionLabel>
-                        <div className="rounded-2xl bg-surface-recessed border border-line-soft p-3 flex flex-col gap-1.5">
-                            <input
-                                value={draftName}
-                                onChange={(e) => {
-                                    setDraftName(e.target.value);
-                                    if (saveError) setSaveError(null);
-                                }}
-                                maxLength={NAME_RULES.max}
-                                placeholder={finalName}
-                                autoComplete="off"
-                                autoCorrect="off"
-                                autoCapitalize="none"
-                                spellCheck={false}
-                                className="w-full bg-surface-panel border border-line-soft rounded-xl px-3.5 py-2.5 text-ludo-md font-bold text-ink-strong placeholder:text-ink-faint focus:outline-none focus:border-accent transition-colors"
+            {/* In-Drawer Edit Profile Sub-View */}
+            {editing && (
+                <>
+                    <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-4 sm:px-5 pt-3.5 pb-4 flex flex-col gap-4">
+                        {/* Hero Live Badge Preview */}
+                        <section className="rounded-2xl bg-surface-recessed border border-line-strong p-3.5 flex items-center gap-3.5">
+                            <PilotAvatar
+                                avatarUrl={previewAvatarUrl}
+                                name={previewName}
+                                size="xl"
+                                tier={progression.tier}
                             />
-                            <div className="flex items-center justify-between gap-2 px-0.5">
-                                <span className="text-ludo-xs font-bold text-ink-faint">
-                                    {NAME_RULES.help} · unique handle
-                                </span>
-                                {draftName.trim().length > 0 && !draftValidationErr && (
-                                    <span className="text-ludo-xs font-bold text-positive shrink-0">
-                                        Valid callsign
+                            <div className="flex-1 min-w-0 flex flex-col gap-1">
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-ludo-xs font-mono uppercase tracking-[0.18em] text-ink-faint">
+                                        Live Badge Preview
                                     </span>
+                                    <span className="px-2 py-0.5 rounded-full bg-surface-panel border border-line-soft text-ludo-xs font-mono font-bold text-accent shrink-0">
+                                        Lv.{progression.level}
+                                    </span>
+                                </div>
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                    <span className="text-ludo-lg font-extrabold text-ink-strong truncate">
+                                        {previewName}
+                                    </span>
+                                    {profile?.clan_tag && (
+                                        <span className="px-1.5 py-0.5 rounded-sm bg-accent-soft border border-accent/35 text-accent text-ludo-xs font-mono font-bold shrink-0">
+                                            [{profile.clan_tag}]
+                                        </span>
+                                    )}
+                                </div>
+                                <div className="flex items-center gap-1.5 flex-wrap text-ludo-xs font-bold">
+                                    <span className="inline-flex items-center gap-1 text-accent uppercase tracking-wider">
+                                        <RankTierIcon tier={progression.tier} className="w-3.5 h-3.5 shrink-0" />
+                                        <span>{progression.tier}</span>
+                                    </span>
+                                    {previewAvatarDef && (
+                                        <>
+                                            <span className="text-ink-faint" aria-hidden="true">·</span>
+                                            <span className="text-ink-muted truncate">
+                                                {previewAvatarDef.label}
+                                                {previewAvatarDef.tagline ? ` · ${previewAvatarDef.tagline}` : ''}
+                                            </span>
+                                        </>
+                                    )}
+                                </div>
+                            </div>
+                        </section>
+
+                        {/* Callsign Field */}
+                        <section className="flex flex-col gap-2">
+                            <HudSectionLabel
+                                right={
+                                    <span className="text-ludo-xs font-mono text-ink-faint tabular-nums">
+                                        {draftName.trim().length}/{NAME_RULES.max}
+                                    </span>
+                                }
+                            >
+                                Callsign
+                            </HudSectionLabel>
+                            <div className="rounded-2xl bg-surface-recessed border border-line-soft p-3 flex flex-col gap-1.5">
+                                <input
+                                    value={draftName}
+                                    onChange={(e) => {
+                                        setDraftName(e.target.value);
+                                        if (saveError) setSaveError(null);
+                                    }}
+                                    maxLength={NAME_RULES.max}
+                                    aria-label="Pilot callsign"
+                                    placeholder={finalName}
+                                    autoComplete="off"
+                                    autoCorrect="off"
+                                    autoCapitalize="none"
+                                    spellCheck={false}
+                                    className="w-full bg-surface-panel border border-line-soft rounded-xl px-3.5 py-2.5 text-ludo-md font-bold text-ink-strong placeholder:text-ink-faint focus:outline-none focus:border-accent transition-colors"
+                                />
+                                <div className="flex items-center justify-between gap-2 px-0.5">
+                                    <span className="text-ludo-xs font-bold text-ink-faint">
+                                        {NAME_RULES.help} · unique handle
+                                    </span>
+                                    {draftName.trim().length > 0 && !draftValidationErr && (
+                                        <span className="text-ludo-xs font-bold text-positive shrink-0">
+                                            Valid callsign
+                                        </span>
+                                    )}
+                                </div>
+                                {(saveError || draftValidationErr) && (
+                                    <div className="text-ludo-sm font-bold text-negative px-0.5">
+                                        {saveError || draftValidationErr}
+                                    </div>
                                 )}
                             </div>
-                            {(saveError || draftValidationErr) && (
-                                <div className="text-ludo-sm font-bold text-negative px-0.5">
-                                    {saveError || draftValidationErr}
+                        </section>
+
+                        {/* Avatar Series & Picker */}
+                        <section className="flex flex-col gap-2.5">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="text-ludo-xs font-bold uppercase tracking-[0.18em] text-ink-muted">
+                                    Avatar Series
+                                </span>
+                                <div className="flex items-center gap-1 bg-surface-recessed p-1 rounded-xl border border-line-soft">
+                                    {PLAYER_AVATAR_SERIES.map((series) => {
+                                        const active = avatarSeries === series;
+                                        return (
+                                            <button
+                                                key={series}
+                                                type="button"
+                                                onClick={() => setAvatarSeries(series)}
+                                                className={`px-2.5 py-1 rounded-lg text-ludo-xs font-bold uppercase tracking-wider transition-colors capitalize cursor-pointer ${
+                                                    active
+                                                        ? 'bg-accent-soft text-accent border border-accent/40'
+                                                        : 'text-ink-faint hover:text-ink-strong border border-transparent'
+                                                }`}
+                                            >
+                                                {series}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            {avatarSeries === 'pilots' ? (
+                                <div className="grid grid-cols-3 gap-2.5">
+                                    {seriesAvatars.map((item) => {
+                                        const { ok, hint } = isUnlocked(item, {
+                                            wins,
+                                            level: progression.level,
+                                        });
+                                        const selected = draftAvatarId === item.id;
+                                        return (
+                                            <button
+                                                key={item.id}
+                                                type="button"
+                                                disabled={!ok}
+                                                onClick={() => setDraftAvatarId(item.id)}
+                                                title={ok ? `${item.label}${item.tagline ? ` · ${item.tagline}` : ''}` : `${item.label} — ${hint}`}
+                                                aria-label={item.label}
+                                                className={`relative rounded-2xl p-2 border transition-all flex flex-col items-center gap-1.5 cursor-pointer ${
+                                                    selected
+                                                        ? 'bg-accent-soft/45 border-accent ring-2 ring-accent/45 scale-[1.02]'
+                                                        : ok
+                                                          ? 'bg-surface-recessed border-line-soft hover:border-line-strong'
+                                                          : 'bg-surface-recessed border-line-soft opacity-45 cursor-not-allowed'
+                                                }`}
+                                            >
+                                                <div className="w-full aspect-square rounded-xl overflow-hidden bg-surface-panel/60 border border-line-soft/60 flex items-end justify-center pt-1">
+                                                    {item.src && (
+                                                        <img
+                                                            src={item.src}
+                                                            alt={item.label}
+                                                            className="w-full h-full object-contain object-bottom"
+                                                            width={96}
+                                                            height={96}
+                                                        />
+                                                    )}
+                                                </div>
+                                                <div className="w-full text-center min-w-0 px-0.5">
+                                                    <div className="text-ludo-xs font-extrabold uppercase tracking-wider text-ink-strong truncate leading-tight">
+                                                        {item.label}
+                                                    </div>
+                                                    {item.tagline && (
+                                                        <div className="text-ludo-xs font-bold text-ink-faint truncate leading-tight mt-0.5">
+                                                            {item.tagline}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                                {selected && (
+                                                    <span className="absolute top-2 right-2 w-4 h-4 rounded-full bg-accent text-accent-ink flex items-center justify-center shadow">
+                                                        <CheckGlyphIcon className="w-2.5 h-2.5" />
+                                                    </span>
+                                                )}
+                                                {!ok && (
+                                                    <span className="absolute inset-x-1.5 bottom-7 bg-surface-panel/90 text-ludo-xs font-bold text-warn text-center py-0.5 leading-none rounded border border-line-soft">
+                                                        {hint}
+                                                    </span>
+                                                )}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            ) : (
+                                <div className="grid grid-cols-3 gap-2">
+                                    {seriesAvatars.map((item) => {
+                                        const { ok, hint } = isUnlocked(item, {
+                                            wins,
+                                            level: progression.level,
+                                        });
+                                        const selected = draftAvatarId === item.id;
+                                        return (
+                                            <button
+                                                key={item.id}
+                                                type="button"
+                                                disabled={!ok}
+                                                onClick={() => setDraftAvatarId(item.id)}
+                                                title={ok ? item.label : `${item.label} — ${hint}`}
+                                                aria-label={item.label}
+                                                className={`relative rounded-2xl p-2.5 border transition-all flex flex-col items-center gap-2 cursor-pointer ${
+                                                    selected
+                                                        ? 'bg-accent-soft/40 border-accent ring-2 ring-accent/45'
+                                                        : ok
+                                                          ? 'bg-surface-recessed border-line-soft hover:border-line-strong'
+                                                          : 'bg-surface-recessed border-line-soft opacity-50 cursor-not-allowed'
+                                                }`}
+                                            >
+                                                <span
+                                                    className={`w-12 h-12 rounded-full bg-gradient-to-tr ${item.bg} flex items-center justify-center font-extrabold text-ludo-xl border ${
+                                                        item.series === 'trophy'
+                                                            ? 'ring-2 ring-warn/80 border-warn/60'
+                                                            : 'border-line-strong'
+                                                    }`}
+                                                    style={{ color: '#ffffff', textShadow: '0 1px 2px rgba(0, 0, 0, 0.45)' }}
+                                                >
+                                                    {(previewName?.[0] || 'U').toUpperCase()}
+                                                </span>
+                                                <div className="w-full text-center min-w-0">
+                                                    <div className="text-ludo-xs font-extrabold text-ink-strong uppercase tracking-wider truncate">
+                                                        {item.label}
+                                                    </div>
+                                                    <div className={`text-ludo-xs font-bold truncate mt-0.5 ${ok ? 'text-ink-faint' : 'text-warn'}`}>
+                                                        {ok ? item.tagline || 'Unlocked' : hint}
+                                                    </div>
+                                                </div>
+                                                {selected && (
+                                                    <span className="absolute top-2 right-2 w-4 h-4 rounded-full bg-accent text-accent-ink flex items-center justify-center shadow">
+                                                        <CheckGlyphIcon className="w-2.5 h-2.5" />
+                                                    </span>
+                                                )}
+                                            </button>
+                                        );
+                                    })}
                                 </div>
                             )}
-                        </div>
-                    </section>
+                        </section>
+                    </div>
 
-                    {/* Avatar Series & Picker */}
-                    <section className="flex flex-col gap-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                            <span className="text-ludo-xs font-bold uppercase tracking-[0.18em] text-ink-muted">
-                                Avatar Series
-                            </span>
-                            <div className="flex items-center gap-1 bg-surface-recessed p-1 rounded-xl border border-line-soft">
-                                {PLAYER_AVATAR_SERIES.map((series) => {
-                                    const active = avatarSeries === series;
-                                    return (
-                                        <button
-                                            key={series}
-                                            type="button"
-                                            onClick={() => setAvatarSeries(series)}
-                                            className={`px-2.5 py-1 rounded-lg text-ludo-xs font-bold uppercase tracking-wider transition-colors capitalize cursor-pointer ${
-                                                active
-                                                    ? 'bg-accent-soft text-accent border border-accent/40'
-                                                    : 'text-ink-faint hover:text-ink-strong border border-transparent'
-                                            }`}
-                                        >
-                                            {series}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
-
-                        {avatarSeries === 'pilots' ? (
-                            <div className="grid grid-cols-3 gap-2.5">
-                                {seriesAvatars.map((item) => {
-                                    const { ok, hint } = isUnlocked(item, {
-                                        wins,
-                                        level: progression.level,
-                                    });
-                                    const selected = draftAvatarId === item.id;
-                                    return (
-                                        <button
-                                            key={item.id}
-                                            type="button"
-                                            disabled={!ok}
-                                            onClick={() => setDraftAvatarId(item.id)}
-                                            title={ok ? `${item.label}${item.tagline ? ` · ${item.tagline}` : ''}` : `${item.label} — ${hint}`}
-                                            aria-label={item.label}
-                                            className={`relative rounded-2xl p-2 border transition-all flex flex-col items-center gap-1.5 cursor-pointer ${
-                                                selected
-                                                    ? 'bg-accent-soft/45 border-accent ring-2 ring-accent/45 scale-[1.02]'
-                                                    : ok
-                                                      ? 'bg-surface-recessed border-line-soft hover:border-line-strong'
-                                                      : 'bg-surface-recessed border-line-soft opacity-45 cursor-not-allowed'
-                                            }`}
-                                        >
-                                            <div className="w-full aspect-square rounded-xl overflow-hidden bg-surface-panel/60 border border-line-soft/60 flex items-end justify-center pt-1">
-                                                {item.src && (
-                                                    <img
-                                                        src={item.src}
-                                                        alt={item.label}
-                                                        className="w-full h-full object-contain object-bottom"
-                                                        width={96}
-                                                        height={96}
-                                                    />
-                                                )}
-                                            </div>
-                                            <div className="w-full text-center min-w-0 px-0.5">
-                                                <div className="text-ludo-xs font-extrabold uppercase tracking-wider text-ink-strong truncate leading-tight">
-                                                    {item.label}
-                                                </div>
-                                                {item.tagline && (
-                                                    <div className="text-ludo-xs font-bold text-ink-faint truncate leading-tight mt-0.5">
-                                                        {item.tagline}
-                                                    </div>
-                                                )}
-                                            </div>
-                                            {selected && (
-                                                <span className="absolute top-2 right-2 w-4 h-4 rounded-full bg-accent text-accent-ink flex items-center justify-center shadow">
-                                                    <CheckGlyphIcon className="w-2.5 h-2.5" />
-                                                </span>
-                                            )}
-                                            {!ok && (
-                                                <span className="absolute inset-x-1.5 bottom-7 bg-surface-panel/90 text-ludo-xs font-bold text-warn text-center py-0.5 leading-none rounded border border-line-soft">
-                                                    {hint}
-                                                </span>
-                                            )}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        ) : (
-                            <div className="grid grid-cols-3 gap-2">
-                                {seriesAvatars.map((item) => {
-                                    const { ok, hint } = isUnlocked(item, {
-                                        wins,
-                                        level: progression.level,
-                                    });
-                                    const selected = draftAvatarId === item.id;
-                                    return (
-                                        <button
-                                            key={item.id}
-                                            type="button"
-                                            disabled={!ok}
-                                            onClick={() => setDraftAvatarId(item.id)}
-                                            title={ok ? item.label : `${item.label} — ${hint}`}
-                                            aria-label={item.label}
-                                            className={`relative rounded-2xl p-2.5 border transition-all flex flex-col items-center gap-2 cursor-pointer ${
-                                                selected
-                                                    ? 'bg-accent-soft/40 border-accent ring-2 ring-accent/45'
-                                                    : ok
-                                                      ? 'bg-surface-recessed border-line-soft hover:border-line-strong'
-                                                      : 'bg-surface-recessed border-line-soft opacity-50 cursor-not-allowed'
-                                            }`}
-                                        >
-                                            <span
-                                                className={`w-12 h-12 rounded-full bg-gradient-to-tr ${item.bg} flex items-center justify-center font-extrabold text-ludo-xl border ${
-                                                    item.series === 'trophy'
-                                                        ? 'ring-2 ring-warn/80 border-warn/60'
-                                                        : 'border-line-strong'
-                                                }`}
-                                                style={{ color: '#ffffff', textShadow: '0 1px 2px rgba(0, 0, 0, 0.45)' }}
-                                            >
-                                                {(previewName?.[0] || 'U').toUpperCase()}
-                                            </span>
-                                            <div className="w-full text-center min-w-0">
-                                                <div className="text-ludo-xs font-extrabold text-ink-strong uppercase tracking-wider truncate">
-                                                    {item.label}
-                                                </div>
-                                                <div className={`text-ludo-xs font-bold truncate mt-0.5 ${ok ? 'text-ink-faint' : 'text-warn'}`}>
-                                                    {ok ? item.tagline || 'Unlocked' : hint}
-                                                </div>
-                                            </div>
-                                            {selected && (
-                                                <span className="absolute top-2 right-2 w-4 h-4 rounded-full bg-accent text-accent-ink flex items-center justify-center shadow">
-                                                    <CheckGlyphIcon className="w-2.5 h-2.5" />
-                                                </span>
-                                            )}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        )}
-                    </section>
-                </div>
-
-                {/* Pinned Save / Cancel Footer */}
-                <div className="shrink-0 px-4 sm:px-5 py-3 border-t border-line-soft bg-surface-panel/90 flex gap-2.5">
-                    <Button
-                        variant="secondary"
-                        size="md"
-                        onClick={() => setEditing(false)}
-                        disabled={saving}
-                        className="flex-1"
-                    >
-                        Cancel
-                    </Button>
-                    <Button
-                        variant="primary"
-                        size="md"
-                        onClick={saveIdentity}
-                        loading={saving}
-                        disabled={saving || !draftName.trim() || !!draftValidationErr}
-                        className="flex-1"
-                    >
-                        {saving ? 'Saving…' : 'Save Identity'}
-                    </Button>
-                </div>
-            </GamePanelShell>
-        )}
-        </>
+                    {/* Pinned Save / Cancel Footer */}
+                    <div className="shrink-0 px-4 sm:px-5 py-3 border-t border-line-soft bg-surface-panel/90 flex gap-2.5">
+                        <Button
+                            variant="secondary"
+                            size="md"
+                            onClick={() => setEditing(false)}
+                            disabled={saving}
+                            className="flex-1"
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            variant="primary"
+                            size="md"
+                            onClick={saveIdentity}
+                            loading={saving}
+                            disabled={saving || !draftName.trim() || !!draftValidationErr}
+                            className="flex-1"
+                        >
+                            {saving ? 'Saving…' : 'Save Identity'}
+                        </Button>
+                    </div>
+                </>
+            )}
+        </GamePanelShell>
     );
 }

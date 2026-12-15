@@ -28,6 +28,8 @@ import {
 } from '@3077/web3/marketplacePrices';
 import { getShowcased, setShowcased } from '@3077/client/showcase';
 import { useGuestWall } from '@/hooks/GuestWallContext';
+import { useComplianceConsent } from '@/hooks/useComplianceConsent';
+import ComplianceGateModal from './ComplianceGateModal';
 import { GamePanelShell } from './GamePanelShell';
 import { Button } from './Button';
 import { getSoundEngine } from '@3077/client/audio/SoundEngine';
@@ -70,6 +72,16 @@ interface MarketplacePanelProps {
 
 export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelProps) {
     const isDesktop = useIsDesktop();
+    const [isXlDesktop, setIsXlDesktop] = useState(true);
+    useEffect(() => {
+        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+        const mq = window.matchMedia('(min-width: 1280px)');
+        const sync = () => setIsXlDesktop(mq.matches);
+        sync();
+        mq.addEventListener('change', sync);
+        return () => mq.removeEventListener('change', sync);
+    }, []);
+
     // ─── Catalog (real gear: themes/dices/tokens equip, items are collectibles) ───
     const [marketData, setMarketData] = useState<MarketItem[]>(INITIAL_MARKET_ITEMS);
 
@@ -77,12 +89,17 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
     const [mode, setMode] = useState<Mode>('market');
     const [activeTab, setActiveTab] = useState<MarketTab>('themes');
     const [currency, setCurrency] = useState<MarketCurrency>('CHIPS');
-    const [selectedItem, setSelectedItem] = useState<MarketItem | null>(null);
+    const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
     const [confirmItem, setConfirmItem] = useState<MarketItem | null>(null);
     const [isSelling, setIsSelling] = useState(false);
     const [sellPrice, setSellPrice] = useState('');
     const [sellCurrency, setSellCurrency] = useState<MarketCurrency>('CHIPS');
     const [listingDuration, setListingDuration] = useState<'7d' | '30d' | 'indefinite'>('7d');
+
+    const selectedItem = useMemo(
+        () => (selectedItemId ? marketData.find(i => i.id === selectedItemId) ?? null : null),
+        [selectedItemId, marketData],
+    );
 
     // ─── Toolbar state ───
     const [search, setSearch] = useState('');
@@ -99,6 +116,14 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
     const [errorNote, setErrorNote] = useState('');
     const [ownedIds, setOwnedIds] = useState<string[]>(() => getOwned(null));
     const [showcasedId, setShowcasedId] = useState<string | null>(null);
+
+    const selectItem = (item: MarketItem) => {
+        setSelectedItemId(item.id);
+        setIsSelling(false);
+        setSellPrice('');
+        setTransactionResult(null);
+        setErrorNote('');
+    };
 
     // Keep the active category chip in view when switching tabs.
     // NOTE: never use scrollIntoView here — it bubbles into the panel root
@@ -124,7 +149,7 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
     }, [activeTab]);
 
     // ─── Real inventory + Base Sepolia wallet balances ───
-    const { address } = useCurrentUser();
+    const { address, isGuest } = useCurrentUser();
     // Guests may browse + showcase, but buying hits the wall.
     const { guard } = useGuestWall();
     const { ensureAppSession } = useAppSession();
@@ -136,7 +161,8 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
     const cdpUserOp = useCdpUserOp(DEFAULT_CHAIN_ID);
     const walletAssets = useWalletAssets();
     const { preferences, updatePreference } = usePreferences();
-    const wallet = address?.toLowerCase() ?? null;
+    const wallet = !isGuest && address ? address.toLowerCase() : null;
+    const compliance = useComplianceConsent(wallet ?? undefined);
 
     const activeBalanceWei =
         (currency === 'CHIPS' ? walletAssets.chips : currency === 'USDC' ? walletAssets.usdc : walletAssets.eth) ?? BigInt(0);
@@ -216,6 +242,10 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
     const sendPurchase = async (ids: string[], payCurrency: MarketCurrency) => {
         const sessionId = await ensureAppSession({ context: 'marketplace' });
         if (!sessionId || !wallet) throw new Error('Sign-in required');
+        const compliant = await compliance.ensureCompliance(sessionId);
+        if (!compliant) {
+            throw new Error('Age 18+ and Terms confirmation required for marketplace purchases.');
+        }
         const total = marketplaceTotalChips(ids);
         if (total === null) throw new Error('Unknown item');
         const amountWei = marketCurrencyAmountWei(total, payCurrency);
@@ -232,8 +262,8 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
             explanationText: `Direct Base Sepolia (Chain ${DEFAULT_CHAIN_ID}) payment in ${payCurrency} to the marketplace treasury.`,
         });
 
-        let txHash: `0x${string}`;
         try {
+            let txHash: `0x${string}`;
             if (player.mode === 'ingame' && cdpUserOp.isInGame) {
                 if (payCurrency === 'ETH') {
                     txHash = await cdpUserOp.sendCallsAndWait(
@@ -278,33 +308,34 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
                 }
             }
             updateAuthPromptStatus('Payment broadcast! Verifying on Base Sepolia...', 'Confirming On-Chain');
+
+            const response = await fetch('/api/marketplace/purchase', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    walletAddress: wallet,
+                    sessionId,
+                    itemIds: ids,
+                    requestId,
+                    currency: payCurrency,
+                    txHash,
+                }),
+            });
+            const data = await response.json().catch(() => null);
+            if (!response?.ok) throw new Error(data?.error || 'Purchase failed');
+
+            await walletAssets.refresh();
+            window.dispatchEvent(new CustomEvent('ludo-chips-refresh'));
+            return data;
         } finally {
             hidePrompt();
         }
-
-        const response = await fetch('/api/marketplace/purchase', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                walletAddress: wallet,
-                sessionId,
-                itemIds: ids,
-                requestId,
-                currency: payCurrency,
-                txHash,
-            }),
-        });
-        const data = await response.json().catch(() => null);
-        if (!response?.ok) throw new Error(data?.error || 'Purchase failed');
-
-        await walletAssets.refresh();
-        window.dispatchEvent(new CustomEvent('ludo-chips-refresh'));
-        return data;
     };
 
     const buyItem = async (item: MarketItem) => {
-        if (!wallet) return;
+        if (isProcessing) return;
         if (!guard('market-buy')) return;
+        if (!wallet) return;
         if (!hasEnoughFor(item.price)) return;
         setIsProcessing(true);
         setTransactionResult(null);
@@ -337,7 +368,7 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
             setSuccessNote(`${item.name} added to your vault.`);
             setTransactionResult('success');
         } catch (err) {
-            console.error('❌ [Market] Buy failed:', err);
+            console.error('[Market] Buy failed:', err);
             setIsProcessing(false);
             getSoundEngine().play('ui_error');
             setErrorNote(err instanceof Error ? err.message : 'Purchase failed — check your wallet and try again.');
@@ -351,6 +382,8 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
 
     // ─── Complete-the-set: buy every missing piece of the active tab at once ───
     const handleCompleteSet = async (missing: MarketItem[], total: number) => {
+        if (isProcessing) return;
+        if (!guard('market-buy')) return;
         if (!wallet || missing.length === 0 || !hasEnoughFor(total)) return;
         setIsProcessing(true);
         setTransactionResult(null);
@@ -388,7 +421,7 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
             setSuccessNote(`${missing.length} piece${missing.length > 1 ? 's' : ''} added — set complete.`);
             setTransactionResult('success');
         } catch (err) {
-            console.error('❌ [Market] Complete-set failed:', err);
+            console.error('[Market] Complete-set failed:', err);
             setIsProcessing(false);
             getSoundEngine().play('ui_error');
             setErrorNote(err instanceof Error ? err.message : 'Complete-set failed — try again.');
@@ -396,40 +429,18 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
         }
     };
 
-    // ─── Listing ───
+    // ─── Listing (P2P orderbook ships on Base mainnet) ───
     const handleConfirmListing = async () => {
-        if (!selectedItem || !sellPrice) return;
-        setIsProcessing(true);
-        setTransactionResult(null);
-        setErrorNote('');
-
-        await new Promise(resolve => setTimeout(resolve, 1500));
-
-        const priceNum = parseFloat(sellPrice);
-        setMarketData(prev => prev.map(item => {
-            if (item.id === selectedItem.id) {
-                const newActivity: MarketActivity = {
-                    event: 'List',
-                    from: 'Player',
-                    to: 'Market',
-                    price: priceNum,
-                    currency: sellCurrency,
-                    duration: listingDuration === '7d' ? '7 Days' : listingDuration === '30d' ? '30 Days' : 'Indefinite',
-                    date: 'Just now',
-                };
-                return { ...item, activity: [newActivity, ...item.activity] };
-            }
-            return item;
-        }));
-
-        setIsProcessing(false);
-        setSuccessNote(`${selectedItem.name} listed for ${formatCustomCurrencyAmount(priceNum, sellCurrency)}.`);
-        setTransactionResult('success');
+        if (!selectedItem || isProcessing) return;
+        setIsSelling(false);
+        setErrorNote('Peer-to-peer marketplace listings unlock on Base mainnet.');
+        setTransactionResult('error');
+        getSoundEngine().play('ui_error');
     };
 
     // ─── Close inspect ───
     const handleCloseDetail = () => {
-        setSelectedItem(null);
+        setSelectedItemId(null);
         setIsSelling(false);
         setSellPrice('');
         setIsProcessing(false);
@@ -437,6 +448,21 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
         setSuccessNote('');
         setErrorNote('');
     };
+
+    useEffect(() => {
+        if (!isDesktop || isXlDesktop || !selectedItem) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape' && !isProcessing && !confirmItem) {
+                setSelectedItemId(null);
+                setIsSelling(false);
+                setSellPrice('');
+                setTransactionResult(null);
+                setErrorNote('');
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [isDesktop, isXlDesktop, selectedItem, isProcessing, confirmItem]);
 
     // ─── Derived: counts, filtering, sorting, set progress ───
     const counts = useMemo(() => {
@@ -502,10 +528,12 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
     };
 
     const openSell = (item: MarketItem) => {
-        setSelectedItem(item);
+        setSelectedItemId(item.id);
         setSellCurrency(currency);
         setSellPrice('');
-        setIsSelling(true);
+        setIsSelling(false);
+        setErrorNote('Peer-to-peer marketplace listings unlock on Base mainnet.');
+        setTransactionResult('error');
     };
 
     if (!isOpen) return null;
@@ -535,7 +563,7 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-recessed border border-line-soft"
                         title={`Available ${currency} balance on Base Sepolia`}
                     >
-                        <ChipsHexIcon className="w-3 h-3 text-accent shrink-0" active />
+                        {currency === 'CHIPS' && <ChipsHexIcon className="w-3 h-3 text-accent shrink-0" active />}
                         <span className="font-extrabold text-ink-strong tabular-nums">
                             {formatBalanceShort(activeBalanceWei, currency)} {currency}
                         </span>
@@ -575,6 +603,7 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
                     const browsePane = (
                         <MarketplaceBrowseView
                             isDesktop={isDesktop}
+                            isProcessing={isProcessing}
                             selectedItemId={selectedItem?.id ?? null}
                             mode={mode}
                             activeTab={activeTab}
@@ -609,7 +638,7 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
                             onClearFilters={() => { setSearch(''); setStatusFilter('all'); setRarityFilter('all'); }}
                             onBuyItem={buyItem}
                             onOpenSell={openSell}
-                            onSelectItem={setSelectedItem}
+                            onSelectItem={selectItem}
                             onConfirmItem={setConfirmItem}
                             onCompleteSet={handleCompleteSet}
                         />
@@ -632,6 +661,7 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
                                 preferencesTokens={preferences.tokenStyle}
                                 salePrice={lastSale(selectedItem)}
                                 canAfford={hasEnoughFor(selectedItem.price)}
+                                isProcessing={isProcessing}
                                 wallet={wallet}
                                 transactionResult={transactionResult}
                                 errorNote={errorNote}
@@ -663,83 +693,99 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
                                 ? preferences.theme
                                 : '3077';
                         return (
-                            <div className="flex-1 min-h-0 flex flex-row overflow-hidden">
+                            <div className="flex-1 min-h-0 flex flex-row overflow-hidden max-w-[1480px] mx-auto w-full">
                                 <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
                                     {browsePane}
                                 </div>
-                                <aside className="hidden xl:flex w-[388px] shrink-0 min-h-0 flex-col border-l border-line-soft bg-surface-panel/50 overflow-y-auto no-scrollbar">
-                                    {detailPane ?? (
-                                        <div className="flex-1 p-5 flex flex-col justify-between gap-5">
-                                            <div className="space-y-4">
-                                                <div className="flex items-center justify-between gap-2 pb-3 border-b border-line-soft">
-                                                    <span className="text-ludo-xs font-mono font-bold uppercase tracking-[0.16em] text-ink-muted">
-                                                        Active Loadout Preview
-                                                    </span>
-                                                    <span
-                                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface-recessed border border-line-soft text-ludo-xs font-mono font-extrabold text-ink-strong tabular-nums"
-                                                        title={`Available ${currency} balance on Base Sepolia`}
-                                                    >
-                                                        <ChipsHexIcon className="w-3 h-3 text-accent shrink-0" active />
-                                                        <span>
-                                                            {formatBalanceShort(activeBalanceWei, currency)} {currency}
+                                {isXlDesktop && (
+                                    <aside className="flex w-[388px] shrink-0 min-h-0 flex-col border-l border-line-soft bg-surface-panel/50 overflow-y-auto no-scrollbar">
+                                        {detailPane ?? (
+                                            <div className="flex-1 p-5 flex flex-col justify-between gap-5">
+                                                <div className="space-y-4">
+                                                    <div className="flex items-center justify-between gap-2 pb-3 border-b border-line-soft">
+                                                        <span className="text-ludo-xs font-mono font-bold uppercase tracking-[0.16em] text-ink-muted">
+                                                            Active Loadout Preview
                                                         </span>
-                                                    </span>
-                                                </div>
+                                                        <span
+                                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface-recessed border border-line-soft text-ludo-xs font-mono font-extrabold text-ink-strong tabular-nums"
+                                                            title={`Available ${currency} balance on Base Sepolia`}
+                                                        >
+                                                            {currency === 'CHIPS' && (
+                                                                <ChipsHexIcon className="w-3 h-3 text-accent shrink-0" active />
+                                                            )}
+                                                            <span>
+                                                                {formatBalanceShort(activeBalanceWei, currency)} {currency}
+                                                            </span>
+                                                        </span>
+                                                    </div>
 
-                                                {/* Live 3D Isometric Try-On Stage */}
-                                                <LoadoutCompositePreview
-                                                    themeMode={activeThemeMode}
-                                                    diceItem={loadoutSlots[1]?.item}
-                                                    tokenItem={loadoutSlots[2]?.item}
-                                                />
+                                                    {/* Live 3D Isometric Try-On Stage */}
+                                                    <LoadoutCompositePreview
+                                                        themeMode={activeThemeMode}
+                                                        diceItem={loadoutSlots[1]?.item}
+                                                        tokenItem={loadoutSlots[2]?.item}
+                                                    />
 
-                                                {/* Visual Equipped Loadout Slots */}
-                                                <div className="space-y-2">
-                                                    <span className="block text-ludo-xs font-mono font-bold uppercase tracking-[0.14em] text-ink-faint">
-                                                        Equipped Gear
-                                                    </span>
-                                                    <div className="grid grid-cols-3 gap-2.5">
-                                                        {loadoutSlots.map((slot) => (
-                                                            <button
-                                                                key={slot.label}
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    setActiveTab(slot.tab);
-                                                                    if (slot.item) setSelectedItem(slot.item);
-                                                                }}
-                                                                className="p-2.5 rounded-xl bg-surface-recessed/75 border border-line-soft hover:border-accent/50 hover:bg-surface-hover flex flex-col items-center text-center gap-2 transition-colors cursor-pointer"
-                                                            >
-                                                                <div className="w-12 h-12 rounded-lg bg-surface-panel border border-line-soft flex items-center justify-center">
-                                                                    {slot.item ? (
-                                                                        renderMarketItemPreview(slot.item, 36)
-                                                                    ) : (
-                                                                        <ArmoryCrateIcon className="w-5 h-5 text-ink-faint" />
-                                                                    )}
-                                                                </div>
-                                                                <div className="w-full min-w-0">
-                                                                    <span className="block text-ludo-xs font-mono uppercase text-ink-faint leading-none">
-                                                                        {slot.label}
-                                                                    </span>
-                                                                    <span className="block text-ludo-xs font-bold text-ink-strong truncate mt-1">
-                                                                        {slot.item?.name ?? 'Default'}
-                                                                    </span>
-                                                                </div>
-                                                            </button>
-                                                        ))}
+                                                    {/* Visual Equipped Loadout Slots */}
+                                                    <div className="space-y-2">
+                                                        <span className="block text-ludo-xs font-mono font-bold uppercase tracking-[0.14em] text-ink-faint">
+                                                            Equipped Gear
+                                                        </span>
+                                                        <div className="grid grid-cols-3 gap-2.5">
+                                                            {loadoutSlots.map((slot) => (
+                                                                <button
+                                                                    key={slot.label}
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        setActiveTab(slot.tab);
+                                                                        if (slot.item) selectItem(slot.item);
+                                                                    }}
+                                                                    className="p-2.5 rounded-xl bg-surface-recessed/75 border border-line-soft hover:border-accent/50 hover:bg-surface-hover flex flex-col items-center text-center gap-2 transition-colors cursor-pointer"
+                                                                >
+                                                                    <div className="w-12 h-12 rounded-lg bg-surface-panel border border-line-soft flex items-center justify-center">
+                                                                        {slot.item ? (
+                                                                            renderMarketItemPreview(slot.item, 36)
+                                                                        ) : (
+                                                                            <ArmoryCrateIcon className="w-5 h-5 text-ink-faint" />
+                                                                        )}
+                                                                    </div>
+                                                                    <div className="w-full min-w-0">
+                                                                        <span className="block text-ludo-xs font-mono uppercase text-ink-faint leading-none">
+                                                                            {slot.label}
+                                                                        </span>
+                                                                        <span className="block text-ludo-xs font-bold text-ink-strong truncate mt-1">
+                                                                            {slot.item?.name ?? 'Default'}
+                                                                        </span>
+                                                                    </div>
+                                                                </button>
+                                                            ))}
+                                                        </div>
                                                     </div>
                                                 </div>
-                                            </div>
 
-                                            <div className="p-3.5 rounded-xl bg-surface-recessed/65 border border-line-soft text-ludo-xs text-ink-muted leading-relaxed">
-                                                Select any board theme, dice skin, token style, or collectible on the left to inspect traits, preview live, equip, or list on Base Sepolia.
+                                                <div className="p-3.5 rounded-xl bg-surface-recessed/65 border border-line-soft text-ludo-xs text-ink-muted leading-relaxed">
+                                                    Select any board theme, dice skin, token style, or collectible on the left to inspect traits, preview live, or equip.
+                                                </div>
                                             </div>
+                                        )}
+                                    </aside>
+                                )}
+                                {!isXlDesktop && selectedItem && (
+                                    <>
+                                        <div
+                                            onClick={handleCloseDetail}
+                                            className="absolute inset-0 z-20 bg-surface-page/55 backdrop-blur-[2px]"
+                                            aria-hidden="true"
+                                        />
+                                        <div
+                                            role="dialog"
+                                            aria-modal="true"
+                                            aria-label={selectedItem.name}
+                                            className="absolute inset-y-0 right-0 w-[388px] max-w-full z-30 bg-surface-panel border-l border-line-strong flex flex-col overflow-hidden shadow-2xl"
+                                        >
+                                            {detailPane}
                                         </div>
-                                    )}
-                                </aside>
-                                {selectedItem && (
-                                    <div className="xl:hidden fixed inset-y-[56px] right-0 w-[388px] max-w-full z-[180] bg-surface-panel border-l border-line-strong flex flex-col overflow-hidden">
-                                        {detailPane}
-                                    </div>
+                                    </>
                                 )}
                             </div>
                         );
@@ -767,6 +813,16 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
                     onRarityChange={setRarityFilter}
                     onClearAll={() => { setStatusFilter('all'); setRarityFilter('all'); }}
                     onClose={() => setFilterOpen(false)}
+                />
+
+                <ComplianceGateModal
+                    open={compliance.modalOpen}
+                    status={compliance.status}
+                    isSubmitting={compliance.isSubmitting}
+                    error={compliance.error}
+                    onSubmit={compliance.submitConsent}
+                    onClose={compliance.closeModal}
+                    contextLabel="Marketplace Purchase"
                 />
             </div>
         </GamePanelShell>

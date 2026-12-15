@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { CyberSticker, CyberStickerId } from '../emotes/CyberStickers';
-import { ChatIcon, CombatLogIcon, StickerOrbIcon } from '../icons';
+import { ChatIcon, CloseReticleIcon, CombatLogIcon, StickerOrbIcon } from '../icons';
 
 export interface CombatLogEvent {
     id: string;
@@ -28,6 +28,8 @@ interface CommandDeckRightWingProps {
     myColor?: string;
     combatEvents?: CombatLogEvent[];
     chatInputRef?: React.RefObject<HTMLInputElement | null>;
+    focusChatNonce?: number;
+    onCloseOverlay?: () => void;
     externalRightWing?: React.ReactNode;
 }
 
@@ -63,6 +65,8 @@ export default function CommandDeckRightWing({
     myColor = 'blue',
     combatEvents: externalCombatEvents,
     chatInputRef,
+    focusChatNonce = 0,
+    onCloseOverlay,
     externalRightWing,
 }: CommandDeckRightWingProps) {
     const [activeTab, setActiveTab] = useState<'chat' | 'log'>('chat');
@@ -75,6 +79,13 @@ export default function CommandDeckRightWing({
     ]);
 
     const messagesEndRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        if (focusChatNonce <= 0) return;
+        setActiveTab('chat');
+        const timer = window.setTimeout(() => chatInputRef?.current?.focus(), 40);
+        return () => window.clearTimeout(timer);
+    }, [focusChatNonce, chatInputRef]);
 
     useEffect(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -142,7 +153,27 @@ export default function CommandDeckRightWing({
 
     // Docked Spectator Broadcast & Prediction Desk
     if (externalRightWing) {
-        return <aside className="command-deck-wing-right">{externalRightWing}</aside>;
+        return (
+            <aside className="command-deck-wing-right">
+                {onCloseOverlay && (
+                    <div className="xl:hidden flex items-center justify-between px-3 py-2 border-b border-line-soft bg-surface-panel shrink-0">
+                        <span className="text-ludo-xs font-mono font-bold uppercase tracking-wider text-ink-muted">
+                            Broadcast Desk
+                        </span>
+                        <button
+                            type="button"
+                            onClick={onCloseOverlay}
+                            aria-label="Close match comms"
+                            className="h-7 px-2 rounded-lg border border-line-soft bg-surface-recessed text-ludo-xs font-mono font-bold text-ink-muted hover:text-ink-strong inline-flex items-center gap-1 cursor-pointer"
+                        >
+                            <CloseReticleIcon className="w-3.5 h-3.5" />
+                            <span>Close</span>
+                        </button>
+                    </div>
+                )}
+                {externalRightWing}
+            </aside>
+        );
     }
 
     const combatEvents =
@@ -196,9 +227,11 @@ export default function CommandDeckRightWing({
         <aside className="command-deck-wing-right">
             {/* Sleek 2-Mode Header: Tactical Comms vs Combat Feed */}
             <div className="flex items-center justify-between px-3 py-2 border-b border-line-soft bg-surface-panel shrink-0">
-                <div className="flex items-center gap-1">
+                <div role="tablist" aria-label="Match sidebar" className="flex items-center gap-1">
                     <button
                         type="button"
+                        role="tab"
+                        aria-selected={activeTab === 'chat'}
                         onClick={() => setActiveTab('chat')}
                         className={`h-8 px-2.5 rounded-lg text-ludo-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                             activeTab === 'chat'
@@ -212,6 +245,8 @@ export default function CommandDeckRightWing({
 
                     <button
                         type="button"
+                        role="tab"
+                        aria-selected={activeTab === 'log'}
                         onClick={() => setActiveTab('log')}
                         className={`h-8 px-2.5 rounded-lg text-ludo-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                             activeTab === 'log'
@@ -227,9 +262,21 @@ export default function CommandDeckRightWing({
                     </button>
                 </div>
 
-                <span className="keycap-badge" title="Press C to focus chat">
-                    C
-                </span>
+                <div className="flex items-center gap-1.5">
+                    <span className="hidden xl:inline-flex keycap-badge" title="Press C to focus chat">
+                        C
+                    </span>
+                    {onCloseOverlay && (
+                        <button
+                            type="button"
+                            onClick={onCloseOverlay}
+                            aria-label="Close match comms"
+                            className="xl:hidden w-7 h-7 rounded-lg border border-line-soft bg-surface-recessed text-ink-muted hover:text-ink-strong inline-flex items-center justify-center cursor-pointer"
+                        >
+                            <CloseReticleIcon className="w-3.5 h-3.5" />
+                        </button>
+                    )}
+                </div>
             </div>
 
             {activeTab === 'chat' ? (
@@ -363,6 +410,7 @@ export default function CommandDeckRightWing({
                                 value={chatDraft}
                                 onChange={(e) => setChatDraft(e.target.value)}
                                 placeholder="Transmit comms…"
+                                aria-label="Transmit match comms"
                                 maxLength={100}
                                 autoComplete="off"
                                 autoCorrect="off"

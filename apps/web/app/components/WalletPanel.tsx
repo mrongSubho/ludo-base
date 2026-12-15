@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { formatUnits } from "viem";
 import { useWalletAssets } from "@/hooks/useWalletAssets";
 import { useWalletMode } from "@/hooks/useWalletMode";
@@ -8,6 +9,8 @@ import { useNetworkLabel } from "@/hooks/useNetworkLabel";
 import { useWalletActivity } from "@/hooks/useWalletActivity";
 import { useAppSession } from "@/hooks/useAppSession";
 import { useTotalChips } from "@/hooks/useTotalChips";
+import { useIsDesktop } from "@/hooks/useIsDesktop";
+import { getSoundEngine } from "@3077/client/audio/SoundEngine";
 import { formatCompactChips } from "@3077/web3/chips";
 import SendTokenSheet from "./SendTokenSheet";
 import ReceiveSheet from "./ReceiveSheet";
@@ -185,7 +188,16 @@ const TITLES: Record<Screen, string> = {
     claims: "Claim Hub",
 };
 
-export default function WalletPanel({ onClose }: { onClose: () => void }) {
+export default function WalletPanel({
+    onClose,
+    onOpenBurn,
+}: {
+    onClose: () => void;
+    onOpenBurn?: () => void;
+}) {
+    const isDesktop = useIsDesktop();
+    const [mounted, setMounted] = useState(false);
+    const drawerRef = useRef<HTMLDivElement | null>(null);
     const { tokens, loading, refresh, needsReconnect, address, usdc } = useWalletAssets();
     const totalChips = useTotalChips();
     const mode = useWalletMode();
@@ -195,6 +207,58 @@ export default function WalletPanel({ onClose }: { onClose: () => void }) {
     const { items: activity } = useWalletActivity();
     const [screen, setScreen] = useState<Screen>("home");
     const [copied, setCopied] = useState(false);
+
+    useEffect(() => {
+        setMounted(true);
+        if (isDesktop) {
+            getSoundEngine().play("ui_sheet_open");
+        }
+    }, [isDesktop]);
+
+    useEffect(() => {
+        if (!isDesktop || !mounted) return;
+        const node = drawerRef.current;
+        const previouslyFocused = document.activeElement as HTMLElement | null;
+        node?.focus();
+
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key !== "Tab" || !node) return;
+            const focusables = Array.from(
+                node.querySelectorAll<HTMLElement>(
+                    'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+                ),
+            ).filter((el) => el.offsetParent !== null);
+            if (focusables.length === 0) return;
+            const first = focusables[0];
+            const last = focusables[focusables.length - 1];
+            if (e.shiftKey && (document.activeElement === first || document.activeElement === node)) {
+                e.preventDefault();
+                last.focus();
+            } else if (!e.shiftKey && document.activeElement === last) {
+                e.preventDefault();
+                first.focus();
+            }
+        };
+
+        window.addEventListener("keydown", onKeyDown);
+        return () => {
+            window.removeEventListener("keydown", onKeyDown);
+            const active = document.activeElement as HTMLElement | null;
+            const movedToAnotherDialog = Boolean(
+                active && active !== node && active.closest('[role="dialog"]'),
+            );
+            if (!movedToAnotherDialog && previouslyFocused && previouslyFocused.isConnected) {
+                previouslyFocused.focus?.();
+            }
+        };
+    }, [isDesktop, mounted]);
+
+    const handleClose = () => {
+        if (isDesktop) {
+            getSoundEngine().play("ui_sheet_close");
+        }
+        onClose();
+    };
 
     // H2 — CHIPS never priced into USD total.
     const usdTotal = useMemo(() => Number(formatUnits(usdc ?? BigInt(0), 6)), [usdc]);
@@ -307,17 +371,24 @@ export default function WalletPanel({ onClose }: { onClose: () => void }) {
               ? "more"
               : "home";
 
-    return (
+    const content = (
         <>
-            {/* Dim layer — inline fill so theme CSS cannot turn this white */}
+            {/* Dim layer — desktop uses desktop.css scrim so Daybreak stays light */}
             <div
                 className="cb-wallet-backdrop"
-                aria-hidden
-                onClick={onClose}
-                style={{ background: 'rgba(6, 8, 14, 0.55)' }}
+                aria-hidden="true"
+                onClick={handleClose}
+                style={isDesktop ? undefined : { background: "rgba(6, 8, 14, 0.55)" }}
             />
-            <div className="cb-wallet-root" role="dialog" aria-modal="true" aria-label="Wallet">
-                <HudCornerTicks />
+            <div
+                ref={drawerRef}
+                tabIndex={-1}
+                className="cb-wallet-root"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Wallet"
+            >
+                {!isDesktop && <HudCornerTicks />}
                 <header className="cb-nav">
                     {!isHome ? (
                         <button type="button" className="cb-icon-btn" aria-label="Back" onClick={() => setScreen(backTarget)}>
@@ -326,7 +397,7 @@ export default function WalletPanel({ onClose }: { onClose: () => void }) {
                             </svg>
                         </button>
                     ) : (
-                        <div className="cb-nav-title flex items-center gap-2">
+                        <h2 className="cb-nav-title flex items-center gap-2">
                             <span>Wallet</span>
                             <span
                                 className="relative flex h-2 w-2 items-center justify-center cursor-help"
@@ -334,11 +405,11 @@ export default function WalletPanel({ onClose }: { onClose: () => void }) {
                                 aria-label={hasActiveSession ? "Session Active" : "Session Inactive"}
                             >
                                 {hasActiveSession && (
-                                    <span className="hud-status-breath absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60" />
+                                    <span className="hud-status-breath absolute inline-flex h-full w-full rounded-full bg-positive opacity-60" />
                                 )}
                                 <span className={`cb-session-dot ${hasActiveSession ? "active" : "inactive"}`} />
                             </span>
-                        </div>
+                        </h2>
                     )}
                     {isHome && (
                         <div
@@ -376,8 +447,8 @@ export default function WalletPanel({ onClose }: { onClose: () => void }) {
                             </div>
                         </div>
                     )}
-                    {!isHome && <h1 className="cb-nav-title">{title}</h1>}
-                    <button type="button" className="cb-icon-btn panel-close-3077" aria-label="Close wallet" onClick={onClose}>
+                    {!isHome && <h2 className="cb-nav-title">{title}</h2>}
+                    <button type="button" className="cb-icon-btn panel-close-3077" aria-label="Close wallet" onClick={handleClose}>
                         <CloseReticleIcon className="w-4 h-4" />
                     </button>
                 </header>
@@ -388,12 +459,20 @@ export default function WalletPanel({ onClose }: { onClose: () => void }) {
                     </div>
                 )}
 
-                <main className="cb-main">
+                <div className="cb-main">
                     {isHome && (
                         <>
-                            <button type="button" className="cb-address" onClick={copyAddress} title="Copy address">
+                            <button
+                                type="button"
+                                className="cb-address disabled:opacity-50 disabled:cursor-not-allowed"
+                                onClick={copyAddress}
+                                disabled={!address}
+                                title={address ? "Copy address" : "No wallet connected"}
+                            >
                                 <span className="cb-addr-text">{shortAddr(address)}</span>
-                                <span className="cb-copy">{copied ? "Copied" : "Copy"}</span>
+                                <span className="cb-copy" aria-live="polite">
+                                    {address ? (copied ? "Copied" : "Copy") : "Offline"}
+                                </span>
                             </button>
 
                             <div className="cb-balance">
@@ -739,10 +818,13 @@ export default function WalletPanel({ onClose }: { onClose: () => void }) {
                     {screen === "swap" && (
                         <div className="cb-screen">
                             <div className="cb-empty-state">
-                                <p className="cb-empty-title">Swap ships with Base mainnet</p>
+                                <p className="cb-empty-title">
+                                    {network.isTestnet ? "Swap ships with Base mainnet" : "Swap coming soon"}
+                                </p>
                                 <p className="cb-empty-hint">
-                                    The app is on Base Sepolia. Coinbase swap is mainnet-only — it unlocks
-                                    when we launch on Base.
+                                    {network.isTestnet
+                                        ? "The app is on Base Sepolia. Coinbase swap is mainnet-only — it unlocks when we launch on Base."
+                                        : "In-wallet Coinbase swap is rolling out shortly on Base."}
                                 </p>
                             </div>
                         </div>
@@ -782,6 +864,19 @@ export default function WalletPanel({ onClose }: { onClose: () => void }) {
                                     hint={claimsHubHint}
                                     onClick={() => setScreen("claims")}
                                 />
+                                {onOpenBurn && (
+                                    <MoreRow
+                                        icon={
+                                            <svg viewBox="0 0 24 24" className="w-5 h-5 text-warn" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                                <path d="M12 2c.5 4-3 6.5-3 10a5 5 0 0 0 10 0c0-3.5-2.5-6-3.5-7.5-.5 2-1.5 3-2.5 3 1-2 .5-4-1-5.5Z" />
+                                                <path d="M8.5 14.5A3.5 3.5 0 0 0 12 18a3.5 3.5 0 0 0 3.5-3.5" />
+                                            </svg>
+                                        }
+                                        title="Burn & Token Explorer"
+                                        hint="Live CHIPS supply, burn ledger & contracts"
+                                        onClick={() => onOpenBurn()}
+                                    />
+                                )}
                                 <MoreRow
                                     icon={
                                         <svg viewBox="0 0 24 24" className="w-5 h-5 text-accent" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -801,7 +896,7 @@ export default function WalletPanel({ onClose }: { onClose: () => void }) {
                                         </svg>
                                     }
                                     title="Security"
-                                    hint={mode === "ingame" ? "Passkey · export · notifications" : "Notifications · wallet details"}
+                                    hint={mode === "ingame" ? "Export · linked wallets · notifications" : "Notifications · wallet details"}
                                     onClick={() => setScreen("security")}
                                     last
                                 />
@@ -835,7 +930,7 @@ export default function WalletPanel({ onClose }: { onClose: () => void }) {
                             <WalletSecurityPanel />
                         </div>
                     )}
-                </main>
+                </div>
 
                 <nav className="cb-tabs" aria-label="Wallet sections">
                     {footer.map((tab) => {
@@ -859,4 +954,10 @@ export default function WalletPanel({ onClose }: { onClose: () => void }) {
             </div>
         </>
     );
+
+    if (isDesktop) {
+        return mounted ? createPortal(content, document.body) : null;
+    }
+
+    return content;
 }

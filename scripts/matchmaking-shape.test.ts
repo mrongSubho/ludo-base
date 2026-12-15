@@ -229,7 +229,7 @@ test('MM-12: P2P seatGuestPlayer formation is retired from client in Phase S4', 
 
 test('MM-13: handlePlayNow uses server-owned total predicate (§6.7)', () => {
     const src = read('apps/web/app/page.tsx');
-    assert.match(src, /const isLocalMatch =\s*effectiveIsBotMatch \|\|\s*!currentMatchId \|\|\s*currentMatchId === 'local' \|\|\s*currentMatchId\.startsWith\('local-'\);/);
+    assert.match(src, /const isLocalMatch =\s*Boolean\(forceLocal\) \|\|\s*effectiveIsBotMatch \|\|\s*!currentMatchId \|\|\s*currentMatchId === 'local' \|\|\s*currentMatchId\.startsWith\('local-'\);/);
     assert.match(src, /ARM 1: OFFLINE \/ BOT \/ LOCAL MATCH/);
     assert.match(src, /ARM 2: NETWORKED MATCH \(Server room DO is sole authority\)/);
     assert.match(src, /connectRoom\(currentMatchId\);/);

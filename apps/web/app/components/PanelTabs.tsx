@@ -95,22 +95,46 @@ export function PanelChildTabs<T extends string>({
 }) {
     const uid = useId();
     const isMobile = useIsMobileView();
+    const tabRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
+
+    const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
+        const count = options.length;
+        if (count <= 1) return;
+        let nextIdx = -1;
+        if (e.key === 'ArrowRight') nextIdx = (idx + 1) % count;
+        else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + count) % count;
+        else if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = count - 1;
+        if (nextIdx < 0) return;
+        e.preventDefault();
+        const nextOpt = options[nextIdx];
+        if (nextOpt && nextOpt.value !== value) {
+            getSoundEngine().play('ui_tab_switch');
+            onPick(nextOpt.value);
+        }
+        tabRefs.current[nextIdx]?.focus();
+    };
 
     return (
         <div className="flex items-center gap-5 border-b border-line-soft px-1" role="tablist" aria-label={ariaLabel}>
-            {options.map((o) => {
+            {options.map((o, idx) => {
                 const active = o.value === value;
                 return (
                     <button
                         key={o.value}
+                        ref={(el) => {
+                            tabRefs.current[idx] = el;
+                        }}
                         type="button"
                         role="tab"
                         aria-selected={active}
+                        tabIndex={active ? 0 : -1}
+                        onKeyDown={(e) => handleKeyDown(e, idx)}
                         onClick={() => {
                             if (o.value !== value) getSoundEngine().play('ui_tab_switch');
                             onPick(o.value);
                         }}
-                        className={`pb-2 text-ludo-sm font-bold uppercase tracking-[0.18em] transition-colors relative rounded-sm ${
+                        className={`pb-2 text-ludo-sm font-bold uppercase tracking-[0.18em] transition-colors relative rounded-sm cursor-pointer ${
                             active ? 'text-ink-strong' : 'text-ink-muted hover:text-ink-strong'
                         }`}
                     >
@@ -122,14 +146,14 @@ export function PanelChildTabs<T extends string>({
                             (isMobile ? (
                                 <span
                                     aria-hidden="true"
-                                    className="panel-child-rail-3077 absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-t-full shadow-[0_0_8px_rgba(34,211,238,0.8)]"
+                                    className="panel-child-rail-3077 absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-t-full shadow-[0_0_8px_color-mix(in_srgb,var(--accent)_75%,transparent)]"
                                 />
                             ) : (
                                 <motion.span
                                     aria-hidden="true"
                                     layoutId={`panel-child-rail-${uid}`}
                                     transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                                    className="panel-child-rail-3077 absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-t-full shadow-[0_0_8px_rgba(34,211,238,0.8)]"
+                                    className="panel-child-rail-3077 absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-t-full shadow-[0_0_8px_color-mix(in_srgb,var(--accent)_75%,transparent)]"
                                 />
                             ))}
                     </button>

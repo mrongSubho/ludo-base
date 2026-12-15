@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useAccount } from 'wagmi';
+import { getRankProgress } from '@3077/engine/progression';
+import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useGameData, type LeaderboardEntry } from '@/hooks/GameDataContext';
 import { ThinkingOrb } from './ThinkingOrb';
 import { useAppSession } from '@/hooks/useAppSession';
@@ -41,17 +42,29 @@ const TIER_TEXT_TONE: Record<string, string> = {
 };
 
 const TIER_LADDER = [
-    { tier: 'Arena Master', minRxp: 2400, tone: 'text-warn' },
-    { tier: 'Diamond', minRxp: 2000, tone: 'text-accent' },
-    { tier: 'Platinum', minRxp: 1700, tone: 'text-accent' },
-    { tier: 'Gold', minRxp: 1450, tone: 'text-warn' },
-    { tier: 'Silver', minRxp: 1250, tone: 'text-ink-muted' },
+    { tier: 'Arena Master', minRxp: 5001, tone: 'text-warn' },
+    { tier: 'Diamond', minRxp: 3001, tone: 'text-accent' },
+    { tier: 'Platinum', minRxp: 1801, tone: 'text-accent' },
+    { tier: 'Gold', minRxp: 901, tone: 'text-warn' },
+    { tier: 'Silver', minRxp: 301, tone: 'text-ink-muted' },
     { tier: 'Bronze', minRxp: 0, tone: 'text-ink-faint' },
 ] as const;
 
-const MEDAL = ['#facc15', '#cbd5e1', '#d97706'] as const;
+const MEDAL = [
+    'var(--warn)',
+    'var(--ink-muted)',
+    'color-mix(in srgb, var(--warn) 70%, var(--ink-muted))',
+] as const;
 
 type FriendRowInput = string | { address?: string; wallet_address?: string };
+
+function tierOf(p: LeaderboardEntry): string {
+    return p.tierName || p.rank_tier || 'Bronze';
+}
+
+function rxpOf(p: LeaderboardEntry): number {
+    return p.rxp ?? 1200;
+}
 
 function formatPilotName(p: LeaderboardEntry): string {
     if (p.username && !p.username.startsWith('0x')) return p.username;
@@ -63,28 +76,24 @@ function formatShortAddress(wallet: string): string {
     return `${wallet.slice(0, 6)}…${wallet.slice(-4)}`;
 }
 
-function computeTierPromotion(rxp: number, currentTier: string) {
-    const idx = TIER_LADDER.findIndex((t) => t.tier === currentTier);
-    const activeIdx = idx >= 0 ? idx : TIER_LADDER.length - 1;
-    if (activeIdx === 0) {
+function computeTierPromotion(rxp: number) {
+    const progress = getRankProgress(rxp);
+    if (progress.target === null) {
         return { nextTier: 'Apex Division', pct: 100, remaining: 0, targetRxp: TIER_LADDER[0].minRxp };
     }
-    const floor = TIER_LADDER[activeIdx].minRxp;
-    const next = TIER_LADDER[activeIdx - 1];
-    const span = Math.max(1, next.minRxp - floor);
-    const pct = Math.min(100, Math.max(4, Math.round(((rxp - floor) / span) * 100)));
     return {
-        nextTier: next.tier,
-        pct,
-        remaining: Math.max(0, next.minRxp - rxp),
-        targetRxp: next.minRxp,
+        nextTier: progress.nextLabel,
+        pct: Math.min(100, Math.max(4, Math.round(progress.pct))),
+        remaining: Math.max(0, progress.target - rxp),
+        targetRxp: progress.target,
     };
 }
 
 export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: RankingsPanelProps) {
     const isDesktop = useIsDesktop();
     const { peekAppSession } = useAppSession();
-    const { address } = useAccount();
+    const { address, isGuest } = useCurrentUser();
+    const activeAddress = !isGuest && address ? address : undefined;
     const { leaderboard: players, isBooting } = useGameData();
     const [activeFilter, setActiveFilter] = useState<'global' | 'friends'>('global');
     const [tierFilter, setTierFilter] = useState<string>('all');
@@ -94,6 +103,31 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
     const [prizepool, setPrizepool] = useState<number | null>(null);
     const [selectedWallet, setSelectedWallet] = useState<string | null>(null);
     const [compactSpotlightOpen, setCompactSpotlightOpen] = useState(false);
+    const [isXlDesktop, setIsXlDesktop] = useState(true);
+
+    useEffect(() => {
+        if (typeof window === 'undefined' || !window.matchMedia) return;
+        const mq = window.matchMedia('(min-width: 1280px)');
+        const sync = () => {
+            setIsXlDesktop(mq.matches);
+            if (mq.matches) setCompactSpotlightOpen(false);
+        };
+        sync();
+        mq.addEventListener('change', sync);
+        return () => mq.removeEventListener('change', sync);
+    }, []);
+
+    useEffect(() => {
+        if (!compactSpotlightOpen || isXlDesktop) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                e.stopPropagation();
+                setCompactSpotlightOpen(false);
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [compactSpotlightOpen, isXlDesktop]);
 
     useEffect(() => {
         if (!isOpen) return;
@@ -119,14 +153,19 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
     }, [isOpen]);
 
     useEffect(() => {
-        if (!isOpen || !address || activeFilter !== 'friends') return;
+        if (!activeAddress) {
+            setFriendWallets([]);
+            setFriendsLoading(false);
+            return;
+        }
+        if (!isOpen || activeFilter !== 'friends') return;
         let cancelled = false;
         setFriendsLoading(true);
         (async () => {
             try {
                 const sid = peekAppSession();
                 const res = await fetch(
-                    `/api/friends?wallet=${encodeURIComponent(address)}&walletAddress=${encodeURIComponent(address)}`,
+                    `/api/friends?wallet=${encodeURIComponent(activeAddress)}&walletAddress=${encodeURIComponent(activeAddress)}`,
                     sid
                         ? {
                               headers: {
@@ -144,9 +183,9 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
                 const accepted = ((data.acceptedFriends as FriendRowInput[] | undefined) || [])
                     .map((a) => (typeof a === 'string' ? a : a.wallet_address || a.address || '').toLowerCase())
                     .filter(Boolean);
-                if (!cancelled) setFriendWallets([...new Set([address.toLowerCase(), ...follows, ...accepted])]);
+                if (!cancelled) setFriendWallets([...new Set([activeAddress.toLowerCase(), ...follows, ...accepted])]);
             } catch {
-                if (!cancelled) setFriendWallets([address.toLowerCase()]);
+                if (!cancelled) setFriendWallets([activeAddress.toLowerCase()]);
             } finally {
                 if (!cancelled) setFriendsLoading(false);
             }
@@ -154,18 +193,20 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
         return () => {
             cancelled = true;
         };
-    }, [isOpen, address, activeFilter, peekAppSession]);
+    }, [isOpen, activeAddress, activeFilter, peekAppSession]);
 
     if (!isOpen) return null;
 
     const basePlayers =
         activeFilter === 'friends'
-            ? players.filter((p) => friendWallets.includes(p.wallet_address.toLowerCase()))
+            ? activeAddress
+                ? players.filter((p) => friendWallets.includes(p.wallet_address.toLowerCase()))
+                : []
             : players;
 
     const tierFilteredPlayers =
         isDesktop && tierFilter !== 'all'
-            ? basePlayers.filter((p) => (p.rank_tier || 'Bronze') === tierFilter)
+            ? basePlayers.filter((p) => tierOf(p) === tierFilter)
             : basePlayers;
 
     const q = searchQuery.trim().toLowerCase();
@@ -182,9 +223,9 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
     const showPodium = !q && activeFilter === 'global' && (!isDesktop || tierFilter === 'all') && basePlayers.length >= 3;
     const podium = basePlayers.slice(0, 3);
     const tablePlayers = showPodium ? filteredPlayers.slice(3) : filteredPlayers;
-    const myRank = address ? rankOf(address) || null : null;
-    const myEntry = address
-        ? basePlayers.find((p) => p.wallet_address.toLowerCase() === address.toLowerCase())
+    const myRank = activeAddress ? rankOf(activeAddress) || null : null;
+    const myEntry = activeAddress
+        ? basePlayers.find((p) => p.wallet_address.toLowerCase() === activeAddress.toLowerCase())
         : undefined;
 
     const spotlightEntry =
@@ -207,14 +248,15 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
     const handleRowActivate = (wallet: string) => {
         if (isDesktop) {
             setSelectedWallet(wallet);
+            if (!isXlDesktop) setCompactSpotlightOpen(true);
         } else {
             onOpenProfile(wallet);
         }
     };
 
     const renderMobileStandingsRow = (p: LeaderboardEntry, rank: number) => {
-        const isMe = p.wallet_address.toLowerCase() === address?.toLowerCase();
-        const tier = p.rank_tier || 'Bronze';
+        const isMe = p.wallet_address.toLowerCase() === activeAddress?.toLowerCase();
+        const tier = tierOf(p);
         const beam = TIER_BEAM[tier] ?? TIER_BEAM.Bronze;
         const tierColor = TIER_TEXT_TONE[tier] ?? 'text-ink-faint';
         const displayName =
@@ -287,7 +329,7 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
                             isMe ? 'text-accent' : 'text-ink-strong'
                         }`}
                     >
-                        {(p.rxp || 1200).toLocaleString()}
+                        {(rxpOf(p)).toLocaleString()}
                     </span>
                     <LuChevronRight className="w-3.5 h-3.5 shrink-0 text-ink-faint group-hover:text-accent group-hover:translate-x-0.5 transition-all" />
                 </div>
@@ -296,9 +338,9 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
     };
 
     const renderDesktopStandingsRow = (p: LeaderboardEntry, rank: number) => {
-        const isMe = p.wallet_address.toLowerCase() === address?.toLowerCase();
+        const isMe = p.wallet_address.toLowerCase() === activeAddress?.toLowerCase();
         const isSelected = spotlightEntry?.wallet_address.toLowerCase() === p.wallet_address.toLowerCase();
-        const tier = p.rank_tier || 'Bronze';
+        const tier = tierOf(p);
         const beam = TIER_BEAM[tier] ?? TIER_BEAM.Bronze;
         const tierColor = TIER_TEXT_TONE[tier] ?? 'text-ink-faint';
         const displayName = formatPilotName(p);
@@ -378,7 +420,7 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
                             isSelected || isMe ? 'text-accent' : 'text-ink-strong'
                         }`}
                     >
-                        {(p.rxp || 1200).toLocaleString()}
+                        {rxpOf(p).toLocaleString()}
                     </span>
                     <LuChevronRight className="w-3.5 h-3.5 shrink-0 text-ink-faint group-hover:text-accent group-hover:translate-x-0.5 transition-transform" />
                 </div>
@@ -387,9 +429,9 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
     };
 
     const renderSpotlightDossier = (entry: LeaderboardEntry, rank: number | null) => {
-        const tier = entry.rank_tier || 'Bronze';
-        const rxp = entry.rxp || 1200;
-        const promo = computeTierPromotion(rxp, tier);
+        const tier = tierOf(entry);
+        const rxp = rxpOf(entry);
+        const promo = computeTierPromotion(rxp);
         const displayName = formatPilotName(entry);
 
         return (
@@ -585,12 +627,12 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
             }
         >
             {isDesktop ? (
-                <div className="flex-1 min-h-0 flex flex-row overflow-hidden relative">
+                <div className="flex-1 min-h-0 flex flex-row overflow-hidden relative max-w-[1480px] mx-auto w-full">
                     {/* Left Widescreen Standings Column */}
                     <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
                         {/* Single 52px Underline Toolbar */}
                         <div className="h-[52px] shrink-0 px-6 border-b border-line-soft bg-surface-panel/45 flex items-center justify-between gap-4">
-                            <div className="flex items-center gap-5 h-full min-w-0">
+                            <div role="tablist" aria-label="Standings scope" className="flex items-center gap-5 h-full min-w-0">
                                 {([
                                     { value: 'global', label: 'Global Standings' },
                                     { value: 'friends', label: 'Friends' },
@@ -600,6 +642,8 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
                                         <button
                                             key={tab.value}
                                             type="button"
+                                            role="tab"
+                                            aria-selected={active}
                                             onClick={() => setActiveFilter(tab.value)}
                                             className={`relative h-full inline-flex items-center gap-1.5 text-ludo-xs font-extrabold uppercase tracking-[0.12em] transition-colors cursor-pointer shrink-0 ${
                                                 active ? 'text-ink-strong' : 'text-ink-muted hover:text-ink-strong'
@@ -633,11 +677,12 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
                             </div>
 
                             <div className="flex items-center gap-2.5 shrink-0">
-                                <div className="search-shell w-[210px] flex items-center gap-2 bg-surface-recessed border border-line-soft rounded-lg px-2.5 h-8 focus-within:border-accent transition-colors overflow-hidden">
+                                <div className="search-shell w-[160px] 2xl:w-[210px] flex items-center gap-2 bg-surface-recessed border border-line-soft rounded-lg px-2.5 h-8 focus-within:border-accent transition-colors overflow-hidden">
                                     <LuSearch className="w-3.5 h-3.5 shrink-0 text-ink-faint" />
                                     <input
                                         type="text"
                                         placeholder="Search pilot or 0x…"
+                                        aria-label="Search pilot or wallet address"
                                         value={searchQuery}
                                         onChange={(e) => setSearchQuery(e.target.value)}
                                         autoComplete="off"
@@ -660,7 +705,8 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
 
                                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-recessed border border-line-soft text-ludo-xs font-mono font-bold text-accent tabular-nums">
                                     <LuTrendingUp className="w-3 h-3 shrink-0" />
-                                    <span>{seasonLabel} · {daysLeft}d</span>
+                                    <span className="2xl:hidden">{seasonShort} · {daysLeft}d</span>
+                                    <span className="hidden 2xl:inline">{seasonLabel} · {daysLeft}d</span>
                                 </span>
 
                                 {prizepool !== null && (
@@ -670,7 +716,7 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
                                     </span>
                                 )}
 
-                                {spotlightEntry && (
+                                {spotlightEntry && !isXlDesktop && (
                                     <button
                                         type="button"
                                         onClick={() => setCompactSpotlightOpen((v) => !v)}
@@ -691,10 +737,10 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
                                         if (!p) return <div key={si} />;
                                         const rank = si === 1 ? 1 : si === 0 ? 2 : 3;
                                         const lead = rank === 1;
-                                        const isMe = p.wallet_address.toLowerCase() === address?.toLowerCase();
+                                        const isMe = p.wallet_address.toLowerCase() === activeAddress?.toLowerCase();
                                         const isSelected = spotlightEntry?.wallet_address.toLowerCase() === p.wallet_address.toLowerCase();
                                         const displayName = formatPilotName(p);
-                                        const tier = p.rank_tier || 'Bronze';
+                                        const tier = tierOf(p);
 
                                         return (
                                             <button
@@ -743,7 +789,7 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
                                                         {p.total_wins ?? 0}W · Lv.{p.level || 1}
                                                     </span>
                                                     <span className="text-ludo-sm font-extrabold text-accent">
-                                                        {(p.rxp || 1200).toLocaleString()} RXP
+                                                        {rxpOf(p).toLocaleString()} RXP
                                                     </span>
                                                 </div>
                                             </button>
@@ -770,6 +816,16 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
                                             Syncing Season Standings…
                                         </span>
                                     </div>
+                                ) : activeFilter === 'friends' && !activeAddress ? (
+                                    <div className="flex flex-col items-center justify-center gap-1.5 px-6 py-12 text-center rounded-2xl border border-line-soft bg-surface-panel/50">
+                                        <LuUsers className="w-7 h-7 text-ink-faint" />
+                                        <span className="text-ludo-sm font-bold text-ink-muted uppercase tracking-widest">
+                                            Sign in to view friend standings
+                                        </span>
+                                        <span className="text-ludo-xs text-ink-faint">
+                                            Connect your wallet to compare season standings with friends
+                                        </span>
+                                    </div>
                                 ) : filteredPlayers.length === 0 ? (
                                     <div className="flex flex-col items-center justify-center gap-1.5 px-6 py-12 text-center rounded-2xl border border-line-soft bg-surface-panel/50">
                                         <LuUsers className="w-7 h-7 text-ink-faint" />
@@ -782,7 +838,7 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
                                                 : 'Clear your division or search filter'}
                                         </span>
                                     </div>
-                                ) : (
+                                ) : tablePlayers.length > 0 ? (
                                     <div className="rounded-2xl border border-line-soft bg-surface-panel/55 overflow-hidden divide-y divide-line-soft">
                                         <div className="grid grid-cols-[56px_minmax(0,1.6fr)_minmax(124px,0.9fr)_64px_76px_112px] items-center gap-3 px-4 py-2.5 bg-surface-recessed/75 text-ludo-xs font-mono font-bold uppercase tracking-[0.14em] text-ink-faint">
                                             <span>Rank</span>
@@ -795,7 +851,7 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
 
                                         {tablePlayers.map((p) => renderDesktopStandingsRow(p, rankOf(p.wallet_address)))}
                                     </div>
-                                )}
+                                ) : null}
                             </div>
                         </div>
 
@@ -804,7 +860,7 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
                             <div className="shrink-0 px-6 py-3 border-t border-line-soft bg-surface-panel/75">
                                 <button
                                     type="button"
-                                    onClick={() => address && onOpenProfile(address)}
+                                    onClick={() => activeAddress && onOpenProfile(activeAddress)}
                                     className="w-full rounded-xl border border-accent/40 bg-accent-soft px-4 py-2.5 grid grid-cols-[56px_minmax(0,1.6fr)_minmax(124px,0.9fr)_64px_76px_112px] items-center gap-3 text-left hover:brightness-110 transition-all cursor-pointer"
                                 >
                                     <span className="font-mono text-ludo-sm font-extrabold text-accent tabular-nums">
@@ -815,7 +871,7 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
                                             avatarUrl={myEntry.avatar_url}
                                             name={myEntry.username || 'You'}
                                             size="sm"
-                                            tier={myEntry.rank_tier}
+                                            tier={tierOf(myEntry)}
                                         />
                                         <div className="min-w-0">
                                             <div className="text-ludo-xs font-mono font-bold uppercase tracking-[0.14em] text-accent leading-none">
@@ -827,9 +883,9 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
                                         </div>
                                     </div>
                                     <div className="flex items-center gap-1.5 min-w-0">
-                                        <RankTierIcon tier={myEntry.rank_tier || 'Bronze'} className="w-3.5 h-3.5 shrink-0" />
+                                        <RankTierIcon tier={tierOf(myEntry)} className="w-3.5 h-3.5 shrink-0" />
                                         <span className="text-ludo-xs font-bold uppercase text-ink-strong truncate">
-                                            {myEntry.rank_tier || 'Bronze'} {myEntry.subRank || ''}
+                                            {tierOf(myEntry)} {myEntry.subRank || ''}
                                         </span>
                                     </div>
                                     <span className="text-right font-mono text-ludo-xs font-bold text-ink-muted tabular-nums">
@@ -840,7 +896,7 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
                                     </span>
                                     <div className="flex items-center justify-end gap-1.5">
                                         <span className="font-mono text-ludo-md font-extrabold text-accent tabular-nums">
-                                            {(myEntry.rxp || 1200).toLocaleString()}
+                                            {rxpOf(myEntry).toLocaleString()}
                                         </span>
                                         <LuChevronRight className="w-3.5 h-3.5 text-accent shrink-0" />
                                     </div>
@@ -850,17 +906,29 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
                     </div>
 
                     {/* Right Docked Pilot Spotlight Dossier (>= 1280px) */}
-                    {spotlightEntry && (
+                    {spotlightEntry && isXlDesktop && (
                         <aside className="hidden xl:flex w-[348px] shrink-0 min-h-0 flex-col border-l border-line-soft bg-surface-panel/50 overflow-y-auto no-scrollbar">
                             {renderSpotlightDossier(spotlightEntry, spotlightRank)}
                         </aside>
                     )}
 
                     {/* Collapsible Spotlight Drawer (1024px - 1279px) */}
-                    {spotlightEntry && compactSpotlightOpen && (
-                        <div className="xl:hidden absolute inset-y-0 right-0 z-30 w-[348px] max-w-full border-l border-line-strong bg-surface-panel shadow-2xl overflow-y-auto no-scrollbar">
-                            {renderSpotlightDossier(spotlightEntry, spotlightRank)}
-                        </div>
+                    {spotlightEntry && !isXlDesktop && compactSpotlightOpen && (
+                        <>
+                            <div
+                                className="xl:hidden absolute inset-0 z-20 bg-surface-page/55 backdrop-blur-[2px]"
+                                onClick={() => setCompactSpotlightOpen(false)}
+                                aria-hidden="true"
+                            />
+                            <div
+                                role="dialog"
+                                aria-modal="true"
+                                aria-label="Pilot spotlight"
+                                className="xl:hidden absolute inset-y-0 right-0 z-30 w-[348px] max-w-full border-l border-line-strong bg-surface-panel shadow-2xl overflow-y-auto no-scrollbar"
+                            >
+                                {renderSpotlightDossier(spotlightEntry, spotlightRank)}
+                            </div>
+                        </>
                     )}
                 </div>
             ) : (
@@ -883,6 +951,7 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
                                 <input
                                     type="text"
                                     placeholder="Filter callsign or 0x address…"
+                                    aria-label="Search pilot or wallet address"
                                     value={searchQuery}
                                     onChange={(e) => setSearchQuery(e.target.value)}
                                     autoComplete="off"
@@ -909,7 +978,7 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
                                 {[podium[1], podium[0], podium[2]].map((p, si) => {
                                     if (!p) return <div key={si} />;
                                     const rank = si === 1 ? 1 : si === 0 ? 2 : 3;
-                                    const isMe = p.wallet_address.toLowerCase() === address?.toLowerCase();
+                                    const isMe = p.wallet_address.toLowerCase() === activeAddress?.toLowerCase();
                                     const lead = rank === 1;
                                     const displayName =
                                         p.username && !p.username.startsWith('0x')
@@ -941,13 +1010,13 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
                                                 avatarUrl={p.avatar_url}
                                                 name={displayName}
                                                 size={lead ? 'sm' : 'xs'}
-                                                tier={p.rank_tier}
+                                                tier={tierOf(p)}
                                             />
                                             <span className="mt-1 text-ludo-xs font-bold text-ink-strong truncate w-full text-center leading-tight">
                                                 {displayName}
                                             </span>
                                             <span className="text-ludo-xs font-mono font-bold text-ink-muted tabular-nums leading-tight">
-                                                {(p.rxp || 1200).toLocaleString()} pts
+                                                {rxpOf(p).toLocaleString()} pts
                                             </span>
                                         </button>
                                     );
@@ -973,6 +1042,16 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
                                         Syncing Standings…
                                     </span>
                                 </div>
+                            ) : activeFilter === 'friends' && !activeAddress ? (
+                                <div className="flex flex-col items-center justify-center gap-1.5 px-6 py-10 text-center rounded-2xl border border-line-soft bg-surface-recessed">
+                                    <LuUsers className="w-7 h-7 text-ink-faint" />
+                                    <span className="text-ludo-sm font-bold text-ink-muted uppercase tracking-widest">
+                                        Sign in to view friends
+                                    </span>
+                                    <span className="text-ludo-xs text-ink-faint">
+                                        Connect your wallet to compare season standings
+                                    </span>
+                                </div>
                             ) : filteredPlayers.length === 0 ? (
                                 <div className="flex flex-col items-center justify-center gap-1.5 px-6 py-10 text-center rounded-2xl border border-line-soft bg-surface-recessed">
                                     <LuUsers className="w-7 h-7 text-ink-faint" />
@@ -985,7 +1064,7 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
                                             : 'Try a different search filter'}
                                     </span>
                                 </div>
-                            ) : (
+                            ) : tablePlayers.length > 0 ? (
                                 <div className="rounded-2xl border border-line-soft bg-surface-recessed overflow-hidden divide-y divide-line-soft">
                                     <div className="grid grid-cols-[30px_minmax(0,1fr)_36px_62px] items-center gap-2 px-3 py-1.5 bg-surface-panel/90 text-ludo-xs font-mono font-bold uppercase tracking-[0.16em] text-ink-faint">
                                         <span>Pos</span>
@@ -996,13 +1075,13 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
 
                                     {tablePlayers.map((p) => renderMobileStandingsRow(p, rankOf(p.wallet_address)))}
                                 </div>
-                            )}
+                            ) : null}
                         </div>
 
                         {myEntry && myRank !== null && (
                             <button
                                 type="button"
-                                onClick={() => address && onOpenProfile(address)}
+                                onClick={() => activeAddress && onOpenProfile(activeAddress)}
                                 className="w-full rounded-xl border border-accent/40 bg-accent-soft px-3 py-2 grid grid-cols-[30px_minmax(0,1fr)_36px_62px] items-center gap-2 text-left hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer"
                             >
                                 <span className="font-mono text-ludo-sm font-extrabold text-accent tabular-nums">
@@ -1013,14 +1092,14 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
                                         avatarUrl={myEntry.avatar_url}
                                         name={myEntry.username || 'You'}
                                         size="xs"
-                                        tier={myEntry.rank_tier}
+                                        tier={tierOf(myEntry)}
                                     />
                                     <div className="min-w-0">
                                         <div className="text-ludo-xs font-mono font-bold uppercase tracking-[0.14em] text-accent leading-none">
                                             Your Standing
                                         </div>
                                         <div className="text-ludo-xs font-bold text-ink-strong truncate mt-0.5 leading-none">
-                                            {myEntry.rank_tier || 'Bronze'} {myEntry.subRank || ''}
+                                            {tierOf(myEntry)} {myEntry.subRank || ''}
                                         </div>
                                     </div>
                                 </div>
@@ -1029,7 +1108,7 @@ export default function RankingsPanel({ isOpen, onClose, onOpenProfile }: Rankin
                                 </span>
                                 <div className="flex items-center justify-end gap-1">
                                     <span className="font-mono text-ludo-md font-extrabold text-ink-strong tabular-nums">
-                                        {(myEntry.rxp || 1200).toLocaleString()}
+                                        {rxpOf(myEntry).toLocaleString()}
                                     </span>
                                     <LuChevronRight className="w-3.5 h-3.5 text-accent shrink-0" />
                                 </div>

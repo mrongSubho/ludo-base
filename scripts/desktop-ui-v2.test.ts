@@ -275,8 +275,19 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
             'apps/web/app/components/ClanPanel.tsx',
             'apps/web/app/components/clan/ClanDossierContent.tsx',
             'apps/web/app/components/clan/ClanHallTab.tsx',
+            'apps/web/app/components/clan/ClanDiscoverView.tsx',
             'apps/web/app/components/marketplace/MarketplaceBrowseView.tsx',
+            'apps/web/app/components/marketplace/MarketplaceInspectView.tsx',
             'apps/web/app/components/marketplace/ItemPreviews.tsx',
+            'apps/web/app/components/MissionPanel.tsx',
+            'apps/web/app/components/MissionCard.tsx',
+            'apps/web/app/components/OnboardingPanel.tsx',
+            'apps/web/app/components/MessagesPanel.tsx',
+            'apps/web/app/components/BurnFeed.tsx',
+            'apps/web/app/components/BurnPanel.tsx',
+            'apps/web/app/components/activity/UnifiedBroadcastFeed.tsx',
+            'apps/web/app/components/PanelTabs.tsx',
+            'apps/web/app/components/SpectatorHUD.tsx',
         ]) {
             const src = read(rel);
             assert.doesNotMatch(src, DARK_FIRST_RE, `${rel} must not use DARK_FIRST utilities`);
@@ -284,5 +295,31 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
             assert.doesNotMatch(src, EMOJI_RE, `${rel} must not contain Unicode emojis`);
             assert.doesNotMatch(src, /\bacceptTos\s*\(/, `${rel} must never auto-accept ToS`);
         }
+    });
+
+    it('Desktop UI Panels Audit Hardening: verifies Missions v7, drawer shell unification, compliance gates, and z-index hierarchy', () => {
+        const missionSrc = read('apps/web/app/components/MissionPanel.tsx');
+        assert.match(missionSrc, /hideWorkspaceHeader=\{isDesktop\}/);
+        assert.match(missionSrc, /MissionResetTimer/);
+        assert.match(missionSrc, /useIsDesktop/);
+
+        const msgSrc = read('apps/web/app/components/MessagesPanel.tsx');
+        assert.match(msgSrc, /<GamePanelShell/);
+
+        const marketSrc = read('apps/web/app/components/MarketplacePanel.tsx');
+        assert.match(marketSrc, /useComplianceConsent/);
+        assert.match(marketSrc, /<ComplianceGateModal/);
+
+        const launchSrc = read('apps/web/hooks/useLobbyLaunch.ts');
+        assert.match(launchSrc, /handleCreateAndHostTeamUp/);
+
+        const profileModalSrc = read('apps/web/app/components/PublicProfileModal.tsx');
+        assert.match(profileModalSrc, /useCurrentUser/);
+        assert.match(profileModalSrc, /z-\[1090\]/);
+        assert.match(profileModalSrc, /z-\[1100\]/);
+
+        const overviewSrc = read('apps/web/app/components/desktop/DesktopOverviewWorkspace.tsx');
+        assert.match(overviewSrc, /desktop-editorial-surface/);
+        assert.match(read('apps/web/app/styles/landing.css'), /\.desktop-editorial-surface h1/);
     });
 });

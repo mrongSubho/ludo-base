@@ -47,7 +47,10 @@ body.theme-daybreak .ludo-landing-viewport {
 /* Override theme-3077 global h1/h2/h3 ALL-CAPS rule for clean editorial display headings */
 body.theme-3077 .ludo-landing-viewport h1,
 body.theme-3077 .ludo-landing-viewport h2,
-body.theme-3077 .ludo-landing-viewport h3 {
+body.theme-3077 .ludo-landing-viewport h3,
+body.theme-3077 .desktop-editorial-surface h1,
+body.theme-3077 .desktop-editorial-surface h2,
+body.theme-3077 .desktop-editorial-surface h3 {
   text-transform: none;
   letter-spacing: -0.02em;
 }
@@ -88,7 +91,8 @@ body.theme-daybreak .landing-card {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  body:not(.motion-force-full) .ludo-landing-viewport * {
+  body:not(.motion-force-full) .ludo-landing-viewport *,
+  body:not(.motion-force-full) .desktop-editorial-surface * {
     transition-duration: 0.01ms !important;
   }
 }

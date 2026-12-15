@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
     ApexRankIcon,
     ArmoryCrateIcon,
@@ -31,6 +31,7 @@ export type DesktopDrawerId =
     | 'messages'
     | 'profile'
     | 'settings'
+    | 'burn'
     | null;
 
 interface DesktopNavRailProps {
@@ -68,8 +69,35 @@ export function DesktopNavRail({
     liveArenaCount = 0,
 }: DesktopNavRailProps) {
     const queue = useMatchQueue();
-    const effectiveCollapsed = inMatchOrSpectating || collapsed;
+    const [isCompactWidth, setIsCompactWidth] = useState(false);
+    const [forceExpanded, setForceExpanded] = useState(false);
+
+    useEffect(() => {
+        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+        const mq = window.matchMedia('(max-width: 1439px)');
+        const sync = () => {
+            setIsCompactWidth(mq.matches);
+            if (!mq.matches) setForceExpanded(false);
+        };
+        sync();
+        mq.addEventListener('change', sync);
+        return () => mq.removeEventListener('change', sync);
+    }, []);
+
+    const effectiveCollapsed = inMatchOrSpectating
+        ? true
+        : isCompactWidth
+          ? !forceExpanded
+          : collapsed;
     const queuePulse = Boolean(queue?.isQueueActive || queue?.isPartyForming);
+
+    const handleToggleRail = () => {
+        if (isCompactWidth) {
+            setForceExpanded((prev) => !prev);
+        } else {
+            onToggleCollapse();
+        }
+    };
 
     const handleNavClick = (id: DesktopWorkspaceId) => {
         getSoundEngine().play('ui_select');
@@ -85,6 +113,7 @@ export function DesktopNavRail({
         <aside
             className="desktop-nav-rail"
             data-collapsed={effectiveCollapsed ? 'true' : 'false'}
+            data-force-expanded={!inMatchOrSpectating && isCompactWidth && forceExpanded ? 'true' : undefined}
             aria-label="Primary navigation"
         >
             {/* Upper Workspace Destinations */}
@@ -197,7 +226,7 @@ export function DesktopNavRail({
                 {!inMatchOrSpectating && (
                     <button
                         type="button"
-                        onClick={onToggleCollapse}
+                        onClick={handleToggleRail}
                         title={effectiveCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
                         aria-label={effectiveCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
                         className="desktop-nav-item mt-1 opacity-70 hover:opacity-100"

@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { supabase } from '@3077/client/supabase';
 import { uniqueRealtimeTopic } from '@/lib/realtimeTopic';
-import { useAccount } from 'wagmi';
+import { useCurrentUser } from '@/hooks/useCurrentUser';
 import type {
     Activity,
     BroadcastData,
@@ -15,8 +15,8 @@ import type {
 } from './activityTypes';
 
 export function useBroadcastData(): BroadcastData {
-    const { address } = useAccount();
-    const me = (address || '').toLowerCase();
+    const { address, isGuest } = useCurrentUser();
+    const me = !isGuest && address ? address.toLowerCase() : '';
     const [country, setCountry] = useState('XX');
     const [chats, setChats] = useState<ChatMsg[]>([]);
     const [rooms, setRooms] = useState<LiveRoom[]>([]);
@@ -90,7 +90,23 @@ export function useBroadcastData(): BroadcastData {
                 });
             })
             .subscribe();
+
+        const onOptimistic = (event: Event) => {
+            const m = (event as CustomEvent<ChatMsg>).detail;
+            if (!m?.id) return;
+            setChats(prev => (prev.some(x => x.id === m.id) ? prev : [...prev, m].slice(-40)));
+        };
+        const onRollback = (event: Event) => {
+            const id = (event as CustomEvent<{ id?: string }>).detail?.id;
+            if (!id) return;
+            setChats(prev => prev.filter(x => x.id !== id));
+        };
+        window.addEventListener('ludo-live-chat-optimistic', onOptimistic);
+        window.addEventListener('ludo-live-chat-optimistic-rollback', onRollback);
+
         return () => {
+            window.removeEventListener('ludo-live-chat-optimistic', onOptimistic);
+            window.removeEventListener('ludo-live-chat-optimistic-rollback', onRollback);
             void supabase.removeChannel(channel);
         };
     }, []);
@@ -180,17 +196,17 @@ export function useBroadcastData(): BroadcastData {
     }, [me, resolveHost]);
 
     useEffect(() => {
-        (async () => {
+        const loadActivities = async () => {
             try {
                 const response = await fetch('/api/activities');
                 if (response.ok) setActivities(await response.json());
             } catch {
                 /* activities unavailable */
             }
-        })();
-        const refresh = window.setInterval(async () => {
-            const response = await fetch('/api/activities');
-            if (response.ok) setActivities(await response.json());
+        };
+        void loadActivities();
+        const refresh = window.setInterval(() => {
+            void loadActivities();
         }, 15000);
         return () => window.clearInterval(refresh);
     }, []);

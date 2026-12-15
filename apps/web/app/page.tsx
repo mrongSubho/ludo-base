@@ -254,10 +254,6 @@ function ArenaPageContent() {
     setAppState,
   });
 
-  // Screen stays on while playing, spectating, reading DMs or watching the
-  // live broadcast feed; released everywhere else.
-  useScreenWakeLock(appState === 'game' || appState === 'spectating' || activeTab === 'messages' || activeTab === 'arena' || broadcastOpen);
-
   // Read-only spectator count for the match we're PLAYING (no wallet passed,
   // so we never track ourselves into the count — players just observe it).
   const { spectatorCount: liveSpectators } = useSpectatorPresence(
@@ -437,11 +433,11 @@ function ArenaPageContent() {
 
    // REA-24: useCallback so memoized panels receiving these handlers (lobby,
    // arena, board chrome) don't re-render on every unrelated Page render.
-   const handlePlayNow = useCallback(async (isBotOverride?: boolean, shapeOverride?: '1v1' | '2v2' | '4P') => {
+   const handlePlayNow = useCallback(async (isBotOverride?: boolean, shapeOverride?: '1v1' | '2v2' | '4P', forceLocal?: boolean) => {
     const effectiveIsBotMatch = isBotOverride ?? isBotMatch;
-    let resolvedMatchId = gameState?.matchId || lobbyState?.matchId;
+    let resolvedMatchId = forceLocal ? undefined : (gameState?.matchId || lobbyState?.matchId);
 
-    if (!effectiveIsBotMatch && lobbyState?.matchId && (lobbyState.lifecycleStatus === 'forming' || roomPhase === 'forming')) {
+    if (!forceLocal && !effectiveIsBotMatch && lobbyState?.matchId && (lobbyState.lifecycleStatus === 'forming' || roomPhase === 'forming')) {
       const started = await startLobbyMatch();
       if (!started.ok) {
         toast(started.error || 'Could not start match yet.', 'error');
@@ -450,7 +446,7 @@ function ArenaPageContent() {
       resolvedMatchId = started.matchId || lobbyState.matchId;
     }
 
-    if (!effectiveIsBotMatch && !resolvedMatchId && isLobbyConnected && isHost && lobbyState) {
+    if (!forceLocal && !effectiveIsBotMatch && !resolvedMatchId && isLobbyConnected && isHost && lobbyState) {
       try {
         const myWallet = address?.toLowerCase();
         const sid = peekAppSession() || (myWallet ? await ensureAppSession() : null);
@@ -486,19 +482,20 @@ function ArenaPageContent() {
           return;
         }
       } catch (err) {
-        console.error('❌ [Page] Custom lobby /api/match/start failed:', err);
+        console.error('[Page] Custom lobby /api/match/start failed:', err);
         toast('Could not start networked match room. Please retry.', 'error');
         return;
       }
     }
 
-    if (!effectiveIsBotMatch && isLobbyConnected && (!resolvedMatchId || resolvedMatchId === 'local' || resolvedMatchId.startsWith('local-'))) {
+    if (!forceLocal && !effectiveIsBotMatch && isLobbyConnected && (!resolvedMatchId || resolvedMatchId === 'local' || resolvedMatchId.startsWith('local-'))) {
       toast('Waiting for authoritative networked match ID — please retry.', 'error');
       return;
     }
 
     const currentMatchId = resolvedMatchId;
     const isLocalMatch =
+      Boolean(forceLocal) ||
       effectiveIsBotMatch ||
       !currentMatchId ||
       currentMatchId === 'local' ||
@@ -807,6 +804,17 @@ function ArenaPageContent() {
   const [desktopWorkspace, setDesktopWorkspace] = useState<DesktopWorkspaceId>('play');
   const [desktopDrawer, setDesktopDrawer] = useState<DesktopDrawerId>(null);
   const [desktopSignInOpen, setDesktopSignInOpen] = useState(false);
+
+  // Screen stays on while playing, spectating, reading DMs, or watching the
+  // live arena / broadcast feed across both mobile and desktop layouts.
+  useScreenWakeLock(
+    appState === 'game' ||
+      appState === 'spectating' ||
+      activeTab === 'messages' ||
+      activeTab === 'arena' ||
+      broadcastOpen ||
+      (isDesktop && (desktopDrawer === 'messages' || desktopWorkspace === 'arena')),
+  );
   // B2: `useIsDesktop` resolves from matchMedia in an effect, so the first
   // client paint still reports false and the mobile branch would flash on
   // desktop. Hold the branch decision until after mount; the boot splash covers
@@ -920,6 +928,12 @@ function ArenaPageContent() {
     setDesktopDrawer(null);
   }, []);
 
+  const closeDesktopDrawerWithAudio = useCallback(() => {
+    getSoundEngine().play('ui_sheet_close');
+    setDesktopDrawer(null);
+    setSelectedChatId(null);
+  }, []);
+
   const handleDesktopSelectWorkspace = useCallback(
     (target: DesktopWorkspaceId) => {
       if (appState === 'spectating') {
@@ -949,19 +963,14 @@ function ArenaPageContent() {
     ],
   );
 
-  // B6: one Escape precedence for desktop overlays. Capture phase so it runs
-  // before the CommandDeck hotkeys (which also listen for Escape); only
-  // stopImmediatePropagation when we actually closed something, so the quit
-  // dialog and other modals still receive Escape untouched.
+  // B6: one Escape precedence for desktop overlays (topmost layer first).
+  // Capture phase so it runs before the CommandDeck hotkeys (which also listen
+  // for Escape); only stopImmediatePropagation when we actually closed something,
+  // so the quit dialog and other modals still receive Escape untouched.
   useEffect(() => {
     if (!isDesktop) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
-      if (desktopDrawer !== null) {
-        setDesktopDrawer(null);
-        e.stopImmediatePropagation();
-        return;
-      }
       if (desktopSignInOpen) {
         setDesktopSignInOpen(false);
         e.stopImmediatePropagation();
@@ -970,11 +979,16 @@ function ArenaPageContent() {
       if (selectedProfileAddress) {
         setSelectedProfileAddress(null);
         e.stopImmediatePropagation();
+        return;
+      }
+      if (desktopDrawer !== null) {
+        closeDesktopDrawerWithAudio();
+        e.stopImmediatePropagation();
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [isDesktop, desktopDrawer, desktopSignInOpen, selectedProfileAddress]);
+  }, [isDesktop, desktopDrawer, desktopSignInOpen, selectedProfileAddress, closeDesktopDrawerWithAudio]);
 
   // B1: single mapping from the legacy `Tab` vocabulary to the desktop
   // workspace/drawer vocabulary. Panels keep calling onSwitchTab(tab); the
@@ -1183,6 +1197,7 @@ function ArenaPageContent() {
                         }}
                         onOpenWallet={() => setDesktopDrawer('wallet')}
                         onOpenProfile={(uid) => setSelectedProfileAddress(uid)}
+                        onOpenSignIn={() => setDesktopSignInOpen(true)}
                       />
                     </PanelErrorBoundary>
                   )}
@@ -1222,6 +1237,14 @@ function ArenaPageContent() {
                         key="desktop-settings"
                         onClose={closeDesktopDrawer}
                         onOpenWallet={() => setDesktopDrawer('wallet')}
+                        onOpenSignIn={() => setDesktopSignInOpen(true)}
+                        matchRole={
+                          appState === 'spectating'
+                            ? 'spectating'
+                            : appState === 'game'
+                              ? 'playing'
+                              : undefined
+                        }
                         onLeaveMatch={
                           appState === 'spectating'
                             ? () => {
@@ -1244,11 +1267,17 @@ function ArenaPageContent() {
                   )}
                   {desktopDrawer === 'wallet' && (
                     <PanelErrorBoundary name="wallet" onClose={closeDesktopDrawer}>
-                      <WalletPanel key="desktop-wallet" onClose={closeDesktopDrawer} />
+                      <WalletPanel
+                        key="desktop-wallet"
+                        onClose={closeDesktopDrawer}
+                        onOpenBurn={() => setDesktopDrawer('burn')}
+                      />
                     </PanelErrorBoundary>
                   )}
-                  {burnOpen && (
-                    <BurnPanel key="desktop-burn" onClose={() => setBurnOpen(false)} />
+                  {desktopDrawer === 'burn' && (
+                    <PanelErrorBoundary name="burn" onClose={closeDesktopDrawer}>
+                      <BurnPanel key="desktop-burn" onClose={closeDesktopDrawer} />
+                    </PanelErrorBoundary>
                   )}
                 </DesktopPanelModeProvider>
               }
@@ -1276,7 +1305,7 @@ function ArenaPageContent() {
                       botDifficulty={botDifficulty}
                       onChangeBotDifficulty={setBotDifficulty}
                       onStartGame={onStartGame}
-                      onStartPassAndPlay={() => onStartGame(false)}
+                      onStartPassAndPlay={() => void handlePlayNow(false, undefined, true)}
                       onWatchMatch={(code) => void handleWatchMatch(code)}
                       onOpenProfile={(uid) => setSelectedProfileAddress(uid)}
                       onSelectWorkspace={setDesktopWorkspace}

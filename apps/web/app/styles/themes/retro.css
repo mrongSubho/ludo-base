@@ -475,7 +475,7 @@ body.theme-retro-futurism :is(
   .ludo-quit-scope,
   .ludo-broadcast-scope,
   .ludo-clan-scope
-) {
+):not(.desktop-workspace-surface):not(.desktop-drawer-sheet) {
   background: rgba(8, 13, 25, 0.94) !important;
   background-image: none !important;
   backdrop-filter: blur(24px) !important;

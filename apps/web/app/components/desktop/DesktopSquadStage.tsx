@@ -32,11 +32,11 @@ interface DesktopSquadStageProps {
     onOpenProfile?: (address: string) => void;
 }
 
-const SEAT_TONE: Record<PlayerColor, { dot: string; label: string }> = {
-    green: { dot: 'bg-positive', label: 'Green' },
-    blue: { dot: 'bg-accent', label: 'Blue' },
-    red: { dot: 'bg-negative', label: 'Red' },
-    yellow: { dot: 'bg-warn', label: 'Yellow' },
+const SEAT_TONE: Record<PlayerColor, { dotClass: string; dotStyle?: React.CSSProperties; label: string }> = {
+    green: { dotClass: 'bg-positive', label: 'Green' },
+    blue: { dotClass: '', dotStyle: { backgroundColor: 'var(--seat-blue, var(--ludo-blue))' }, label: 'Blue' },
+    red: { dotClass: 'bg-negative', label: 'Red' },
+    yellow: { dotClass: 'bg-warn', label: 'Yellow' },
 };
 
 const BOT_TIERS: ReadonlyArray<{ id: BotDifficulty; label: string; desc: string }> = [
@@ -80,34 +80,39 @@ export function DesktopSquadStage({
     const launch = queue?.launch;
     const lobbyState: LobbyState | null = launch?.lobbyState ?? null;
     const isHost = Boolean(launch?.isHost);
+    const isQueueActive = Boolean(queue?.isQueueActive);
+
+    React.useEffect(() => {
+        if (lobbyState?.roomCode) {
+            setJoinCodeInput('');
+        }
+    }, [lobbyState?.roomCode]);
 
     const triggerCreateSquad = () => {
-        setDeployModeTheme('team');
-        if (!launch) return;
-        launch.handleStartTeamUp();
-        launch.handleHostTeamUp();
+        if (!launch || isQueueActive) return;
+        setDeployModeTheme('team', false);
+        launch.handleCreateAndHostTeamUp();
     };
 
     const handleJoinSubmit = (e: React.FormEvent) => {
         e.preventDefault();
-        if (!launch) return;
+        if (!launch || isQueueActive) return;
         const { code, secret } = parseRoomCodeInput(joinCodeInput);
         if (code.length < 3) {
             toast('Enter a valid room code or invite link.', 'error');
             return;
         }
-        setJoinCodeInput('');
         void launch.startPartyJoin(code, undefined, secret);
     };
 
-    const copyInviteLink = (code: string) => {
+    const copyInviteLink = async (code: string) => {
         try {
-            const url = new URL(window.location.href);
+            const url = new URL('/', window.location.origin);
             url.searchParams.set('room', code);
             if (lobbyState?.roomSecret) {
                 url.searchParams.set('s', lobbyState.roomSecret);
             }
-            void navigator.clipboard.writeText(url.toString());
+            await navigator.clipboard.writeText(url.toString());
             toast(`Copied invite link for #${code}`, 'info');
         } catch {
             toast(`Room code: ${code}`, 'info');
@@ -134,8 +139,9 @@ export function DesktopSquadStage({
                                 <button
                                     key={tier.id}
                                     type="button"
+                                    aria-pressed={active}
                                     onClick={() => {
-                                        setDeployModeTheme('offline');
+                                        setDeployModeTheme('offline', false);
                                         onChangeBotDifficulty(tier.id);
                                     }}
                                     data-selected={active ? 'true' : 'false'}
@@ -158,21 +164,23 @@ export function DesktopSquadStage({
                         variant="primary"
                         size="lg"
                         fullWidth
+                        disabled={isQueueActive}
                         leftIcon={<SimBotIcon className="w-4 h-4" active />}
                         onClick={() => {
-                            setDeployModeTheme('offline');
+                            setDeployModeTheme('offline', false);
                             onStartPracticeBots(botDifficulty);
                         }}
                     >
-                        Play vs Bots
+                        {isQueueActive ? 'Cancel Online Queue First' : 'Play vs Bots'}
                     </Button>
 
                     <Button
                         variant="ghost"
                         size="md"
                         fullWidth
+                        disabled={isQueueActive}
                         onClick={() => {
-                            setDeployModeTheme('offline');
+                            setDeployModeTheme('offline', false);
                             onStartPassAndPlay();
                         }}
                         className="border border-line-soft"
@@ -212,7 +220,10 @@ export function DesktopSquadStage({
                                 <PilotAvatarFallbackIcon className="w-4 h-4 text-accent" active />
                             )
                         ) : (
-                            <span className={`w-2 h-2 rounded-full ${tone.dot} opacity-60`} />
+                            <span
+                                className={`w-2 h-2 rounded-full opacity-75 ${tone.dotClass}`}
+                                style={tone.dotStyle}
+                            />
                         )}
                     </div>
 
@@ -231,7 +242,7 @@ export function DesktopSquadStage({
                             </span>
                         )}
                         {slot.role === 'host' && (
-                            <span className="text-ludo-xs font-mono text-ink-faint">
+                            <span className="text-ludo-xs font-mono text-ink-faint shrink-0">
                                 · Host
                             </span>
                         )}
@@ -265,19 +276,42 @@ export function DesktopSquadStage({
     if (lobbyState) {
         return (
             <div className="flex flex-col gap-4 pt-1 border-t border-line-soft">
-                <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                        <span className="w-2 h-2 rounded-full bg-positive desktop-live-dot" />
-                        <span className="text-ludo-sm font-bold text-ink-strong font-mono">
+                <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-2 h-2 rounded-full bg-positive desktop-live-dot shrink-0" />
+                        <span className="text-ludo-sm font-bold text-ink-strong font-mono truncate">
                             Room #{lobbyState.roomCode}
                         </span>
+                        <span className="px-1.5 py-0.5 rounded bg-surface-recessed border border-line-soft text-ludo-xs font-mono uppercase text-ink-muted shrink-0">
+                            {lobbyState.matchType} · {lobbyState.gameMode}
+                        </span>
                     </div>
-                    <span className="text-ludo-xs font-mono text-ink-muted tabular-nums">
+                    <span className="text-ludo-xs font-mono text-ink-muted tabular-nums shrink-0">
                         {lobbyState.entryFee > 0
                             ? `${formatCompactChips(lobbyState.entryFee)} CHIPS`
                             : 'Free'}
                     </span>
                 </div>
+
+                {launch?.embeddedHunt && (
+                    <div className="px-3 py-2 rounded-lg bg-accent-soft/50 border border-accent/40 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-2 h-2 rounded-full bg-accent desktop-live-dot shrink-0" />
+                            <span className="text-ludo-xs font-mono font-bold text-accent truncate">
+                                {launch.huntExpired
+                                    ? 'Pool timed out — staying private'
+                                    : 'Filling open seats from online pool…'}
+                            </span>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={launch.handleCancelQuickMatch}
+                            className="shrink-0 text-ludo-xs font-bold uppercase text-ink-muted hover:text-negative transition-colors cursor-pointer"
+                        >
+                            Cancel
+                        </button>
+                    </div>
+                )}
 
                 <div className="flex flex-col gap-1.5">
                     {(lobbyState.slots || []).map(renderSeatRow)}
@@ -289,7 +323,7 @@ export function DesktopSquadStage({
                         size="sm"
                         fullWidth
                         leftIcon={<CopyClipboardIcon className="w-3.5 h-3.5" />}
-                        onClick={() => copyInviteLink(lobbyState.roomCode)}
+                        onClick={() => void copyInviteLink(lobbyState.roomCode)}
                     >
                         Copy Invite
                     </Button>
@@ -301,10 +335,11 @@ export function DesktopSquadStage({
                             variant="secondary"
                             size="sm"
                             fullWidth
+                            disabled={launch.embeddedHunt}
                             leftIcon={<QuickDeployIcon className="w-3.5 h-3.5 text-accent" />}
                             onClick={launch.handleFillWithQuickMatch}
                         >
-                            Fill Open Seats
+                            {launch.embeddedHunt ? 'Searching Pool…' : 'Fill Open Seats'}
                         </Button>
                     ) : (
                         <Button
@@ -366,10 +401,12 @@ export function DesktopSquadStage({
                 variant="primary"
                 size="lg"
                 fullWidth
+                loading={Boolean(launch?.isCreatingRoom)}
+                disabled={isQueueActive || Boolean(launch?.isCreatingRoom)}
                 leftIcon={<SquadRoomIcon className="w-4 h-4" active />}
                 onClick={triggerCreateSquad}
             >
-                Create Private Room
+                {isQueueActive ? 'Cancel Online Queue First' : 'Create Private Room'}
             </Button>
 
             <div className="flex items-center gap-3">
@@ -383,6 +420,7 @@ export function DesktopSquadStage({
                     type="text"
                     value={joinCodeInput}
                     onChange={(e) => setJoinCodeInput(e.target.value)}
+                    aria-label="Room code or invite link"
                     placeholder="Enter room code or link"
                     autoComplete="off"
                     autoCorrect="off"
@@ -394,14 +432,15 @@ export function DesktopSquadStage({
                     type="submit"
                     variant="secondary"
                     size="md"
-                    disabled={!joinCodeInput.trim()}
+                    loading={Boolean(launch?.pendingJoin)}
+                    disabled={isQueueActive || Boolean(launch?.pendingJoin) || !joinCodeInput.trim()}
                 >
                     Join
                 </Button>
             </form>
 
             {launch?.joinError && (
-                <p className="text-ludo-xs text-negative">{launch.joinError}</p>
+                <p role="alert" className="text-ludo-xs text-negative">{launch.joinError}</p>
             )}
         </div>
     );

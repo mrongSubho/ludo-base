@@ -79,6 +79,11 @@ interface ClanPanelProps {
 
 type ClanTab = "profile" | "hall" | "war" | "missions" | "treasury" | "members";
 
+function formatLocalDateTimeInput(date: Date): string {
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
     const isDesktop = useIsDesktop();
     const {
@@ -134,12 +139,14 @@ export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
     } = useClanClaims();
 
     const { address } = useAccount();
-    const { address: currentAddress } = useCurrentUser();
-    const compliance = useComplianceConsent(currentAddress ?? address);
+    const { address: currentAddress, isGuest } = useCurrentUser();
+    const activeWallet = !isGuest ? (currentAddress ?? address) : undefined;
+    const compliance = useComplianceConsent(activeWallet);
     const { deployClanWarFixture } = useTeamUpContext();
 
     const [activeTab, setActiveTab] = useState<ClanTab>("profile");
     const [compactSidebarOpen, setCompactSidebarOpen] = useState(false);
+    const [isXlDesktop, setIsXlDesktop] = useState(true);
     const [scoutClanTarget, setScoutClanTarget] = useState<string | null>(null);
     const [chatInput, setChatInput] = useState("");
     const [chatEmotes, setChatEmotes] = useState<ChatDraftEmote[]>([]);
@@ -204,6 +211,33 @@ export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
     const [settingsTreasuryPublic, setSettingsTreasuryPublic] = useState(false);
     const [settingsSubmitting, setSettingsSubmitting] = useState(false);
 
+    useEffect(() => {
+        if (typeof window === "undefined" || !window.matchMedia) return;
+        const mq = window.matchMedia("(min-width: 1280px)");
+        const sync = () => {
+            setIsXlDesktop(mq.matches);
+            if (mq.matches) {
+                setCompactSidebarOpen(false);
+                setActiveTab((prev) => (prev === "hall" ? "profile" : prev));
+            }
+        };
+        sync();
+        mq.addEventListener("change", sync);
+        return () => mq.removeEventListener("change", sync);
+    }, []);
+
+    useEffect(() => {
+        if (!compactSidebarOpen || isXlDesktop) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === "Escape") {
+                e.stopPropagation();
+                setCompactSidebarOpen(false);
+            }
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, [compactSidebarOpen, isXlDesktop]);
+
     const memberNameMap = useMemo(() => {
         const m = new Map<string, string>();
         for (const row of members) {
@@ -223,19 +257,36 @@ export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
     }, [chatMessages.length, activeTab, isDesktop]);
 
     useEffect(() => {
-        if (!clan && isOpen) {
-            setIsSearching(true);
+        if (clan || !isOpen) return;
+        const controller = new AbortController();
+        setIsSearching(true);
+        const timer = window.setTimeout(() => {
             const params = new URLSearchParams({ limit: "20" });
             if (searchQuery.trim()) params.set("query", searchQuery.trim());
             if (divisionFilter !== "All") params.set("division", divisionFilter);
-            fetch(`/api/clans?${params.toString()}`)
-                .then((res) => res.json())
-                .then((data) => {
-                    setDiscoveredClans(data.clans || []);
+            fetch(`/api/clans?${params.toString()}`, { signal: controller.signal })
+                .then((res) => {
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    return res.json();
                 })
-                .catch((e) => console.warn("Failed to load discovery clans", e))
-                .finally(() => setIsSearching(false));
-        }
+                .then((data) => {
+                    if (!controller.signal.aborted) {
+                        setDiscoveredClans(data.clans || []);
+                    }
+                })
+                .catch((e) => {
+                    if (!controller.signal.aborted) {
+                        console.warn("Failed to load discovery clans", e);
+                    }
+                })
+                .finally(() => {
+                    if (!controller.signal.aborted) setIsSearching(false);
+                });
+        }, 250);
+        return () => {
+            window.clearTimeout(timer);
+            controller.abort();
+        };
     }, [clan, isOpen, searchQuery, divisionFilter]);
 
     const isCommander = member?.role === "commander";
@@ -489,7 +540,6 @@ export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
         desktopLabel: string;
         icon: React.ReactNode;
         dot?: "warn" | "accent";
-        compactOnly?: boolean;
     }> = [
         { id: "profile", label: "Profile", desktopLabel: "Overview", icon: <LuShield className="w-3.5 h-3.5" /> },
         {
@@ -508,7 +558,6 @@ export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
             icon: <LuUsers className="w-3.5 h-3.5" />,
             dot: isOfficer && joinRequests.length > 0 ? "accent" : undefined,
         },
-        { id: "hall", label: "Hall", desktopLabel: "Hall", icon: <LuMessageSquare className="w-3.5 h-3.5" />, compactOnly: true },
     ];
 
     const mobileTabConfig: Array<{
@@ -573,7 +622,7 @@ export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
                     activeWar={activeWar}
                     stakes={stakes}
                     chatMessages={chatMessages}
-                    address={address}
+                    address={activeWallet}
                     chatInput={chatInput}
                     chatEmotes={chatEmotes}
                     chatEmojiOpen={chatEmojiOpen}
@@ -593,7 +642,7 @@ export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
                 <ClanWarTab
                     clan={clan}
                     isOfficer={isOfficer}
-                    address={address}
+                    address={activeWallet}
                     warCall={warCall}
                     stakes={stakes}
                     totalCommitted={totalCommitted}
@@ -616,8 +665,8 @@ export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
                         setSchedulingFixture(f);
                         setScheduleTimeInput(
                             f.scheduled_at
-                                ? new Date(f.scheduled_at).toISOString().slice(0, 16)
-                                : new Date(Date.now() + 2 * 3600 * 1000).toISOString().slice(0, 16),
+                                ? formatLocalDateTimeInput(new Date(f.scheduled_at))
+                                : formatLocalDateTimeInput(new Date(Date.now() + 2 * 3600 * 1000)),
                         );
                     }}
                 />
@@ -716,7 +765,10 @@ export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
                             </div>
                             <button
                                 type="button"
-                                onClick={() => setActiveTab("war")}
+                                onClick={() => {
+                                    setActiveTab("war");
+                                    setCompactSidebarOpen(false);
+                                }}
                                 className="w-full py-1.5 rounded-lg bg-warn text-accent-ink text-ludo-xs font-extrabold uppercase tracking-wider cursor-pointer"
                             >
                                 Open War Room
@@ -734,7 +786,10 @@ export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
                             </div>
                             <button
                                 type="button"
-                                onClick={() => setActiveTab("war")}
+                                onClick={() => {
+                                    setActiveTab("war");
+                                    setCompactSidebarOpen(false);
+                                }}
                                 className="w-full py-1.5 rounded-lg bg-accent text-accent-ink text-ludo-xs font-extrabold uppercase tracking-wider cursor-pointer"
                             >
                                 View War Call
@@ -752,6 +807,7 @@ export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
                                 type="button"
                                 onClick={() => {
                                     setActiveTab("war");
+                                    setCompactSidebarOpen(false);
                                     if (isOfficer) setIsPostingNotice(true);
                                 }}
                                 className="shrink-0 px-2.5 py-1.5 rounded-lg bg-accent-soft border border-accent/40 text-accent hover:bg-accent hover:text-accent-ink text-ludo-xs font-extrabold uppercase tracking-wider transition-colors cursor-pointer"
@@ -772,14 +828,17 @@ export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
                         activeWar={activeWar}
                         stakes={stakes}
                         chatMessages={chatMessages}
-                        address={address}
+                        address={activeWallet}
                         chatInput={chatInput}
                         chatEmotes={chatEmotes}
                         chatEmojiOpen={chatEmojiOpen}
                         sendingChat={sendingChat}
                         chatThreadRef={chatThreadRef}
                         chatEndRef={chatEndRef}
-                        onSelectTab={(t) => setActiveTab(t)}
+                        onSelectTab={(t) => {
+                            setActiveTab(t);
+                            setCompactSidebarOpen(false);
+                        }}
                         onChatInputChange={setChatInput}
                         onChatEmotesChange={setChatEmotes}
                         onToggleEmoji={() => setChatEmojiOpen((open) => !open)}
@@ -797,7 +856,7 @@ export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
                 scopeClass="ludo-arena-scope ludo-clan-scope"
                 kicker="// SYNDICATE OPS"
                 hideWorkspaceHeader={isDesktop}
-                bodyScroll={!isDesktop}
+                bodyScroll={false}
                 title={(
                     <span className="inline-flex items-center gap-2.5 min-w-0">
                         {clan ? (
@@ -842,7 +901,7 @@ export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
             >
                 {isDesktop ? (
                     !clan ? (
-                        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                        <div className="flex-1 min-h-0 flex flex-col overflow-hidden max-w-[1480px] mx-auto w-full">
                             {(bannerError || actionSuccess) && (
                                 <div className="px-6 pt-4 shrink-0">
                                     <div
@@ -867,7 +926,7 @@ export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
                                     </div>
                                 </div>
                             )}
-                            <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar max-w-5xl w-full mx-auto px-6 py-5">
+                            <div className="flex-1 min-h-0 flex flex-col overflow-hidden max-w-5xl w-full mx-auto">
                                 <ClanDiscoverView
                                     searchQuery={searchQuery}
                                     onSearchQueryChange={setSearchQuery}
@@ -886,7 +945,7 @@ export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
                             </div>
                         </div>
                     ) : (
-                        <div className="flex-1 min-h-0 flex flex-row overflow-hidden relative">
+                        <div className="flex-1 min-h-0 flex flex-row overflow-hidden relative max-w-[1480px] mx-auto w-full">
                             {/* Left Main Syndicate Command Column */}
                             <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
                                 {/* Compact 88px Syndicate Hero Banner */}
@@ -969,29 +1028,34 @@ export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
                                             </button>
                                         )}
 
-                                        <button
-                                            type="button"
-                                            onClick={() => setCompactSidebarOpen((v) => !v)}
-                                            className="xl:hidden px-3 h-9 rounded-xl border border-line-soft bg-surface-recessed text-ludo-xs font-bold text-ink-strong hover:border-accent/50 inline-flex items-center gap-1.5 cursor-pointer"
-                                        >
-                                            <LuMessageSquare className="w-3.5 h-3.5 text-accent" />
-                                            <span>Hall</span>
-                                        </button>
+                                        {!isXlDesktop && (
+                                            <button
+                                                type="button"
+                                                aria-pressed={compactSidebarOpen}
+                                                onClick={() => setCompactSidebarOpen((v) => !v)}
+                                                className="xl:hidden px-3 h-9 rounded-xl border border-line-soft bg-surface-recessed text-ludo-xs font-bold text-ink-strong hover:border-accent/50 inline-flex items-center gap-1.5 cursor-pointer"
+                                            >
+                                                <LuMessageSquare className="w-3.5 h-3.5 text-accent" />
+                                                <span>Hall</span>
+                                            </button>
+                                        )}
                                     </div>
                                 </div>
 
                                 {/* Single Clean Underline Navigation Bar */}
-                                <div className="h-[44px] shrink-0 px-6 border-b border-line-soft bg-surface-panel/35 flex items-center gap-6">
+                                <div role="tablist" aria-label="Clan sections" className="h-[44px] shrink-0 px-6 border-b border-line-soft bg-surface-panel/35 flex items-center gap-6">
                                     {tabConfig.map((t) => {
                                         const active = activeTab === t.id;
                                         return (
                                             <button
                                                 key={t.id}
                                                 type="button"
+                                                role="tab"
+                                                aria-selected={active}
                                                 onClick={() => setActiveTab(t.id)}
                                                 className={`relative h-full inline-flex items-center gap-1.5 text-ludo-xs font-extrabold uppercase tracking-[0.12em] transition-colors cursor-pointer shrink-0 ${
-                                                    t.compactOnly ? "xl:hidden" : ""
-                                                } ${active ? "text-ink-strong" : "text-ink-muted hover:text-ink-strong"}`}
+                                                    active ? "text-ink-strong" : "text-ink-muted hover:text-ink-strong"
+                                                }`}
                                             >
                                                 <span className={active ? "text-accent" : "text-ink-faint"}>{t.icon}</span>
                                                 <span>{t.desktopLabel}</span>
@@ -1048,15 +1112,29 @@ export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
                             </div>
 
                             {/* Persistent Right Syndicate Hall & War Sidebar (>= 1280px) */}
-                            <aside className="hidden xl:flex w-[336px] shrink-0 min-h-0 flex-col border-l border-line-soft bg-surface-panel/45 overflow-hidden">
-                                {renderDesktopRightSidebar()}
-                            </aside>
+                            {isXlDesktop && (
+                                <aside className="hidden xl:flex w-[336px] shrink-0 min-h-0 flex-col border-l border-line-soft bg-surface-panel/45 overflow-hidden">
+                                    {renderDesktopRightSidebar()}
+                                </aside>
+                            )}
 
                             {/* Collapsible Hall Drawer (1024px - 1279px) */}
-                            {compactSidebarOpen && (
-                                <div className="xl:hidden absolute inset-y-0 right-0 z-30 w-[336px] max-w-full border-l border-line-strong bg-surface-panel shadow-2xl flex flex-col overflow-hidden">
-                                    {renderDesktopRightSidebar()}
-                                </div>
+                            {!isXlDesktop && compactSidebarOpen && (
+                                <>
+                                    <div
+                                        className="xl:hidden absolute inset-0 z-20 bg-surface-page/55 backdrop-blur-[2px]"
+                                        onClick={() => setCompactSidebarOpen(false)}
+                                        aria-hidden="true"
+                                    />
+                                    <div
+                                        role="dialog"
+                                        aria-modal="true"
+                                        aria-label="Syndicate Hall"
+                                        className="xl:hidden absolute inset-y-0 right-0 z-30 w-[336px] max-w-full border-l border-line-strong bg-surface-panel shadow-2xl flex flex-col overflow-hidden"
+                                    >
+                                        {renderDesktopRightSidebar()}
+                                    </div>
+                                </>
                             )}
                         </div>
                     )

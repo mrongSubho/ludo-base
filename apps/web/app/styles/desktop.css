@@ -259,7 +259,11 @@
     width: var(--desktop-drawer-w);
     max-width: calc(100vw - 72px);
     background-color: var(--panel-bg);
-    border-left: 1px solid var(--line-strong);
+    border-radius: 0 !important;
+    border-top: 0 !important;
+    border-right: 0 !important;
+    border-bottom: 0 !important;
+    border-left: 1px solid var(--line-strong) !important;
     box-shadow: -16px 0 40px rgba(0, 0, 0, 0.32);
     display: flex;
     flex-direction: column;
@@ -267,6 +271,16 @@
     z-index: var(--z-desktop-drawer);
     backdrop-filter: blur(28px);
     -webkit-backdrop-filter: blur(28px);
+    --radius-sm: 6px;
+    --radius-md: 8px;
+    --radius-lg: 10px;
+    --radius-xl: 10px;
+    --radius-2xl: 14px;
+  }
+
+  body.theme-daybreak .desktop-drawer-sheet {
+    --radius-xl: 12px;
+    --radius-2xl: 16px;
   }
 
   /* ── Spacious 2-Zone Play Layout (Open Stage + Single Play Dock) ──────── */
@@ -280,7 +294,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) 420px;
     gap: 3rem;
-    align-items: center;
+    align-items: safe center;
     overflow-y: auto;
   }
 
@@ -1033,9 +1047,16 @@
     transition-duration: 0.01ms !important;
   }
 
-  /* ── WalletPanel & MessagesPanel Right-Drawer Docking ─────────────────── */
+  /* ── WalletPanel Right-Drawer Docking ─────────────────────────────────── */
   .cb-wallet-backdrop {
     top: var(--desktop-topbar-h) !important;
+    bottom: 0 !important;
+    z-index: var(--z-desktop-drawer-backdrop) !important;
+    background-color: rgba(0, 0, 0, 0.36) !important;
+  }
+
+  body.theme-daybreak .cb-wallet-backdrop {
+    background-color: rgba(24, 24, 27, 0.16) !important;
   }
 
   .cb-wallet-root {
@@ -1047,36 +1068,22 @@
     width: var(--desktop-drawer-w) !important;
     max-width: calc(100vw - 72px) !important;
     height: calc(100dvh - var(--desktop-topbar-h)) !important;
+    z-index: var(--z-desktop-drawer) !important;
     border-radius: 0 !important;
     border-top: 0 !important;
     border-right: 0 !important;
     border-bottom: 0 !important;
     border-left: 1px solid var(--line-strong) !important;
+    --radius-sm: 6px;
+    --radius-md: 8px;
+    --radius-lg: 10px;
+    --radius-xl: 10px;
+    --radius-2xl: 14px;
   }
 
-  div.fixed.inset-0:has(> div > .ludo-messages-scope) {
-    justify-content: flex-end !important;
-  }
-
-  div.fixed.inset-0:has(> div > .ludo-messages-scope) > div {
-    max-width: var(--desktop-drawer-w) !important;
-    width: var(--desktop-drawer-w) !important;
-  }
-
-  .ludo-messages-scope {
-    top: var(--desktop-topbar-h) !important;
-    bottom: 0 !important;
-    left: 0 !important;
-    right: 0 !important;
-    border-radius: 0 !important;
-    border-top: 0 !important;
-    border-right: 0 !important;
-    border-bottom: 0 !important;
-    border-left: 1px solid var(--line-strong) !important;
-  }
-
-  .ludo-messages-scope .panel-handle-bar {
-    display: none !important;
+  body.theme-daybreak .cb-wallet-root {
+    --radius-xl: 12px;
+    --radius-2xl: 16px;
   }
 }
 
