@@ -137,7 +137,7 @@ export function PlayerCard({
                     />
                 ))}
                 <div
-                    className={`avatar-circle hud-avatar-frame ${player.color} ${isActive ? 'active-glow' : ''} ${showAwaitRings ? 'await-move' : ''} ${canQuickThrow ? 'cursor-pointer' : ''}`}
+                    className={`avatar-circle hud-avatar-frame ${player.color} ${player.isAi ? 'ai-avatar' : ''} ${isActive ? 'active-glow' : ''} ${showAwaitRings ? 'await-move' : ''} ${canQuickThrow ? 'cursor-pointer' : ''}`}
                     title={canQuickThrow ? `${getDisplayNameHelper(player)} · Tap to throw reaction` : getDisplayNameHelper(player)}
                     role={canQuickThrow ? 'button' : undefined}
                     tabIndex={canQuickThrow ? 0 : undefined}

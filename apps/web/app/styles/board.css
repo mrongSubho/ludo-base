@@ -411,6 +411,13 @@ body.theme-daybreak .avatar-circle.blue {
   border-color: #2563eb;
 }
 
+/* Daybreak: AI logo marks are white-on-transparent, so the porcelain backing
+   above makes them vanish. Keep AI seats on a dark medallion in light mode. */
+body.theme-daybreak .avatar-circle.ai-avatar {
+  background: var(--ink-strong);
+  border-color: var(--line-strong);
+}
+
 .avatar-level-badge {
   position: absolute;
   bottom: -4px;

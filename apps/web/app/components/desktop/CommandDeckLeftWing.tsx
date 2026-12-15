@@ -190,7 +190,9 @@ export default function CommandDeckLeftWing({
                 <div className="flex items-center justify-between gap-2 mb-2.5">
                     <div className="flex items-center gap-2 min-w-0">
                         <div
-                            className="relative w-7 h-7 rounded-lg bg-surface-panel border flex items-center justify-center overflow-hidden shrink-0"
+                            className={`relative w-7 h-7 rounded-lg bg-surface-panel border flex items-center justify-center overflow-hidden shrink-0 ${
+                                player.isAi ? 'ai-avatar-plate' : ''
+                            }`}
                             style={{ borderColor: styling.border }}
                         >
                             {player.avatar &&
@@ -459,7 +461,7 @@ export default function CommandDeckLeftWing({
                                     disabled={!eligible}
                                     onClick={() => onUsePower?.(type)}
                                     title={`${meta.title}: ${meta.summary}`}
-                                    className={`p-2 rounded-xl border flex items-center justify-between gap-2 transition-colors ${
+                                    className={`p-2 rounded-xl border flex items-center justify-between gap-2 overflow-hidden transition-colors ${
                                         isArmed
                                             ? 'bg-warn/15 border-warn cursor-pointer'
                                             : eligible
@@ -467,12 +469,12 @@ export default function CommandDeckLeftWing({
                                               : 'bg-surface-recessed/40 border-line-soft opacity-45 cursor-not-allowed'
                                     }`}
                                 >
-                                    <div className="flex items-center gap-2 min-w-0">
+                                    <div className="flex items-center gap-2 min-w-0 flex-1">
                                         <span className="w-6 h-6 flex items-center justify-center shrink-0">
                                             <PowerEmblem type={type} size="dock" />
                                         </span>
-                                        <div className="flex flex-col items-start min-w-0">
-                                            <span className="text-ludo-xs font-bold uppercase text-ink-strong truncate">
+                                        <div className="flex flex-col items-start min-w-0 flex-1">
+                                            <span className="block w-full text-ludo-xs font-bold uppercase text-ink-strong truncate">
                                                 {type}
                                             </span>
                                             <span className="text-ludo-xs font-mono text-ink-faint tabular-nums">

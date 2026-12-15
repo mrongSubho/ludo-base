@@ -431,6 +431,16 @@
     padding-bottom: 0 !important;
   }
 
+  /* The board is square but the stage column is wide: a 100%-wide wrapper
+     anchors NameOverlay (inset: 0), detached score pills and chat bubbles to
+     the full column instead of the board corners. Size it to the board. */
+  .command-deck-stage .board-wrapper {
+    width: fit-content !important;
+    max-width: 100% !important;
+    margin-left: auto !important;
+    margin-right: auto !important;
+  }
+
   .command-deck-stage .board-area,
   .command-deck-stage .board-area.is-locked {
     flex: 1 1 auto !important;
@@ -459,6 +469,12 @@
 
   .command-deck-stage .player-wrapper {
     display: none !important;
+  }
+
+  /* Daybreak: the Left Wing avatar plate is porcelain, which swallows the
+     white AI logo marks. Flip only the AI plate to the dark ink medallion. */
+  body.theme-daybreak .ai-avatar-plate {
+    background-color: var(--ink-strong) !important;
   }
 
   .command-deck-wing-right {
