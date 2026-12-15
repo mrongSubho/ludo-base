@@ -118,6 +118,7 @@ function ArenaPanelInner({
             hideOrbs
             compactHeader
             bodyScroll={false}
+            hideWorkspaceHeader={isDesktop}
         >
             {isDesktop ? (
                 <div className="flex-1 min-h-0 flex flex-col xl:flex-row overflow-hidden">

@@ -47,6 +47,8 @@ type Props = {
     desktopMode?: DesktopPanelMode;
     /** Optional trailing toolbar slot inside desktop workspace headers. */
     headerActions?: ReactNode;
+    /** When true in desktop workspace mode, omits the redundant shell title/kicker header so the workspace owns its single integrated toolbar. */
+    hideWorkspaceHeader?: boolean;
 };
 
 export function GamePanelShell({
@@ -63,6 +65,7 @@ export function GamePanelShell({
     bodyScroll = true,
     desktopMode,
     headerActions,
+    hideWorkspaceHeader = false,
 }: Props) {
     const isDesktop = useIsDesktop();
     const contextMode = useContext(DesktopPanelModeContext);
@@ -145,26 +148,28 @@ export function GamePanelShell({
     if (resolvedDesktopMode === "workspace") {
         return (
             <div className={`${scopeClass} desktop-workspace-surface`}>
-                <div className="desktop-workspace-header">
-                    <div className="min-w-0 flex flex-col gap-0.5">
-                        {kicker && (
-                            <p className="text-ludo-xs font-mono uppercase tracking-[0.2em] text-accent truncate">
-                                {kicker}
-                            </p>
-                        )}
-                        <div className="flex items-center gap-3 flex-wrap">
-                            <h2 className="text-ludo-lg font-bold text-ink-strong flex items-center gap-2">
-                                {title}
-                            </h2>
-                            {subtitle && (
-                                <div className="text-ludo-xs text-ink-muted flex items-center gap-2">
-                                    {subtitle}
-                                </div>
+                {!hideWorkspaceHeader && (
+                    <div className="desktop-workspace-header">
+                        <div className="min-w-0 flex flex-col gap-0.5">
+                            {kicker && (
+                                <p className="text-ludo-xs font-mono uppercase tracking-[0.2em] text-accent truncate">
+                                    {kicker}
+                                </p>
                             )}
+                            <div className="flex items-center gap-3 flex-wrap">
+                                <h2 className="text-ludo-lg font-bold text-ink-strong flex items-center gap-2">
+                                    {title}
+                                </h2>
+                                {subtitle && (
+                                    <div className="text-ludo-xs text-ink-muted flex items-center gap-2">
+                                        {subtitle}
+                                    </div>
+                                )}
+                            </div>
                         </div>
+                        {headerActions && <div className="flex items-center gap-2 shrink-0">{headerActions}</div>}
                     </div>
-                    {headerActions && <div className="flex items-center gap-2 shrink-0">{headerActions}</div>}
-                </div>
+                )}
 
                 <div
                     className={

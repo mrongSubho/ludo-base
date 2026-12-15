@@ -15,6 +15,7 @@ import { applyArenaDirectoryDelta } from "@3077/protocol/arena/directoryDelta";
 import { recordLatencyObservation } from "@3077/client/latencyTrace";
 import { ThinkingOrb } from "./ThinkingOrb";
 import { ArenaBladesIcon } from "./icons";
+import { useIsDesktop } from "@/hooks/useIsDesktop";
 
 const ClanProfileModal = dynamic(() => import("./ClanProfileModal"), { ssr: false });
 
@@ -113,6 +114,7 @@ export const LiveArenaContent = ({
     onClosePanel,
     onStats,
 }: LiveArenaContentProps) => {
+    const isDesktop = useIsDesktop();
     const [directory, setDirectory] = useState<ArenaDirectoryResponse | null>(null);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
@@ -172,8 +174,6 @@ export const LiveArenaContent = ({
             }, delayMs);
         };
 
-        // Subscribe-before-fetch: attach the server-pushed broadcast delta channel
-        // before running the initial snapshot fetch so no room/seat mutation is missed.
         const deltaChannel = supabase
             .channel("live-arena-directory")
             .on("broadcast", { event: "directory-delta" }, ({ payload }) => {
@@ -211,7 +211,6 @@ export const LiveArenaContent = ({
             })
             .subscribe();
 
-        // Demote polling to a low-frequency fallback when Realtime is healthy.
         const pollId = window.setInterval(() => {
             if (document.visibilityState === "hidden") return;
             if (!subscribed) {
@@ -256,6 +255,22 @@ export const LiveArenaContent = ({
         if (filter === "vip") return rooms.filter((r) => r.tier.isVip || Math.max(r.wager, r.totalBetVolume) >= 500_000);
         return rooms;
     }, [rooms, filter]);
+
+    const featuredRoom = useMemo(() => {
+        if (!isDesktop || filter === "open") return null;
+        const liveCandidates = filteredRooms.filter((r) => r.kind === "live" && r.allowInspect !== false);
+        if (liveCandidates.length === 0) return null;
+        return [...liveCandidates].sort(
+            (a, b) =>
+                (b.totalBetVolume + b.wager) - (a.totalBetVolume + a.wager) ||
+                b.spectatorCount - a.spectatorCount,
+        )[0];
+    }, [isDesktop, filter, filteredRooms]);
+
+    const gridRooms = useMemo(() => {
+        if (!featuredRoom) return filteredRooms;
+        return filteredRooms.filter((r) => r.id !== featuredRoom.id);
+    }, [filteredRooms, featuredRoom]);
 
     const stageMatches: StageRoom[] = useMemo(() => {
         const liveOnly = rooms.filter((r) => r.kind === "live" && r.roomCode && r.allowInspect !== false);
@@ -322,12 +337,191 @@ export const LiveArenaContent = ({
     const openTotal = rooms.filter((r) => r.kind === "open").length;
     const liveTotal = rooms.filter((r) => r.kind === "live").length;
     const vipTotal = rooms.filter((r) => r.tier.isVip || Math.max(r.wager, r.totalBetVolume) >= 500_000).length;
+    const watchingTotal = directory?.stats?.watchingTotal ?? rooms.reduce((s, r) => s + r.spectatorCount, 0);
+
+    if (isDesktop) {
+        return (
+            <div className="flex-1 min-h-0 flex flex-col relative z-10 overflow-hidden">
+                {/* Single Clean 52px Underline Toolbar */}
+                <div className="px-6 h-[52px] border-b border-line-soft bg-surface-panel/45 flex items-center justify-between gap-4 shrink-0">
+                    <div className="flex items-center gap-6 h-full overflow-x-auto no-scrollbar">
+                        {(
+                            [
+                                { id: "all", label: `All (${rooms.length})` },
+                                { id: "open", label: `Open Tables (${openTotal})` },
+                                { id: "live", label: `Live Broadcasts (${liveTotal})` },
+                                { id: "vip", label: `High Stakes (${vipTotal})` },
+                            ] as Array<{ id: ArenaFilter; label: string }>
+                        ).map((f) => {
+                            const active = filter === f.id && view === "list";
+                            return (
+                                <button
+                                    key={f.id}
+                                    type="button"
+                                    onClick={() => {
+                                        setView("list");
+                                        setFilter(f.id);
+                                    }}
+                                    className={`h-full -mb-px border-b-2 text-ludo-xs font-mono font-bold uppercase tracking-wider whitespace-nowrap transition-colors cursor-pointer ${
+                                        active
+                                            ? "border-accent text-accent"
+                                            : "border-transparent text-ink-muted hover:text-ink-strong"
+                                    }`}
+                                >
+                                    {f.label}
+                                </button>
+                            );
+                        })}
+                    </div>
+
+                    <div className="flex items-center gap-3 shrink-0">
+                        <div className="hidden 2xl:flex items-center gap-3 text-ludo-xs font-mono text-ink-muted tabular-nums">
+                            <span className="inline-flex items-center gap-1.5">
+                                <span className="w-1.5 h-1.5 rounded-full bg-positive" />
+                                <strong className="text-ink-strong">{openTotal}</strong> OPEN
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                                <span className="w-1.5 h-1.5 rounded-full bg-accent" />
+                                <strong className="text-ink-strong">{liveTotal}</strong> LIVE
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                                <strong className="text-ink-strong">{watchingTotal.toLocaleString()}</strong> WATCHING
+                            </span>
+                        </div>
+
+                        <button
+                            type="button"
+                            onClick={() => setView((v) => (v === "stage" ? "list" : "stage"))}
+                            className={`h-8 px-3 rounded-lg border font-mono text-ludo-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                                view === "stage"
+                                    ? "bg-accent-soft border-accent text-accent"
+                                    : "bg-surface-recessed border-line-soft text-ink-muted hover:text-ink-strong"
+                            }`}
+                        >
+                            <LuMonitor className="w-3.5 h-3.5" />
+                            <span>{view === "stage" ? "Directory" : "3D Stage"}</span>
+                        </button>
+
+                        <button
+                            type="button"
+                            disabled={refreshing}
+                            onClick={() => void handleManualRefresh()}
+                            className="w-8 h-8 rounded-lg border border-line-soft bg-surface-recessed text-ink-muted hover:text-ink-strong flex items-center justify-center transition-colors cursor-pointer disabled:opacity-60"
+                            title="Refresh Arena Directory"
+                            aria-label="Refresh Arena Directory"
+                        >
+                            <LuRefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin text-accent" : ""}`} />
+                        </button>
+                    </div>
+                </div>
+
+                <PredictorsStrip refreshSignal={refreshSignal} />
+
+                {view === "stage" ? (
+                    <LiveArenaStage
+                        matches={stageMatches}
+                        onWatch={handleWatch}
+                        onSwitchToList={() => setView("list")}
+                    />
+                ) : (
+                    <div className="flex-1 min-h-0 overflow-y-auto px-6 py-5 space-y-4">
+                        {loading && rooms.length === 0 ? (
+                            <div className="py-20 flex flex-col items-center justify-center text-center gap-3">
+                                <ThinkingOrb state="searching" size={32} tone="accent" label="Scanning live arena tables" />
+                                <p className="text-ludo-xs font-mono text-ink-faint uppercase tracking-wider">
+                                    Scanning Live Arena Tables…
+                                </p>
+                            </div>
+                        ) : filteredRooms.length > 0 ? (
+                            <>
+                                {featuredRoom && (
+                                    <ArenaRoomCard
+                                        room={featuredRoom}
+                                        desktopLayout="featured"
+                                        onInspect={(r) => {
+                                            if (r.allowInspect === false) return;
+                                            setInspectRoom(r);
+                                        }}
+                                        onJoinSeat={handleJoinSeat}
+                                        onWatch={handleWatch}
+                                        onOpenProfile={onOpenProfile}
+                                    />
+                                )}
+
+                                {gridRooms.length > 0 && (
+                                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+                                        {gridRooms.map((room) => (
+                                            <ArenaRoomCard
+                                                key={room.id}
+                                                room={room}
+                                                desktopLayout="card"
+                                                onInspect={(r) => {
+                                                    if (r.allowInspect === false) return;
+                                                    setInspectRoom(r);
+                                                }}
+                                                onJoinSeat={handleJoinSeat}
+                                                onWatch={handleWatch}
+                                                onOpenProfile={onOpenProfile}
+                                            />
+                                        ))}
+                                    </div>
+                                )}
+                            </>
+                        ) : (
+                            <div className="desktop-card p-10 text-center space-y-3 my-4">
+                                <div className="w-14 h-14 rounded-2xl bg-surface-recessed border border-line-soft mx-auto flex items-center justify-center text-accent">
+                                    <FiTv className="w-6 h-6" />
+                                </div>
+                                <p className="text-ink-strong font-bold text-ludo-md">
+                                    {filter === "all" ? "No Open or Live Tables Right Now" : "No Tables Match This Filter"}
+                                </p>
+                                <div className="flex items-center justify-center gap-2 pt-1">
+                                    {filter !== "all" && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setFilter("all")}
+                                            className="h-9 px-4 rounded-lg border border-line-soft bg-surface-recessed text-ink-strong font-mono text-ludo-xs font-bold uppercase hover:bg-surface-hover cursor-pointer"
+                                        >
+                                            Show All
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={() => handleWatch("ARENA-POWER-4P")}
+                                        className="h-9 px-4 rounded-lg bg-accent text-accent-ink font-mono text-ludo-xs font-bold uppercase hover:brightness-105 cursor-pointer"
+                                    >
+                                        Watch Exhibition
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                <MatchInspectionSheet
+                    room={inspectRoom}
+                    onClose={() => setInspectRoom(null)}
+                    onJoinSeat={handleJoinSeat}
+                    onWatch={handleWatch}
+                    onOpenProfile={onOpenProfile}
+                    onInspectClan={(tag) => setInspectClanTag(tag)}
+                />
+
+                <ClanProfileModal
+                    isOpen={Boolean(inspectClanTag)}
+                    clanIdOrTag={inspectClanTag}
+                    onClose={() => setInspectClanTag(null)}
+                    onInspectMember={onOpenProfile}
+                />
+            </div>
+        );
+    }
 
     return (
         <div className="flex-1 min-h-0 flex flex-col relative z-10 overflow-hidden">
             <PredictorsStrip refreshSignal={refreshSignal} />
 
-            {/* Filter & Reload Bar (Stage relocated to panel footer) */}
+            {/* Mobile Filter & Reload Bar */}
             <div className="px-3 pt-1.5 pb-1.5 flex items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
                     {(
@@ -443,7 +637,7 @@ export const LiveArenaContent = ({
                 </div>
             )}
 
-            {/* Pinned Panel Footer (Instruction + Stage Toggle) */}
+            {/* Pinned Mobile Footer */}
             <div className="w-full px-3 py-2 bg-surface-recessed border-t border-line-soft flex items-center justify-between gap-2 relative z-20 shrink-0">
                 <span className="arena-stats-8px font-mono text-ink-faint uppercase truncate">
                     Tap [+] to Join Open Seats · Tap Card to Inspect

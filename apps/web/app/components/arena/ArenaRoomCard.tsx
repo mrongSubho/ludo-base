@@ -17,7 +17,9 @@ import {
     type ArenaDirectoryRoom,
     type ArenaPlayerSeat,
 } from "@3077/protocol/arena/types";
+import { PILOT_AVATAR_IDS } from "@3077/protocol/avatars";
 import { HudCornerTicks } from "../HudPrimitives";
+import { PilotAvatar } from "../PilotAvatar";
 import { ChipsHexIcon } from "../icons";
 
 interface ArenaRoomCardProps {
@@ -26,6 +28,111 @@ interface ArenaRoomCardProps {
     onJoinSeat: (room: ArenaDirectoryRoom, seatIndex?: number) => void;
     onWatch: (roomCode: string) => void;
     onOpenProfile?: (wallet: string) => void;
+    /** Desktop widescreen card variants; omitted on mobile (<1024px) to preserve legacy layout 100%. */
+    desktopLayout?: "card" | "featured";
+}
+
+function resolveDesktopSeatAvatar(seat: ArenaPlayerSeat, seatIndex: number): string {
+    if (seat.avatarUrl && seat.avatarUrl.trim()) return seat.avatarUrl;
+    const seedStr = `${seat.username || "pilot"}-${seatIndex}`;
+    let hash = 0;
+    for (let i = 0; i < seedStr.length; i++) {
+        hash = (hash * 31 + seedStr.charCodeAt(i)) >>> 0;
+    }
+    return `avatar:${PILOT_AVATAR_IDS[hash % PILOT_AVATAR_IDS.length]}`;
+}
+
+function DesktopSeatTile({
+    seat,
+    seatIndex,
+    featured = false,
+    canJoin,
+    onJoin,
+    onOpenProfile,
+}: {
+    seat?: ArenaPlayerSeat;
+    seatIndex: number;
+    featured?: boolean;
+    canJoin: boolean;
+    onJoin: (seatIndex: number) => void;
+    onOpenProfile?: (wallet: string) => void;
+}) {
+    const boxCls = featured ? "w-14 h-14 rounded-xl" : "w-10 h-10 rounded-xl";
+    const widthCls = featured ? "w-[74px]" : "w-[66px]";
+
+    if (!seat) {
+        return (
+            <button
+                type="button"
+                disabled={!canJoin}
+                onClick={(e) => {
+                    e.stopPropagation();
+                    if (canJoin) onJoin(seatIndex);
+                }}
+                className={`flex flex-col items-center gap-1 group/slot shrink-0 ${widthCls} ${
+                    canJoin ? "cursor-pointer" : "cursor-default"
+                }`}
+                title={canJoin ? `Join Seat #${seatIndex + 1}` : "Open seat"}
+            >
+                <span
+                    className={`${boxCls} border border-dashed flex items-center justify-center transition-colors ${
+                        canJoin
+                            ? "border-accent/60 bg-accent-soft/60 text-accent group-hover/slot:border-accent group-hover/slot:bg-accent-soft"
+                            : "border-line-soft bg-surface-recessed text-ink-faint"
+                    }`}
+                >
+                    <LuPlus className="w-4 h-4" />
+                </span>
+                <span className="text-ludo-xs font-mono text-ink-muted truncate w-full text-center">
+                    {canJoin ? "Open Seat" : "Open"}
+                </span>
+            </button>
+        );
+    }
+
+    const avatarRef = resolveDesktopSeatAvatar(seat, seatIndex);
+    const cleanName = (seat.username || "Pilot").replace(/^Bot\s+/i, "");
+
+    return (
+        <div
+            onClick={(e) => {
+                if (onOpenProfile && seat.walletAddress) {
+                    e.stopPropagation();
+                    onOpenProfile(seat.walletAddress);
+                }
+            }}
+            className={`flex flex-col items-center gap-1 shrink-0 ${widthCls} ${
+                onOpenProfile && seat.walletAddress ? "cursor-pointer group/seat" : ""
+            }`}
+            title={seat.clanTag ? `[${seat.clanTag}] ${seat.username}` : seat.username}
+        >
+            <div className="relative">
+                <div
+                    className={`${boxCls} overflow-hidden border border-line-strong bg-surface-recessed flex items-center justify-center group-hover/seat:border-accent transition-colors`}
+                >
+                    <PilotAvatar
+                        avatarUrl={avatarRef}
+                        name={cleanName}
+                        size={featured ? "lg" : "sm"}
+                        className="!w-full !h-full !rounded-none !border-0 !ring-0"
+                    />
+                </div>
+                {seat.isHost && (
+                    <span className="absolute -bottom-1 -left-1 w-4 h-4 rounded-full bg-warn text-accent-ink flex items-center justify-center shadow">
+                        <LuCrown className="w-2.5 h-2.5" />
+                    </span>
+                )}
+            </div>
+            <span className="text-ludo-xs font-semibold text-ink-strong truncate w-full text-center leading-tight">
+                {cleanName}
+            </span>
+            {seat.clanTag && (
+                <span className="px-1.5 py-0.5 rounded bg-surface-recessed border border-line-soft text-ludo-xs font-mono font-bold text-ink-faint uppercase leading-none max-w-full truncate">
+                    {seat.clanTag}
+                </span>
+            )}
+        </div>
+    );
 }
 
 function SeatAvatarSlot({
@@ -95,12 +202,11 @@ function SeatAvatarSlot({
                     }}
                 >
                     {seat.avatarUrl ? (
-                        <img
-                            src={seat.avatarUrl}
-                            alt={seat.username}
-                            className="w-full h-full object-cover"
-                            width={32}
-                            height={32}
+                        <PilotAvatar
+                            avatarUrl={seat.avatarUrl}
+                            name={seat.username}
+                            size="xs"
+                            className="!w-full !h-full !border-0 !rounded-none !ring-0"
                         />
                     ) : (
                         <span>{initials}</span>
@@ -140,6 +246,7 @@ export function ArenaRoomCard({
     onJoinSeat,
     onWatch,
     onOpenProfile,
+    desktopLayout,
 }: ArenaRoomCardProps) {
     const isOpen = room.kind === "open";
     const canJoin = isOpen && room.seats.length < room.maxSeats;
@@ -152,6 +259,157 @@ export function ArenaRoomCard({
         { length: room.maxSeats },
         (_, idx) => room.seats[idx],
     );
+
+    if (desktopLayout) {
+        const isFeatured = desktopLayout === "featured";
+        const renderDesktopMatchup = () => {
+            if (room.matchShape === "1v1") {
+                return (
+                    <>
+                        <DesktopSeatTile seat={seatsByIndex[0]} seatIndex={0} featured={isFeatured} canJoin={canJoin} onJoin={(i) => onJoinSeat(room, i)} onOpenProfile={onOpenProfile} />
+                        <span className="px-1.5 font-mono text-ludo-xs font-extrabold text-accent shrink-0">VS</span>
+                        <DesktopSeatTile seat={seatsByIndex[1]} seatIndex={1} featured={isFeatured} canJoin={canJoin} onJoin={(i) => onJoinSeat(room, i)} onOpenProfile={onOpenProfile} />
+                    </>
+                );
+            }
+            if (room.matchShape === "2v2") {
+                return (
+                    <>
+                        <DesktopSeatTile seat={seatsByIndex[0]} seatIndex={0} featured={isFeatured} canJoin={canJoin} onJoin={(i) => onJoinSeat(room, i)} onOpenProfile={onOpenProfile} />
+                        <DesktopSeatTile seat={seatsByIndex[1]} seatIndex={1} featured={isFeatured} canJoin={canJoin} onJoin={(i) => onJoinSeat(room, i)} onOpenProfile={onOpenProfile} />
+                        <span className="px-1.5 font-mono text-ludo-xs font-extrabold text-accent shrink-0">VS</span>
+                        <DesktopSeatTile seat={seatsByIndex[2]} seatIndex={2} featured={isFeatured} canJoin={canJoin} onJoin={(i) => onJoinSeat(room, i)} onOpenProfile={onOpenProfile} />
+                        <DesktopSeatTile seat={seatsByIndex[3]} seatIndex={3} featured={isFeatured} canJoin={canJoin} onJoin={(i) => onJoinSeat(room, i)} onOpenProfile={onOpenProfile} />
+                    </>
+                );
+            }
+            return seatsByIndex.map((s, idx) => (
+                <DesktopSeatTile key={idx} seat={s} seatIndex={idx} featured={isFeatured} canJoin={canJoin} onJoin={(i) => onJoinSeat(room, i)} onOpenProfile={onOpenProfile} />
+            ));
+        };
+
+        return (
+            <div
+                onClick={() => onInspect(room)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onInspect(room);
+                    }
+                }}
+                className={`desktop-card group relative flex flex-col justify-between gap-3 cursor-pointer hover:border-line-strong transition-colors ${
+                    isFeatured
+                        ? "p-5 border-accent/40 bg-surface-panel/95"
+                        : "p-4"
+                }`}
+            >
+                {isFeatured && (
+                    <div className="flex items-center justify-between gap-2">
+                        <span className="text-ludo-xs font-mono font-bold uppercase tracking-[0.18em] text-accent">
+                            Featured Live Match
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 text-ludo-xs font-mono text-ink-muted tabular-nums">
+                            <span className="w-1.5 h-1.5 rounded-full bg-positive desktop-live-dot" />
+                            <span>LIVE BROADCAST</span>
+                            <span>·</span>
+                            <LuEye className="w-3.5 h-3.5 text-accent" />
+                            <span>{room.spectatorCount}</span>
+                        </span>
+                    </div>
+                )}
+
+                {/* Meta Row */}
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                        <span
+                            className={`font-extrabold uppercase tracking-wider text-ink-strong ${
+                                isFeatured ? "text-ludo-xl" : "text-ludo-sm font-mono"
+                            }`}
+                        >
+                            {room.tier.label}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-surface-recessed border border-line-soft inline-flex items-center gap-1 text-ludo-xs font-mono font-semibold text-ink-strong uppercase">
+                            {room.gameMode === "power" ? (
+                                <LuZap className="w-3 h-3 text-warn" />
+                            ) : (
+                                <LuSwords className="w-3 h-3 text-accent" />
+                            )}
+                            <span>{room.matchShape} {room.gameMode}</span>
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-surface-recessed border border-line-soft inline-flex items-center gap-1 text-ludo-xs font-mono font-bold text-warn tabular-nums">
+                            <ChipsHexIcon className="w-3 h-3 shrink-0" active={room.wager > 0} />
+                            <span>{room.wager > 0 ? `${formatArenaChips(room.wager)} CHIPS` : "FREE"}</span>
+                        </span>
+                        {isBetOpen && (
+                            <span className="px-2 py-0.5 rounded-md bg-positive/15 border border-positive/35 text-positive text-ludo-xs font-mono font-bold uppercase tabular-nums">
+                                {room.totalBetVolume > 0 ? `BET POT ${formatArenaChips(room.totalBetVolume)}` : "BET OPEN"}
+                            </span>
+                        )}
+                    </div>
+
+                    {!isFeatured && (
+                        <div className="flex items-center gap-1.5 shrink-0 text-ludo-xs font-mono text-ink-muted tabular-nums">
+                            {room.isPrivate ? (
+                                <LuLock className="w-3.5 h-3.5 text-warn" title="Private Room" />
+                            ) : (
+                                <LuGlobe className="w-3.5 h-3.5 text-ink-faint" title="Public Table" />
+                            )}
+                            <span>{room.spectatorCount}</span>
+                        </div>
+                    )}
+                </div>
+
+                {/* Matchup Avatars + Action CTA */}
+                <div className="flex items-center justify-between gap-4 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0 overflow-x-auto no-scrollbar py-0.5">
+                        {renderDesktopMatchup()}
+                    </div>
+
+                    <div className="shrink-0 flex flex-col items-end gap-1">
+                        {isOpen ? (
+                            <button
+                                type="button"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    onJoinSeat(room);
+                                }}
+                                className="h-9 px-4 rounded-lg bg-accent hover:brightness-105 text-accent-ink font-mono text-ludo-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 transition-opacity cursor-pointer"
+                            >
+                                <LuPlus className="w-3.5 h-3.5" />
+                                <span>Join</span>
+                            </button>
+                        ) : (
+                            <button
+                                type="button"
+                                disabled={!allowInspect}
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (allowInspect && room.roomCode) onWatch(room.roomCode);
+                                }}
+                                className={`h-9 px-4 rounded-lg font-mono text-ludo-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors ${
+                                    !allowInspect
+                                        ? "bg-surface-recessed border border-line-soft text-ink-faint cursor-not-allowed opacity-60"
+                                        : isFeatured || isBetOpen
+                                          ? "bg-accent hover:brightness-105 text-accent-ink cursor-pointer"
+                                          : "bg-surface-recessed hover:bg-surface-hover border border-accent/45 text-accent cursor-pointer"
+                                }`}
+                            >
+                                <LuEye className="w-3.5 h-3.5" />
+                                <span>{!allowInspect ? "Private" : isBetOpen ? "Watch & Predict" : "Watch Match"}</span>
+                            </button>
+                        )}
+                        {room.totalBetVolume > 0 && !isBetOpen && (
+                            <span className="text-ludo-xs font-mono text-ink-faint tabular-nums">
+                                Pot {formatArenaChips(room.totalBetVolume)}
+                            </span>
+                        )}
+                    </div>
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div

@@ -46,6 +46,7 @@ type DossierSubTab = "overview" | "combat" | "economy" | "honors";
 interface ClanDossierContentProps {
     dossier: ClanProfileDossier;
     mode: "account" | "public";
+    desktopBento?: boolean;
     onEditCrest?: (crest: Partial<ClanCrest>) => Promise<unknown>;
     onRenameClan?: (params: { newName?: string; newTag?: string; feeChips: number }) => Promise<unknown>;
     onToggleTreasuryPrivacy?: (nextPublic: boolean) => Promise<void>;
@@ -95,6 +96,7 @@ function renderHonorIcon(icon: ClanHonorMedal["icon"], className = "w-4 h-4") {
 export function ClanDossierContent({
     dossier,
     mode,
+    desktopBento = false,
     onEditCrest,
     onRenameClan,
     onToggleTreasuryPrivacy,
@@ -239,7 +241,7 @@ export function ClanDossierContent({
     ];
 
     return (
-        <div className="space-y-3">
+        <div className={desktopBento ? "space-y-4" : "space-y-3"}>
             {feedback && (
                 <div
                     className={`rounded-xl border px-3 py-2 text-ludo-xs font-medium flex items-center justify-between gap-2 ${
@@ -259,12 +261,16 @@ export function ClanDossierContent({
                 </div>
             )}
 
-            {/* ── Top Summary & Controls Card ────────────────────────────────────────── */}
+            {/* ── Top Summary & Controls Card (compact strip on desktopBento, full card on mobile/public) ── */}
             <div
-                className="rounded-2xl border border-line-soft bg-surface-panel p-3.5 space-y-2.5"
-                style={{
-                    backgroundImage: `radial-gradient(circle at top right, ${accentColor}1A, transparent 60%)`,
-                }}
+                className={`rounded-2xl border border-line-soft bg-surface-panel ${desktopBento ? "px-4 py-3 space-y-2.5" : "p-3.5 space-y-2.5"}`}
+                style={
+                    desktopBento
+                        ? undefined
+                        : {
+                              backgroundImage: `radial-gradient(circle at top right, ${accentColor}1A, transparent 60%)`,
+                          }
+                }
             >
                 {mode === "public" && (
                     <div className="flex items-start justify-between gap-3">
@@ -306,8 +312,8 @@ export function ClanDossierContent({
                     </div>
                 )}
 
-                {/* Meta & Motto Row */}
-                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-ludo-xs font-mono text-ink-muted">
+                {/* Meta & Action Row */}
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 text-ludo-xs font-mono text-ink-muted">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
                         <span className="inline-flex items-center gap-1 text-ink-strong">
                             <LuCrown className="w-3.5 h-3.5 text-warn shrink-0" />
@@ -322,129 +328,129 @@ export function ClanDossierContent({
                         <span className="uppercase px-1.5 py-0.5 rounded bg-surface-recessed border border-line-soft text-ink-muted">
                             {clan.join_policy.replace("_", " ")}
                         </span>
+                        {!desktopBento && (
+                            <span className="inline-flex items-center gap-1 shrink-0">
+                                {clan.treasury_public ? (
+                                    <>
+                                        <LuEye className="w-3.5 h-3.5 text-positive" />
+                                        <span className="text-positive">Public Vault</span>
+                                    </>
+                                ) : (
+                                    <>
+                                        <LuLock className="w-3.5 h-3.5 text-warn" />
+                                        <span className="text-warn">Members Only</span>
+                                    </>
+                                )}
+                            </span>
+                        )}
                     </div>
 
-                    <span className="inline-flex items-center gap-1 shrink-0">
-                        {clan.treasury_public ? (
-                            <>
-                                <LuEye className="w-3.5 h-3.5 text-positive" />
-                                <span className="text-positive">Public Vault</span>
-                            </>
-                        ) : (
-                            <>
-                                <LuLock className="w-3.5 h-3.5 text-warn" />
-                                <span className="text-warn">Members Only</span>
-                            </>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                            type="button"
+                            onClick={handleShareTag}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-line-soft bg-surface-recessed text-ink-muted hover:text-ink-strong text-ludo-xs font-mono font-bold transition-colors cursor-pointer"
+                        >
+                            {copiedTag ? (
+                                <>
+                                    <LuCheck className="w-3 h-3 text-positive" />
+                                    <span>Copied</span>
+                                </>
+                            ) : (
+                                <>
+                                    <LuShare2 className="w-3 h-3" />
+                                    <span>Share</span>
+                                </>
+                            )}
+                        </button>
+
+                        {mode === "account" && isOfficerOrCommander && onEditCrest && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setEditingCrest((v) => !v);
+                                    setEditingRebrand(false);
+                                }}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-ludo-xs font-mono font-bold transition-colors cursor-pointer ${
+                                    editingCrest
+                                        ? "bg-accent-soft border-accent/45 text-accent"
+                                        : "border-line-soft bg-surface-recessed text-ink-muted hover:text-ink-strong"
+                                }`}
+                            >
+                                <LuPencil className="w-3 h-3" />
+                                <span>Crest</span>
+                            </button>
                         )}
-                    </span>
+
+                        {mode === "account" && isCommander && onRenameClan && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setEditingRebrand((v) => !v);
+                                    setEditingCrest(false);
+                                    setNewName(clan.name);
+                                    setNewTag(clan.tag);
+                                }}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-ludo-xs font-mono font-bold transition-colors cursor-pointer ${
+                                    editingRebrand
+                                        ? "bg-warn/20 border-warn/50 text-warn"
+                                        : "border-line-soft bg-surface-recessed text-ink-muted hover:text-ink-strong"
+                                }`}
+                            >
+                                <LuRefreshCw className="w-3 h-3" />
+                                <span>Rebrand ({formatCompactNum(dossier.renameFeeChips)})</span>
+                            </button>
+                        )}
+
+                        {mode === "account" && isCommander && onToggleTreasuryPrivacy && (
+                            <button
+                                type="button"
+                                disabled={privacyBusy}
+                                onClick={handleTogglePrivacy}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-ludo-xs font-mono font-bold transition-colors cursor-pointer ${
+                                    clan.treasury_public
+                                        ? "bg-positive/15 border-positive/40 text-positive"
+                                        : "bg-warn/15 border-warn/40 text-warn"
+                                }`}
+                            >
+                                {clan.treasury_public ? (
+                                    <LuEye className="w-3 h-3" />
+                                ) : (
+                                    <LuLock className="w-3 h-3" />
+                                )}
+                                <span>{clan.treasury_public ? "Public P&L" : "Private P&L"}</span>
+                            </button>
+                        )}
+
+                        {mode === "account" && isOfficerOrCommander && onOpenSettings && (
+                            <button
+                                type="button"
+                                onClick={onOpenSettings}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-line-soft bg-surface-recessed text-ink-muted hover:text-ink-strong text-ludo-xs font-mono font-bold transition-colors cursor-pointer"
+                            >
+                                <LuSlidersHorizontal className="w-3 h-3" />
+                                <span>Settings</span>
+                            </button>
+                        )}
+
+                        {onRefresh && (
+                            <button
+                                type="button"
+                                onClick={() => void onRefresh()}
+                                className="p-1.5 rounded-lg border border-line-soft bg-surface-recessed text-ink-muted hover:text-ink-strong transition-colors cursor-pointer"
+                                title="Refresh Dossier"
+                            >
+                                <LuRefreshCw className="w-3.5 h-3.5" />
+                            </button>
+                        )}
+                    </div>
                 </div>
 
-                {clan.bio && (
+                {!desktopBento && clan.bio && (
                     <p className="text-ludo-xs text-ink-muted italic leading-snug">
                         &ldquo;{clan.bio}&rdquo;
                     </p>
                 )}
-
-                {/* Action Strip */}
-                <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    <button
-                        type="button"
-                        onClick={handleShareTag}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-line-soft bg-surface-recessed text-ink-muted hover:text-ink-strong text-ludo-xs font-mono font-bold transition-colors"
-                    >
-                        {copiedTag ? (
-                            <>
-                                <LuCheck className="w-3 h-3 text-positive" />
-                                <span>Copied</span>
-                            </>
-                        ) : (
-                            <>
-                                <LuShare2 className="w-3 h-3" />
-                                <span>Share</span>
-                            </>
-                        )}
-                    </button>
-
-                    {mode === "account" && isOfficerOrCommander && onEditCrest && (
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setEditingCrest((v) => !v);
-                                setEditingRebrand(false);
-                            }}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-ludo-xs font-mono font-bold transition-colors ${
-                                editingCrest
-                                    ? "bg-accent-soft border-accent/45 text-accent"
-                                    : "border-line-soft bg-surface-recessed text-ink-muted hover:text-ink-strong"
-                            }`}
-                        >
-                            <LuPencil className="w-3 h-3" />
-                            <span>Crest</span>
-                        </button>
-                    )}
-
-                    {mode === "account" && isCommander && onRenameClan && (
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setEditingRebrand((v) => !v);
-                                setEditingCrest(false);
-                                setNewName(clan.name);
-                                setNewTag(clan.tag);
-                            }}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-ludo-xs font-mono font-bold transition-colors ${
-                                editingRebrand
-                                    ? "bg-warn/20 border-warn/50 text-warn"
-                                    : "border-line-soft bg-surface-recessed text-ink-muted hover:text-ink-strong"
-                            }`}
-                        >
-                            <LuRefreshCw className="w-3 h-3" />
-                            <span>Rebrand ({formatCompactNum(dossier.renameFeeChips)})</span>
-                        </button>
-                    )}
-
-                    {mode === "account" && isCommander && onToggleTreasuryPrivacy && (
-                        <button
-                            type="button"
-                            disabled={privacyBusy}
-                            onClick={handleTogglePrivacy}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-ludo-xs font-mono font-bold transition-colors ${
-                                clan.treasury_public
-                                    ? "bg-positive/15 border-positive/40 text-positive"
-                                    : "bg-warn/15 border-warn/40 text-warn"
-                            }`}
-                        >
-                            {clan.treasury_public ? (
-                                <LuEye className="w-3 h-3" />
-                            ) : (
-                                <LuLock className="w-3 h-3" />
-                            )}
-                            <span>{clan.treasury_public ? "Public P&L" : "Private P&L"}</span>
-                        </button>
-                    )}
-
-                    {mode === "account" && isOfficerOrCommander && onOpenSettings && (
-                        <button
-                            type="button"
-                            onClick={onOpenSettings}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-line-soft bg-surface-recessed text-ink-muted hover:text-ink-strong text-ludo-xs font-mono font-bold transition-colors"
-                        >
-                            <LuSlidersHorizontal className="w-3 h-3" />
-                            <span>Settings</span>
-                        </button>
-                    )}
-
-                    {onRefresh && (
-                        <button
-                            type="button"
-                            onClick={() => void onRefresh()}
-                            className="ml-auto p-1.5 rounded-lg border border-line-soft bg-surface-recessed text-ink-muted hover:text-ink-strong transition-colors"
-                            title="Refresh Dossier"
-                        >
-                            <LuRefreshCw className="w-3.5 h-3.5" />
-                        </button>
-                    )}
-                </div>
 
                 {/* Inline Crest Editor */}
                 {editingCrest && (
@@ -596,116 +602,151 @@ export function ClanDossierContent({
             </div>
 
             {/* ── Sleek 4-Metric Ribbon ───────────────────────────────────────────────── */}
-            <div className="grid grid-cols-4 gap-1.5">
-                <div className="rounded-xl border border-line-soft bg-surface-panel px-2.5 py-2 text-center">
-                    <div className="text-ludo-xs font-mono uppercase text-ink-faint">CWR</div>
-                    <div className="text-ludo-sm font-bold font-mono text-accent mt-0.5">
+            <div className={desktopBento ? "grid grid-cols-4 gap-3" : "grid grid-cols-4 gap-1.5"}>
+                <div className={`rounded-xl border border-line-soft bg-surface-panel ${desktopBento ? "px-4 py-3 text-left" : "px-2.5 py-2 text-center"}`}>
+                    <div className="text-ludo-xs font-mono uppercase tracking-wider text-ink-faint">CWR Rating</div>
+                    <div className={`${desktopBento ? "text-ludo-lg" : "text-ludo-sm"} font-extrabold font-mono text-accent mt-0.5 tabular-nums`}>
                         {clan.cwr.toLocaleString()}
                     </div>
                 </div>
-                <div className="rounded-xl border border-line-soft bg-surface-panel px-2.5 py-2 text-center">
-                    <div className="text-ludo-xs font-mono uppercase text-ink-faint">Win Rate</div>
-                    <div className="text-ludo-sm font-bold font-mono text-positive mt-0.5">
+                <div className={`rounded-xl border border-line-soft bg-surface-panel ${desktopBento ? "px-4 py-3 text-left" : "px-2.5 py-2 text-center"}`}>
+                    <div className="text-ludo-xs font-mono uppercase tracking-wider text-ink-faint">Win Rate</div>
+                    <div className={`${desktopBento ? "text-ludo-lg" : "text-ludo-sm"} font-extrabold font-mono text-positive mt-0.5 tabular-nums`}>
                         {dossier.warRecord.winRate}%
                     </div>
                 </div>
-                <div className="rounded-xl border border-line-soft bg-surface-panel px-2.5 py-2 text-center">
-                    <div className="text-ludo-xs font-mono uppercase text-ink-faint">Seats</div>
-                    <div className="text-ludo-sm font-bold font-mono text-ink-strong mt-0.5">
+                <div className={`rounded-xl border border-line-soft bg-surface-panel ${desktopBento ? "px-4 py-3 text-left" : "px-2.5 py-2 text-center"}`}>
+                    <div className="text-ludo-xs font-mono uppercase tracking-wider text-ink-faint">Roster</div>
+                    <div className={`${desktopBento ? "text-ludo-lg" : "text-ludo-sm"} font-extrabold font-mono text-ink-strong mt-0.5 tabular-nums`}>
                         {clan.member_count}/{cap}
                     </div>
                 </div>
-                <div className="rounded-xl border border-line-soft bg-surface-panel px-2.5 py-2 text-center">
-                    <div className="text-ludo-xs font-mono uppercase text-ink-faint">Vault</div>
-                    <div className="text-ludo-sm font-bold font-mono text-warn mt-0.5 truncate">
+                <div className={`rounded-xl border border-line-soft bg-surface-panel ${desktopBento ? "px-4 py-3 text-left" : "px-2.5 py-2 text-center"}`}>
+                    <div className="text-ludo-xs font-mono uppercase tracking-wider text-ink-faint">Vault</div>
+                    <div className={`${desktopBento ? "text-ludo-lg" : "text-ludo-sm"} font-extrabold font-mono text-warn mt-0.5 truncate tabular-nums`}>
                         {canViewTreasury ? formatCompactNum(Number(clan.treasury_balance || 0)) : "Locked"}
                     </div>
                 </div>
             </div>
 
-            {/* ── Sub-Navigation Pills ─────────────────────────────────────────────────── */}
-            <div className="grid grid-cols-4 gap-1 rounded-xl border border-line-soft bg-surface-recessed p-1">
-                {subTabs.map((t) => {
-                    const active = subTab === t.id;
-                    return (
-                        <button
-                            key={t.id}
-                            type="button"
-                            onClick={() => setSubTab(t.id)}
-                            className={`flex items-center justify-center gap-1.5 py-1.5 px-1.5 rounded-lg text-ludo-xs font-bold uppercase tracking-wide transition-colors ${
-                                active
-                                    ? "bg-accent-soft text-accent border border-accent/40"
-                                    : "text-ink-muted hover:text-ink-strong border border-transparent"
-                            }`}
-                        >
-                            <span className={active ? "text-accent" : ""}>{t.icon}</span>
-                            <span>{t.label}</span>
-                        </button>
-                    );
-                })}
-            </div>
+            {/* ── Sub-Navigation: Quiet Inline Toggle on Desktop, Full-Width Pills on Mobile ── */}
+            {desktopBento ? (
+                <div className="flex items-center justify-between gap-3 pt-1">
+                    <span className="text-ludo-xs font-mono font-bold uppercase tracking-[0.16em] text-ink-muted">
+                        Syndicate Telemetry
+                    </span>
+                    <div className="inline-flex items-center gap-1 rounded-xl border border-line-soft bg-surface-recessed p-1">
+                        {subTabs.map((t) => {
+                            const active = subTab === t.id;
+                            return (
+                                <button
+                                    key={t.id}
+                                    type="button"
+                                    onClick={() => setSubTab(t.id)}
+                                    className={`inline-flex items-center gap-1.5 py-1 px-2.5 rounded-lg text-ludo-xs font-bold uppercase tracking-wide transition-colors cursor-pointer ${
+                                        active
+                                            ? "bg-accent-soft text-accent border border-accent/40"
+                                            : "text-ink-muted hover:text-ink-strong border border-transparent"
+                                    }`}
+                                >
+                                    <span className={active ? "text-accent" : ""}>{t.icon}</span>
+                                    <span>{t.label}</span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+            ) : (
+                <div className="grid grid-cols-4 gap-1 rounded-xl border border-line-soft bg-surface-recessed p-1">
+                    {subTabs.map((t) => {
+                        const active = subTab === t.id;
+                        return (
+                            <button
+                                key={t.id}
+                                type="button"
+                                onClick={() => setSubTab(t.id)}
+                                className={`flex items-center justify-center gap-1.5 py-1.5 px-1.5 rounded-lg text-ludo-xs font-bold uppercase tracking-wide transition-colors ${
+                                    active
+                                        ? "bg-accent-soft text-accent border border-accent/40"
+                                        : "text-ink-muted hover:text-ink-strong border border-transparent"
+                                }`}
+                            >
+                                <span className={active ? "text-accent" : ""}>{t.icon}</span>
+                                <span>{t.label}</span>
+                            </button>
+                        );
+                    })}
+                </div>
+            )}
 
-            {/* ── Tab Content (Graph-First, Single-Column Flow for Crisp Clarity) ──── */}
+            {/* ── Tab Content (2-Column Above-the-Fold Bento on Desktop, Single-Column on Mobile) ── */}
             {subTab === "overview" && (
-                <div className="space-y-3">
-                    <ClanCwrSparkline
-                        points={dossier.cwrHistory}
-                        currentCwr={clan.cwr}
-                        division={clan.division}
-                        accentColor={accentColor}
-                    />
-
-                    <ClanCombatGauge
-                        warRecord={dossier.warRecord}
-                        shapeStats={dossier.shapeStats}
-                    />
-
-                    {/* Visual Utilization Meters */}
-                    <div className="rounded-2xl border border-line-soft bg-surface-panel p-3.5 space-y-2.5">
-                        <div className="flex items-center justify-between text-ludo-xs font-mono uppercase tracking-wider text-ink-muted font-bold">
-                            <span>Syndicate Vitals</span>
-                            <span>Min Lvl {clan.min_level} · RXP {clan.min_rxp.toLocaleString()}</span>
-                        </div>
-                        <div className="space-y-2">
-                            <div className="space-y-1">
-                                <div className="flex items-center justify-between text-ludo-xs font-mono">
-                                    <span className="text-ink-muted">Level {clan.level} CXP Progress</span>
-                                    <span className="text-accent font-bold">{cxpPct}%</span>
-                                </div>
-                                <HudProgressGauge percent={cxpPct} tone="accent" />
-                            </div>
-                            <div className="space-y-1">
-                                <div className="flex items-center justify-between text-ludo-xs font-mono">
-                                    <span className="text-ink-muted">Garrison Capacity</span>
-                                    <span className="text-positive font-bold">
-                                        {clan.member_count}/{cap} ({seatPct}%)
-                                    </span>
-                                </div>
-                                <HudProgressGauge percent={seatPct} tone="positive" />
-                            </div>
-                            <div className="space-y-1">
-                                <div className="flex items-center justify-between text-ludo-xs font-mono">
-                                    <span className="text-ink-muted">Honors Earned</span>
-                                    <span className="text-warn font-bold">
-                                        {unlockedHonors}/{dossier.honors.length} ({honorPct}%)
-                                    </span>
-                                </div>
-                                <HudProgressGauge percent={honorPct} tone="warn" />
-                            </div>
-                        </div>
+                <div className={desktopBento ? "grid grid-cols-1 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] gap-4 items-start" : "space-y-3"}>
+                    <div className="space-y-4">
+                        <ClanCwrSparkline
+                            points={dossier.cwrHistory}
+                            currentCwr={clan.cwr}
+                            division={clan.division}
+                            accentColor={accentColor}
+                        />
+                        {desktopBento && <ClanVelocityChart contributors={dossier.topContributors} />}
                     </div>
 
-                    <ClanVelocityChart contributors={dossier.topContributors} />
+                    <div className={desktopBento ? "space-y-4" : "space-y-3"}>
+                        <ClanCombatGauge
+                            warRecord={dossier.warRecord}
+                            shapeStats={dossier.shapeStats}
+                        />
+
+                        {/* Visual Utilization Meters */}
+                        <div className="rounded-2xl border border-line-soft bg-surface-panel p-3.5 space-y-2.5">
+                            <div className="flex items-center justify-between text-ludo-xs font-mono uppercase tracking-wider text-ink-muted font-bold">
+                                <span>Syndicate Vitals</span>
+                                <span>Min Lvl {clan.min_level} · RXP {clan.min_rxp.toLocaleString()}</span>
+                            </div>
+                            <div className="space-y-2">
+                                <div className="space-y-1">
+                                    <div className="flex items-center justify-between text-ludo-xs font-mono">
+                                        <span className="text-ink-muted">Level {clan.level} CXP Progress</span>
+                                        <span className="text-accent font-bold">{cxpPct}%</span>
+                                    </div>
+                                    <HudProgressGauge percent={cxpPct} tone="accent" />
+                                </div>
+                                <div className="space-y-1">
+                                    <div className="flex items-center justify-between text-ludo-xs font-mono">
+                                        <span className="text-ink-muted">Garrison Capacity</span>
+                                        <span className="text-positive font-bold">
+                                            {clan.member_count}/{cap} ({seatPct}%)
+                                        </span>
+                                    </div>
+                                    <HudProgressGauge percent={seatPct} tone="positive" />
+                                </div>
+                                <div className="space-y-1">
+                                    <div className="flex items-center justify-between text-ludo-xs font-mono">
+                                        <span className="text-ink-muted">Honors Earned</span>
+                                        <span className="text-warn font-bold">
+                                            {unlockedHonors}/{dossier.honors.length} ({honorPct}%)
+                                        </span>
+                                    </div>
+                                    <HudProgressGauge percent={honorPct} tone="warn" />
+                                </div>
+                            </div>
+                        </div>
+
+                        {!desktopBento && <ClanVelocityChart contributors={dossier.topContributors} />}
+                    </div>
                 </div>
             )}
 
             {subTab === "combat" && (
-                <div className="space-y-3">
-                    <ClanCombatGauge
-                        warRecord={dossier.warRecord}
-                        shapeStats={dossier.shapeStats}
-                    />
-                    <ClanVelocityChart contributors={dossier.topContributors} />
+                <div className={desktopBento ? "grid grid-cols-1 lg:grid-cols-2 gap-4 items-start" : "space-y-3"}>
+                    <div className="space-y-4">
+                        <ClanCombatGauge
+                            warRecord={dossier.warRecord}
+                            shapeStats={dossier.shapeStats}
+                        />
+                        <ClanVelocityChart contributors={dossier.topContributors} />
+                    </div>
 
                     <div className="rounded-2xl border border-line-soft bg-surface-panel p-3.5 space-y-2.5">
                         <div className="flex items-center justify-between">

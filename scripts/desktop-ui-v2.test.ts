@@ -222,4 +222,67 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         assert.match(pageSrc, /<FooterNavPanel/);
         assert.match(pageSrc, /<LandscapeGuard/);
     });
+
+    it('Hub Workspaces Redesign: verifies Live Arena, Rankings, Clan Syndicate & Armory Market widescreen upgrades', () => {
+        // Shared workspace header deduplication + offline accent bleed reset
+        assert.match(read('apps/web/app/components/GamePanelShell.tsx'), /hideWorkspaceHeader\?:\s*boolean/);
+        assert.match(read('apps/web/app/components/desktop/DesktopAppShell.tsx'), /setDeployModeTheme\('arena'\)/);
+
+        // Live Arena: Featured match hero, 2-col room cards, real PilotAvatar, fixed comms composer
+        assert.match(read('apps/web/app/components/ArenaPanel.tsx'), /hideWorkspaceHeader=\{isDesktop\}/);
+        const dirSrc = read('apps/web/app/components/LiveArenaDirectory.tsx');
+        assert.match(dirSrc, /desktopLayout="featured"/);
+        assert.match(dirSrc, /grid-cols-1 lg:grid-cols-2/);
+        const cardSrc = read('apps/web/app/components/arena/ArenaRoomCard.tsx');
+        assert.match(cardSrc, /desktopLayout\?:\s*['"]card['"]\s*\|\s*['"]featured['"]/);
+        assert.match(cardSrc, /<PilotAvatar/);
+        const feedSrc = read('apps/web/app/components/activity/UnifiedBroadcastFeed.tsx');
+        assert.match(feedSrc, /<PilotAvatar/);
+        assert.match(feedSrc, /border-t border-line-soft shrink-0/);
+
+        // Global Rankings: Season YYYY · QN fix, 6-col table, Season Tier Ladder
+        const rankSrc = read('apps/web/app/components/RankingsPanel.tsx');
+        assert.match(rankSrc, /hideWorkspaceHeader=\{isDesktop\}/);
+        assert.match(rankSrc, /Season \$\{now\.getFullYear\(\)\} · Q\$\{quarter \+ 1\}/);
+        assert.doesNotMatch(rankSrc, /S\{seasonId\}/);
+        assert.match(rankSrc, /Season Tier Ladder/);
+        assert.match(rankSrc, /scaleX\(/);
+
+        // Clan Syndicate: Compact hero, single underline nav, desktopBento, sidebarCompact Hall
+        const clanSrc = read('apps/web/app/components/ClanPanel.tsx');
+        assert.match(clanSrc, /hideWorkspaceHeader=\{isDesktop\}/);
+        assert.match(clanSrc, /desktopBento=\{useBento\}/);
+        assert.match(clanSrc, /sidebarCompact/);
+        assert.match(read('apps/web/app/components/clan/ClanDossierContent.tsx'), /desktopBento\?:\s*boolean/);
+        assert.match(read('apps/web/app/components/clan/ClanHallTab.tsx'), /sidebarCompact\?:\s*boolean/);
+
+        // Armory Market: 2-row header, octagonal board ThemeSwatch, LoadoutCompositePreview, Complete Set spacing fix
+        const marketSrc = read('apps/web/app/components/MarketplacePanel.tsx');
+        assert.match(marketSrc, /hideWorkspaceHeader=\{isDesktop\}/);
+        assert.match(marketSrc, /<LoadoutCompositePreview/);
+        const browseSrc = read('apps/web/app/components/marketplace/MarketplaceBrowseView.tsx');
+        assert.match(browseSrc, /Complete Set · /);
+        assert.match(browseSrc, /isDesktop\?:\s*boolean/);
+        const previewSrc = read('apps/web/app/components/marketplace/ItemPreviews.tsx');
+        assert.match(previewSrc, /BOARD_PALETTES/);
+        assert.match(previewSrc, /export const LoadoutCompositePreview/);
+
+        // Hygiene across redesigned hub components
+        for (const rel of [
+            'apps/web/app/components/LiveArenaDirectory.tsx',
+            'apps/web/app/components/arena/ArenaRoomCard.tsx',
+            'apps/web/app/components/RankingsPanel.tsx',
+            'apps/web/app/components/ClanPanel.tsx',
+            'apps/web/app/components/clan/ClanDossierContent.tsx',
+            'apps/web/app/components/clan/ClanHallTab.tsx',
+            'apps/web/app/components/marketplace/MarketplaceBrowseView.tsx',
+            'apps/web/app/components/marketplace/ItemPreviews.tsx',
+        ]) {
+            const src = read(rel);
+            assert.doesNotMatch(src, DARK_FIRST_RE, `${rel} must not use DARK_FIRST utilities`);
+            assert.doesNotMatch(src, /text-\[\d+px\]/, `${rel} must not use arbitrary text-[Npx]`);
+            assert.doesNotMatch(src, EMOJI_RE, `${rel} must not contain Unicode emojis`);
+            assert.doesNotMatch(src, /\bacceptTos\s*\(/, `${rel} must never auto-accept ToS`);
+        }
+    });
 });

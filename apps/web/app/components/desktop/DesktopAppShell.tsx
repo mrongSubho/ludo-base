@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { DesktopTopBar } from './DesktopTopBar';
 import { DesktopNavRail, type DesktopDrawerId, type DesktopWorkspaceId } from './DesktopNavRail';
+import { setDeployModeTheme } from '@/lib/deployTheme';
 
 const RAIL_COLLAPSED_STORAGE_KEY = 'ludo-desktop-rail-collapsed';
 
@@ -81,6 +82,13 @@ export function DesktopAppShell({
             /* ignore storage restrictions */
         }
     }, []);
+
+    // Keep hub workspaces on signature 3077 cyan rather than leaking offline-practice green
+    useEffect(() => {
+        if (appState === 'dashboard' && activeWorkspace !== 'play') {
+            setDeployModeTheme('arena');
+        }
+    }, [appState, activeWorkspace]);
 
     const toggleRailCollapsed = () => {
         setRailCollapsed((prev) => {

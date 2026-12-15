@@ -33,7 +33,7 @@ import { Button } from './Button';
 import { getSoundEngine } from '@3077/client/audio/SoundEngine';
 import { ThinkingOrb } from './ThinkingOrb';
 import { ArmoryCrateIcon, CheckGlyphIcon, ChipsHexIcon } from './icons';
-import { TokenIcon } from './marketplace/ItemPreviews';
+import { LoadoutCompositePreview, TokenIcon, renderMarketItemPreview } from './marketplace/ItemPreviews';
 import { MarketplaceBrowseView } from './marketplace/MarketplaceBrowseView';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
 import {
@@ -514,6 +514,7 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
         <GamePanelShell
             scopeClass="ludo-market-scope"
             bodyScroll={false}
+            hideWorkspaceHeader={isDesktop}
             kicker="// ARMORY & LOADOUT"
             title={(
                 <span className="inline-flex items-center gap-2">
@@ -573,6 +574,8 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
                 {(() => {
                     const browsePane = (
                         <MarketplaceBrowseView
+                            isDesktop={isDesktop}
+                            selectedItemId={selectedItem?.id ?? null}
                             mode={mode}
                             activeTab={activeTab}
                             currency={currency}
@@ -655,56 +658,86 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
                     ) : null;
 
                     if (isDesktop) {
+                        const activeThemeMode =
+                            preferences.theme === '3077' || preferences.theme === 'light' || preferences.theme === 'retro'
+                                ? preferences.theme
+                                : '3077';
                         return (
                             <div className="flex-1 min-h-0 flex flex-row overflow-hidden">
                                 <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
                                     {browsePane}
                                 </div>
-                                <aside className="hidden xl:flex w-[404px] shrink-0 min-h-0 flex-col border-l border-line-soft bg-surface-panel/45 overflow-hidden">
+                                <aside className="hidden xl:flex w-[388px] shrink-0 min-h-0 flex-col border-l border-line-soft bg-surface-panel/50 overflow-y-auto no-scrollbar">
                                     {detailPane ?? (
-                                        <div className="flex-1 p-6 flex flex-col justify-between">
-                                            <div className="flex flex-col gap-3">
-                                                <p className="text-ludo-xs font-mono uppercase tracking-[0.2em] text-accent">
-                                                    // ACTIVE LOADOUT
-                                                </p>
-                                                <h3 className="text-ludo-lg font-bold text-ink-strong">
-                                                    Equipped Gear
-                                                </h3>
-                                                <div className="flex flex-col gap-2 pt-1">
-                                                    {loadoutSlots.map((slot) => (
-                                                        <button
-                                                            key={slot.label}
-                                                            type="button"
-                                                            onClick={() => {
-                                                                setActiveTab(slot.tab);
-                                                                if (slot.item) setSelectedItem(slot.item);
-                                                            }}
-                                                            className="p-3 rounded-xl bg-surface-recessed border border-line-soft hover:border-line-strong flex items-center justify-between text-left transition-colors cursor-pointer"
-                                                        >
-                                                            <div>
-                                                                <span className="block text-ludo-xs font-mono uppercase text-ink-faint">
-                                                                    {slot.label}
-                                                                </span>
-                                                                <span className="block text-ludo-sm font-bold text-ink-strong mt-0.5">
-                                                                    {slot.item?.name ?? 'Default'}
-                                                                </span>
-                                                            </div>
-                                                            <span className="text-ludo-xs font-mono text-accent uppercase">
-                                                                Inspect
-                                                            </span>
-                                                        </button>
-                                                    ))}
+                                        <div className="flex-1 p-5 flex flex-col justify-between gap-5">
+                                            <div className="space-y-4">
+                                                <div className="flex items-center justify-between gap-2 pb-3 border-b border-line-soft">
+                                                    <span className="text-ludo-xs font-mono font-bold uppercase tracking-[0.16em] text-ink-muted">
+                                                        Active Loadout Preview
+                                                    </span>
+                                                    <span
+                                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface-recessed border border-line-soft text-ludo-xs font-mono font-extrabold text-ink-strong tabular-nums"
+                                                        title={`Available ${currency} balance on Base Sepolia`}
+                                                    >
+                                                        <ChipsHexIcon className="w-3 h-3 text-accent shrink-0" active />
+                                                        <span>
+                                                            {formatBalanceShort(activeBalanceWei, currency)} {currency}
+                                                        </span>
+                                                    </span>
+                                                </div>
+
+                                                {/* Live 3D Isometric Try-On Stage */}
+                                                <LoadoutCompositePreview
+                                                    themeMode={activeThemeMode}
+                                                    diceItem={loadoutSlots[1]?.item}
+                                                    tokenItem={loadoutSlots[2]?.item}
+                                                />
+
+                                                {/* Visual Equipped Loadout Slots */}
+                                                <div className="space-y-2">
+                                                    <span className="block text-ludo-xs font-mono font-bold uppercase tracking-[0.14em] text-ink-faint">
+                                                        Equipped Gear
+                                                    </span>
+                                                    <div className="grid grid-cols-3 gap-2.5">
+                                                        {loadoutSlots.map((slot) => (
+                                                            <button
+                                                                key={slot.label}
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setActiveTab(slot.tab);
+                                                                    if (slot.item) setSelectedItem(slot.item);
+                                                                }}
+                                                                className="p-2.5 rounded-xl bg-surface-recessed/75 border border-line-soft hover:border-accent/50 hover:bg-surface-hover flex flex-col items-center text-center gap-2 transition-colors cursor-pointer"
+                                                            >
+                                                                <div className="w-12 h-12 rounded-lg bg-surface-panel border border-line-soft flex items-center justify-center">
+                                                                    {slot.item ? (
+                                                                        renderMarketItemPreview(slot.item, 36)
+                                                                    ) : (
+                                                                        <ArmoryCrateIcon className="w-5 h-5 text-ink-faint" />
+                                                                    )}
+                                                                </div>
+                                                                <div className="w-full min-w-0">
+                                                                    <span className="block text-ludo-xs font-mono uppercase text-ink-faint leading-none">
+                                                                        {slot.label}
+                                                                    </span>
+                                                                    <span className="block text-ludo-xs font-bold text-ink-strong truncate mt-1">
+                                                                        {slot.item?.name ?? 'Default'}
+                                                                    </span>
+                                                                </div>
+                                                            </button>
+                                                        ))}
+                                                    </div>
                                                 </div>
                                             </div>
 
-                                            <div className="p-4 rounded-xl bg-surface-recessed border border-line-soft text-ludo-xs text-ink-muted leading-relaxed">
-                                                Select any theme, dice set, token style, or collectible on the left to inspect traits, live-preview, equip, or list on Base Sepolia.
+                                            <div className="p-3.5 rounded-xl bg-surface-recessed/65 border border-line-soft text-ludo-xs text-ink-muted leading-relaxed">
+                                                Select any board theme, dice skin, token style, or collectible on the left to inspect traits, preview live, equip, or list on Base Sepolia.
                                             </div>
                                         </div>
                                     )}
                                 </aside>
                                 {selectedItem && (
-                                    <div className="xl:hidden fixed inset-y-[56px] right-0 w-[404px] z-[180] bg-surface-panel border-l border-line-strong flex flex-col overflow-hidden">
+                                    <div className="xl:hidden fixed inset-y-[56px] right-0 w-[388px] max-w-full z-[180] bg-surface-panel border-l border-line-strong flex flex-col overflow-hidden">
                                         {detailPane}
                                     </div>
                                 )}

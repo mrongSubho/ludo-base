@@ -54,39 +54,113 @@ export const ItemRelic = ({ px, tint }: { px: number; tint: string }) => (
     </div>
 );
 
-const TEAM_DOTS = ['#fb7185', '#34d399', '#fbbf24', '#38bdf8'];
-const TEAM_DOTS_3077 = ['#ff0055', '#00ff66', '#ffd000', '#0099ff'];
+const BOARD_PALETTES = {
+    '3077': {
+        bg: '#070a10',
+        chassis: '#0c121e',
+        rim: '#00e5ff',
+        track: '#121b2b',
+        trackStroke: 'rgba(0, 229, 255, 0.24)',
+        yards: ['#ff1762', '#00e676', '#ffd000', '#00a8ff'],
+        core: '#00e5ff',
+    },
+    retro: {
+        bg: '#070d1a',
+        chassis: '#0e1930',
+        rim: '#5ce1ff',
+        track: '#162442',
+        trackStroke: 'rgba(92, 225, 255, 0.28)',
+        yards: ['#fb7185', '#34d399', '#fbbf24', '#38bdf8'],
+        core: '#5ce1ff',
+    },
+    light: {
+        bg: '#ebe8f5',
+        chassis: '#f8f7fc',
+        rim: '#64748b',
+        track: '#e2dfee',
+        trackStroke: 'rgba(71, 85, 105, 0.28)',
+        yards: ['#e11d48', '#059669', '#d97706', '#0284c7'],
+        core: '#0284c7',
+    },
+} as const;
 
 export const ThemeSwatch = ({ mode = 'retro', light: propLight, size = 52 }: { mode?: '3077' | 'retro' | 'light'; light?: boolean; size?: number }) => {
-    const is3077 = mode === '3077';
-    const light = propLight !== undefined ? propLight : mode === 'light';
-    const dots = is3077 ? TEAM_DOTS_3077 : TEAM_DOTS;
-    const base = light ? '#dcd9ea' : is3077 ? '#0b0e14' : '#0b1221';
-    const neutral = light ? '#c3c0d4' : is3077 ? 'rgba(0, 229, 255, 0.25)' : 'rgba(92, 225, 255, 0.28)';
-    const corners = new Set([0, 4, 20, 24]);
-    const ringOrder = [0, 1, 2, 3, 4, 9, 14, 19, 24, 23, 22, 21, 20, 15, 10, 5];
-    const home: Record<number, string> = { 7: dots[0], 11: dots[1], 13: dots[2], 17: dots[3], 12: is3077 ? '#00e5ff' : light ? '#ffffff' : '#5ce1ff' };
-    const cells: string[] = [];
-    for (let i = 0; i < 25; i++) {
-        if (home[i]) cells.push(home[i]);
-        else if (corners.has(i)) cells.push(neutral);
-        else if (ringOrder.includes(i)) cells.push(dots[ringOrder.indexOf(i) % 4]);
-        else cells.push(base);
-    }
+    const resolvedMode: '3077' | 'retro' | 'light' =
+        propLight === true ? 'light' : mode === '3077' || mode === 'light' || mode === 'retro' ? mode : 'retro';
+    const pal = BOARD_PALETTES[resolvedMode];
+
     return (
         <div
-            className={`relative rounded-xl overflow-hidden shadow-lg border ${is3077 ? 'border-accent/50 shadow-[0_0_15px_color-mix(in_srgb,var(--accent)_25%,transparent)]' : !light ? 'border-accent/40 shadow-[0_0_14px_color-mix(in_srgb,var(--accent)_22%,transparent)]' : 'border-line-soft'}`}
-            style={{ width: size, height: size, background: light ? '#e8e6f0' : is3077 ? '#07080b' : '#060b14' }}
+            className="relative flex items-center justify-center select-none"
+            style={{ width: size, height: size }}
         >
-            <div className="grid grid-cols-5 w-full h-full" style={{ gap: 1.5, padding: 5 }}>
-                {cells.map((c, i) => (
-                    <div key={i} className="rounded-xs" style={{ background: c }} />
+            <svg
+                viewBox="0 0 120 120"
+                width={size}
+                height={size}
+                aria-hidden="true"
+                className="block drop-shadow-md"
+            >
+                {/* Octagonal CNC Chassis */}
+                <polygon
+                    points="20,4 100,4 116,20 116,100 100,116 20,116 4,100 4,20"
+                    fill={pal.bg}
+                    stroke={pal.rim}
+                    strokeWidth="2.5"
+                    strokeOpacity="0.85"
+                />
+                <polygon
+                    points="23,9 97,9 111,23 111,97 97,111 23,111 9,97 9,23"
+                    fill={pal.chassis}
+                    stroke={pal.trackStroke}
+                    strokeWidth="1"
+                />
+
+                {/* Cross Track Lanes */}
+                <rect x="46" y="12" width="28" height="96" rx="3" fill={pal.track} stroke={pal.trackStroke} strokeWidth="0.9" />
+                <rect x="12" y="46" width="96" height="28" rx="3" fill={pal.track} stroke={pal.trackStroke} strokeWidth="0.9" />
+
+                {/* Home Run Columns */}
+                <rect x="56" y="16" width="8" height="32" rx="1.5" fill={pal.yards[1]} fillOpacity="0.72" />
+                <rect x="72" y="56" width="32" height="8" rx="1.5" fill={pal.yards[2]} fillOpacity="0.72" />
+                <rect x="56" y="72" width="8" height="32" rx="1.5" fill={pal.yards[3]} fillOpacity="0.72" />
+                <rect x="16" y="56" width="32" height="8" rx="1.5" fill={pal.yards[0]} fillOpacity="0.72" />
+
+                {/* Four Corner Yards + 4 Token Sockets Each */}
+                {[
+                    { x: 15, y: 15, color: pal.yards[0] },
+                    { x: 77, y: 15, color: pal.yards[1] },
+                    { x: 77, y: 77, color: pal.yards[2] },
+                    { x: 15, y: 77, color: pal.yards[3] },
+                ].map((yard, idx) => (
+                    <g key={idx}>
+                        <rect
+                            x={yard.x}
+                            y={yard.y}
+                            width="28"
+                            height="28"
+                            rx="5"
+                            fill={yard.color}
+                            fillOpacity="0.18"
+                            stroke={yard.color}
+                            strokeWidth="1.6"
+                        />
+                        <circle cx={yard.x + 9} cy={yard.y + 9} r="3.4" fill={yard.color} />
+                        <circle cx={yard.x + 19} cy={yard.y + 9} r="3.4" fill={yard.color} />
+                        <circle cx={yard.x + 9} cy={yard.y + 19} r="3.4" fill={yard.color} />
+                        <circle cx={yard.x + 19} cy={yard.y + 19} r="3.4" fill={yard.color} />
+                    </g>
                 ))}
-            </div>
-            <div
-                className="absolute inset-0 pointer-events-none"
-                style={{ background: 'linear-gradient(135deg, rgba(255,255,255,0.28), transparent 50%, rgba(0,0,0,0.28))' }}
-            />
+
+                {/* Center Quantum Core */}
+                <polygon
+                    points="60,44 76,60 60,76 44,60"
+                    fill={pal.bg}
+                    stroke={pal.core}
+                    strokeWidth="2"
+                />
+                <circle cx="60" cy="60" r="5" fill={pal.core} />
+            </svg>
         </div>
     );
 };
@@ -124,6 +198,43 @@ export function renderMarketItemPreview(item: MarketItem, px = 44): React.ReactN
     if (item.kind === 'item') return <ItemRelic px={px} tint={item.previewColor} />;
     return null;
 }
+
+export const LoadoutCompositePreview = ({
+    themeMode,
+    diceItem,
+    tokenItem,
+}: {
+    themeMode: '3077' | 'retro' | 'light';
+    diceItem?: MarketItem;
+    tokenItem?: MarketItem;
+}) => (
+    <div className="relative h-[196px] w-full rounded-2xl border border-line-soft bg-surface-recessed/80 overflow-hidden flex items-center justify-center">
+        <div
+            className="absolute inset-0 pointer-events-none"
+            style={{
+                background: 'radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 68%)',
+            }}
+        />
+        <div
+            className="relative z-10 flex items-center justify-center"
+            style={{ perspective: '700px' }}
+        >
+            <div style={{ transform: 'rotateX(34deg) rotateZ(-8deg)' }}>
+                <ThemeSwatch mode={themeMode} size={148} />
+            </div>
+        </div>
+        {diceItem && (
+            <div className="absolute right-5 bottom-4 z-20 p-2 rounded-xl bg-surface-panel/90 border border-line-soft shadow-lg">
+                {renderMarketItemPreview(diceItem, 36)}
+            </div>
+        )}
+        {tokenItem && (
+            <div className="absolute left-5 bottom-4 z-20 p-2 rounded-xl bg-surface-panel/90 border border-line-soft shadow-lg">
+                {renderMarketItemPreview(tokenItem, 36)}
+            </div>
+        )}
+    </div>
+);
 
 export const PreviewStage = ({ haloPx, rarity }: { haloPx: string; rarity: Rarity }) => (
     <>

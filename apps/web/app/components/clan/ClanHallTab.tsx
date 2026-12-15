@@ -41,6 +41,7 @@ interface ClanHallTabProps {
     onToggleEmoji: () => void;
     onCloseEmoji: () => void;
     onSendMessage: () => void;
+    sidebarCompact?: boolean;
 }
 
 export function ClanHallTab({
@@ -63,81 +64,86 @@ export function ClanHallTab({
     onToggleEmoji,
     onCloseEmoji,
     onSendMessage,
+    sidebarCompact = false,
 }: ClanHallTabProps) {
     return (
         <div className="flex-1 min-h-0 flex flex-col space-y-3">
-            {/* 3-Card Quick Stat HUD */}
-            <div className="grid grid-cols-3 gap-2 shrink-0">
-                <button
-                    type="button"
-                    onClick={() => onSelectTab("war")}
-                    className="p-2.5 rounded-2xl bg-surface-panel border border-line-soft hover:border-warn/45 text-left transition-colors"
-                >
-                    <div className="flex items-center gap-1.5 text-ludo-xs font-mono text-warn">
-                        <LuTrophy className="w-3.5 h-3.5" />
-                        <span>CWR</span>
+            {!sidebarCompact && (
+                <>
+                    {/* 3-Card Quick Stat HUD */}
+                    <div className="grid grid-cols-3 gap-2 shrink-0">
+                        <button
+                            type="button"
+                            onClick={() => onSelectTab("war")}
+                            className="p-2.5 rounded-2xl bg-surface-panel border border-line-soft hover:border-warn/45 text-left transition-colors"
+                        >
+                            <div className="flex items-center gap-1.5 text-ludo-xs font-mono text-warn">
+                                <LuTrophy className="w-3.5 h-3.5" />
+                                <span>CWR</span>
+                            </div>
+                            <div className="text-ludo-md font-bold font-mono text-ink-strong mt-0.5 tabular-nums">
+                                {clan.cwr.toLocaleString()}
+                            </div>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => onSelectTab("treasury")}
+                            className="p-2.5 rounded-2xl bg-surface-panel border border-line-soft hover:border-accent/45 text-left transition-colors"
+                        >
+                            <div className="flex items-center gap-1.5 text-ludo-xs font-mono text-accent">
+                                <LuCoins className="w-3.5 h-3.5" />
+                                <span>VAULT</span>
+                            </div>
+                            <div className="text-ludo-md font-bold font-mono text-ink-strong mt-0.5 tabular-nums truncate">
+                                {Number(clan.treasury_balance).toLocaleString()}
+                            </div>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => onSelectTab("members")}
+                            className="p-2.5 rounded-2xl bg-surface-panel border border-line-soft hover:border-positive/45 text-left transition-colors"
+                        >
+                            <div className="flex items-center gap-1.5 text-ludo-xs font-mono text-positive">
+                                <LuUsers className="w-3.5 h-3.5" />
+                                <span>SQUAD</span>
+                            </div>
+                            <div className="text-ludo-md font-bold font-mono text-ink-strong mt-0.5 tabular-nums">
+                                {clan.member_count}/{levelConfig?.member_cap ?? 20}
+                            </div>
+                        </button>
                     </div>
-                    <div className="text-ludo-md font-bold font-mono text-ink-strong mt-0.5 tabular-nums">
-                        {clan.cwr.toLocaleString()}
-                    </div>
-                </button>
-                <button
-                    type="button"
-                    onClick={() => onSelectTab("treasury")}
-                    className="p-2.5 rounded-2xl bg-surface-panel border border-line-soft hover:border-accent/45 text-left transition-colors"
-                >
-                    <div className="flex items-center gap-1.5 text-ludo-xs font-mono text-accent">
-                        <LuCoins className="w-3.5 h-3.5" />
-                        <span>VAULT</span>
-                    </div>
-                    <div className="text-ludo-md font-bold font-mono text-ink-strong mt-0.5 tabular-nums truncate">
-                        {Number(clan.treasury_balance).toLocaleString()}
-                    </div>
-                </button>
-                <button
-                    type="button"
-                    onClick={() => onSelectTab("members")}
-                    className="p-2.5 rounded-2xl bg-surface-panel border border-line-soft hover:border-positive/45 text-left transition-colors"
-                >
-                    <div className="flex items-center gap-1.5 text-ludo-xs font-mono text-positive">
-                        <LuUsers className="w-3.5 h-3.5" />
-                        <span>SQUAD</span>
-                    </div>
-                    <div className="text-ludo-md font-bold font-mono text-ink-strong mt-0.5 tabular-nums">
-                        {clan.member_count}/{levelConfig?.member_cap ?? 20}
-                    </div>
-                </button>
-            </div>
 
-            {/* Active War Banner */}
-            {(warCall || activeWar) && (
-                <div className="p-3.5 rounded-2xl bg-warn/10 border border-warn/35 flex items-center justify-between gap-3 shrink-0">
-                    <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-10 h-10 rounded-xl bg-warn/20 border border-warn/40 flex items-center justify-center text-warn shrink-0">
-                            <LuSwords className="w-5 h-5" />
-                        </div>
-                        <div className="min-w-0">
-                            <div className="text-ludo-sm font-bold text-warn truncate">
-                                {activeWar
-                                    ? `ACTIVE WAR: ${activeWar.clan_a_score} – ${activeWar.clan_b_score}`
-                                    : `WAR CALL: ${warCall!.bracket}v${warCall!.bracket} BRACKET`}
+                    {/* Active War Banner */}
+                    {(warCall || activeWar) && (
+                        <div className="p-3.5 rounded-2xl bg-warn/10 border border-warn/35 flex items-center justify-between gap-3 shrink-0">
+                            <div className="flex items-center gap-3 min-w-0">
+                                <div className="w-10 h-10 rounded-xl bg-warn/20 border border-warn/40 flex items-center justify-center text-warn shrink-0">
+                                    <LuSwords className="w-5 h-5" />
+                                </div>
+                                <div className="min-w-0">
+                                    <div className="text-ludo-sm font-bold text-warn truncate">
+                                        {activeWar
+                                            ? `ACTIVE WAR: ${activeWar.clan_a_score} – ${activeWar.clan_b_score}`
+                                            : `WAR CALL: ${warCall!.bracket}v${warCall!.bracket} BRACKET`}
+                                    </div>
+                                    <div className="text-ludo-xs font-mono text-ink-muted truncate">
+                                        {activeWar
+                                            ? `${activeWar.bracket}v${activeWar.bracket} · ${activeWar.status.replace("_", " ").toUpperCase()}`
+                                            : `${warCall!.member_fee.toLocaleString()} CHIPS · ${stakes.length}/${warCall!.bracket} Locked`}
+                                    </div>
+                                </div>
                             </div>
-                            <div className="text-ludo-xs font-mono text-ink-muted truncate">
-                                {activeWar
-                                    ? `${activeWar.bracket}v${activeWar.bracket} · ${activeWar.status.replace("_", " ").toUpperCase()}`
-                                    : `${warCall!.member_fee.toLocaleString()} CHIPS · ${stakes.length}/${warCall!.bracket} Locked`}
-                            </div>
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => onSelectTab("war")}
+                                className="text-ludo-xs font-mono uppercase shrink-0"
+                            >
+                                War Room
+                            </Button>
                         </div>
-                    </div>
-                    <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => onSelectTab("war")}
-                        className="text-ludo-xs font-mono uppercase shrink-0"
-                    >
-                        War Room
-                    </Button>
-                </div>
+                    )}
+                </>
             )}
 
             {/* Live Plaintext Clan Comms */}

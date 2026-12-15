@@ -7,6 +7,7 @@ import { useAppSession } from '@/hooks/useAppSession';
 import { describeSendFailure } from '@3077/web3/sendErrors';
 import { useGuestWall } from '@/hooks/GuestWallContext';
 import { TacticalChatComposer, TacticalMessageBubble } from '../TacticalChat';
+import { PilotAvatar } from '../PilotAvatar';
 import { encodeChatDraft, type ChatDraftEmote } from '@3077/tokens/emotes';
 import { CloseReticleIcon, WarningHexIcon } from '../icons';
 import {
@@ -202,11 +203,12 @@ export const UnifiedBroadcastFeed = ({ onOpenProfile, onJoin, data }: { onOpenPr
                                             className="flex items-center gap-3 p-3 rounded-2xl border border-line-soft bg-surface-recessed backdrop-blur-md opacity-60"
                                         >
                                             <div className="w-10 h-10 rounded-full overflow-hidden bg-surface-panel border border-line-soft shrink-0 flex items-center justify-center">
-                                                {r.avatar ? (
-                                                    <img loading="lazy" decoding="async" src={r.avatar} alt="" aria-hidden className="w-full h-full object-cover pointer-events-none" width={96} height={96} />
-                                                ) : (
-                                                    <span className="text-ink-muted font-extrabold text-sm pointer-events-none">{r.hostName[0]?.toUpperCase()}</span>
-                                                )}
+                                                <PilotAvatar
+                                                    avatarUrl={r.avatar}
+                                                    name={r.hostName}
+                                                    size="sm"
+                                                    className="!w-full !h-full !border-0 !rounded-none !ring-0"
+                                                />
                                             </div>
                                             <div className="flex-1 min-w-0 flex flex-col">
                                                 <span className="text-ludo-md font-extrabold text-ink-strong truncate">{r.hostName}</span>
@@ -229,11 +231,12 @@ export const UnifiedBroadcastFeed = ({ onOpenProfile, onJoin, data }: { onOpenPr
                                         className="room-join-row flex items-center gap-3 p-3 rounded-2xl border border-accent/40 bg-accent-soft/50 backdrop-blur-md transition-all text-left w-full hover:bg-accent-soft hover:border-accent/65 cursor-pointer"
                                     >
                                         <div className="w-10 h-10 rounded-full overflow-hidden bg-surface-recessed border border-line-soft shrink-0 flex items-center justify-center">
-                                            {r.avatar ? (
-                                                <img loading="lazy" decoding="async" src={r.avatar} alt="" aria-hidden className="w-full h-full object-cover pointer-events-none" width={96} height={96} />
-                                            ) : (
-                                                <span className="text-ink-muted font-extrabold text-sm pointer-events-none">{r.hostName[0]?.toUpperCase()}</span>
-                                            )}
+                                            <PilotAvatar
+                                                avatarUrl={r.avatar}
+                                                name={r.hostName}
+                                                size="sm"
+                                                className="!w-full !h-full !border-0 !rounded-none !ring-0"
+                                            />
                                         </div>
                                         <div className="flex-1 min-w-0 flex flex-col">
                                             <span className="text-ludo-md font-extrabold text-ink-strong truncate">{r.hostName}</span>
@@ -259,11 +262,12 @@ export const UnifiedBroadcastFeed = ({ onOpenProfile, onJoin, data }: { onOpenPr
                                             className="room-join-row flex items-center gap-3 p-3 rounded-2xl border border-accent/40 bg-accent-soft/50 backdrop-blur-md transition-all text-left w-full hover:bg-accent-soft hover:border-accent/65 cursor-pointer"
                                         >
                                             <div className="w-10 h-10 rounded-full overflow-hidden bg-surface-recessed border border-line-soft shrink-0 flex items-center justify-center">
-                                                {s.avatar ? (
-                                                    <img loading="lazy" decoding="async" src={s.avatar} alt="" aria-hidden className="w-full h-full object-cover pointer-events-none" width={96} height={96} />
-                                                ) : (
-                                                    <span className="text-ink-muted font-extrabold text-sm pointer-events-none">{s.hostName[0]?.toUpperCase()}</span>
-                                                )}
+                                                <PilotAvatar
+                                                    avatarUrl={s.avatar}
+                                                    name={s.hostName}
+                                                    size="sm"
+                                                    className="!w-full !h-full !border-0 !rounded-none !ring-0"
+                                                />
                                             </div>
                                             <div className="flex-1 min-w-0 flex flex-col">
                                                 <span className="text-ludo-md font-extrabold text-ink-strong truncate">
@@ -288,11 +292,12 @@ export const UnifiedBroadcastFeed = ({ onOpenProfile, onJoin, data }: { onOpenPr
                                         className={`flex items-center gap-3 p-3 rounded-2xl border backdrop-blur-md transition-colors ${s.started ? 'bg-surface-recessed border-line-soft opacity-70' : 'bg-surface-panel border-line-soft hover:border-accent/40'}`}
                                     >
                                         <div className="w-10 h-10 rounded-full overflow-hidden bg-surface-recessed border border-line-soft shrink-0 flex items-center justify-center">
-                                            {s.avatar ? (
-                                                <img loading="lazy" decoding="async" src={s.avatar} alt="" aria-hidden className="w-full h-full object-cover pointer-events-none" width={96} height={96} />
-                                            ) : (
-                                                <span className="text-ink-muted font-extrabold text-sm pointer-events-none">{s.hostName[0]?.toUpperCase()}</span>
-                                            )}
+                                            <PilotAvatar
+                                                avatarUrl={s.avatar}
+                                                name={s.hostName}
+                                                size="sm"
+                                                className="!w-full !h-full !border-0 !rounded-none !ring-0"
+                                            />
                                         </div>
                                         <div className="flex-1 min-w-0 flex flex-col">
                                             <span className="text-ludo-md font-extrabold text-ink-strong truncate">{s.hostName}</span>
@@ -323,12 +328,11 @@ export const UnifiedBroadcastFeed = ({ onOpenProfile, onJoin, data }: { onOpenPr
                                         className="flex items-center gap-3 p-3 bg-surface-panel border border-line-soft rounded-2xl backdrop-blur-md"
                                     >
                                         <div className="w-8 h-8 rounded-full border border-line-soft overflow-hidden bg-surface-recessed shrink-0">
-                                            <img
-                                                src={activity.actor?.avatar_url || `https://avatar.vercel.sh/${activity.actor_id}`}
-                                                alt="avatar"
-                                                className="w-full h-full object-cover"
-                                                width={96}
-                                                height={96}
+                                            <PilotAvatar
+                                                avatarUrl={activity.actor?.avatar_url}
+                                                name={activity.actor?.username || activity.actor_id.slice(0, 6)}
+                                                size="xs"
+                                                className="!w-full !h-full !border-0 !rounded-none !ring-0"
                                             />
                                         </div>
                                         <div className="flex flex-col min-w-0">
@@ -366,11 +370,12 @@ export const UnifiedBroadcastFeed = ({ onOpenProfile, onJoin, data }: { onOpenPr
                                             disabled={mine}
                                             className="w-8 h-8 rounded-full overflow-hidden bg-accent-soft border border-line-soft shrink-0 flex items-center justify-center disabled:cursor-default enabled:hover:scale-105 enabled:hover:ring-2 enabled:hover:ring-accent/60 transition-all"
                                         >
-                                            {m.avatar_url ? (
-                                                <img loading="lazy" decoding="async" src={m.avatar_url} alt="" aria-hidden className="w-full h-full object-cover pointer-events-none" width={96} height={96} />
-                                            ) : (
-                                                <span className="text-ink-muted font-extrabold text-xs pointer-events-none">{(m.username?.[0] || 'U').toUpperCase()}</span>
-                                            )}
+                                            <PilotAvatar
+                                                avatarUrl={m.avatar_url}
+                                                name={m.username || 'User'}
+                                                size="xs"
+                                                className="!w-full !h-full !border-0 !rounded-none !ring-0"
+                                            />
                                         </button>
                                     }
                                     joinAction={joinable ? {
@@ -407,7 +412,7 @@ export const UnifiedBroadcastFeed = ({ onOpenProfile, onJoin, data }: { onOpenPr
                 </div>
             )}
 
-            <div className="px-5 pt-2 pb-3">
+            <div className="px-4 pt-2.5 pb-3 border-t border-line-soft shrink-0 bg-surface-panel/50">
                 <TacticalChatComposer
                     value={input}
                     emotes={inputEmotes}

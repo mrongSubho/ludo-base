@@ -5,8 +5,11 @@ import dynamic from "next/dynamic";
 import { useAccount } from "wagmi";
 import {
     LuCoins,
+    LuEye,
+    LuLock,
     LuMessageSquare,
     LuShield,
+    LuSlidersHorizontal,
     LuStar,
     LuSwords,
     LuTarget,
@@ -32,6 +35,7 @@ import { ClanDossierContent } from "./clan/ClanDossierContent";
 import ClanProfileModal from "./ClanProfileModal";
 import { SyndicateShieldIcon } from "./icons";
 import { encodeChatDraft, type ChatDraftEmote } from "@3077/tokens/emotes";
+import { useIsDesktop } from "@/hooks/useIsDesktop";
 
 const ClanDiscoverView = dynamic(() =>
     import("./clan/ClanDiscoverView").then((m) => m.ClanDiscoverView),
@@ -76,6 +80,7 @@ interface ClanPanelProps {
 type ClanTab = "profile" | "hall" | "war" | "missions" | "treasury" | "members";
 
 export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
+    const isDesktop = useIsDesktop();
     const {
         clan,
         member,
@@ -134,6 +139,7 @@ export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
     const { deployClanWarFixture } = useTeamUpContext();
 
     const [activeTab, setActiveTab] = useState<ClanTab>("profile");
+    const [compactSidebarOpen, setCompactSidebarOpen] = useState(false);
     const [scoutClanTarget, setScoutClanTarget] = useState<string | null>(null);
     const [chatInput, setChatInput] = useState("");
     const [chatEmotes, setChatEmotes] = useState<ChatDraftEmote[]>([]);
@@ -211,10 +217,10 @@ export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
         wallets.map((w) => memberNameMap.get(w.toLowerCase()) || shortHex(w)).join(" & ");
 
     useEffect(() => {
-        if (activeTab === "hall" && chatThreadRef.current) {
+        if ((activeTab === "hall" || isDesktop) && chatThreadRef.current) {
             chatThreadRef.current.scrollTop = chatThreadRef.current.scrollHeight;
         }
-    }, [chatMessages.length, activeTab]);
+    }, [chatMessages.length, activeTab, isDesktop]);
 
     useEffect(() => {
         if (!clan && isOpen) {
@@ -480,6 +486,34 @@ export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
     const tabConfig: Array<{
         id: ClanTab;
         label: string;
+        desktopLabel: string;
+        icon: React.ReactNode;
+        dot?: "warn" | "accent";
+        compactOnly?: boolean;
+    }> = [
+        { id: "profile", label: "Profile", desktopLabel: "Overview", icon: <LuShield className="w-3.5 h-3.5" /> },
+        {
+            id: "war",
+            label: "War",
+            desktopLabel: "War Room",
+            icon: <LuSwords className="w-3.5 h-3.5" />,
+            dot: warCall || activeWar ? "warn" : undefined,
+        },
+        { id: "missions", label: "Missions", desktopLabel: "Missions", icon: <LuTarget className="w-3.5 h-3.5" /> },
+        { id: "treasury", label: "Vault", desktopLabel: "Vault", icon: <LuCoins className="w-3.5 h-3.5" /> },
+        {
+            id: "members",
+            label: "Roster",
+            desktopLabel: "Roster",
+            icon: <LuUsers className="w-3.5 h-3.5" />,
+            dot: isOfficer && joinRequests.length > 0 ? "accent" : undefined,
+        },
+        { id: "hall", label: "Hall", desktopLabel: "Hall", icon: <LuMessageSquare className="w-3.5 h-3.5" />, compactOnly: true },
+    ];
+
+    const mobileTabConfig: Array<{
+        id: ClanTab;
+        label: string;
         icon: React.ReactNode;
         dot?: "warn" | "accent";
     }> = [
@@ -503,11 +537,267 @@ export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
 
     if (!isOpen) return null;
 
+    const renderActiveTabBody = (useBento: boolean) => (
+        <>
+            {activeTab === "profile" && (
+                dossier ? (
+                    <ClanDossierContent
+                        dossier={dossier}
+                        mode="account"
+                        desktopBento={useBento}
+                        onEditCrest={(crest) => updateCrest(crest)}
+                        onRenameClan={(p) => renameClan(p)}
+                        onToggleTreasuryPrivacy={async (nextPublic) => {
+                            await updateSettings({ treasury_public: nextPublic });
+                        }}
+                        onOpenSettings={openSettingsModal}
+                        onInspectMember={onOpenProfile}
+                        onInspectClan={(target) => setScoutClanTarget(target)}
+                        onRefresh={refreshClan}
+                    />
+                ) : (
+                    <div className="py-12 flex flex-col items-center justify-center gap-2.5 text-center">
+                        <ThinkingOrb state="searching" size={32} tone="accent" label="Loading syndicate dossier" />
+                        <div className="text-ludo-xs font-mono text-ink-faint uppercase tracking-wider">
+                            Loading Syndicate Dossier...
+                        </div>
+                    </div>
+                )
+            )}
+
+            {activeTab === "hall" && clan && (
+                <ClanHallTab
+                    clan={clan}
+                    levelConfig={levelConfig}
+                    warCall={warCall}
+                    activeWar={activeWar}
+                    stakes={stakes}
+                    chatMessages={chatMessages}
+                    address={address}
+                    chatInput={chatInput}
+                    chatEmotes={chatEmotes}
+                    chatEmojiOpen={chatEmojiOpen}
+                    sendingChat={sendingChat}
+                    chatThreadRef={chatThreadRef}
+                    chatEndRef={chatEndRef}
+                    onSelectTab={(t) => setActiveTab(t)}
+                    onChatInputChange={setChatInput}
+                    onChatEmotesChange={setChatEmotes}
+                    onToggleEmoji={() => setChatEmojiOpen((open) => !open)}
+                    onCloseEmoji={() => setChatEmojiOpen(false)}
+                    onSendMessage={() => void handleSendMessage()}
+                />
+            )}
+
+            {activeTab === "war" && clan && (
+                <ClanWarTab
+                    clan={clan}
+                    isOfficer={isOfficer}
+                    address={address}
+                    warCall={warCall}
+                    stakes={stakes}
+                    totalCommitted={totalCommitted}
+                    activeWar={activeWar}
+                    fixtures={fixtures}
+                    buyInSubmitting={buyInSubmitting}
+                    buyInError={buyInError}
+                    formatSeatLabel={formatSeatLabel}
+                    onOpenPostNotice={() => setIsPostingNotice(true)}
+                    onOpenWarBoard={(bracket) => {
+                        void fetchWarBoard(bracket);
+                        setShowWarBoard(true);
+                    }}
+                    onCancelNotice={() => void cancelNotice().catch((e) => showErr(e, "Failed to cancel notice"))}
+                    onStartSearch={() => void startSearch().catch((e) => showErr(e, "Failed to start search"))}
+                    onJoinWarRoster={() => void handleJoinWarRoster()}
+                    onDeployFixture={handleDeployFixture}
+                    onConfirmSchedule={(id) => void handleConfirmSchedule(id)}
+                    onOpenScheduleModal={(f) => {
+                        setSchedulingFixture(f);
+                        setScheduleTimeInput(
+                            f.scheduled_at
+                                ? new Date(f.scheduled_at).toISOString().slice(0, 16)
+                                : new Date(Date.now() + 2 * 3600 * 1000).toISOString().slice(0, 16),
+                        );
+                    }}
+                />
+            )}
+
+            {activeTab === "missions" && (
+                <ClanMissionsTab
+                    weeklyVault={weeklyVault}
+                    missions={missions}
+                    onGoToWar={() => setActiveTab("war")}
+                    onClose={onClose}
+                />
+            )}
+
+            {activeTab === "treasury" && clan && (
+                <ClanTreasuryTab
+                    clan={clan}
+                    treasuryLedger={treasuryLedger}
+                    isFundingTreasury={isFundingTreasury}
+                    fundAmountInput={fundAmountInput}
+                    fundSubmitting={fundSubmitting}
+                    onToggleFunding={() => setIsFundingTreasury((v) => !v)}
+                    onFundAmountChange={setFundAmountInput}
+                    onFundSubmit={handleFundTreasurySubmit}
+                />
+            )}
+
+            {activeTab === "members" && clan && (
+                <ClanRosterTab
+                    clan={clan}
+                    levelConfig={levelConfig}
+                    members={members}
+                    joinRequests={joinRequests}
+                    isCommander={isCommander}
+                    isOfficer={isOfficer}
+                    onOpenSettings={openSettingsModal}
+                    onLeaveClan={() => void leaveClan().catch((e) => showErr(e, "Failed to leave clan"))}
+                    onReviewRequest={(cId, wallet, action) =>
+                        void reviewRequest(cId, wallet, action).catch((e) =>
+                            showErr(e, `Failed to ${action}`),
+                        )
+                    }
+                    onUpdateRole={(wallet, role) =>
+                        void updateRole(wallet, role).catch((e) => showErr(e, "Failed to update role"))
+                    }
+                    onKickMember={(wallet) =>
+                        void kickMember(wallet).catch((e) => showErr(e, "Failed to kick member"))
+                    }
+                />
+            )}
+        </>
+    );
+
+    const renderDesktopRightSidebar = () => {
+        if (!clan) return null;
+        return (
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                {/* Active War Status Card */}
+                <div className="shrink-0 p-4 border-b border-line-soft space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                        <span className="text-ludo-xs font-mono font-bold uppercase tracking-[0.14em] text-ink-muted">
+                            Active War Status
+                        </span>
+                        <div className="flex items-center gap-2">
+                            <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-ludo-xs font-mono font-bold ${
+                                    clan.treasury_public
+                                        ? "bg-positive/10 border-positive/35 text-positive"
+                                        : "bg-warn/10 border-warn/35 text-warn"
+                                }`}
+                            >
+                                {clan.treasury_public ? <LuEye className="w-3 h-3" /> : <LuLock className="w-3 h-3" />}
+                                <span>{clan.treasury_public ? "Public Vault" : "Members Only"}</span>
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => setCompactSidebarOpen(false)}
+                                aria-label="Close hall sidebar"
+                                className="xl:hidden w-6 h-6 rounded-lg border border-line-soft bg-surface-recessed flex items-center justify-center text-ink-muted hover:text-ink-strong cursor-pointer"
+                            >
+                                <LuX className="w-3.5 h-3.5" />
+                            </button>
+                        </div>
+                    </div>
+
+                    {activeWar ? (
+                        <div className="rounded-xl border border-warn/40 bg-warn/10 p-3 space-y-2">
+                            <div className="flex items-center justify-between">
+                                <span className="inline-flex items-center gap-1.5 text-ludo-xs font-mono font-extrabold text-warn uppercase">
+                                    <LuSwords className="w-3.5 h-3.5" />
+                                    Live War · {activeWar.bracket}v{activeWar.bracket}
+                                </span>
+                                <span className="text-ludo-sm font-mono font-extrabold text-ink-strong tabular-nums">
+                                    {activeWar.clan_a_score} – {activeWar.clan_b_score}
+                                </span>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setActiveTab("war")}
+                                className="w-full py-1.5 rounded-lg bg-warn text-accent-ink text-ludo-xs font-extrabold uppercase tracking-wider cursor-pointer"
+                            >
+                                Open War Room
+                            </button>
+                        </div>
+                    ) : warCall ? (
+                        <div className="rounded-xl border border-accent/35 bg-accent-soft/60 p-3 space-y-2">
+                            <div className="flex items-center justify-between">
+                                <span className="text-ludo-xs font-mono font-extrabold text-accent uppercase">
+                                    War Call · {warCall.bracket}v{warCall.bracket}
+                                </span>
+                                <span className="text-ludo-xs font-mono font-bold text-ink-strong tabular-nums">
+                                    {stakes.length}/{warCall.bracket} Staked
+                                </span>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setActiveTab("war")}
+                                className="w-full py-1.5 rounded-lg bg-accent text-accent-ink text-ludo-xs font-extrabold uppercase tracking-wider cursor-pointer"
+                            >
+                                View War Call
+                            </button>
+                        </div>
+                    ) : (
+                        <div className="rounded-xl border border-line-soft bg-surface-recessed/70 p-3 flex items-center justify-between gap-2.5">
+                            <div className="min-w-0">
+                                <div className="text-ludo-xs font-bold text-ink-strong">No Active War</div>
+                                <div className="text-ludo-xs text-ink-faint truncate">
+                                    Ready to issue a syndicate challenge
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setActiveTab("war");
+                                    if (isOfficer) setIsPostingNotice(true);
+                                }}
+                                className="shrink-0 px-2.5 py-1.5 rounded-lg bg-accent-soft border border-accent/40 text-accent hover:bg-accent hover:text-accent-ink text-ludo-xs font-extrabold uppercase tracking-wider transition-colors cursor-pointer"
+                            >
+                                {isOfficer ? "Post Notice" : "War Room"}
+                            </button>
+                        </div>
+                    )}
+                </div>
+
+                {/* Persistent Live Syndicate Hall Chat */}
+                <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-4">
+                    <ClanHallTab
+                        sidebarCompact
+                        clan={clan}
+                        levelConfig={levelConfig}
+                        warCall={warCall}
+                        activeWar={activeWar}
+                        stakes={stakes}
+                        chatMessages={chatMessages}
+                        address={address}
+                        chatInput={chatInput}
+                        chatEmotes={chatEmotes}
+                        chatEmojiOpen={chatEmojiOpen}
+                        sendingChat={sendingChat}
+                        chatThreadRef={chatThreadRef}
+                        chatEndRef={chatEndRef}
+                        onSelectTab={(t) => setActiveTab(t)}
+                        onChatInputChange={setChatInput}
+                        onChatEmotesChange={setChatEmotes}
+                        onToggleEmoji={() => setChatEmojiOpen((open) => !open)}
+                        onCloseEmoji={() => setChatEmojiOpen(false)}
+                        onSendMessage={() => void handleSendMessage()}
+                    />
+                </div>
+            </div>
+        );
+    };
+
     return (
         <>
             <GamePanelShell
                 scopeClass="ludo-arena-scope ludo-clan-scope"
                 kicker="// SYNDICATE OPS"
+                hideWorkspaceHeader={isDesktop}
+                bodyScroll={!isDesktop}
                 title={(
                     <span className="inline-flex items-center gap-2.5 min-w-0">
                         {clan ? (
@@ -550,249 +840,346 @@ export function ClanPanel({ isOpen, onClose, onOpenProfile }: ClanPanelProps) {
                 onClose={onClose}
                 hideOrbs
             >
-                {(clan || totalClaimableChips > 0) && (
-                    <div className="px-5 py-2.5 border-b border-line-soft bg-surface-recessed/60 relative z-10 shrink-0 flex items-center gap-3">
-                        {clan && (
-                            <div className="flex items-center gap-2.5 flex-1 min-w-0">
-                                <span className="text-ludo-xs font-mono font-bold text-accent uppercase tracking-wider shrink-0">
-                                    CXP
-                                </span>
-                                <HudProgressGauge percent={cxpPct} tone="accent" className="flex-1 min-w-0" />
-                                <span className="text-ludo-xs font-mono text-ink-muted tabular-nums shrink-0">
-                                    {nextLevelTarget
-                                        ? `${clan.cxp.toLocaleString()} / ${nextLevelTarget.toLocaleString()}`
-                                        : `${clan.cxp.toLocaleString()} MAX`}
-                                </span>
-                            </div>
-                        )}
-                        {totalClaimableChips > 0 && (
-                            <button
-                                type="button"
-                                onClick={() =>
-                                    void claimAll()
-                                        .then(() => getSoundEngine().play("claim_reward_burst"))
-                                        .catch((e) => showErr(e, "Claim failed"))
-                                }
-                                disabled={isClaimingAll}
-                                className="px-2.5 py-1 rounded-xl bg-positive/20 hover:bg-positive/30 border border-positive/40 text-positive font-mono text-ludo-xs font-bold flex items-center gap-1.5 transition-all shrink-0"
-                            >
-                                <LuCoins className="w-3.5 h-3.5 text-positive" />
-                                <span>{totalClaimableChips.toLocaleString()}</span>
-                            </button>
-                        )}
-                    </div>
-                )}
-
-                {(bannerError || actionSuccess) && (
-                    <div className="px-5 pt-3 relative z-10 shrink-0">
-                        <div
-                            className={`px-3 py-2 rounded-xl border text-ludo-xs font-mono flex items-center justify-between gap-2 ${
-                                bannerError
-                                    ? "bg-negative/15 border-negative/35 text-negative"
-                                    : "bg-positive/15 border-positive/35 text-positive"
-                            }`}
-                        >
-                            <span className="break-words">{bannerError || actionSuccess}</span>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setActionError(null);
-                                    setActionSuccess(null);
-                                }}
-                                className="text-ink-muted hover:text-ink-strong shrink-0"
-                                aria-label="Dismiss message"
-                            >
-                                <LuX className="w-3.5 h-3.5" />
-                            </button>
-                        </div>
-                    </div>
-                )}
-
-                {!clan ? (
-                    <ClanDiscoverView
-                        searchQuery={searchQuery}
-                        onSearchQueryChange={setSearchQuery}
-                        divisionFilter={divisionFilter}
-                        onDivisionFilterChange={setDivisionFilter}
-                        isSearching={isSearching}
-                        discoveredClans={discoveredClans}
-                        joiningClanId={joiningClanId}
-                        onOpenCreateClan={() => {
-                            setCreateError(null);
-                            setIsCreatingClan(true);
-                        }}
-                        onScoutClan={(id) => setScoutClanTarget(id)}
-                        onJoinClan={(id) => void handleJoinClan(id)}
-                    />
-                ) : (
-                    <div className="flex-1 flex flex-col min-h-0 relative z-10">
-                        <div className="px-4 pt-3 pb-2 shrink-0">
-                            <div className="grid grid-cols-6 gap-1 p-1 rounded-2xl bg-surface-recessed border border-line-soft">
-                                {tabConfig.map((t) => {
-                                    const active = activeTab === t.id;
-                                    return (
+                {isDesktop ? (
+                    !clan ? (
+                        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                            {(bannerError || actionSuccess) && (
+                                <div className="px-6 pt-4 shrink-0">
+                                    <div
+                                        className={`px-3 py-2 rounded-xl border text-ludo-xs font-mono flex items-center justify-between gap-2 ${
+                                            bannerError
+                                                ? "bg-negative/15 border-negative/35 text-negative"
+                                                : "bg-positive/15 border-positive/35 text-positive"
+                                        }`}
+                                    >
+                                        <span className="break-words">{bannerError || actionSuccess}</span>
                                         <button
-                                            key={t.id}
                                             type="button"
-                                            onClick={() => setActiveTab(t.id)}
-                                            className={`relative flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl text-ludo-xs font-bold uppercase tracking-wider transition-all border ${
-                                                active
-                                                    ? "bg-accent-soft text-accent border-accent/45"
-                                                    : "text-ink-muted hover:text-ink-strong border-transparent"
-                                            }`}
+                                            onClick={() => {
+                                                setActionError(null);
+                                                setActionSuccess(null);
+                                            }}
+                                            className="text-ink-muted hover:text-ink-strong shrink-0"
+                                            aria-label="Dismiss message"
                                         >
-                                            <span className={active ? "text-accent" : ""}>{t.icon}</span>
-                                            <span className="truncate max-w-full">{t.label}</span>
-                                            {t.dot && (
-                                                <span
-                                                    className={`absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full ${
-                                                        t.dot === "warn" ? "bg-warn" : "bg-accent"
-                                                    }`}
-                                                />
-                                            )}
+                                            <LuX className="w-3.5 h-3.5" />
                                         </button>
-                                    );
-                                })}
+                                    </div>
+                                </div>
+                            )}
+                            <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar max-w-5xl w-full mx-auto px-6 py-5">
+                                <ClanDiscoverView
+                                    searchQuery={searchQuery}
+                                    onSearchQueryChange={setSearchQuery}
+                                    divisionFilter={divisionFilter}
+                                    onDivisionFilterChange={setDivisionFilter}
+                                    isSearching={isSearching}
+                                    discoveredClans={discoveredClans}
+                                    joiningClanId={joiningClanId}
+                                    onOpenCreateClan={() => {
+                                        setCreateError(null);
+                                        setIsCreatingClan(true);
+                                    }}
+                                    onScoutClan={(id) => setScoutClanTarget(id)}
+                                    onJoinClan={(id) => void handleJoinClan(id)}
+                                />
                             </div>
                         </div>
-
-                        <div
-                            className={`flex-1 min-h-0 px-5 pb-4 pt-1 ${
-                                activeTab === "hall"
-                                    ? "flex flex-col overflow-hidden"
-                                    : "overflow-y-auto no-scrollbar"
-                            }`}
-                        >
-                            {activeTab === "profile" && (
-                                dossier ? (
-                                    <ClanDossierContent
-                                        dossier={dossier}
-                                        mode="account"
-                                        onEditCrest={(crest) => updateCrest(crest)}
-                                        onRenameClan={(p) => renameClan(p)}
-                                        onToggleTreasuryPrivacy={async (nextPublic) => {
-                                            await updateSettings({ treasury_public: nextPublic });
-                                        }}
-                                        onOpenSettings={openSettingsModal}
-                                        onInspectMember={onOpenProfile}
-                                        onInspectClan={(target) => setScoutClanTarget(target)}
-                                        onRefresh={refreshClan}
-                                    />
-                                ) : (
-                                    <div className="py-12 flex flex-col items-center justify-center gap-2.5 text-center">
-                                        <ThinkingOrb state="searching" size={32} tone="accent" label="Loading syndicate dossier" />
-                                        <div className="text-ludo-xs font-mono text-ink-faint uppercase tracking-wider">
-                                            Loading Syndicate Dossier...
+                    ) : (
+                        <div className="flex-1 min-h-0 flex flex-row overflow-hidden relative">
+                            {/* Left Main Syndicate Command Column */}
+                            <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+                                {/* Compact 88px Syndicate Hero Banner */}
+                                <div className="shrink-0 px-6 py-3.5 border-b border-line-soft bg-surface-panel/55 flex items-center justify-between gap-4">
+                                    <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                                        <ClanCrestBadge crest={clan.crest} tag={clan.tag} size="lg" />
+                                        <div className="min-w-0 flex-1">
+                                            <div className="flex items-center gap-2 flex-wrap">
+                                                <h2 className="text-ludo-lg font-extrabold text-ink-strong truncate">
+                                                    {clan.name}
+                                                </h2>
+                                                <span className="px-2 py-0.5 rounded-md bg-accent-soft border border-accent/35 text-accent font-mono text-ludo-xs font-bold shrink-0">
+                                                    [{clan.tag}]
+                                                </span>
+                                                <span className="text-ludo-xs font-mono text-ink-muted shrink-0">
+                                                    LVL {clan.level} · {clan.division} · {clan.member_count}/{levelConfig?.member_cap ?? 20}
+                                                </span>
+                                            </div>
+                                            <div className="flex items-center gap-3 mt-1.5">
+                                                <div className="flex items-center gap-2 w-[220px] shrink-0">
+                                                    <span className="text-ludo-xs font-mono font-bold text-accent uppercase shrink-0">
+                                                        CXP
+                                                    </span>
+                                                    <HudProgressGauge percent={cxpPct} tone="accent" className="flex-1 min-w-0" />
+                                                    <span className="text-ludo-xs font-mono text-ink-faint tabular-nums shrink-0">
+                                                        {nextLevelTarget
+                                                            ? `${clan.cxp.toLocaleString()}/${nextLevelTarget.toLocaleString()}`
+                                                            : "MAX"}
+                                                    </span>
+                                                </div>
+                                                {clan.bio && (
+                                                    <span className="hidden 2xl:block text-ludo-xs text-ink-faint truncate italic">
+                                                        &ldquo;{clan.bio}&rdquo;
+                                                    </span>
+                                                )}
+                                            </div>
                                         </div>
                                     </div>
-                                )
-                            )}
 
-                            {activeTab === "hall" && (
-                                <ClanHallTab
-                                    clan={clan}
-                                    levelConfig={levelConfig}
-                                    warCall={warCall}
-                                    activeWar={activeWar}
-                                    stakes={stakes}
-                                    chatMessages={chatMessages}
-                                    address={address}
-                                    chatInput={chatInput}
-                                    chatEmotes={chatEmotes}
-                                    chatEmojiOpen={chatEmojiOpen}
-                                    sendingChat={sendingChat}
-                                    chatThreadRef={chatThreadRef}
-                                    chatEndRef={chatEndRef}
-                                    onSelectTab={(t) => setActiveTab(t)}
-                                    onChatInputChange={setChatInput}
-                                    onChatEmotesChange={setChatEmotes}
-                                    onToggleEmoji={() => setChatEmojiOpen((open) => !open)}
-                                    onCloseEmoji={() => setChatEmojiOpen(false)}
-                                    onSendMessage={() => void handleSendMessage()}
-                                />
-                            )}
+                                    <div className="flex items-center gap-2 shrink-0">
+                                        {totalClaimableChips > 0 && (
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    void claimAll()
+                                                        .then(() => getSoundEngine().play("claim_reward_burst"))
+                                                        .catch((e) => showErr(e, "Claim failed"))
+                                                }
+                                                disabled={isClaimingAll}
+                                                className="px-3 h-9 rounded-xl bg-positive/20 hover:bg-positive/30 border border-positive/40 text-positive font-mono text-ludo-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                                            >
+                                                <LuCoins className="w-3.5 h-3.5" />
+                                                <span>Claim {totalClaimableChips.toLocaleString()}</span>
+                                            </button>
+                                        )}
 
-                            {activeTab === "war" && (
-                                <ClanWarTab
-                                    clan={clan}
-                                    isOfficer={isOfficer}
-                                    address={address}
-                                    warCall={warCall}
-                                    stakes={stakes}
-                                    totalCommitted={totalCommitted}
-                                    activeWar={activeWar}
-                                    fixtures={fixtures}
-                                    buyInSubmitting={buyInSubmitting}
-                                    buyInError={buyInError}
-                                    formatSeatLabel={formatSeatLabel}
-                                    onOpenPostNotice={() => setIsPostingNotice(true)}
-                                    onOpenWarBoard={(bracket) => {
-                                        void fetchWarBoard(bracket);
-                                        setShowWarBoard(true);
-                                    }}
-                                    onCancelNotice={() => void cancelNotice().catch((e) => showErr(e, "Failed to cancel notice"))}
-                                    onStartSearch={() => void startSearch().catch((e) => showErr(e, "Failed to start search"))}
-                                    onJoinWarRoster={() => void handleJoinWarRoster()}
-                                    onDeployFixture={handleDeployFixture}
-                                    onConfirmSchedule={(id) => void handleConfirmSchedule(id)}
-                                    onOpenScheduleModal={(f) => {
-                                        setSchedulingFixture(f);
-                                        setScheduleTimeInput(
-                                            f.scheduled_at
-                                                ? new Date(f.scheduled_at).toISOString().slice(0, 16)
-                                                : new Date(Date.now() + 2 * 3600 * 1000).toISOString().slice(0, 16),
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setActiveTab("war");
+                                                if (isOfficer && !warCall && !activeWar) {
+                                                    setIsPostingNotice(true);
+                                                }
+                                            }}
+                                            className="px-3.5 h-9 rounded-xl bg-accent text-accent-ink hover:brightness-110 text-ludo-xs font-extrabold uppercase tracking-[0.12em] inline-flex items-center gap-1.5 transition-all cursor-pointer"
+                                        >
+                                            <LuSwords className="w-3.5 h-3.5" />
+                                            <span>{activeWar ? "Active War" : warCall ? "War Call" : "Start Clan War"}</span>
+                                        </button>
+
+                                        {isOfficer && (
+                                            <button
+                                                type="button"
+                                                onClick={openSettingsModal}
+                                                aria-label="Clan settings"
+                                                title="Clan Settings"
+                                                className="w-9 h-9 rounded-xl border border-line-soft bg-surface-recessed text-ink-muted hover:text-ink-strong hover:border-line-strong inline-flex items-center justify-center transition-colors cursor-pointer"
+                                            >
+                                                <LuSlidersHorizontal className="w-4 h-4" />
+                                            </button>
+                                        )}
+
+                                        <button
+                                            type="button"
+                                            onClick={() => setCompactSidebarOpen((v) => !v)}
+                                            className="xl:hidden px-3 h-9 rounded-xl border border-line-soft bg-surface-recessed text-ludo-xs font-bold text-ink-strong hover:border-accent/50 inline-flex items-center gap-1.5 cursor-pointer"
+                                        >
+                                            <LuMessageSquare className="w-3.5 h-3.5 text-accent" />
+                                            <span>Hall</span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {/* Single Clean Underline Navigation Bar */}
+                                <div className="h-[44px] shrink-0 px-6 border-b border-line-soft bg-surface-panel/35 flex items-center gap-6">
+                                    {tabConfig.map((t) => {
+                                        const active = activeTab === t.id;
+                                        return (
+                                            <button
+                                                key={t.id}
+                                                type="button"
+                                                onClick={() => setActiveTab(t.id)}
+                                                className={`relative h-full inline-flex items-center gap-1.5 text-ludo-xs font-extrabold uppercase tracking-[0.12em] transition-colors cursor-pointer shrink-0 ${
+                                                    t.compactOnly ? "xl:hidden" : ""
+                                                } ${active ? "text-ink-strong" : "text-ink-muted hover:text-ink-strong"}`}
+                                            >
+                                                <span className={active ? "text-accent" : "text-ink-faint"}>{t.icon}</span>
+                                                <span>{t.desktopLabel}</span>
+                                                {t.dot && (
+                                                    <span
+                                                        className={`w-1.5 h-1.5 rounded-full ${
+                                                            t.dot === "warn" ? "bg-warn" : "bg-accent"
+                                                        }`}
+                                                    />
+                                                )}
+                                                {active && (
+                                                    <span className="absolute bottom-0 inset-x-0 h-[2px] bg-accent rounded-full" />
+                                                )}
+                                            </button>
                                         );
-                                    }}
-                                />
-                            )}
+                                    })}
+                                </div>
 
-                            {activeTab === "missions" && (
-                                <ClanMissionsTab
-                                    weeklyVault={weeklyVault}
-                                    missions={missions}
-                                    onGoToWar={() => setActiveTab("war")}
-                                    onClose={onClose}
-                                />
-                            )}
+                                {(bannerError || actionSuccess) && (
+                                    <div className="px-6 pt-3 shrink-0">
+                                        <div
+                                            className={`px-3 py-2 rounded-xl border text-ludo-xs font-mono flex items-center justify-between gap-2 ${
+                                                bannerError
+                                                    ? "bg-negative/15 border-negative/35 text-negative"
+                                                    : "bg-positive/15 border-positive/35 text-positive"
+                                            }`}
+                                        >
+                                            <span className="break-words">{bannerError || actionSuccess}</span>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setActionError(null);
+                                                    setActionSuccess(null);
+                                                }}
+                                                className="text-ink-muted hover:text-ink-strong shrink-0"
+                                                aria-label="Dismiss message"
+                                            >
+                                                <LuX className="w-3.5 h-3.5" />
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
 
-                            {activeTab === "treasury" && (
-                                <ClanTreasuryTab
-                                    clan={clan}
-                                    treasuryLedger={treasuryLedger}
-                                    isFundingTreasury={isFundingTreasury}
-                                    fundAmountInput={fundAmountInput}
-                                    fundSubmitting={fundSubmitting}
-                                    onToggleFunding={() => setIsFundingTreasury((v) => !v)}
-                                    onFundAmountChange={setFundAmountInput}
-                                    onFundSubmit={handleFundTreasurySubmit}
-                                />
-                            )}
+                                {/* Main Tab Body */}
+                                <div
+                                    className={`flex-1 min-h-0 px-6 py-5 ${
+                                        activeTab === "hall"
+                                            ? "flex flex-col overflow-hidden"
+                                            : "overflow-y-auto no-scrollbar"
+                                    }`}
+                                >
+                                    {renderActiveTabBody(true)}
+                                </div>
+                            </div>
 
-                            {activeTab === "members" && (
-                                <ClanRosterTab
-                                    clan={clan}
-                                    levelConfig={levelConfig}
-                                    members={members}
-                                    joinRequests={joinRequests}
-                                    isCommander={isCommander}
-                                    isOfficer={isOfficer}
-                                    onOpenSettings={openSettingsModal}
-                                    onLeaveClan={() => void leaveClan().catch((e) => showErr(e, "Failed to leave clan"))}
-                                    onReviewRequest={(cId, wallet, action) =>
-                                        void reviewRequest(cId, wallet, action).catch((e) =>
-                                            showErr(e, `Failed to ${action}`),
-                                        )
-                                    }
-                                    onUpdateRole={(wallet, role) =>
-                                        void updateRole(wallet, role).catch((e) => showErr(e, "Failed to update role"))
-                                    }
-                                    onKickMember={(wallet) =>
-                                        void kickMember(wallet).catch((e) => showErr(e, "Failed to kick member"))
-                                    }
-                                />
+                            {/* Persistent Right Syndicate Hall & War Sidebar (>= 1280px) */}
+                            <aside className="hidden xl:flex w-[336px] shrink-0 min-h-0 flex-col border-l border-line-soft bg-surface-panel/45 overflow-hidden">
+                                {renderDesktopRightSidebar()}
+                            </aside>
+
+                            {/* Collapsible Hall Drawer (1024px - 1279px) */}
+                            {compactSidebarOpen && (
+                                <div className="xl:hidden absolute inset-y-0 right-0 z-30 w-[336px] max-w-full border-l border-line-strong bg-surface-panel shadow-2xl flex flex-col overflow-hidden">
+                                    {renderDesktopRightSidebar()}
+                                </div>
                             )}
                         </div>
-                    </div>
+                    )
+                ) : (
+                    <>
+                        {(clan || totalClaimableChips > 0) && (
+                            <div className="px-5 py-2.5 border-b border-line-soft bg-surface-recessed/60 relative z-10 shrink-0 flex items-center gap-3">
+                                {clan && (
+                                    <div className="flex items-center gap-2.5 flex-1 min-w-0">
+                                        <span className="text-ludo-xs font-mono font-bold text-accent uppercase tracking-wider shrink-0">
+                                            CXP
+                                        </span>
+                                        <HudProgressGauge percent={cxpPct} tone="accent" className="flex-1 min-w-0" />
+                                        <span className="text-ludo-xs font-mono text-ink-muted tabular-nums shrink-0">
+                                            {nextLevelTarget
+                                                ? `${clan.cxp.toLocaleString()} / ${nextLevelTarget.toLocaleString()}`
+                                                : `${clan.cxp.toLocaleString()} MAX`}
+                                        </span>
+                                    </div>
+                                )}
+                                {totalClaimableChips > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            void claimAll()
+                                                .then(() => getSoundEngine().play("claim_reward_burst"))
+                                                .catch((e) => showErr(e, "Claim failed"))
+                                        }
+                                        disabled={isClaimingAll}
+                                        className="px-2.5 py-1 rounded-xl bg-positive/20 hover:bg-positive/30 border border-positive/40 text-positive font-mono text-ludo-xs font-bold flex items-center gap-1.5 transition-all shrink-0"
+                                    >
+                                        <LuCoins className="w-3.5 h-3.5 text-positive" />
+                                        <span>{totalClaimableChips.toLocaleString()}</span>
+                                    </button>
+                                )}
+                            </div>
+                        )}
+
+                        {(bannerError || actionSuccess) && (
+                            <div className="px-5 pt-3 relative z-10 shrink-0">
+                                <div
+                                    className={`px-3 py-2 rounded-xl border text-ludo-xs font-mono flex items-center justify-between gap-2 ${
+                                        bannerError
+                                            ? "bg-negative/15 border-negative/35 text-negative"
+                                            : "bg-positive/15 border-positive/35 text-positive"
+                                    }`}
+                                >
+                                    <span className="break-words">{bannerError || actionSuccess}</span>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setActionError(null);
+                                            setActionSuccess(null);
+                                        }}
+                                        className="text-ink-muted hover:text-ink-strong shrink-0"
+                                        aria-label="Dismiss message"
+                                    >
+                                        <LuX className="w-3.5 h-3.5" />
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
+                        {!clan ? (
+                            <ClanDiscoverView
+                                searchQuery={searchQuery}
+                                onSearchQueryChange={setSearchQuery}
+                                divisionFilter={divisionFilter}
+                                onDivisionFilterChange={setDivisionFilter}
+                                isSearching={isSearching}
+                                discoveredClans={discoveredClans}
+                                joiningClanId={joiningClanId}
+                                onOpenCreateClan={() => {
+                                    setCreateError(null);
+                                    setIsCreatingClan(true);
+                                }}
+                                onScoutClan={(id) => setScoutClanTarget(id)}
+                                onJoinClan={(id) => void handleJoinClan(id)}
+                            />
+                        ) : (
+                            <div className="flex-1 flex flex-col min-h-0 relative z-10">
+                                <div className="px-4 pt-3 pb-2 shrink-0">
+                                    <div className="grid grid-cols-6 gap-1 p-1 rounded-2xl bg-surface-recessed border border-line-soft">
+                                        {mobileTabConfig.map((t) => {
+                                            const active = activeTab === t.id;
+                                            return (
+                                                <button
+                                                    key={t.id}
+                                                    type="button"
+                                                    onClick={() => setActiveTab(t.id)}
+                                                    className={`relative flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl text-ludo-xs font-bold uppercase tracking-wider transition-all border ${
+                                                        active
+                                                            ? "bg-accent-soft text-accent border-accent/45"
+                                                            : "text-ink-muted hover:text-ink-strong border-transparent"
+                                                    }`}
+                                                >
+                                                    <span className={active ? "text-accent" : ""}>{t.icon}</span>
+                                                    <span className="truncate max-w-full">{t.label}</span>
+                                                    {t.dot && (
+                                                        <span
+                                                            className={`absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full ${
+                                                                t.dot === "warn" ? "bg-warn" : "bg-accent"
+                                                            }`}
+                                                        />
+                                                    )}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+
+                                <div
+                                    className={`flex-1 min-h-0 px-5 pb-4 pt-1 ${
+                                        activeTab === "hall"
+                                            ? "flex flex-col overflow-hidden"
+                                            : "overflow-y-auto no-scrollbar"
+                                    }`}
+                                >
+                                    {renderActiveTabBody(false)}
+                                </div>
+                            </div>
+                        )}
+                    </>
                 )}
             </GamePanelShell>
 
