@@ -11,10 +11,12 @@ import type { CharacterSeatProps } from './seatTypes';
 import {
     CharacterActorRig,
     CharacterDiceBay,
+    CharacterEmoteBubble,
+    CharacterQuickThrow,
     CharacterSpeechBubble,
     CharacterTelemetry,
 } from './CharacterActorRig';
-import { factionColorVar, teamTagFor } from './characterVisuals';
+import { factionColorVar, getSeatStatuses, latestEmoteFor, teamTagFor } from './characterVisuals';
 import { PowerArmory } from '../PowerArmory';
 import { chatTtlMs } from '@3077/client/chat';
 
@@ -52,6 +54,7 @@ export function DuelCommanderRig(seat: CharacterSeatProps) {
     const powers = localGameState.playerPowers?.[player.color] ?? [];
     const showGridArmory =
         isMe && gameMode === 'power' && armoryVariant === 'grid';
+    const emote = latestEmoteFor(stageFeed, player.color);
 
     return (
         <div
@@ -62,6 +65,7 @@ export function DuelCommanderRig(seat: CharacterSeatProps) {
             style={{ '--seat-color': factionColorVar(player.color) } as React.CSSProperties}
         >
             {freshBubble && <CharacterSpeechBubble text={freshBubble} side={side} />}
+            {emote && <CharacterEmoteBubble emote={emote} side={side} />}
 
             <div className="commander-frame">
                 <div className="commander-floor-ring" aria-hidden="true" />
@@ -74,6 +78,7 @@ export function DuelCommanderRig(seat: CharacterSeatProps) {
                     reaction={reaction}
                     delayMs={corner.charCodeAt(0) * 40 + corner.charCodeAt(1) * 90}
                     className="character-actor-commander"
+                    statuses={getSeatStatuses(localGameState, player.color)}
                 />
                 <CharacterDiceBay seat={seat} />
 
@@ -90,6 +95,14 @@ export function DuelCommanderRig(seat: CharacterSeatProps) {
                     </div>
                 )}
             </div>
+
+            <CharacterQuickThrow
+                color={player.color}
+                side={side}
+                name={player.name}
+                onQuickThrow={stageFeed.onQuickThrow}
+                disabled={seat.spectatorMode || isMe || !stageFeed.canInteract}
+            />
 
             <CharacterTelemetry
                 name={player.name}

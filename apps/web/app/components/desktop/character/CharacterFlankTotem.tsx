@@ -10,10 +10,12 @@ import type { CharacterSeatProps } from './seatTypes';
 import {
     CharacterActorRig,
     CharacterDiceBay,
+    CharacterEmoteBubble,
+    CharacterQuickThrow,
     CharacterSpeechBubble,
     CharacterTelemetry,
 } from './CharacterActorRig';
-import { factionColorVar, teamTagFor } from './characterVisuals';
+import { factionColorVar, getSeatStatuses, latestEmoteFor, teamTagFor } from './characterVisuals';
 import { chatTtlMs } from '@3077/client/chat';
 
 export function CharacterFlankTotem(seat: CharacterSeatProps) {
@@ -44,6 +46,7 @@ export function CharacterFlankTotem(seat: CharacterSeatProps) {
     const kicks = localGameState.matchStats?.[player.color]?.kicks ?? 0;
     const steals = localGameState.ctfState?.stealsByColor?.[player.color] ?? 0;
     const rolling = isActive && Boolean(localGameState.isRolling);
+    const emote = latestEmoteFor(stageFeed, player.color);
 
     return (
         <div
@@ -54,6 +57,7 @@ export function CharacterFlankTotem(seat: CharacterSeatProps) {
             style={{ '--seat-color': factionColorVar(player.color) } as React.CSSProperties}
         >
             {freshBubble && <CharacterSpeechBubble text={freshBubble} side={side} />}
+            {emote && <CharacterEmoteBubble emote={emote} side={side} />}
 
             <div className="character-totem-card">
                 <div className="character-totem-well">
@@ -66,6 +70,7 @@ export function CharacterFlankTotem(seat: CharacterSeatProps) {
                         reaction={reaction}
                         delayMs={corner.charCodeAt(0) * 40 + corner.charCodeAt(1) * 90}
                         className="character-actor-totem"
+                        statuses={getSeatStatuses(localGameState, player.color)}
                     />
                     <CharacterDiceBay seat={seat} />
                 </div>
@@ -76,6 +81,14 @@ export function CharacterFlankTotem(seat: CharacterSeatProps) {
                     </span>
                 )}
             </div>
+
+            <CharacterQuickThrow
+                color={player.color}
+                side={side}
+                name={player.name}
+                onQuickThrow={stageFeed.onQuickThrow}
+                disabled={seat.spectatorMode || isMe || !stageFeed.canInteract}
+            />
 
             <CharacterTelemetry
                 name={player.name}

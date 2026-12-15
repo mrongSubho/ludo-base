@@ -12,6 +12,7 @@
  */
 
 import React, { useEffect, useMemo, useRef } from 'react';
+import { gsap } from 'gsap';
 import type { GameState, PlayerColor, PowerType } from '@3077/engine/types';
 import type { ColorCorner, Corner } from '@3077/engine/boardLayout';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
@@ -133,6 +134,43 @@ export function DesktopCharacterStage({
         document.addEventListener('visibilitychange', update);
         return () => document.removeEventListener('visibilitychange', update);
     }, []);
+
+    // Pointer parallax on the actor shells (never the reaction target, so it
+    // composes with reaction timelines). Fine pointers only; reduced motion
+    // opts out; everything is killed on unmount.
+    useEffect(() => {
+        if (reduced || typeof window === 'undefined') return;
+        if (!window.matchMedia('(pointer: fine)').matches) return;
+        const stage = stageRef.current;
+        if (!stage) return;
+        const actors = Array.from(stage.querySelectorAll<HTMLElement>('.character-actor'));
+        if (actors.length === 0) return;
+
+        const setters = actors.map((actor) => ({
+            x: gsap.quickTo(actor, 'x', { duration: 0.5, ease: 'power3.out' }),
+            y: gsap.quickTo(actor, 'y', { duration: 0.5, ease: 'power3.out' }),
+            rotateY: gsap.quickTo(actor, 'rotationY', { duration: 0.6, ease: 'power3.out' }),
+        }));
+
+        const onMove = (event: PointerEvent) => {
+            const rect = stage.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
+            const nx = (event.clientX - rect.left) / rect.width - 0.5;
+            const ny = (event.clientY - rect.top) / rect.height - 0.5;
+            setters.forEach((setter) => {
+                setter.x(nx * 7);
+                setter.y(ny * 5);
+                setter.rotateY(nx * 6);
+            });
+        };
+
+        stage.addEventListener('pointermove', onMove);
+        return () => {
+            stage.removeEventListener('pointermove', onMove);
+            actors.forEach((actor) => gsap.killTweensOf(actor));
+            gsap.set(actors, { x: 0, y: 0, rotationY: 0 });
+        };
+    }, [reduced, variant, players.length]);
 
     const cornerFor = (color: PlayerColor): Corner => {
         if (uiSlots) {

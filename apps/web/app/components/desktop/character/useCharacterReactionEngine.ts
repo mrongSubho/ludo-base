@@ -36,6 +36,8 @@ export interface CharacterReaction {
     id: number;
     type: CharacterReactionType;
     color: PlayerColor;
+    /** Optional context: projectile id for impact splatter. */
+    detail?: string;
 }
 
 export type CharacterReactionMap = Record<PlayerColor, CharacterReaction | null>;
@@ -90,9 +92,13 @@ export function useCharacterReactionEngine(
         prevRef.current = next;
         if (!prev) return;
 
-        const events: { type: CharacterReactionType; color: PlayerColor }[] = [];
-        const push = (type: CharacterReactionType, color: PlayerColor | null | undefined) => {
-            if (color && COLORS.includes(color)) events.push({ type, color });
+        const events: { type: CharacterReactionType; color: PlayerColor; detail?: string }[] = [];
+        const push = (
+            type: CharacterReactionType,
+            color: PlayerColor | null | undefined,
+            detail?: string,
+        ) => {
+            if (color && COLORS.includes(color)) events.push({ type, color, detail });
         };
 
         if (next.winner && !prev.winner) push('victory', next.winner);
@@ -157,7 +163,7 @@ export function useCharacterReactionEngine(
 
         for (const event of feed.projectiles) {
             if (prev.projectileIds.has(event.id)) continue;
-            push('projectile_hit', event.toColor as PlayerColor);
+            push('projectile_hit', event.toColor as PlayerColor, event.projectileId);
         }
 
         if (next.carrier && next.carrier !== prev.carrier) {
@@ -174,6 +180,7 @@ export function useCharacterReactionEngine(
                     id: idRef.current,
                     type: event.type,
                     color: event.color,
+                    detail: event.detail,
                 };
             }
             return map;

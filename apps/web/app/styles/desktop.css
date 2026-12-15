@@ -1319,3 +1319,238 @@ body.motion-force-reduced .character-hex-halo,
 body.motion-force-reduced .duel-tether-beam {
   animation: none !important;
 }
+
+/* ─── Character Stage v2 layers ─────────────────────────────────────────────
+   Break-out mask, specular sheen, status overlays, impact splatter, emotes,
+   quick-throw radial. All motion is transform/opacity only. */
+
+.character-stage {
+  perspective: 900px;
+}
+
+.character-mask {
+  position: absolute;
+  inset: 0;
+}
+
+/* Lower 58% follows the hexagon boundary; the top 42% stays free so the
+   head/shoulders break out above the upper rim. */
+.character-hex-mask {
+  clip-path: polygon(
+    0% 0%, 100% 0%, 100% 42%,
+    97.8% 42%, 97.8% 75%, 50% 100%, 2.2% 75%, 2.2% 42%, 0% 42%
+  );
+}
+
+.character-specular {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 42%;
+  opacity: 0;
+  pointer-events: none;
+  transform: skewX(-18deg);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.28) 50%,
+    transparent 100%
+  );
+  z-index: 3;
+}
+
+.character-seat-totem[data-active='true'] .character-actor-totem {
+  transform: scale(1.1);
+}
+
+.character-actor-totem {
+  transform-origin: 50% 100%;
+  transition: transform 200ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body:not(.motion-force-full) .character-actor-totem {
+    transition-duration: 0.01ms !important;
+  }
+}
+
+body.motion-force-reduced .character-actor-totem {
+  transition-duration: 0.01ms !important;
+}
+
+/* ── Status overlays ─────────────────────────────────────────────────────── */
+.character-status {
+  position: absolute;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 2px 4px;
+  border-radius: 999px;
+  background-color: var(--surface-panel);
+  border: 1px solid var(--line-strong);
+  color: var(--ink-strong);
+  font-family: var(--font-mono), monospace;
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.character-status-shield { top: 18%; left: 6%; }
+.character-status-boost { top: 30%; left: 6%; }
+.character-status-ctf { top: 42%; left: 6%; color: var(--warn); }
+.character-status-afk { top: 54%; left: 6%; color: var(--warn); }
+
+.character-status-shield,
+.character-status-boost,
+.character-status-ctf {
+  animation: character-status-pulse 2.8s ease-in-out infinite;
+}
+
+/* ── Projectile impact splatter ──────────────────────────────────────────── */
+.character-impact {
+  position: absolute;
+  top: 38%;
+  left: 50%;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 6;
+  opacity: 0;
+  animation: character-impact-burst 620ms ease-out forwards;
+}
+
+.character-impact-emp-bomb {
+  background: radial-gradient(circle, rgba(0, 229, 255, 0.85) 0%, transparent 68%);
+  border: 2px solid rgba(0, 229, 255, 0.9);
+}
+
+.character-impact-holo-ghost {
+  background: radial-gradient(circle, rgba(165, 243, 252, 0.8) 0%, transparent 68%);
+  border: 2px dashed rgba(165, 243, 252, 0.9);
+}
+
+.character-impact-cryo-balloon {
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.85) 0%, transparent 68%);
+  border: 2px solid rgba(56, 189, 248, 0.9);
+}
+
+.character-impact-plasma-pie {
+  background: radial-gradient(circle, rgba(250, 204, 21, 0.85) 0%, transparent 68%);
+  border: 2px solid rgba(250, 204, 21, 0.9);
+}
+
+.character-impact-default {
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.6) 0%, transparent 68%);
+  border: 2px solid rgba(255, 255, 255, 0.7);
+}
+
+/* ── Emote bubble ────────────────────────────────────────────────────────── */
+.character-emote {
+  position: absolute;
+  top: 10%;
+  z-index: 6;
+  max-width: 120px;
+  padding: 3px 6px;
+  border-radius: 999px;
+  background-color: var(--surface-panel);
+  border: 1px solid var(--line-strong);
+  color: var(--ink-strong);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.625rem;
+  pointer-events: none;
+}
+
+.character-emote-left { left: 62%; }
+.character-emote-right { right: 62%; }
+
+.character-emote img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+
+/* ── Quick-throw radial ──────────────────────────────────────────────────── */
+.character-quick-throw {
+  position: absolute;
+  bottom: 20%;
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.character-quick-throw-left { right: 2%; }
+.character-quick-throw-right { left: 2%; }
+
+.character-quick-throw-trigger,
+.character-quick-throw-item {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--surface-panel);
+  border: 1px solid var(--line-soft);
+  color: var(--ink-muted);
+  cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease;
+}
+
+.character-quick-throw-trigger:hover,
+.character-quick-throw-item:hover {
+  color: var(--ink-strong);
+  border-color: var(--line-strong);
+}
+
+.character-quick-throw-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 12px;
+  background-color: var(--surface-panel);
+  border: 1px solid var(--line-soft);
+}
+
+/* ── Keyframes (transform / opacity only) ────────────────────────────────── */
+@keyframes character-status-pulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+
+@keyframes character-impact-burst {
+  0% { opacity: 0.95; transform: scale(0.45); }
+  60% { opacity: 0.8; transform: scale(1.15); }
+  100% { opacity: 0; transform: scale(1.45); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body:not(.motion-force-full) .character-status-shield,
+  body:not(.motion-force-full) .character-status-boost,
+  body:not(.motion-force-full) .character-status-ctf,
+  body:not(.motion-force-full) .character-impact {
+    animation: none !important;
+  }
+}
+
+body.motion-force-reduced .character-status-shield,
+body.motion-force-reduced .character-status-boost,
+body.motion-force-reduced .character-status-ctf,
+body.motion-force-reduced .character-impact {
+  animation: none !important;
+}
+
+/* Flank characters show callsigns; keep the board's Quicky score pills but
+   drop the duplicated corner name plaques on desktop. */
+.command-deck-stage .board-name-overlay .home-player-label {
+  display: none !important;
+}

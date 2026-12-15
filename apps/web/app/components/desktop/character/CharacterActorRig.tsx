@@ -10,13 +10,14 @@
  *  - the inner portrait image is the ONLY mirrored element on the right flank
  */
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { gsap } from 'gsap';
 import type { PlayerColor } from '@3077/engine/types';
 import { getBoardProfile, resolveBoardVariant, type EngineGameMode } from '@3077/engine/core';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import {
     factionColorVar,
+    type CharacterStatus,
     type FlankSide,
     type SeatCharacterVisual,
 } from './characterVisuals';
@@ -24,6 +25,17 @@ import type { CharacterReaction } from './useCharacterReactionEngine';
 import type { CharacterSeatProps } from './seatTypes';
 import { AnchoredDiceBay } from '../../AnchoredDiceBay';
 import { SNAKES_FINISH_TILE } from '@3077/engine/engine/snakes';
+import {
+    PROJECTILES,
+    type EmoteEvent,
+    type ProjectileId,
+} from '@3077/tokens/emotes';
+import {
+    CtfFlagBeaconIcon,
+    OverdriveBoltIcon,
+    StickerOrbIcon,
+    VaultShieldIcon,
+} from '../../icons';
 
 export interface CharacterActorRigProps {
     visual: SeatCharacterVisual;
@@ -34,6 +46,9 @@ export interface CharacterActorRigProps {
     reaction: CharacterReaction | null;
     delayMs?: number;
     className?: string;
+    /** Plan A clips the lower body to the hexagon while the head breaks out. */
+    clipVariant?: 'hex' | 'none';
+    statuses?: CharacterStatus[];
 }
 
 export function CharacterActorRig({
@@ -45,17 +60,32 @@ export function CharacterActorRig({
     reaction,
     delayMs = 0,
     className = '',
+    clipVariant = 'none',
+    statuses = [],
 }: CharacterActorRigProps) {
     const reduced = useReducedMotion();
     const reactionRef = useRef<HTMLDivElement | null>(null);
+    const sheenRef = useRef<HTMLDivElement | null>(null);
     const reactionId = reaction?.id;
     const reactionType = reaction?.type;
+    const reactionDetail = reaction?.detail;
 
     useEffect(() => {
         const el = reactionRef.current;
         if (!el || !reactionType || reactionId === undefined || reduced) return;
 
         const timeline = gsap.timeline({ defaults: { overwrite: 'auto' } });
+        const sheen = sheenRef.current;
+        if (sheen && (reactionType === 'turn_start' || reactionType === 'rolled_six')) {
+            timeline
+                .fromTo(
+                    sheen,
+                    { xPercent: -160, opacity: 0 },
+                    { xPercent: 160, opacity: 0.85, duration: 0.42, ease: 'power2.inOut' },
+                    0,
+                )
+                .to(sheen, { opacity: 0, duration: 0.12 }, 0.36);
+        }
         switch (reactionType) {
             case 'turn_start':
                 timeline
@@ -159,31 +189,64 @@ export function CharacterActorRig({
                 style={{ boxShadow: `0 0 22px ${factionColorVar(color)}` }}
             />
 
-            <div className="character-breathe" style={{ animationDelay: `${delayMs}ms` }}>
-                <div className="character-sway" style={{ animationDelay: `${delayMs * 0.7}ms` }}>
-                    <div ref={reactionRef} className="character-reaction-target">
-                        {visual.imageSrc ? (
-                            <img
-                                src={visual.imageSrc}
-                                alt=""
-                                width={300}
-                                height={360}
-                                draggable={false}
-                                className="character-cutout-img"
-                                style={visual.mirrorOnRight ? { transform: 'scaleX(-1)' } : undefined}
-                            />
-                        ) : (
-                            <div
-                                className="character-monogram"
-                                style={{ color: factionColorVar(color) }}
-                                aria-hidden="true"
-                            >
-                                {name.slice(0, 1).toUpperCase()}
-                            </div>
-                        )}
+            <div className={`character-mask ${clipVariant === 'hex' ? 'character-hex-mask' : ''}`}>
+                <div className="character-breathe" style={{ animationDelay: `${delayMs}ms` }}>
+                    <div className="character-sway" style={{ animationDelay: `${delayMs * 0.7}ms` }}>
+                        <div ref={reactionRef} className="character-reaction-target">
+                            {visual.imageSrc ? (
+                                <img
+                                    src={visual.imageSrc}
+                                    alt=""
+                                    width={300}
+                                    height={360}
+                                    draggable={false}
+                                    className="character-cutout-img"
+                                    style={visual.mirrorOnRight ? { transform: 'scaleX(-1)' } : undefined}
+                                />
+                            ) : (
+                                <div
+                                    className="character-monogram"
+                                    style={{ color: factionColorVar(color) }}
+                                    aria-hidden="true"
+                                >
+                                    {name.slice(0, 1).toUpperCase()}
+                                </div>
+                            )}
+                        </div>
                     </div>
                 </div>
             </div>
+
+            <div ref={sheenRef} className="character-specular" aria-hidden="true" />
+
+            {statuses.includes('shield') && (
+                <span className="character-status character-status-shield" title="Shield active" aria-label="Shield active">
+                    <VaultShieldIcon className="w-3.5 h-3.5" active />
+                </span>
+            )}
+            {statuses.includes('boost') && (
+                <span className="character-status character-status-boost" title="Boost active" aria-label="Boost active">
+                    <OverdriveBoltIcon className="w-3.5 h-3.5" active />
+                </span>
+            )}
+            {statuses.includes('ctf') && (
+                <span className="character-status character-status-ctf" title="Carrying flag" aria-label="Carrying flag">
+                    <CtfFlagBeaconIcon className="w-3.5 h-3.5" active />
+                </span>
+            )}
+            {statuses.includes('afk') && (
+                <span className="character-status character-status-afk" title="Autopilot active">
+                    AUTO-AI
+                </span>
+            )}
+
+            {reactionType === 'projectile_hit' && (
+                <span
+                    key={reactionId}
+                    className={`character-impact character-impact-${reactionDetail ?? 'default'}`}
+                    aria-hidden="true"
+                />
+            )}
 
             {visual.brandSrc && (
                 <span className="character-brand-crest" title="AI Operator">
@@ -345,6 +408,71 @@ export function CharacterSpeechBubble({
     return (
         <div className={`character-speech character-speech-${side}`} role="status">
             {text}
+        </div>
+    );
+}
+
+export function CharacterEmoteBubble({ emote, side }: { emote: EmoteEvent; side: FlankSide }) {
+    return (
+        <div className={`character-emote character-emote-${side}`} role="status">
+            {emote.assetUrl ? (
+                <img src={emote.assetUrl} alt="" width={28} height={28} />
+            ) : (
+                <span>{emote.customText || emote.emoteId}</span>
+            )}
+        </div>
+    );
+}
+
+/** Compact opponent reaction radial. Never rendered for your own seat. */
+export function CharacterQuickThrow({
+    color,
+    side,
+    name,
+    onQuickThrow,
+    disabled = false,
+}: {
+    color: PlayerColor;
+    side: FlankSide;
+    name: string;
+    onQuickThrow?: (toColor: PlayerColor, projectileId: ProjectileId) => void;
+    disabled?: boolean;
+}) {
+    const [open, setOpen] = useState(false);
+    if (!onQuickThrow || disabled) return null;
+
+    return (
+        <div className={`character-quick-throw character-quick-throw-${side}`}>
+            {open && (
+                <div className="character-quick-throw-menu" role="menu" aria-label={`Throw reaction at ${name}`}>
+                    {PROJECTILES.map((projectile) => (
+                        <button
+                            key={projectile.id}
+                            type="button"
+                            role="menuitem"
+                            title={projectile.label}
+                            aria-label={projectile.label}
+                            className="character-quick-throw-item"
+                            style={{ color: projectile.accent }}
+                            onClick={() => {
+                                onQuickThrow(color, projectile.id);
+                                setOpen(false);
+                            }}
+                        >
+                            <StickerOrbIcon className="w-3.5 h-3.5" active />
+                        </button>
+                    ))}
+                </div>
+            )}
+            <button
+                type="button"
+                className="character-quick-throw-trigger"
+                aria-expanded={open}
+                aria-label={`Throw reaction at ${name}`}
+                onClick={() => setOpen((value) => !value)}
+            >
+                <StickerOrbIcon className="w-3.5 h-3.5" active={open} />
+            </button>
         </div>
     );
 }

@@ -11,10 +11,12 @@ import { CharacterHexPodiumSvg } from './CharacterHexPodiumSvg';
 import {
     CharacterActorRig,
     CharacterDiceBay,
+    CharacterEmoteBubble,
+    CharacterQuickThrow,
     CharacterSpeechBubble,
     CharacterTelemetry,
 } from './CharacterActorRig';
-import { teamTagFor } from './characterVisuals';
+import { getSeatStatuses, latestEmoteFor, teamTagFor } from './characterVisuals';
 import { chatTtlMs } from '@3077/client/chat';
 
 export function CharacterHoloPodium(seat: CharacterSeatProps) {
@@ -44,6 +46,7 @@ export function CharacterHoloPodium(seat: CharacterSeatProps) {
         bubble && Date.now() - bubble.t < chatTtlMs(bubble.text) ? bubble.text : null;
     const kicks = localGameState.matchStats?.[player.color]?.kicks ?? 0;
     const steals = localGameState.ctfState?.stealsByColor?.[player.color] ?? 0;
+    const emote = latestEmoteFor(stageFeed, player.color);
 
     return (
         <div
@@ -53,6 +56,7 @@ export function CharacterHoloPodium(seat: CharacterSeatProps) {
             data-character-anchor={corner}
         >
             {freshBubble && <CharacterSpeechBubble text={freshBubble} side={side} />}
+            {emote && <CharacterEmoteBubble emote={emote} side={side} />}
 
             <div className="character-seat-stage">
                 <CharacterHexPodiumSvg color={player.color} isActive={isActive} />
@@ -65,9 +69,19 @@ export function CharacterHoloPodium(seat: CharacterSeatProps) {
                     reaction={reaction}
                     delayMs={corner.charCodeAt(0) * 40 + corner.charCodeAt(1) * 90}
                     className="character-actor-hex"
+                    clipVariant="hex"
+                    statuses={getSeatStatuses(localGameState, player.color)}
                 />
                 <CharacterDiceBay seat={seat} />
             </div>
+
+            <CharacterQuickThrow
+                color={player.color}
+                side={side}
+                name={player.name}
+                onQuickThrow={stageFeed.onQuickThrow}
+                disabled={seat.spectatorMode || isMe || !stageFeed.canInteract}
+            />
 
             <CharacterTelemetry
                 name={player.name}

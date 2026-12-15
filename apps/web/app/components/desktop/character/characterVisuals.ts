@@ -13,11 +13,12 @@
  */
 
 import type { Player } from '@/hooks/useGameEngine';
-import type { BoardPlayer, PlayerColor } from '@3077/engine/types';
+import type { BoardPlayer, GameState, PlayerColor } from '@3077/engine/types';
 import type { ReactNode } from 'react';
 import { PILOT_AVATAR_IDS, isDirectImage, resolveAvatarDef } from '@3077/protocol/avatars';
 import type { TurnRollEntry } from '@3077/tokens/diceVisuals';
 import type { EmoteEvent, ProjectileEvent, ProjectileId } from '@3077/tokens/emotes';
+import { EMOTE_TTL_MS } from '@3077/tokens/emotes';
 import type { PowerVfxEvent } from '@3077/engine/powerVfx';
 import type { ChatEvent } from '@3077/client/chat';
 
@@ -62,6 +63,31 @@ export function teamTagFor(color: PlayerColor): 'A' | 'B' | null {
     if (color === 'green' || color === 'blue') return 'A';
     if (color === 'red' || color === 'yellow') return 'B';
     return null;
+}
+
+// ─── Live seat status overlays ──────────────────────────────────────────────
+
+export type CharacterStatus = 'shield' | 'boost' | 'ctf' | 'afk';
+
+export function getSeatStatuses(state: GameState, color: PlayerColor): CharacterStatus[] {
+    const statuses: CharacterStatus[] = [];
+    if ((state.activeShields ?? []).some((entry) => entry.color === color)) {
+        statuses.push('shield');
+    }
+    if (state.activeBoost === color) statuses.push('boost');
+    if (state.ctfState?.carrier === color) statuses.push('ctf');
+    const afk = state.afkStats?.[color];
+    if (afk?.isAutoPlaying || afk?.mode === 'afk_random_bot') statuses.push('afk');
+    return statuses;
+}
+
+/** Latest still-live emote for a seat (2.2s TTL), or null. */
+export function latestEmoteFor(feed: DesktopStageFeed, color: PlayerColor): EmoteEvent | null {
+    return (
+        [...feed.emoteFloats]
+            .reverse()
+            .find((entry) => entry.color === color && Date.now() - entry.t < EMOTE_TTL_MS) ?? null
+    );
 }
 
 // ─── AI legions ─────────────────────────────────────────────────────────────
