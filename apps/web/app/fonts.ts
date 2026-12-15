@@ -1,41 +1,57 @@
-import { Inter, Inter_Tight, Chakra_Petch, Russo_One } from 'next/font/google';
+import localFont from 'next/font/local';
 
 /**
  * Self-hosted webfonts.
  *
  * These were previously three separate `@import url('https://fonts.googleapis.com/…')`
- * calls in globals.css. That chain cost three render-blocking cross-origin
- * requests (and a pile of woff2 downloads from a third-party origin Cloudflare
- * cannot cache for us) — it was the single biggest render-blocking cost on the
- * document. `next/font` self-hosts the files at build time so they are served
- * from our own origin, preloaded, and cacheable by Cloudflare like any other
- * hashed asset. Same families, same weights, same typography.
+ * calls in globals.css. `next/font` self-hosts the files at build time so they are
+ * served from our own origin, preloaded, and cacheable by Cloudflare like any
+ * other hashed asset.
+ *
+ * The woff2 files under app/fonts/ are committed on purpose: `next/font/google`
+ * downloads from fonts.googleapis.com during the build, and in the OpenNext
+ * build environment Google can answer with a font URL that has no file
+ * extension, which crashes the loader (`Cannot read properties of null
+ * (reading '1')`). Local files make the build deterministic and offline-safe.
+ * Same families, same weights, same typography.
  */
-export const inter = Inter({
-    subsets: ['latin'],
+export const inter = localFont({
+    src: [
+        { path: './fonts/inter-400.woff2', weight: '400', style: 'normal' },
+        { path: './fonts/inter-500.woff2', weight: '500', style: 'normal' },
+        { path: './fonts/inter-600.woff2', weight: '600', style: 'normal' },
+        { path: './fonts/inter-700.woff2', weight: '700', style: 'normal' },
+    ],
     display: 'swap',
-    weight: ['400', '500', '600', '700'],
     variable: '--font-inter',
 });
 
-export const interTight = Inter_Tight({
-    subsets: ['latin'],
+export const interTight = localFont({
+    src: [
+        { path: './fonts/inter-tight-500.woff2', weight: '500', style: 'normal' },
+        { path: './fonts/inter-tight-600.woff2', weight: '600', style: 'normal' },
+        { path: './fonts/inter-tight-700.woff2', weight: '700', style: 'normal' },
+        { path: './fonts/inter-tight-800.woff2', weight: '800', style: 'normal' },
+    ],
     display: 'swap',
-    weight: ['500', '600', '700', '800'],
     variable: '--font-inter-tight',
 });
 
-export const chakraPetch = Chakra_Petch({
-    subsets: ['latin'],
+export const chakraPetch = localFont({
+    src: [
+        { path: './fonts/chakra-petch-300.woff2', weight: '300', style: 'normal' },
+        { path: './fonts/chakra-petch-400.woff2', weight: '400', style: 'normal' },
+        { path: './fonts/chakra-petch-500.woff2', weight: '500', style: 'normal' },
+        { path: './fonts/chakra-petch-600.woff2', weight: '600', style: 'normal' },
+        { path: './fonts/chakra-petch-700.woff2', weight: '700', style: 'normal' },
+    ],
     display: 'swap',
-    weight: ['300', '400', '500', '600', '700'],
     variable: '--font-chakra',
 });
 
-export const russoOne = Russo_One({
-    subsets: ['latin'],
+export const russoOne = localFont({
+    src: [{ path: './fonts/russo-one-400.woff2', weight: '400', style: 'normal' }],
     display: 'swap',
-    weight: ['400'],
     variable: '--font-russo',
 });
 
