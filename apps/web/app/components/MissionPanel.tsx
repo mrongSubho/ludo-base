@@ -154,7 +154,7 @@ export default function MissionPanel({ isOpen, onClose, onSwitchTab }: MissionPa
     const isDesktop = useIsDesktop();
     const { address, isGuest } = useCurrentUser();
     const activeAddress = !isGuest && address ? address : undefined;
-    const { ensureAppSession } = useAppSession();
+    const { ensureAppSession, peekAppSession, sessionId: appSessionId } = useAppSession();
     const { guard } = useGuestWall();
     const toast = useToast();
 
@@ -184,7 +184,7 @@ export default function MissionPanel({ isOpen, onClose, onSwitchTab }: MissionPa
         setIsLoadingMissions(true);
         setFetchError(null);
         try {
-            const sessionId = await ensureAppSession();
+            const sessionId = peekAppSession();
             if (controller.signal.aborted) return;
             if (!sessionId) {
                 setMissions([]);
@@ -213,7 +213,7 @@ export default function MissionPanel({ isOpen, onClose, onSwitchTab }: MissionPa
                 setIsLoadingMissions(false);
             }
         }
-    }, [activeAddress, ensureAppSession]);
+    }, [activeAddress, peekAppSession, appSessionId]);
 
     useEffect(() => {
         if (isOpen) {

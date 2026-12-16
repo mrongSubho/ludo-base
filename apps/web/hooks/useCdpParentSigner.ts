@@ -3,6 +3,7 @@
 import { useCallback, useMemo } from "react";
 import {
     useCurrentUser,
+    useIsInitialized,
     useListPasskeys,
     useSignEvmMessage,
     useSignEvmTypedData,
@@ -61,8 +62,10 @@ export function useCdpParentSigner(defaultChainId: number = ACTIVE_CHAIN_ID): Wa
     ownerEoa: string | undefined;
     signWithEoa: string | undefined;
     isSignedIn: boolean;
+    isInitialized: boolean;
 } {
     const { currentUser } = useCurrentUser();
+    const { isInitialized } = useIsInitialized();
     const { data: passkeys } = useListPasskeys();
     const { verifyPasskeyAsync } = useVerifyPasskey();
 
@@ -156,11 +159,12 @@ export function useCdpParentSigner(defaultChainId: number = ACTIVE_CHAIN_ID): Wa
             address,
             ownerEoa: ownerEoa as string | undefined,
             signWithEoa: signWithEoa as string | undefined,
+            isInitialized,
             isSignedIn: Boolean(currentUser),
             signMessageAsync,
             signTypedDataAsync,
         }),
-        [address, ownerEoa, signWithEoa, currentUser, signMessageAsync, signTypedDataAsync],
+        [address, ownerEoa, signWithEoa, isInitialized, currentUser, signMessageAsync, signTypedDataAsync],
     );
 }
 

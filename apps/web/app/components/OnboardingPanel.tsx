@@ -264,7 +264,7 @@ export const OnboardingPanel = () => {
     const publicClient = usePublicClient();
     const player = usePlayerSigner();
     const cdpUserOp = useCdpUserOp();
-    const { ensureAppSession } = useAppSession();
+    const { ensureAppSession, peekAppSession, sessionId: appSessionId } = useAppSession();
     const { writeContractAsync } = useWriteContract();
 
     const [tracks, setTracks] = useState<TrackRow[]>([]);
@@ -310,7 +310,7 @@ export const OnboardingPanel = () => {
         }
         setLocked(false);
         try {
-            const sessionId = await ensureAppSession();
+            const sessionId = peekAppSession();
             if (!sessionId) {
                 setLocked(true);
                 setTracks([]);
@@ -332,7 +332,7 @@ export const OnboardingPanel = () => {
         } catch {
             setTracks([]);
         }
-    }, [activeAddress, ensureAppSession]);
+    }, [activeAddress, peekAppSession, appSessionId]);
 
     useEffect(() => {
         void load();

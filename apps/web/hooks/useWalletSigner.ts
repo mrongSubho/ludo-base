@@ -14,10 +14,14 @@ import { guardAsyncSignature } from "@/lib/walletGuard";
  * into `wallet_address`. When CDP multi-account lands, resolve the parent
  * smart account here (`evmSmartAccountObjects[0]`), never a sub.
  */
-export function useWalletSigner(): WalletSigner {
-    const { address } = useAccount();
+export function useWalletSigner(): WalletSigner & { isReady: boolean } {
+    const { address, status, connector } = useAccount();
     const { signMessageAsync: wagmiSignMessage } = useSignMessage();
     const { signTypedDataAsync: wagmiSignTypedData } = useSignTypedData();
+    // address alone is not enough: wagmi can expose a persisted address while
+    // the connector is still hydrating (or already stale), and signing in that
+    // window throws ConnectorNotConnectedError.
+    const isReady = status === 'connected' && Boolean(address && connector);
 
     const signMessageAsync = useCallback(
         async (args: { account: `0x${string}`; message: string }) => {
@@ -50,7 +54,7 @@ export function useWalletSigner(): WalletSigner {
     );
 
     return useMemo(
-        () => ({ address, signMessageAsync, signTypedDataAsync }),
-        [address, signMessageAsync, signTypedDataAsync],
+        () => ({ address, isReady, signMessageAsync, signTypedDataAsync }),
+        [address, isReady, signMessageAsync, signTypedDataAsync],
     );
 }

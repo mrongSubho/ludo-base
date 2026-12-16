@@ -23,6 +23,7 @@ import { BurnPanel } from './components/BurnPanel';
 import { FooterNavPanel } from './components/FooterNavPanel';
 import { ConnectionBadge } from './components/ConnectionBadge';
 import LandscapeGuard from './components/LandscapeGuard';
+import { useNetworkSwitchPending } from './components/NetworkAutoSwitcher';
 import {
   consumeExternalConnectPending,
   getLastAppSessionError,
@@ -905,7 +906,21 @@ function ArenaPageContent() {
     const key = address.toLowerCase();
     if (cdpBootstrapAttemptedRef.current === key) return;
     cdpBootstrapAttemptedRef.current = key;
-    void ensureAppSession({ context: 'general' }).catch(() => null);
+    let cancelled = false;
+    void (async () => {
+      const first = await ensureAppSession({ context: 'general', force: true }).catch(() => null);
+      if (first || cancelled) return;
+      const reason = getLastAppSessionError(key);
+      // Retry once only on warm-up/transport failures. A user rejection must
+      // never reprompt.
+      if (reason !== 'sign-error' && reason !== 'network-error') return;
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      if (cancelled) return;
+      await ensureAppSession({ context: 'general', force: true }).catch(() => null);
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [
     address,
     isGuest,
@@ -918,6 +933,20 @@ function ArenaPageContent() {
   ]);
 
   // B. External wallet connect, mid-session account switch, and mid-session disconnect
+  //    Waits out the connect settle tick and any automatic chain switch before
+  //    requesting a SIWE signature (MetaMask rejects concurrent requests -32002).
+  const networkSwitchPending = useNetworkSwitchPending();
+  const [settledWalletAddr, setSettledWalletAddr] = useState<string | null>(null);
+  useEffect(() => {
+    if (!address || isGuest) {
+      setSettledWalletAddr(null);
+      return;
+    }
+    const normalized = address.toLowerCase();
+    const timer = window.setTimeout(() => setSettledWalletAddr(normalized), 250);
+    return () => window.clearTimeout(timer);
+  }, [address, isGuest, walletMode]);
+
   useEffect(() => {
     const prev = prevWalletRef.current;
     const prevAddr = prev.address?.toLowerCase();
@@ -954,6 +983,7 @@ function ArenaPageContent() {
     };
 
     if (!curAddr || walletMode !== 'external' || signerWalletMode !== 'external' || !isSignerReady) return;
+    if (networkSwitchPending || settledWalletAddr !== curAddr) return;
     if (peekAppSession()) return;
 
     const shouldPromptExternalSiwe = consumeExternalConnectPending() || switchedAccount;
@@ -993,6 +1023,8 @@ function ArenaPageContent() {
     walletMode,
     signerWalletMode,
     isSignerReady,
+    networkSwitchPending,
+    settledWalletAddr,
     peekAppSession,
     ensureAppSession,
     disconnect,

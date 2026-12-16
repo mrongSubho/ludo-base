@@ -60,7 +60,7 @@ export const InviteNotification = () => {
     const { address, profile } = useCurrentUser();
     const { joinLobbyRoom, lobbyState, leaveGame, roomStatus, hasAuthoritativeSnapshot } = useTeamUpContext();
     const { playSelect } = useSoundEffects();
-    const { ensureAppSession } = useAppSession();
+    const { ensureAppSession, peekAppSession, sessionId } = useAppSession();
     const myCoins = typeof profile?.coins === 'number' ? profile.coins : null;
     const playSelectRef = useRef(playSelect);
     useEffect(() => { playSelectRef.current = playSelect; }, [playSelect]);
@@ -85,6 +85,7 @@ export const InviteNotification = () => {
     const joinWatch = useRef<ReturnType<typeof setInterval> | null>(null);
     const acceptTraceRef = useRef<string | null>(null);
     const lastInviteIdRef = useRef<string | null>(null);
+    const pollNowRef = useRef<(() => void) | null>(null);
     const dismissedIdsRef = useRef<Set<string> | null>(null);
     const joinedCodeRef = useRef<string | null>(null);
     const phaseRef = useRef<'card' | 'joining_seat' | 'connecting_room' | 'error'>(phase);
@@ -203,12 +204,12 @@ export const InviteNotification = () => {
         const poll = async (signalMeta?: { traceId?: string; sentAt?: number }) => {
             if (!active) return;
             try {
-                const sessionId = await ensureAppSession();
-                if (!sessionId || !active) return;
+                const pollSessionId = peekAppSession();
+                if (!pollSessionId || !active) return;
                 const res = await fetch(`/api/lobby/invites?wallet=${encodeURIComponent(lowerAddr)}`, {
                     headers: {
-                        Authorization: `Bearer ${sessionId}`,
-                        'x-session-id': sessionId,
+                        Authorization: `Bearer ${pollSessionId}`,
+                        'x-session-id': pollSessionId,
                         ...(signalMeta?.traceId ? { 'X-Trace-Id': signalMeta.traceId } : {}),
                     },
                     signal: AbortSignal.timeout(8000),
@@ -242,6 +243,12 @@ export const InviteNotification = () => {
             pollTimer = setInterval(() => {
                 void poll();
             }, intervalMs);
+        };
+
+        // The session guard can resolve after this effect mounts; poll again
+        // the moment a session exists instead of prompting for one here.
+        pollNowRef.current = () => {
+            void poll();
         };
 
         // Safety timer if Realtime handshake stalls on a poor network
@@ -283,11 +290,17 @@ export const InviteNotification = () => {
 
         return () => {
             active = false;
+            pollNowRef.current = null;
             if (pollTimer) clearInterval(pollTimer);
             if (subFallbackTimer) clearTimeout(subFallbackTimer);
             void supabase.removeChannel(channel);
         };
-    }, [address, ensureAppSession, showToast, dismissAll]);
+    }, [address, peekAppSession, showToast, dismissAll]);
+
+    useEffect(() => {
+        if (!sessionId) return;
+        pollNowRef.current?.();
+    }, [sessionId]);
 
     // Unmount: drop every timer.
     useEffect(() => () => {

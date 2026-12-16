@@ -42,9 +42,9 @@ export function usePlayerSigner() {
         const signer = active === "ingame" ? cdp : active === "external" ? external : null;
         const isReady =
             active === "ingame"
-                ? Boolean(cdp.address && cdp.ownerEoa)
+                ? Boolean(cdp.address && cdp.ownerEoa && cdp.isInitialized)
                 : active === "external"
-                  ? Boolean(external.address)
+                  ? Boolean(external.isReady)
                   : false;
 
         return {
