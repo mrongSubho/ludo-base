@@ -8,6 +8,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import InGameWalletPanel from './InGameWalletPanel';
 import { isInGameWalletEnabled, writeWalletMode, readWalletMode } from '@3077/client/walletMode';
 import { useWalletMode } from '@/hooks/useWalletMode';
+import { markExternalConnectPending } from '@/hooks/useAppSession';
 import { useIsSignedIn, useCurrentUser } from '@coinbase/cdp-hooks';
 import { resolvePlayerIdentity } from '@3077/tokens/playerIdentity';
 import { hasSeenWalletReady } from '@3077/client/walletOnboarding';
@@ -141,7 +142,12 @@ export default function LudoWalletModal({ isOpen, onClose }: LudoWalletModalProp
         if (baseConn) {
             connect(
                 { connector: baseConn, chainId: ACTIVE_CHAIN_ID },
-                { onSuccess: () => writeWalletMode('external') },
+                {
+                    onSuccess: () => {
+                        markExternalConnectPending();
+                        writeWalletMode('external');
+                    },
+                },
             );
         }
     };
@@ -155,7 +161,10 @@ export default function LudoWalletModal({ isOpen, onClose }: LudoWalletModalProp
         connect(
             { connector, chainId: ACTIVE_CHAIN_ID },
             {
-                onSuccess: () => writeWalletMode('external'),
+                onSuccess: () => {
+                    markExternalConnectPending();
+                    writeWalletMode('external');
+                },
                 onError: () => {
                     // Desktop fallback: EIP-6963 (io.metamask), MetaMask SDK, and raw injected
                     // can succeed differently when MetaMask unlocks via Passkey vs Password.
@@ -172,7 +181,12 @@ export default function LudoWalletModal({ isOpen, onClose }: LudoWalletModalProp
                     if (!fallbackConn || fallbackConn.id === connector.id) return;
                     connect(
                         { connector: fallbackConn, chainId: ACTIVE_CHAIN_ID },
-                        { onSuccess: () => writeWalletMode('external') },
+                        {
+                            onSuccess: () => {
+                                markExternalConnectPending();
+                                writeWalletMode('external');
+                            },
+                        },
                     );
                 },
             },

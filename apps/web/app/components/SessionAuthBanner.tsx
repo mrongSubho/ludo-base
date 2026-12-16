@@ -3,12 +3,16 @@
 import React, { useState } from 'react';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAppSession } from '@/hooks/useAppSession';
+import { useWalletMode } from '@/hooks/useWalletMode';
+import { useSecurityPrefs } from '@/hooks/useSecurityPrefs';
 import { Button } from './Button';
 import { useToast } from './Toast';
 
 export function SessionAuthBanner({ className = '' }: { className?: string }) {
     const { address, isGuest } = useCurrentUser();
-    const { sessionId, ready, ensureAppSession } = useAppSession();
+    const { sessionId, ready, ensureAppSession, verifyFailed, lastError } = useAppSession();
+    const walletMode = useWalletMode();
+    const { autoSign } = useSecurityPrefs();
     const [signing, setSigning] = useState(false);
     const toast = useToast();
 
@@ -17,10 +21,16 @@ export function SessionAuthBanner({ className = '' }: { className?: string }) {
         return null;
     }
 
+    // In-game CDP wallets with autoSign enabled silently establish their session
+    // in the background; hide the banner unless silent bootstrap hit an error.
+    if (walletMode === 'ingame' && autoSign && !verifyFailed && !lastError) {
+        return null;
+    }
+
     const handleSignIn = async () => {
         setSigning(true);
         try {
-            const sid = await ensureAppSession({ context: 'social' });
+            const sid = await ensureAppSession({ context: 'social', force: true });
             if (sid) {
                 toast('Session connected successfully!', 'success');
             }
@@ -50,7 +60,9 @@ export function SessionAuthBanner({ className = '' }: { className?: string }) {
                         App Session Inactive
                     </span>
                     <span className="text-ink-muted text-ludo-xs truncate">
-                        Activate session to sync friends, DMs, and match history
+                        {lastError
+                            ? 'Session verification failed — click Retry to reconnect'
+                            : 'Activate session to sync friends, DMs, and match history'}
                     </span>
                 </div>
             </div>
@@ -62,7 +74,7 @@ export function SessionAuthBanner({ className = '' }: { className?: string }) {
                 loading={signing}
                 className="shrink-0 uppercase tracking-widest text-xs px-3.5"
             >
-                Activate
+                {lastError ? 'Retry' : 'Activate'}
             </Button>
         </div>
     );

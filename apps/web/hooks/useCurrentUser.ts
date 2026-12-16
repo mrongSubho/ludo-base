@@ -3,7 +3,7 @@ import { useAccount } from 'wagmi';
 import { useCurrentUser as useCdpSignedInUser, useIsInitialized } from '@coinbase/cdp-hooks';
 import { supabase } from '@3077/client/supabase';
 import { getGuestId, isGuestActive, migrateGuestStash, subscribeGuest } from '@3077/client/guest';
-import { useAppSession } from './useAppSession';
+import { invalidateAppSession, useAppSession } from './useAppSession';
 import { useWalletMode } from './useWalletMode';
 
 // `useCurrentUser` mounts in dozens of components at once. Supabase's
@@ -167,6 +167,10 @@ export function useCurrentUser() {
                     `/api/profile?walletAddress=${encodeURIComponent(activeWallet)}`,
                     { headers: { Authorization: `Bearer ${appSessionId}` } },
                 );
+                if (res.status === 401) {
+                    invalidateAppSession(activeWallet, appSessionId);
+                    return;
+                }
                 if (!res.ok) return;
                 const data = await res.json();
                 if (cancelled || !data) return;

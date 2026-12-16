@@ -5,7 +5,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { getProgression } from '@3077/engine/progression';
 import { UserProfile, LeaderboardEntry, Friend, MessageData } from './GameDataContext';
 import { supabase } from '@3077/client/supabase';
-import { useAppSession } from './useAppSession';
+import { invalidateAppSession, useAppSession } from './useAppSession';
 import { loadOutbox, getSentPlaintext } from '@3077/client/messageOutbox';
 
 /**
@@ -65,6 +65,9 @@ export const useDataBoot = (address: string | undefined) => {
                         'x-session-id': sessionId,
                     },
                 }).then(async res => {
+                    if (res.status === 401) {
+                        invalidateAppSession(address, sessionId);
+                    }
                     if (!res.ok) throw new Error(`Messages API failed: ${res.status}`);
                     return res.json();
                 }).catch((err) => {
@@ -92,7 +95,12 @@ export const useDataBoot = (address: string | undefined) => {
                         'x-session-id': sessionId,
                     } : undefined,
                 })
-                    .then(async res => (res.ok ? res.json() : { onchainFriends: [], gameFriends: [], acceptedFriends: [] })),
+                    .then(async res => {
+                        if (res.status === 401 && sessionId) {
+                            invalidateAppSession(address, sessionId);
+                        }
+                        return res.ok ? res.json() : { onchainFriends: [], gameFriends: [], acceptedFriends: [] };
+                    }),
                 privateData
             ]);
 
@@ -107,7 +115,9 @@ export const useDataBoot = (address: string | undefined) => {
                             'x-session-id': sessionId,
                         },
                     });
-                    if (svcRes.ok) {
+                    if (svcRes.status === 401) {
+                        invalidateAppSession(address, sessionId);
+                    } else if (svcRes.ok) {
                         const svc = await svcRes.json();
                         if (typeof svc?.coins === 'number') profileRes.data.coins = svc.coins;
                         if (svc?.peer_id !== undefined) profileRes.data.peer_id = svc.peer_id;
@@ -269,6 +279,10 @@ export const useDataBoot = (address: string | undefined) => {
                     'x-session-id': sessionId,
                 },
             });
+            if (res.status === 401) {
+                invalidateAppSession(address, sessionId);
+                return;
+            }
             if (!res.ok) return;
             const data = await res.json();
             if (data.conversations) setRawConversations(data.conversations);

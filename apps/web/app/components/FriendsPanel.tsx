@@ -11,7 +11,7 @@ import { HudSectionLabel } from './HudPrimitives';
 import { PilotAvatar } from './PilotAvatar';
 import { shortHex } from '@3077/web3/chips';
 import { useGameData } from '@/hooks/GameDataContext';
-import { useAppSession } from '@/hooks/useAppSession';
+import { invalidateAppSession, useAppSession } from '@/hooks/useAppSession';
 import { ThinkingOrb } from './ThinkingOrb';
 import { EmptyState } from './EmptyState';
 import { Button } from './Button';
@@ -300,6 +300,10 @@ export default function FriendsPanel({
                     'x-session-id': sid,
                 },
             });
+            if (res.status === 401) {
+                invalidateAppSession(connectedAddress, sid);
+                return;
+            }
             if (res.ok) {
                 const data = await res.json();
                 setIncomingPokes(Array.isArray(data) ? data : []);
@@ -321,6 +325,10 @@ export default function FriendsPanel({
                     'x-session-id': sid,
                 },
             });
+            if (response.status === 401) {
+                invalidateAppSession(connectedAddress, sid);
+                return;
+            }
             if (!response.ok) throw new Error(`Friendships API failed: ${response.status}`);
             const friendshipData = await response.json();
             const data = friendshipData.accepted || [];
@@ -382,7 +390,9 @@ export default function FriendsPanel({
                         },
                     },
                 );
-                if (friendsRes.ok) {
+                if (friendsRes.status === 401) {
+                    invalidateAppSession(connectedAddress, sid);
+                } else if (friendsRes.ok) {
                     const fData = await friendsRes.json();
                     if (Array.isArray(fData.gameFriends) && fData.gameFriends.length > 0) {
                         setDirectoryFriends(fData.gameFriends);
@@ -1060,7 +1070,7 @@ export default function FriendsPanel({
                                 size="sm"
                                 variant="primary"
                                 onClick={async () => {
-                                    await ensureAppSession({ context: 'social' });
+                                    await ensureAppSession({ context: 'social', force: true });
                                     void fetchFriends();
                                 }}
                                 className="uppercase tracking-widest shrink-0"
@@ -1122,7 +1132,7 @@ export default function FriendsPanel({
                                 size="sm"
                                 variant="primary"
                                 onClick={async () => {
-                                    await ensureAppSession({ context: 'social' });
+                                    await ensureAppSession({ context: 'social', force: true });
                                     void fetchFriends();
                                 }}
                                 className="uppercase tracking-widest shrink-0"
@@ -1689,7 +1699,7 @@ export default function FriendsPanel({
                                     size="sm"
                                     variant="primary"
                                     onClick={async () => {
-                                        await ensureAppSession({ context: 'social' });
+                                        await ensureAppSession({ context: 'social', force: true });
                                         void fetchFriends();
                                     }}
                                     className="w-full uppercase tracking-widest"

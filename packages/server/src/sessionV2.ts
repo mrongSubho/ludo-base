@@ -42,7 +42,7 @@ export type AuthChallengeRecord = Database['public']['Tables']['auth_challenges'
 // ─── TTL Constants ────────────────────────────────────────────────────────────
 
 export const APP_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;    // 7 days absolute
-export const APP_IDLE_TTL_MS = 30 * 60 * 1000;                 // 30 minutes idle
+export const APP_IDLE_TTL_MS = 24 * 60 * 60 * 1000;            // 24 hours idle (within 7d absolute cap)
 export const MATCH_SESSION_TTL_MS = 2 * 60 * 60 * 1000;        // 2 hours absolute
 export const MATCH_IDLE_TTL_MS = 60 * 60 * 1000;               // 60 minutes idle grace (covers full match + reconnects)
 export const CHALLENGE_TTL_MS = 5 * 60 * 1000;                 // 5 minutes single-use

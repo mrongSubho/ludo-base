@@ -7,7 +7,7 @@
  * After 5 failed tries, sign out so the user can sign in again cleanly.
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import {
     useCurrentUser,
     useIsSignedIn,
@@ -24,13 +24,51 @@ import { getSoundEngine } from "@3077/client/audio/SoundEngine";
 
 /** Reset on every full navigation / refresh — one unlock per boot. */
 let unlockedThisLoad = false;
+const bootLockListeners = new Set<() => void>();
+
+function setUnlockedThisLoad(next: boolean): void {
+    if (unlockedThisLoad === next) return;
+    unlockedThisLoad = next;
+    bootLockListeners.forEach((fn) => fn());
+}
+
+function subscribeBootLock(fn: () => void): () => void {
+    bootLockListeners.add(fn);
+    return () => {
+        bootLockListeners.delete(fn);
+    };
+}
 
 /**
  * Call after a successful sign-in / create in this document so we do not
  * immediately re-lock a user who just proved themselves.
  */
 export function markBootUnlocked(): void {
-    unlockedThisLoad = true;
+    setUnlockedThisLoad(true);
+}
+
+/** True while a passkey BootLock overlay is currently blocking an in-game CDP boot. */
+export function useBootLockPending(): boolean {
+    const { isSignedIn } = useIsSignedIn();
+    const { currentUser } = useCurrentUser();
+    const { data: passkeys } = useListPasskeys();
+    const walletMode = useWalletMode();
+    const { bootLock } = useSecurityPrefs();
+    const unlocked = useSyncExternalStore(
+        subscribeBootLock,
+        () => unlockedThisLoad,
+        () => true,
+    );
+    const id = resolvePlayerIdentity(currentUser);
+    const hasPasskey = Boolean((passkeys || []).length || currentUser?.mfaMethods?.passkey?.length);
+    return (
+        bootLock &&
+        walletMode === "ingame" &&
+        isSignedIn &&
+        Boolean(id.address) &&
+        hasPasskey &&
+        !unlocked
+    );
 }
 
 const MAX_ATTEMPTS = 5;
@@ -71,7 +109,11 @@ export default function BootLock() {
     const walletMode = useWalletMode();
     const { bootLock } = useSecurityPrefs();
     const { clearAppSession, peekAppSession } = useAppSession();
-    const [unlocked, setUnlocked] = useState(unlockedThisLoad);
+    const unlocked = useSyncExternalStore(
+        subscribeBootLock,
+        () => unlockedThisLoad,
+        () => true,
+    );
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [attempts, setAttempts] = useState(0);
@@ -109,8 +151,7 @@ export default function BootLock() {
         } catch {
             /* ignore */
         }
-        unlockedThisLoad = false;
-        setUnlocked(true); // drop the overlay — page shows sign-in gate
+        setUnlockedThisLoad(false);
     }, [signOut, clearAppSession, peekAppSession]);
 
     const fail = useCallback(
@@ -144,9 +185,8 @@ export default function BootLock() {
                 return;
             }
             await verifyPasskeyAsync();
-            unlockedThisLoad = true;
+            setUnlockedThisLoad(true);
             getSoundEngine().play("biometric_unlock");
-            setUnlocked(true);
         } catch (e) {
             fail(e);
         } finally {
@@ -211,8 +251,6 @@ export default function BootLock() {
                         disabled={busy}
                         onClick={() => {
                             markBootUnlocked();
-                            unlockedThisLoad = true;
-                            setUnlocked(true);
                         }}
                     >
                         Skip lock (localhost dev)

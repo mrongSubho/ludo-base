@@ -276,3 +276,67 @@ test('Session v2 / S2: MatchRoom blocks illegal-turn intents by seat color', () 
     // Matching seat holder succeeds
     assert.equal(authorizeAction({ authenticated: true, role: 'seat', color: 'green' }, 'green').ok, true);
 });
+
+test('Session v2 / Auth Hardening: APP_IDLE_TTL_MS is 24h and within absolute session TTL', () => {
+    const sessionV2Code = readFileSync(join(process.cwd(), 'packages/server/src/sessionV2.ts'), 'utf8');
+    assert.match(
+        sessionV2Code,
+        /APP_IDLE_TTL_MS\s*=\s*24\s*\*\s*60\s*\*\s*60\s*\*\s*1000/,
+        'APP_IDLE_TTL_MS should be 24 hours (within the 7-day absolute cap)',
+    );
+});
+
+test('Session v2 / Auth Hardening: CDP signers and tx ops honor Security settings (autoSign & txStepUp)', () => {
+    const parentSignerCode = readFileSync(
+        join(process.cwd(), 'apps/web/hooks/useCdpParentSigner.ts'),
+        'utf8',
+    );
+    const playerSignerCode = readFileSync(
+        join(process.cwd(), 'apps/web/hooks/usePlayerSigner.ts'),
+        'utf8',
+    );
+    const userOpCode = readFileSync(
+        join(process.cwd(), 'apps/web/hooks/useCdpUserOp.ts'),
+        'utf8',
+    );
+    const appSessionCode = readFileSync(
+        join(process.cwd(), 'apps/web/hooks/useAppSession.ts'),
+        'utf8',
+    );
+
+    assert.match(parentSignerCode, /createFallbackRpcTransport\(chain\.id\)/);
+    assert.match(parentSignerCode, /readSecurityPrefs\(\)\.autoSign/);
+    assert.match(playerSignerCode, /isReady/);
+    assert.match(userOpCode, /readSecurityPrefs\(\)\.txStepUp\s*===\s*["']confirm["']/);
+    assert.match(appSessionCode, /idleExpiresAt/);
+    assert.match(appSessionCode, /\/api\/auth\/session/);
+    assert.match(appSessionCode, /export function markExternalConnectPending/);
+    assert.match(appSessionCode, /export function consumeExternalConnectPending/);
+    assert.match(appSessionCode, /export async function revokeServerSession/);
+    assert.match(appSessionCode, /readSecurityPrefs\(\)\.autoSign/);
+});
+
+test('Session v2 / Auth Hardening: Explicit Activate retries force SIWE and page.tsx enforces external reject-disconnect', () => {
+    const bannerCode = readFileSync(
+        join(process.cwd(), 'apps/web/app/components/SessionAuthBanner.tsx'),
+        'utf8',
+    );
+    const friendsCode = readFileSync(
+        join(process.cwd(), 'apps/web/app/components/FriendsPanel.tsx'),
+        'utf8',
+    );
+    const pageCode = readFileSync(join(process.cwd(), 'apps/web/app/page.tsx'), 'utf8');
+
+    assert.match(bannerCode, /ensureAppSession\(\{\s*context:\s*'social',\s*force:\s*true\s*\}\)/);
+    const forcedFriendsActivations =
+        friendsCode.match(/ensureAppSession\(\{\s*context:\s*'social',\s*force:\s*true\s*\}\)/g) || [];
+    assert.equal(
+        forcedFriendsActivations.length,
+        3,
+        'All 3 explicit Activate buttons in FriendsPanel (desktop rail + mobile social + mobile requests) must pass force: true',
+    );
+    assert.match(pageCode, /!isSignerReady\s*\|\|\s*bootLockPending\s*\|\|\s*!autoSign/);
+    assert.match(pageCode, /consumeExternalConnectPending\(\)/);
+    assert.match(pageCode, /revokeServerSession\(/);
+    assert.match(pageCode, /disconnect\(\)/);
+});

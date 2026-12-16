@@ -23,7 +23,11 @@ import { BurnPanel } from './components/BurnPanel';
 import { FooterNavPanel } from './components/FooterNavPanel';
 import { ConnectionBadge } from './components/ConnectionBadge';
 import LandscapeGuard from './components/LandscapeGuard';
-import { useAppSession } from '../hooks/useAppSession';
+import {
+  consumeExternalConnectPending,
+  revokeServerSession,
+  useAppSession,
+} from '../hooks/useAppSession';
 import { useActiveMatchRejoin } from '@/hooks/useActiveMatchRejoin';
 import { useSpectatorController } from '@/hooks/useSpectatorController';
 
@@ -72,9 +76,12 @@ const DesktopLandingPage = dynamic(
 import { MatchQueueProvider } from '@/hooks/MatchQueueContext';
 import { useDesktopLandingGate, type ArenaLaunchConfig } from '@/hooks/useDesktopLandingGate';
 import { usePreferences } from '@/hooks/usePreferences';
+import { useSecurityPrefs } from '@/hooks/useSecurityPrefs';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { useAccount, useDisconnect, useSignMessage } from 'wagmi';
 import { useWalletMode } from '@/hooks/useWalletMode';
+import { writeWalletMode, type WalletMode } from '@3077/client/walletMode';
+import { useBootLockPending } from './components/BootLock';
 import { showAuthPrompt } from '@/hooks/useAuthPrompt';
 import { ThinkingOrb } from './components/ThinkingOrb';
 import { useTeamUp } from '@/hooks/useTeamUp';
@@ -137,15 +144,11 @@ function ArenaPageContent() {
   const { profile, address, isConnected, displayName: finalName, isGuest, isSessionChecking } = useCurrentUser();
   // Needed to prove the canonical host to /api/match/start (SEC-06). Best-effort:
   // offline/bot games still post the anonymous marker and are simply not settleable.
-  const { ensureAppSession, peekAppSession } = useAppSession();
+  const { sessionId, isSignerReady, ensureAppSession, peekAppSession } = useAppSession();
   const walletMode = useWalletMode();
-
-  // Auto-bootstrap SIWE session on boot for CDP in-game wallets with autoSign
-  useEffect(() => {
-    if (address && !isGuest && walletMode === 'ingame' && !peekAppSession()) {
-      void ensureAppSession({ context: 'general' }).catch(() => null);
-    }
-  }, [address, isGuest, walletMode, peekAppSession, ensureAppSession]);
+  const { autoSign } = useSecurityPrefs();
+  const bootLockPending = useBootLockPending();
+  const { disconnect } = useDisconnect();
   const { signMessageAsync } = useSignMessage();
   // DM unread badge reads the same GameData store the panel writes, so it
   // cleans the instant a thread opens (no second source of truth).
@@ -860,11 +863,146 @@ function ArenaPageContent() {
   }, []);
 
   // Auto-close desktop sign-in modal once a real wallet connects
+  const reopenSignInAfterDisconnectRef = useRef(false);
   useEffect(() => {
     if (desktopSignInOpen && isConnected && !isGuest) {
       setDesktopSignInOpen(false);
+    } else if (!isConnected && reopenSignInAfterDisconnectRef.current) {
+      reopenSignInAfterDisconnectRef.current = false;
+      if (isDesktop) setDesktopSignInOpen(true);
     }
-  }, [desktopSignInOpen, isConnected, isGuest]);
+  }, [desktopSignInOpen, isConnected, isGuest, isDesktop]);
+
+  // ─── Unified Auth & Session Lifecycle Controller ──────────────────────────
+  // 1) CDP in-game wallet: silently bootstrap SIWE once signer + BootLock are ready
+  //    and user has autoSign enabled (zero modal, zero approval prompt).
+  // 2) External wallet: on explicit connect or mid-session account switch, prompt SIWE
+  //    immediately; if rejected, disconnect back to Sign-In cleanly.
+  // 3) Mid-session disconnect / no wallet in browser: revoke stale session cleanly
+  //    without ever triggering an unsolicited wallet popup on boot.
+  const prevWalletRef = useRef<{ address?: string; mode: WalletMode | null }>({
+    address: undefined,
+    mode: null,
+  });
+  const cdpBootstrapAttemptedRef = useRef<string | null>(null);
+  const externalSiweInFlightRef = useRef<string | null>(null);
+  const staleBootCleanedRef = useRef(false);
+
+  // Reset CDP bootstrap marker whenever session becomes active, wallet disconnects,
+  // or autoSign is toggled back on.
+  useEffect(() => {
+    if (!address || sessionId || !autoSign) {
+      cdpBootstrapAttemptedRef.current = null;
+    }
+  }, [address, sessionId, autoSign]);
+
+  // A. Silent CDP in-game session bootstrap (gated on ownerEoa readiness + BootLock + autoSign)
+  useEffect(() => {
+    if (!address || isGuest || walletMode !== 'ingame') return;
+    if (!isSignerReady || bootLockPending || !autoSign) return;
+    if (peekAppSession()) return;
+    const key = address.toLowerCase();
+    if (cdpBootstrapAttemptedRef.current === key) return;
+    cdpBootstrapAttemptedRef.current = key;
+    void ensureAppSession({ context: 'general' }).catch(() => null);
+  }, [
+    address,
+    isGuest,
+    walletMode,
+    isSignerReady,
+    bootLockPending,
+    autoSign,
+    peekAppSession,
+    ensureAppSession,
+  ]);
+
+  // B. External wallet connect, mid-session account switch, and mid-session disconnect
+  useEffect(() => {
+    const prev = prevWalletRef.current;
+    const prevAddr = prev.address?.toLowerCase();
+    const curAddr = !isGuest && address ? address.toLowerCase() : undefined;
+
+    // Mid-session disconnect: wallet was connected and disappeared.
+    if (prevAddr && !curAddr && !isGuest) {
+      prevWalletRef.current = { address: undefined, mode: null };
+      externalSiweInFlightRef.current = null;
+      void revokeServerSession(prevAddr);
+      writeWalletMode(null);
+      setDesktopDrawer((cur) =>
+        cur === 'friends' || cur === 'messages' || cur === 'wallet' || cur === 'profile'
+          ? null
+          : cur,
+      );
+      setActiveTab((cur) =>
+        cur === 'friends' || cur === 'messages' || cur === 'wallet' || cur === 'profile'
+          ? null
+          : cur,
+      );
+      return;
+    }
+
+    // Mid-session account switch (0xAAA -> 0xBBB): revoke previous wallet's session first.
+    const switchedAccount = Boolean(prevAddr && curAddr && prevAddr !== curAddr);
+    if (switchedAccount && prevAddr) {
+      void revokeServerSession(prevAddr);
+    }
+
+    prevWalletRef.current = {
+      address: curAddr,
+      mode: curAddr ? walletMode : null,
+    };
+
+    if (!curAddr || walletMode !== 'external' || !isSignerReady) return;
+    if (peekAppSession()) return;
+
+    const shouldPromptExternalSiwe = consumeExternalConnectPending() || switchedAccount;
+    if (!shouldPromptExternalSiwe) return;
+    if (externalSiweInFlightRef.current === curAddr) return;
+
+    externalSiweInFlightRef.current = curAddr;
+    void ensureAppSession({ force: true, context: 'general' })
+      .then((sid) => {
+        if (sid) return;
+        // User rejected or cancelled SIWE: disconnect external wallet back to Sign-In.
+        void revokeServerSession(curAddr);
+        writeWalletMode(null);
+        if (isDesktop) {
+          reopenSignInAfterDisconnectRef.current = true;
+        }
+        disconnect();
+        toast('Sign-in cancelled — wallet disconnected.', 'info');
+      })
+      .finally(() => {
+        if (externalSiweInFlightRef.current === curAddr) {
+          externalSiweInFlightRef.current = null;
+        }
+      });
+  }, [
+    address,
+    isGuest,
+    walletMode,
+    isSignerReady,
+    peekAppSession,
+    ensureAppSession,
+    disconnect,
+    toast,
+    isDesktop,
+  ]);
+
+  // C. Clean boot when no wallet is present in the browser: clear stale local/server
+  //    session quietly once providers finish checking, with zero unsolicited popups.
+  useEffect(() => {
+    if (isSessionChecking || address || isGuest) return;
+    if (staleBootCleanedRef.current) return;
+    staleBootCleanedRef.current = true;
+    try {
+      if (typeof window !== 'undefined' && localStorage.getItem('ludo-siwe-session')) {
+        void revokeServerSession();
+      }
+    } catch {
+      /* best-effort */
+    }
+  }, [isSessionChecking, address, isGuest]);
 
   const handleApplyLaunchConfig = useCallback((config?: ArenaLaunchConfig) => {
     if (!config) {

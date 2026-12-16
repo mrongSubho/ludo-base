@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useAccount, useChainId } from 'wagmi';
 import { usePlayerSigner } from '@/hooks/usePlayerSigner';
+import { readSecurityPrefs } from '@/hooks/useSecurityPrefs';
 import { buildSiweMessage, APP_SESSION_TTL_MS } from '@3077/web3/sessionProof';
 import { parseChainId, DEFAULT_CHAIN_ID } from '@3077/web3/chains';
 import { AppSessionGuard } from '@3077/client/appSessionGuard';
@@ -12,6 +13,28 @@ const STORAGE_KEY = 'ludo-siwe-session';
 
 /** Bound for one wallet-sign attempt (see the sign callback below). */
 const SIGN_TIMEOUT_MS = 60_000;
+
+/** Short-lived handoff marker set by sign-in modals when an external wallet connects. */
+const EXTERNAL_CONNECT_PENDING_TTL_MS = 30_000;
+let externalConnectPendingAt = 0;
+
+/**
+ * Mark that the user just initiated an explicit external wallet connection so
+ * the always-mounted page auth controller runs SIWE immediately after the modal
+ * closes or unmounts.
+ */
+export function markExternalConnectPending(): void {
+    externalConnectPendingAt = Date.now();
+}
+
+/** Consume the external-connect handoff marker once the external signer is ready. */
+export function consumeExternalConnectPending(): boolean {
+    const fresh =
+        externalConnectPendingAt > 0 &&
+        Date.now() - externalConnectPendingAt <= EXTERNAL_CONNECT_PENDING_TTL_MS;
+    externalConnectPendingAt = 0;
+    return fresh;
+}
 
 function withSignTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -26,7 +49,7 @@ function withSignTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
     }) as Promise<T>;
 }
 
-type Stored = { sessionId: string; wallet: string; expiresAt: string };
+type Stored = { sessionId: string; wallet: string; expiresAt: string; idleExpiresAt?: string };
 
 export interface EnsureAppSessionOptions {
     force?: boolean;
@@ -48,11 +71,29 @@ export interface EnsureAppSessionOptions {
  *
  * Return shape is backward compatible: `{ sessionId, ready,
  * ensureAppSession, clearAppSession }` plus additive `verifyFailed` /
- * `lastError` for UIs that want to surface the terminal state.
+ * `lastError` / `isSignerReady` / `walletMode` for UIs and lifecycle guards.
  * `ensureAppSession` accepts an optional `{ force: true }` for explicit
  * user-initiated retries (bypasses cooldown/backoff/terminal once).
  */
 const guard = new AppSessionGuard();
+
+/** Deduplicate boot-time GET /api/auth/session checks across all mounted hook instances. */
+const validatedSessionTokens = new Set<string>();
+const validatingSessionTokens = new Set<string>();
+
+function readAnyStoredToken(): string | null {
+    try {
+        if (typeof window === 'undefined') return null;
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as Partial<Stored>;
+        return typeof parsed.sessionId === 'string' && parsed.sessionId.length > 0
+            ? parsed.sessionId
+            : null;
+    } catch {
+        return null;
+    }
+}
 
 /**
  * Invalidate a dead/revoked session (e.g. server returned 401 for `expectedSessionId`)
@@ -63,6 +104,14 @@ export function invalidateAppSession(address: string | undefined, expectedSessio
     const snap = guard.getSnapshot(address);
     if (expectedSessionId && snap.sessionId && snap.sessionId !== expectedSessionId) {
         return;
+    }
+    if (snap.sessionId) {
+        validatedSessionTokens.delete(snap.sessionId);
+        validatingSessionTokens.delete(snap.sessionId);
+    }
+    if (expectedSessionId) {
+        validatedSessionTokens.delete(expectedSessionId);
+        validatingSessionTokens.delete(expectedSessionId);
     }
     try {
         if (typeof window !== 'undefined') {
@@ -80,15 +129,61 @@ export function invalidateAppSession(address: string | undefined, expectedSessio
     guard.clear(address);
 }
 
+/**
+ * Clear local SIWE storage + guard state and revoke the server-side session
+ * cookie/row via POST /api/auth/logout (best-effort).
+ */
+export async function revokeServerSession(
+    address?: string,
+    explicitToken?: string | null,
+): Promise<void> {
+    const token =
+        explicitToken ??
+        (address ? guard.getSnapshot(address).sessionId : null) ??
+        readAnyStoredToken();
+    if (token) {
+        validatedSessionTokens.delete(token);
+        validatingSessionTokens.delete(token);
+    }
+    try {
+        if (typeof window !== 'undefined') {
+            localStorage.removeItem(STORAGE_KEY);
+        }
+    } catch {
+        /* best-effort */
+    }
+    if (address) {
+        guard.clear(address);
+    }
+    try {
+        await fetch('/api/auth/logout', {
+            method: 'POST',
+            headers: token
+                ? {
+                      Authorization: `Bearer ${token}`,
+                      'x-session-id': token,
+                  }
+                : undefined,
+        });
+    } catch {
+        /* best-effort server revocation */
+    }
+}
+
 function readStored(address: string | undefined): Stored | null {
     try {
         if (typeof window === 'undefined' || !address) return null;
         const raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) return null;
         const parsed = JSON.parse(raw) as Stored;
+        const now = Date.now();
+        const absValid = new Date(parsed.expiresAt).getTime() > now;
+        const idleValid =
+            !parsed.idleExpiresAt || new Date(parsed.idleExpiresAt).getTime() > now;
         if (
             parsed.wallet.toLowerCase() === address.toLowerCase() &&
-            new Date(parsed.expiresAt).getTime() > Date.now()
+            absValid &&
+            idleValid
         ) {
             return parsed;
         }
@@ -132,24 +227,78 @@ export function useAppSession() {
     const snap = guard.getSnapshot(address);
     const sessionId = snap.sessionId;
 
+    // Validate a cached localStorage session once per token against the live
+    // server store so idle-expired or revoked sessions never show as "active".
+    useEffect(() => {
+        if (!address || !sessionId) return;
+        if (validatedSessionTokens.has(sessionId) || validatingSessionTokens.has(sessionId)) {
+            return;
+        }
+        validatingSessionTokens.add(sessionId);
+        let cancelled = false;
+        void fetch('/api/auth/session', {
+            headers: {
+                Authorization: `Bearer ${sessionId}`,
+                'x-session-id': sessionId,
+            },
+        })
+            .then(async (res) => {
+                if (cancelled) return;
+                if (res.status === 401 || res.status === 403) {
+                    invalidateAppSession(address, sessionId);
+                    return;
+                }
+                if (!res.ok) return;
+                const data = await res.json().catch(() => null);
+                if (cancelled) return;
+                if (
+                    !data ||
+                    data.authenticated === false ||
+                    (typeof data.wallet === 'string' &&
+                        data.wallet.toLowerCase() !== address.toLowerCase())
+                ) {
+                    invalidateAppSession(address, sessionId);
+                    return;
+                }
+                validatedSessionTokens.add(sessionId);
+            })
+            .catch(() => {
+                /* offline — keep cached session until a live check settles */
+            })
+            .finally(() => {
+                validatingSessionTokens.delete(sessionId);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [address, sessionId]);
+
     /** Prompt SIWE if needed; returns sessionId or null (never throws). */
     const ensureAppSession = useCallback(async (opts?: EnsureAppSessionOptions): Promise<string | null> => {
         if (!address) return null;
         let cancelled = false;
         let cleanupModal: (() => void) | undefined;
+        let verifiedIdleExpiresAt: string | undefined;
 
         try {
             const result = await guard.ensure(address, {
                 sign: async () => {
-                    // Activate the system-wide SignWaitModal while wallet signature is in flight
-                    cleanupModal = showAuthPrompt({
-                        context: opts?.context || "general",
-                        title: opts?.title,
-                        statusText: opts?.statusText,
-                        onCancel: () => {
-                            cancelled = true;
-                        },
-                    });
+                    // For CDP in-game wallets:
+                    // - autoSign ON  -> 100% silent background signing (zero modal).
+                    // - autoSign OFF -> useCdpParentSigner opens a single CDP passkey/approval modal.
+                    // For external wallets -> open SignWaitModal while the extension prompts.
+                    const isInGame = player.mode === 'ingame';
+                    const silentInGame = isInGame && readSecurityPrefs().autoSign;
+                    if (!isInGame && !silentInGame) {
+                        cleanupModal = showAuthPrompt({
+                            context: opts?.context || "general",
+                            title: opts?.title,
+                            statusText: opts?.statusText,
+                            onCancel: () => {
+                                cancelled = true;
+                            },
+                        });
+                    }
 
                     const domain = window.location.hostname;
                     const issuedAt = new Date().toISOString();
@@ -193,6 +342,10 @@ export function useAppSession() {
                                       : `http-${res.status}`;
                             return { ok: false as const, code };
                         }
+                        if (typeof data.idleExpiresAt === 'string') {
+                            verifiedIdleExpiresAt = data.idleExpiresAt;
+                        }
+                        validatedSessionTokens.add(data.sessionId as string);
                         return {
                             ok: true as const,
                             sessionId: data.sessionId as string,
@@ -205,7 +358,10 @@ export function useAppSession() {
                 },
                 persist: (stored: Stored) => {
                     try {
-                        localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
+                        const payload: Stored = verifiedIdleExpiresAt
+                            ? { ...stored, idleExpiresAt: verifiedIdleExpiresAt }
+                            : stored;
+                        localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
                     } catch {
                         /* best-effort */
                     }
@@ -222,9 +378,14 @@ export function useAppSession() {
         } finally {
             cleanupModal?.();
         }
-    }, [address, signMessageAsync, walletChainId]);
+    }, [address, player.mode, signMessageAsync, walletChainId]);
 
     const clearAppSession = useCallback(() => {
+        const cur = guard.getSnapshot(address).sessionId;
+        if (cur) {
+            validatedSessionTokens.delete(cur);
+            validatingSessionTokens.delete(cur);
+        }
         try {
             localStorage.removeItem(STORAGE_KEY);
         } catch {
@@ -245,6 +406,8 @@ export function useAppSession() {
     return {
         sessionId,
         ready,
+        isSignerReady: player.isReady,
+        walletMode: player.mode,
         ensureAppSession,
         peekAppSession,
         clearAppSession,

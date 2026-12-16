@@ -40,16 +40,32 @@ export function usePlayerSigner() {
         const externalLive = Boolean(external.address);
         const active = resolveActiveMode(stored, { ingame: ingameLive, external: externalLive });
         const signer = active === "ingame" ? cdp : active === "external" ? external : null;
+        const isReady =
+            active === "ingame"
+                ? Boolean(cdp.address && cdp.ownerEoa)
+                : active === "external"
+                  ? Boolean(external.address)
+                  : false;
+
         return {
             mode: active,
             address: signer?.address,
+            isReady,
             needsReconnect: stored === "ingame" && !ingameLive && !externalLive,
             signMessageAsync: async (args: Parameters<WalletSigner["signMessageAsync"]>[0]) => {
                 const targetSigner = signer?.signMessageAsync ?? disconnectedSigner;
+                // In-game CDP signer enforces readSecurityPrefs().autoSign internally
+                // (100% silent when autoSign is on; single CDP passkey modal when off).
+                if (active === "ingame") {
+                    return targetSigner(args);
+                }
                 return guardAsyncSignature(() => targetSigner(args));
             },
             signTypedDataAsync: async (args: Parameters<WalletSigner["signTypedDataAsync"]>[0]) => {
                 const targetSigner = signer?.signTypedDataAsync ?? disconnectedSigner;
+                if (active === "ingame") {
+                    return targetSigner(args);
+                }
                 return guardAsyncSignature(() => targetSigner(args));
             },
             setMode,

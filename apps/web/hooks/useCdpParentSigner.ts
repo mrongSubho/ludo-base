@@ -3,16 +3,20 @@
 import { useCallback, useMemo } from "react";
 import {
     useCurrentUser,
+    useListPasskeys,
     useSignEvmMessage,
     useSignEvmTypedData,
+    useVerifyPasskey,
 } from "@coinbase/cdp-hooks";
 import { toViemAccount } from "@coinbase/cdp-core";
 import { toCoinbaseSmartAccount } from "viem/account-abstraction";
-import { createPublicClient, http, type Address, type TypedDataDefinition } from "viem";
+import { createPublicClient, type Address, type TypedDataDefinition } from "viem";
 import { base, baseSepolia } from "viem/chains";
 import { ACTIVE_CHAIN_ID } from "@3077/web3/chains";
+import { createFallbackRpcTransport } from "@3077/web3/rpcTransport";
 import type { WalletSigner } from "@3077/client/walletSigner";
 import { guardAsyncSignature } from "@/lib/walletGuard";
+import { readSecurityPrefs } from "@/hooks/useSecurityPrefs";
 
 /**
  * CDP parent-signer (Phase 0a). Identity = parent Smart Account (§1.1).
@@ -38,7 +42,10 @@ async function parentSmartAccount(params: {
     chainId: number;
 }) {
     const chain = chainFor(params.chainId);
-    const client = createPublicClient({ chain, transport: http() });
+    const client = createPublicClient({
+        chain,
+        transport: createFallbackRpcTransport(chain.id),
+    });
     const owner = toViemAccount(params.ownerEoa);
     // CDP factory = 0xba5ed110… → viem `version: "1.1"` (NOT "1").
     // Pin the CDP-issued parent address; do not trust local derivation alone.
@@ -56,12 +63,42 @@ export function useCdpParentSigner(defaultChainId: number = ACTIVE_CHAIN_ID): Wa
     isSignedIn: boolean;
 } {
     const { currentUser } = useCurrentUser();
-    // Fallback signers are created in the helper below.
+    const { data: passkeys } = useListPasskeys();
+    const { verifyPasskeyAsync } = useVerifyPasskey();
 
     const smart = currentUser?.evmSmartAccountObjects?.[0]?.address as Address | undefined;
     const ownerEoa = currentUser?.evmAccountObjects?.[0]?.address as Address | undefined;
     const address = smart as `0x${string}` | undefined;
     const signWithEoa = ownerEoa as `0x${string}` | undefined;
+    const hasEnrolledPasskey = Boolean(
+        (passkeys && passkeys.length > 0) ||
+            (currentUser?.mfaMethods?.passkey && currentUser.mfaMethods.passkey.length > 0),
+    );
+
+    const runWithCdpPolicy = useCallback(
+        async <T,>(fn: () => Promise<T>): Promise<T> => {
+            if (readSecurityPrefs().autoSign) {
+                // Silent CDP auto-sign: no modal, no redundant approval prompt.
+                return fn();
+            }
+            return guardAsyncSignature(
+                async () => {
+                    if (hasEnrolledPasskey) {
+                        await verifyPasskeyAsync();
+                    }
+                    return fn();
+                },
+                {
+                    title: "IN-GAME WALLET APPROVAL",
+                    statusText: hasEnrolledPasskey
+                        ? "Verify with your passkey or Face ID to sign with your in-game wallet."
+                        : "Confirming signature with your in-game wallet…",
+                    explanationText: "Zero gas fee. Auto-approve messages is turned off in Security settings.",
+                },
+            );
+        },
+        [hasEnrolledPasskey, verifyPasskeyAsync],
+    );
 
     const signMessageAsync = useCallback(
         async (args: { account: `0x${string}`; message: string }) => {
@@ -69,7 +106,7 @@ export function useCdpParentSigner(defaultChainId: number = ACTIVE_CHAIN_ID): Wa
             if (args.account.toLowerCase() !== address.toLowerCase()) {
                 throw new Error("useCdpParentSigner: refusing non-parent account");
             }
-            return guardAsyncSignature(async () => {
+            return runWithCdpPolicy(async () => {
                 const account = await parentSmartAccount({
                     parent: address as Address,
                     ownerEoa,
@@ -79,7 +116,7 @@ export function useCdpParentSigner(defaultChainId: number = ACTIVE_CHAIN_ID): Wa
                 return signature as `0x${string}`;
             });
         },
-        [address, ownerEoa, defaultChainId],
+        [address, ownerEoa, defaultChainId, runWithCdpPolicy],
     );
 
     const signTypedDataAsync = useCallback(
@@ -96,7 +133,7 @@ export function useCdpParentSigner(defaultChainId: number = ACTIVE_CHAIN_ID): Wa
             if (args.account.toLowerCase() !== address.toLowerCase()) {
                 throw new Error("useCdpParentSigner: refusing non-parent account");
             }
-            return guardAsyncSignature(async () => {
+            return runWithCdpPolicy(async () => {
                 const account = await parentSmartAccount({
                     parent: address as Address,
                     ownerEoa,
@@ -111,7 +148,7 @@ export function useCdpParentSigner(defaultChainId: number = ACTIVE_CHAIN_ID): Wa
                 return signature as `0x${string}`;
             });
         },
-        [address, ownerEoa, defaultChainId],
+        [address, ownerEoa, defaultChainId, runWithCdpPolicy],
     );
 
     return useMemo(

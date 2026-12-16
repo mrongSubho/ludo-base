@@ -10,6 +10,7 @@ import { isInGameWalletEnabled, readWalletMode, writeWalletMode } from '@3077/cl
 import { hasSeenWalletReady } from '@3077/client/walletOnboarding';
 import { resolvePlayerIdentity } from '@3077/tokens/playerIdentity';
 import { useWalletMode } from '@/hooks/useWalletMode';
+import { markExternalConnectPending } from '@/hooks/useAppSession';
 import { Ludo3077Emblem } from './Ludo3077Logo';
 import { ArenaInfoPanel } from './ArenaInfoPanel';
 import type { ArenaDocTab } from './ArenaDocContent';
@@ -195,7 +196,12 @@ export function DesktopSignInPanel({ onClose, onGuest }: DesktopSignInPanelProps
         if (baseConn) {
             connect(
                 { connector: baseConn, chainId: ACTIVE_CHAIN_ID },
-                { onSuccess: () => writeWalletMode('external') },
+                {
+                    onSuccess: () => {
+                        markExternalConnectPending();
+                        writeWalletMode('external');
+                    },
+                },
             );
         }
     };
@@ -206,7 +212,10 @@ export function DesktopSignInPanel({ onClose, onGuest }: DesktopSignInPanelProps
         connect(
             { connector, chainId: ACTIVE_CHAIN_ID },
             {
-                onSuccess: () => writeWalletMode('external'),
+                onSuccess: () => {
+                    markExternalConnectPending();
+                    writeWalletMode('external');
+                },
                 onError: () => {
                     if (typeof window === 'undefined') return;
                     const sdkConn = connectors.find((c) => c.id === 'metaMaskSDK');
@@ -221,7 +230,12 @@ export function DesktopSignInPanel({ onClose, onGuest }: DesktopSignInPanelProps
                     if (!fallbackConn || fallbackConn.id === connector.id) return;
                     connect(
                         { connector: fallbackConn, chainId: ACTIVE_CHAIN_ID },
-                        { onSuccess: () => writeWalletMode('external') },
+                        {
+                            onSuccess: () => {
+                                markExternalConnectPending();
+                                writeWalletMode('external');
+                            },
+                        },
                     );
                 },
             },
