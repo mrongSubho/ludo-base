@@ -1559,3 +1559,63 @@ body.motion-force-reduced .arena-3d-arc-dash {
 .command-deck-stage .board-name-overlay .home-player-label {
   display: none !important;
 }
+
+/* ── Unified Split-Pane Desktop Sign-In Modal ─────────────────────────────── */
+.desktop-signin-brand-bg {
+  background-color: var(--surface-recessed);
+  background-image:
+    radial-gradient(ellipse 90% 65% at 40% 18%, rgba(var(--accent-rgb), 0.16) 0%, transparent 72%),
+    linear-gradient(rgba(var(--accent-rgb), 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(var(--accent-rgb), 0.04) 1px, transparent 1px);
+  background-size: 100% 100%, 28px 28px, 28px 28px;
+}
+
+body.theme-daybreak .desktop-signin-brand-bg {
+  background-image:
+    radial-gradient(ellipse 90% 65% at 40% 18%, rgba(var(--accent-rgb), 0.1) 0%, transparent 72%),
+    linear-gradient(rgba(15, 23, 42, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(15, 23, 42, 0.04) 1px, transparent 1px);
+  background-size: 100% 100%, 28px 28px, 28px 28px;
+}
+
+.desktop-signin-ingame-wrap .ingame-signin {
+  padding: 0;
+  gap: 14px;
+}
+
+.desktop-signin-ingame-wrap .ingame-title {
+  text-align: left;
+  font-size: 1.375rem;
+}
+
+.desktop-signin-ingame-wrap .ingame-sub {
+  text-align: left;
+  margin-bottom: 4px;
+}
+
+.desktop-signin-ingame-wrap .ingame-socials.is-desktop-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.desktop-signin-ingame-wrap .ingame-socials.is-desktop-grid .ingame-social {
+  width: 100%;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--ink-strong);
+  background: var(--surface-recessed);
+  border: 1px solid var(--line-soft);
+}
+
+.desktop-signin-ingame-wrap .ingame-socials.is-desktop-grid .ingame-social:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--surface-hover);
+}

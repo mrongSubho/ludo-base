@@ -81,9 +81,11 @@ function shortAddr(a: string) {
 export default function InGameWalletPanel({
     onDone,
     onBack,
+    desktopEmbedded = false,
 }: {
     onDone?: () => void;
     onBack?: () => void;
+    desktopEmbedded?: boolean;
 }) {
     const { isSignedIn } = useIsSignedIn();
     const { currentUser } = useCurrentUser();
@@ -346,22 +348,44 @@ export default function InGameWalletPanel({
 
     return (
         <div className="ingame-signin">
-            {onBack && (
-                <Button variant="ghost" size="icon" onClick={onBack} aria-label="Back">
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M15 18l-6-6 6-6" />
-                    </svg>
-                </Button>
+            {onBack &&
+                (desktopEmbedded ? (
+                    <button
+                        type="button"
+                        onClick={onBack}
+                        className="self-start inline-flex items-center gap-1.5 text-ludo-xs font-semibold text-ink-muted hover:text-accent transition-colors cursor-pointer pr-10"
+                    >
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M15 18l-6-6 6-6" />
+                        </svg>
+                        <span>Back to all options</span>
+                    </button>
+                ) : (
+                    <Button variant="ghost" size="icon" onClick={onBack} aria-label="Back">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M15 18l-6-6 6-6" />
+                        </svg>
+                    </Button>
+                ))}
+
+            {!desktopEmbedded && (
+                <div style={{ display: "flex", justifyContent: "center", marginBottom: "8px" }}>
+                    <Ludo3077Emblem size="sm" showReticle />
+                </div>
             )}
 
-            <div style={{ display: "flex", justifyContent: "center", marginBottom: "8px" }}>
-                <Ludo3077Emblem size="sm" showReticle />
-            </div>
+            <h2 className="ingame-title">{desktopEmbedded ? "In-Game Smart Wallet" : "Sign In"}</h2>
+            <p className="ingame-sub">
+                {desktopEmbedded
+                    ? "Gasless Base smart account provisioned automatically"
+                    : "Your in-game wallet"}
+            </p>
 
-            <h2 className="ingame-title">Sign In</h2>
-            <p className="ingame-sub">Your in-game wallet</p>
-
-            <div className="ingame-socials" role="group" aria-label="Social sign in">
+            <div
+                className={`ingame-socials ${desktopEmbedded ? "is-desktop-grid" : ""}`}
+                role="group"
+                aria-label="Social sign in"
+            >
                 {SOCIALS.map((s) => (
                     <button
                         key={s.id}
@@ -400,13 +424,14 @@ export default function InGameWalletPanel({
                         }}
                     >
                         {s.icon}
+                        {desktopEmbedded && <span>{s.label}</span>}
                     </button>
                 ))}
             </div>
             {busy && <p className="ingame-hint" style={{ textAlign: "center" }}>Opening provider…</p>}
 
             <div className="ingame-divider">
-                <span>or create in-game wallet using your email</span>
+                <span>{desktopEmbedded ? "or continue with email" : "or create in-game wallet using your email"}</span>
             </div>
 
             <label className="ingame-field">

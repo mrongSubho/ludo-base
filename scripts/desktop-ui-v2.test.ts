@@ -158,6 +158,7 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
             ...CHARACTER_STAGE_FILES,
             ...SHOWCASE_STAGE_FILES,
             ...LANDING_COMPONENTS,
+            'apps/web/app/components/DesktopSignInPanel.tsx',
             'apps/web/hooks/MatchQueueContext.tsx',
             'apps/web/hooks/useRoomAnnounce.ts',
         ]) {
@@ -168,6 +169,17 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
             assert.doesNotMatch(src, /@3077\/server/, `${rel} must never import @3077/server`);
             assert.doesNotMatch(src, /<HudCornerTicks/, `${rel} must stay free of HudCornerTicks bracket clutter`);
         }
+
+        const signInModalSrc = read('apps/web/app/components/desktop/DesktopSignInModal.tsx');
+        assert.match(signInModalSrc, /<DesktopSignInPanel/);
+        assert.doesNotMatch(signInModalSrc, /<WalletConnectCard/);
+
+        const signInPanelSrc = read('apps/web/app/components/DesktopSignInPanel.tsx');
+        assert.match(signInPanelSrc, /desktop-signin-shell/);
+        assert.match(signInPanelSrc, /Continue with In-Game Wallet/);
+        assert.match(signInPanelSrc, /desktopEmbedded/);
+        assert.match(signInPanelSrc, /Continue as Guest/);
+        assert.match(signInPanelSrc, /useState\(false\)/);
 
         const visualsSrc = read('apps/web/app/components/desktop/character/characterVisuals.ts');
         assert.match(visualsSrc, /theme === 'light'/);
