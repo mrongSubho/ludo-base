@@ -140,6 +140,7 @@ export default function LudoWalletModal({ isOpen, onClose }: LudoWalletModalProp
             connectors.find((c) => c.id === 'baseAccount' || c.type === 'baseAccount') ||
             connectors.find((c) => c.name.toLowerCase().includes('coinbase'));
         if (baseConn) {
+            markExternalConnectPending();
             connect(
                 { connector: baseConn, chainId: ACTIVE_CHAIN_ID },
                 {
@@ -158,6 +159,7 @@ export default function LudoWalletModal({ isOpen, onClose }: LudoWalletModalProp
             // without a usable WalletConnect project id.
             return;
         }
+        markExternalConnectPending();
         connect(
             { connector, chainId: ACTIVE_CHAIN_ID },
             {

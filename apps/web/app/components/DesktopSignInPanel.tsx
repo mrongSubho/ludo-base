@@ -194,6 +194,7 @@ export function DesktopSignInPanel({ onClose, onGuest }: DesktopSignInPanelProps
             connectors.find((c) => c.id === 'baseAccount' || c.type === 'baseAccount') ||
             connectors.find((c) => c.name.toLowerCase().includes('coinbase'));
         if (baseConn) {
+            markExternalConnectPending();
             connect(
                 { connector: baseConn, chainId: ACTIVE_CHAIN_ID },
                 {
@@ -209,6 +210,7 @@ export function DesktopSignInPanel({ onClose, onGuest }: DesktopSignInPanelProps
     const handleConnectExternal = (connector: Connector | undefined) => {
         if (!requireConsent()) return;
         if (!connector) return;
+        markExternalConnectPending();
         connect(
             { connector, chainId: ACTIVE_CHAIN_ID },
             {

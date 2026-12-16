@@ -14,25 +14,39 @@ const STORAGE_KEY = 'ludo-siwe-session';
 /** Bound for one wallet-sign attempt (see the sign callback below). */
 const SIGN_TIMEOUT_MS = 60_000;
 
-/** Short-lived handoff marker set by sign-in modals when an external wallet connects. */
-const EXTERNAL_CONNECT_PENDING_TTL_MS = 30_000;
+/**
+ * Short-lived handoff marker set by sign-in modals when an external wallet
+ * connect is explicitly requested. Persisted in sessionStorage (not a
+ * module-level variable) so it survives the modal unmounting and any module
+ * duplication between chunks. Set at click time, not only in wagmi onSuccess:
+ * an already-connected wallet never fires onSuccess, and that used to skip
+ * SIWE entirely.
+ */
+const EXTERNAL_CONNECT_PENDING_KEY = 'ludo-external-connect-pending';
+const EXTERNAL_CONNECT_PENDING_TTL_MS = 2 * 60 * 1000;
 let externalConnectPendingAt = 0;
 
-/**
- * Mark that the user just initiated an explicit external wallet connection so
- * the always-mounted page auth controller runs SIWE immediately after the modal
- * closes or unmounts.
- */
 export function markExternalConnectPending(): void {
     externalConnectPendingAt = Date.now();
+    try {
+        window.sessionStorage.setItem(EXTERNAL_CONNECT_PENDING_KEY, String(externalConnectPendingAt));
+    } catch {
+        /* storage unavailable — the module value still covers same-chunk use */
+    }
 }
 
 /** Consume the external-connect handoff marker once the external signer is ready. */
 export function consumeExternalConnectPending(): boolean {
-    const fresh =
-        externalConnectPendingAt > 0 &&
-        Date.now() - externalConnectPendingAt <= EXTERNAL_CONNECT_PENDING_TTL_MS;
+    let at = externalConnectPendingAt;
+    try {
+        const raw = window.sessionStorage.getItem(EXTERNAL_CONNECT_PENDING_KEY);
+        if (raw) at = Math.max(at, Number(raw) || 0);
+        window.sessionStorage.removeItem(EXTERNAL_CONNECT_PENDING_KEY);
+    } catch {
+        /* storage unavailable */
+    }
     externalConnectPendingAt = 0;
+    const fresh = at > 0 && Date.now() - at <= EXTERNAL_CONNECT_PENDING_TTL_MS;
     return fresh;
 }
 
