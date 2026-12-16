@@ -23,14 +23,17 @@ import type { SnakesVisualTheme } from '../snakes/SnakesOverlaySvg';
 import { DiceCubeIcon, EyeSpectateIcon, OverviewCompassIcon } from '../icons';
 import { BoardRadarOverlay } from './showcase/BoardRadarOverlay';
 import { BoardCornerSeatsOverlay } from './showcase/BoardCornerSeatsOverlay';
-import { Showcase3DInspectorLayer } from './showcase/Showcase3DInspectorLayer';
+import { Showcase3DInspectorLayer, type InspectableTile } from './showcase/Showcase3DInspectorLayer';
 import { LiveTableCommsBar } from './showcase/LiveTableCommsBar';
 import { TableSettingOverlay } from './showcase/TableSettingOverlay';
+import { ShowcaseTrainingBanner } from './showcase/ShowcaseTrainingBanner';
 import type {
     Showcase3DPreset,
     ShowcaseLiveOnlineConfig,
     ShowcaseLiveSquadConfig,
+    ShowcasePowerKind,
     ShowcaseSocialFeed,
+    ShowcaseTrainingTip,
     ShowcaseTrajectoryArc,
     ShowcaseViewMode,
     TableSettingNotice,
@@ -58,12 +61,159 @@ export interface DesktopArenaShowcaseProps {
     settingNotice?: TableSettingNotice | null;
     /** Optional desktop popover overlays (e.g. InvitePopupSheet) anchored to the stage. */
     overlaySlot?: React.ReactNode;
-    /** Monotonic counter incremented on external Play dock interactions to switch from 3D Orbit into Top-Down view. */
+    /** Monotonic counter incremented strictly on launch actions (Find Match, Create Squad, Play vs Bot) to switch 3D into Top-Down view. */
     interactionSignal?: number;
 }
 
 const ALL_COLORS: readonly PlayerColor[] = ['green', 'yellow', 'blue', 'red'];
 const NOOP_TOKEN_CLICK = () => {};
+const POWER_TILE_KINDS: readonly ShowcasePowerKind[] = [
+    'boost',
+    'shield',
+    'teleport',
+    'nuke',
+    'boost',
+    'shield',
+];
+
+const TRAINING_TIPS_BY_MODE: Record<
+    DesktopArenaShowcaseProps['gameMode'],
+    readonly ShowcaseTrainingTip[]
+> = {
+    power: [
+        {
+            id: 'pwr-caches',
+            badge: 'POWER · CACHES',
+            detail: 'Land on glowing Power Tiles to arm Boost, Shield, Teleport, or Nuke — click any tile to inspect',
+            tone: 'warn',
+            icon: 'power',
+        },
+        {
+            id: 'pwr-boost',
+            badge: 'POWER · BOOST',
+            detail: 'Chains +6 Overdrive momentum onto your roll to sprint past rival ambushes',
+            tone: 'warn',
+            icon: 'power',
+            powerKind: 'boost',
+        },
+        {
+            id: 'pwr-shield',
+            badge: 'POWER · SHIELD',
+            detail: 'Blocks the next rival capture — save it before entering the final home stretch',
+            tone: 'accent',
+            icon: 'power',
+            powerKind: 'shield',
+        },
+        {
+            id: 'pwr-teleport',
+            badge: 'POWER · TELEPORT',
+            detail: 'Warps your token straight onto a Star Safe tile to leap over enemy blockades',
+            tone: 'positive',
+            icon: 'power',
+            powerKind: 'teleport',
+        },
+        {
+            id: 'pwr-nuke',
+            badge: 'POWER · NUKE',
+            detail: 'Blasts rivals within 3 tiles back to base — hold near contested Star exits',
+            tone: 'negative',
+            icon: 'power',
+            powerKind: 'nuke',
+        },
+    ],
+    classic: [
+        {
+            id: 'cls-safe',
+            badge: 'TIP · STAR SAFE',
+            detail: 'Star tiles protect tokens from rival captures — park here to stage safe advances',
+            tone: 'positive',
+            icon: 'classic',
+        },
+        {
+            id: 'cls-blockade',
+            badge: 'METHOD · BLOCKADE',
+            detail: 'Pair two friendly tokens on one square to build an impassable blockade wall',
+            tone: 'accent',
+            icon: 'classic',
+        },
+        {
+            id: 'cls-home',
+            badge: 'TIP · EXACT HOME',
+            detail: 'Exact roll required to extract into Home — stagger tokens to keep flexible moves',
+            tone: 'warn',
+            icon: 'classic',
+        },
+    ],
+    quicky: [
+        {
+            id: 'qck-sprint',
+            badge: 'QUICKY · 2-TOKEN SPRINT',
+            detail: 'Compact 11×11 court with 2 tokens — every single capture swings match tempo',
+            tone: 'accent',
+            icon: 'quicky',
+        },
+        {
+            id: 'qck-six',
+            badge: 'METHOD · CHAIN 6S',
+            detail: 'Rolling a 6 deploys from base and grants an immediate bonus roll',
+            tone: 'warn',
+            icon: 'quicky',
+        },
+        {
+            id: 'qck-star',
+            badge: 'TIP · STAR HOLD',
+            detail: 'Control the Star Safe outside rival yards to punish fresh exits cleanly',
+            tone: 'positive',
+            icon: 'quicky',
+        },
+    ],
+    snakes: [
+        {
+            id: 'snk-ladder',
+            badge: 'SNAKES · WARP LADDERS',
+            detail: 'Hit Ladder bases (Tile 4, 33) to rocket straight up the 100-tile serpentine track',
+            tone: 'positive',
+            icon: 'snakes',
+        },
+        {
+            id: 'snk-chute',
+            badge: 'SNAKES · HAZARD CHUTES',
+            detail: 'Avoid Viper Chutes (Tile 43, 66) — landing on a chute head drops 20+ tiles',
+            tone: 'negative',
+            icon: 'snakes',
+        },
+        {
+            id: 'snk-knock',
+            badge: 'METHOD · KNOCKBACK',
+            detail: 'Land directly on a rival token to knock them back — exact roll wins Tile 100',
+            tone: 'warn',
+            icon: 'snakes',
+        },
+    ],
+    ctf: [
+        {
+            id: 'ctf-claim',
+            badge: 'CTF · CLAIM BEACON',
+            detail: 'Pass through or land on the center Flag Beacon to claim the neutral flag',
+            tone: 'warn',
+            icon: 'ctf',
+        },
+        {
+            id: 'ctf-steal',
+            badge: 'METHOD · PASS-OVER STEAL',
+            detail: 'Pass directly over the flag carrier to snatch the beacon mid-sprint',
+            tone: 'accent',
+            icon: 'ctf',
+        },
+        {
+            id: 'ctf-extract',
+            badge: 'TIP · EXTRACTION',
+            detail: 'Only the team carrying the flag unlocks their Home Extraction Lane to score',
+            tone: 'positive',
+            icon: 'ctf',
+        },
+    ],
+};
 
 const CORNER_TO_POS: Record<Corner, Player['position']> = {
     TL: 'top-left',
@@ -269,18 +419,18 @@ export function DesktopArenaShowcase({
     const rollTimerRef = useRef<number | null>(null);
     const clearDiceTimerRef = useRef<number | null>(null);
     const clearArcTimerRef = useRef<number | null>(null);
+    const clearEventTipTimerRef = useRef<number | null>(null);
+    const clearHighlightTimerRef = useRef<number | null>(null);
+    const clearNukeTimerRef = useRef<number | null>(null);
+    const autoStepCountRef = useRef<number>(0);
     const dragRef = useRef<{
         active: boolean;
-        moved: boolean;
-        startedFromAutoOrbit: boolean;
         startX: number;
         startY: number;
         startRx: number;
         startRz: number;
     }>({
         active: false,
-        moved: false,
-        startedFromAutoOrbit: false,
         startX: 0,
         startY: 0,
         startRx: 46,
@@ -288,7 +438,7 @@ export function DesktopArenaShowcase({
     });
 
     const isInitiallyLive = Boolean(liveOnline?.active || liveSquad);
-    // Default idle showpiece boards to 3D Orbit; any user interaction or live room triggers Top-Down
+    // Default idle showpiece boards to 3D Orbit; ONLY explicit launch actions (Find Match, Create Squad, Play vs Bot) trigger Top-Down
     const [viewMode, setViewMode] = useState<ShowcaseViewMode>(() =>
         isInitiallyLive ? 'top' : '3d',
     );
@@ -300,7 +450,15 @@ export function DesktopArenaShowcase({
     const [isDraggingOrbit, setIsDraggingOrbit] = useState<boolean>(false);
     const [inspectEnabled, setInspectEnabled] = useState<boolean>(false);
     const [hoveredTileId, setHoveredTileId] = useState<string | null>(null);
+    const [highlightedTileId, setHighlightedTileId] = useState<string | null>(null);
     const [trajectory, setTrajectory] = useState<ShowcaseTrajectoryArc | null>(null);
+
+    const [autoPlay, setAutoPlay] = useState<boolean>(true);
+    const [pageHidden, setPageHidden] = useState<boolean>(
+        () => typeof document !== 'undefined' && document.hidden,
+    );
+    const [tipIdx, setTipIdx] = useState<number>(0);
+    const [liveEventTip, setLiveEventTip] = useState<ShowcaseTrainingTip | null>(null);
 
     const [isRolling, setIsRolling] = useState(false);
     const [lastRoll, setLastRoll] = useState<number>(6);
@@ -316,7 +474,7 @@ export function DesktopArenaShowcase({
         setTiltOffset({ rx: 0, ry: 0 });
     }, []);
 
-    // Any external Play dock interaction switches the showpiece board cleanly into Top-Down view
+    // Switch 3D -> Top-Down strictly on explicit launch actions (Find Match, Create Squad, Play vs Bot)
     useEffect(() => {
         const nextSignal = interactionSignal ?? 0;
         if (nextSignal !== prevInteractionSignalRef.current) {
@@ -334,8 +492,17 @@ export function DesktopArenaShowcase({
         prevLiveTableRef.current = liveNow;
     }, [liveOnline?.active, liveSquad, triggerTopDown]);
 
+    // Pause autonomous training & orbit animations cleanly when browser tab is hidden
+    useEffect(() => {
+        if (typeof document === 'undefined') return;
+        const onVis = () => setPageHidden(document.hidden);
+        document.addEventListener('visibilitychange', onVis);
+        return () => document.removeEventListener('visibilitychange', onVis);
+    }, []);
+
     const effectiveMode = liveSquad?.lobbyState.gameMode ?? gameMode;
     const effectiveMatchType = liveSquad?.lobbyState.matchType ?? matchType;
+    const modeTips = TRAINING_TIPS_BY_MODE[effectiveMode] ?? TRAINING_TIPS_BY_MODE.power;
 
     const boardVariant = useMemo(
         () => resolveBoardVariant(effectiveMode, effectiveMatchType),
@@ -364,14 +531,39 @@ export function DesktopArenaShowcase({
         createShowcaseState(effectiveMode, effectiveMatchType, boardVariant, colorCorner),
     );
 
-    // Sync showcase board immediately whenever ruleset or formation changes
+    const pushLiveEventTip = useCallback((tip: ShowcaseTrainingTip, durationMs = 4200) => {
+        if (clearEventTipTimerRef.current) window.clearTimeout(clearEventTipTimerRef.current);
+        setLiveEventTip(tip);
+        clearEventTipTimerRef.current = window.setTimeout(() => {
+            setLiveEventTip(null);
+            clearEventTipTimerRef.current = null;
+        }, durationMs);
+    }, []);
+
+    const flashTileHighlight = useCallback((tileId: string, durationMs = 2400) => {
+        if (clearHighlightTimerRef.current) window.clearTimeout(clearHighlightTimerRef.current);
+        setHighlightedTileId(tileId);
+        clearHighlightTimerRef.current = window.setTimeout(() => {
+            setHighlightedTileId(null);
+            clearHighlightTimerRef.current = null;
+        }, durationMs);
+    }, []);
+
+    // Sync showcase board immediately whenever ruleset or formation changes (keeps current 3D/Top-Down view!)
     useEffect(() => {
         if (rollTimerRef.current) window.clearTimeout(rollTimerRef.current);
         if (clearDiceTimerRef.current) window.clearTimeout(clearDiceTimerRef.current);
         if (clearArcTimerRef.current) window.clearTimeout(clearArcTimerRef.current);
+        if (clearEventTipTimerRef.current) window.clearTimeout(clearEventTipTimerRef.current);
+        if (clearHighlightTimerRef.current) window.clearTimeout(clearHighlightTimerRef.current);
+        if (clearNukeTimerRef.current) window.clearTimeout(clearNukeTimerRef.current);
         setIsRolling(false);
         setTrajectory(null);
         setHoveredTileId(null);
+        setHighlightedTileId(null);
+        setLiveEventTip(null);
+        setTipIdx(0);
+        autoStepCountRef.current = 0;
         setDemoState(createShowcaseState(effectiveMode, effectiveMatchType, boardVariant, colorCorner));
     }, [effectiveMode, effectiveMatchType, boardVariant, colorCorner]);
 
@@ -380,12 +572,15 @@ export function DesktopArenaShowcase({
             if (rollTimerRef.current) window.clearTimeout(rollTimerRef.current);
             if (clearDiceTimerRef.current) window.clearTimeout(clearDiceTimerRef.current);
             if (clearArcTimerRef.current) window.clearTimeout(clearArcTimerRef.current);
+            if (clearEventTipTimerRef.current) window.clearTimeout(clearEventTipTimerRef.current);
+            if (clearHighlightTimerRef.current) window.clearTimeout(clearHighlightTimerRef.current);
+            if (clearNukeTimerRef.current) window.clearTimeout(clearNukeTimerRef.current);
         };
     }, []);
 
     // Gentle museum turntable Auto-Orbit in 3D mode
     useEffect(() => {
-        if (viewMode !== '3d' || !autoOrbit || reduced || isDraggingOrbit) return;
+        if (viewMode !== '3d' || !autoOrbit || reduced || isDraggingOrbit || pageHidden) return;
         let raf = 0;
         let lastTs = performance.now();
         const step = (now: number) => {
@@ -396,7 +591,7 @@ export function DesktopArenaShowcase({
         };
         raf = window.requestAnimationFrame(step);
         return () => window.cancelAnimationFrame(raf);
-    }, [viewMode, autoOrbit, reduced, isDraggingOrbit]);
+    }, [viewMode, autoOrbit, reduced, isDraggingOrbit, pageHidden]);
 
     // Responsive square sizing so both Top-Down live rooms and tilted 3D tabletop fit cleanly
     useEffect(() => {
@@ -449,14 +644,11 @@ export function DesktopArenaShowcase({
             if (viewMode !== '3d') return;
             const target = e.target as HTMLElement | null;
             if (target?.closest('button, input, a, [role="dialog"]')) return;
-            const wasAutoOrbit = autoOrbit;
             setAutoOrbit(false);
             setIsDraggingOrbit(true);
             setTiltOffset({ rx: 0, ry: 0 });
             dragRef.current = {
                 active: true,
-                moved: false,
-                startedFromAutoOrbit: wasAutoOrbit,
                 startX: e.clientX,
                 startY: e.clientY,
                 startRx: orbitRx,
@@ -468,7 +660,7 @@ export function DesktopArenaShowcase({
                 // Ignore synthetic events
             }
         },
-        [viewMode, autoOrbit, orbitRx, orbitRz],
+        [viewMode, orbitRx, orbitRz],
     );
 
     const handlePointerMove = useCallback(
@@ -477,9 +669,6 @@ export function DesktopArenaShowcase({
             if (dragRef.current.active) {
                 const dx = e.clientX - dragRef.current.startX;
                 const dy = e.clientY - dragRef.current.startY;
-                if (!dragRef.current.moved && Math.hypot(dx, dy) >= 6) {
-                    dragRef.current.moved = true;
-                }
                 const nextRx = Math.max(22, Math.min(64, dragRef.current.startRx - dy * 0.25));
                 const nextRz = dragRef.current.startRz + dx * 0.35;
                 setOrbitRx(nextRx);
@@ -498,29 +687,19 @@ export function DesktopArenaShowcase({
         [reduced, viewMode, autoOrbit],
     );
 
-    const endOrbitDrag = useCallback(
-        (e?: React.PointerEvent<HTMLDivElement>) => {
-            if (dragRef.current.active) {
-                const shouldTriggerTopDown =
-                    dragRef.current.startedFromAutoOrbit && !dragRef.current.moved;
-                dragRef.current.active = false;
-                dragRef.current.moved = false;
-                dragRef.current.startedFromAutoOrbit = false;
-                setIsDraggingOrbit(false);
-                if (e) {
-                    try {
-                        e.currentTarget.releasePointerCapture(e.pointerId);
-                    } catch {
-                        // Ignore
-                    }
-                }
-                if (shouldTriggerTopDown) {
-                    triggerTopDown();
+    const endOrbitDrag = useCallback((e?: React.PointerEvent<HTMLDivElement>) => {
+        if (dragRef.current.active) {
+            dragRef.current.active = false;
+            setIsDraggingOrbit(false);
+            if (e) {
+                try {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                } catch {
+                    // Ignore
                 }
             }
-        },
-        [triggerTopDown],
-    );
+        }
+    }, []);
 
     const handlePointerLeave = useCallback(() => {
         if (!dragRef.current.active) {
@@ -528,124 +707,389 @@ export function DesktopArenaShowcase({
         }
     }, []);
 
-    const handleTestRoll = useCallback(() => {
-        if (isRolling) return;
-        if (viewMode === '3d' && autoOrbit) {
-            triggerTopDown();
-        }
-        getSoundEngine().play('ui_click');
-        setIsRolling(true);
+    const executeTrainingStep = useCallback(
+        (manual: boolean) => {
+            if (isRolling) return;
+            if (manual) {
+                getSoundEngine().play('ui_click');
+            }
+            setIsRolling(true);
+            autoStepCountRef.current += 1;
+            const stepNum = autoStepCountRef.current;
 
-        const rollVal = Math.floor(Math.random() * 6) + 1;
-        setLastRoll(rollVal);
+            const delay = reduced ? 60 : manual ? 220 : 180;
+            rollTimerRef.current = window.setTimeout(() => {
+                setDemoState((prev) => {
+                    const actor = activeSeatColors.includes(prev.currentPlayer)
+                        ? prev.currentPlayer
+                        : activeSeatColors[0];
+                    const actorIdx = activeSeatColors.indexOf(actor);
+                    const nextActor = activeSeatColors[(actorIdx + 1) % activeSeatColors.length];
 
-        const delay = reduced ? 80 : 260;
-        rollTimerRef.current = window.setTimeout(() => {
-            setDemoState((prev) => {
-                const actor = activeSeatColors.includes(prev.currentPlayer)
-                    ? prev.currentPlayer
-                    : activeSeatColors[0];
-                const actorIdx = activeSeatColors.indexOf(actor);
-                const nextActor = activeSeatColors[(actorIdx + 1) % activeSeatColors.length];
+                    let rollVal = Math.floor(Math.random() * 6) + 1;
 
-                if (prev.boardVariant === 'snakes10') {
-                    const currentTile = Math.max(1, Number(prev.positions[actor]?.[0] ?? 1));
-                    let landed = currentTile + rollVal;
-                    if (landed >= 99) {
-                        landed = 1 + ((landed - 99) % 18);
+                    if (prev.boardVariant === 'snakes10') {
+                        const currentTile = Math.max(1, Number(prev.positions[actor]?.[0] ?? 1));
+                        // Occasionally steer onto a ladder or chute during training demo to illustrate mechanics
+                        if (!manual && stepNum % 3 === 0) {
+                            for (let d = 1; d <= 6; d++) {
+                                if (SNAKES_JUMP_MAP.has(currentTile + d)) {
+                                    rollVal = d;
+                                    break;
+                                }
+                            }
+                        }
+                        setLastRoll(rollVal);
+                        let landed = currentTile + rollVal;
+                        if (landed >= 99) {
+                            landed = 1 + ((landed - 99) % 18);
+                        }
+                        const link = SNAKES_JUMP_MAP.get(landed);
+                        const finalTile = link ? link.to : landed;
+                        const fromRC = snakesTileToRC(currentTile);
+                        const toRC = snakesTileToRC(finalTile);
+                        setTrajectory({
+                            id: Date.now(),
+                            color: actor,
+                            fromR: fromRC.r,
+                            fromC: fromRC.c,
+                            toR: toRC.r,
+                            toC: toRC.c,
+                            rollVal,
+                            landedSpecial: link ? link.kind : null,
+                        });
+                        if (link) {
+                            pushLiveEventTip({
+                                id: `snk-ev-${Date.now()}`,
+                                badge:
+                                    link.kind === 'ladder'
+                                        ? `WARP LADDER · ${landed} → ${finalTile}`
+                                        : `HAZARD CHUTE · ${landed} → ${finalTile}`,
+                                detail:
+                                    link.kind === 'ladder'
+                                        ? `${actor.toUpperCase()} climbed a warp ladder for a huge lead`
+                                        : `${actor.toUpperCase()} hit a viper chute and dropped down`,
+                                tone: link.kind === 'ladder' ? 'positive' : 'negative',
+                                icon: 'snakes',
+                            });
+                        }
+                        const jumpEvent: SnakesJumpEvent = {
+                            color: actor,
+                            fromPos: currentTile,
+                            dice: rollVal,
+                            landedTile: landed,
+                            finalTile,
+                            kind: link ? link.kind : 'walk',
+                            linkId: link?.id ?? null,
+                        };
+                        return {
+                            ...prev,
+                            currentPlayer: nextActor,
+                            diceValue: rollVal,
+                            lastSnakesJump: jumpEvent,
+                            positions: {
+                                ...prev.positions,
+                                [actor]: [finalTile],
+                            },
+                            lastUpdate: Date.now(),
+                        };
                     }
-                    const link = SNAKES_JUMP_MAP.get(landed);
-                    const finalTile = link ? link.to : landed;
-                    const fromRC = snakesTileToRC(currentTile);
-                    const toRC = snakesTileToRC(finalTile);
-                    setTrajectory({
-                        id: Date.now(),
-                        color: actor,
-                        fromR: fromRC.r,
-                        fromC: fromRC.c,
-                        toR: toRC.r,
-                        toC: toRC.c,
-                        rollVal,
-                        landedSpecial: link ? link.kind : null,
-                    });
-                    const jumpEvent: SnakesJumpEvent = {
-                        color: actor,
-                        fromPos: currentTile,
-                        dice: rollVal,
-                        landedTile: landed,
-                        finalTile,
-                        kind: link ? link.kind : 'walk',
-                        linkId: link?.id ?? null,
+
+                    // Standard 15x15 & Mini 11x11 live training simulation
+                    const nextProfile = getBoardProfile(prev.boardVariant);
+                    const nextPositions: Record<PlayerColor, number[]> = {
+                        green: [...(prev.positions.green ?? [])],
+                        yellow: [...(prev.positions.yellow ?? [])],
+                        blue: [...(prev.positions.blue ?? [])],
+                        red: [...(prev.positions.red ?? [])],
                     };
+                    const actorTokens = nextPositions[actor];
+                    const activeIndices = actorTokens
+                        .map((p, idx) => (p >= 0 && p < nextProfile.pathLen ? idx : -1))
+                        .filter((idx) => idx >= 0);
+                    const homeIndices = actorTokens
+                        .map((p, idx) => (p < 0 ? idx : -1))
+                        .filter((idx) => idx >= 0);
+
+                    let targetIdx =
+                        activeIndices.length > 0
+                            ? activeIndices[stepNum % activeIndices.length]
+                            : 0;
+
+                    // In Power Mode, occasionally line up a real Power Tile landing so users see all 4 powers in action
+                    if (prev.gameMode === 'power' && activeIndices.length > 0 && stepNum % 2 === 0) {
+                        for (const candIdx of activeIndices) {
+                            const p = actorTokens[candIdx];
+                            for (let d = 1; d <= 6; d++) {
+                                const pt = nextProfile.sharedPath[(p + d) % nextProfile.pathLen];
+                                if (
+                                    pt &&
+                                    (prev.powerTiles || []).some((t) => t.r === pt.r && t.c === pt.c)
+                                ) {
+                                    targetIdx = candIdx;
+                                    rollVal = d;
+                                    break;
+                                }
+                            }
+                        }
+                    } else if (rollVal === 6 && homeIndices.length > 0 && activeIndices.length < 2) {
+                        targetIdx = homeIndices[0];
+                    }
+
+                    setLastRoll(rollVal);
+
+                    const currentPos = actorTokens[targetIdx];
+                    const startIdx = nextProfile.cornerSlots[colorCorner[actor]].startIdx;
+                    const fromPos = currentPos < 0 ? startIdx : currentPos;
+                    let nextPos =
+                        currentPos < 0
+                            ? startIdx
+                            : (currentPos + rollVal) % nextProfile.pathLen;
+
+                    let nextShields = [...(prev.activeShields || [])];
+                    let nextNukeFlash: { r: number; c: number }[] = [];
+                    let nextCtfState = prev.ctfState ? { ...prev.ctfState } : null;
+                    let triggeredPower: ShowcasePowerKind | null = null;
+                    let capturedRival = false;
+
+                    const landedPt = nextProfile.sharedPath[nextPos];
+                    const pwrIdx =
+                        prev.gameMode === 'power' && landedPt
+                            ? (prev.powerTiles || []).findIndex(
+                                  (pt) => pt.r === landedPt.r && pt.c === landedPt.c,
+                              )
+                            : -1;
+
+                    if (pwrIdx >= 0 && landedPt) {
+                        triggeredPower = POWER_TILE_KINDS[pwrIdx % POWER_TILE_KINDS.length];
+                        flashTileHighlight(`pwr-${landedPt.r}-${landedPt.c}`, 2600);
+
+                        if (triggeredPower === 'boost') {
+                            nextPos = (nextPos + 6) % nextProfile.pathLen;
+                            pushLiveEventTip({
+                                id: `pwr-boost-${Date.now()}`,
+                                badge: 'POWER · BOOST (+6)',
+                                detail: `${actor.toUpperCase()} triggered Overdrive Boost and surged +6 tiles ahead`,
+                                tone: 'warn',
+                                icon: 'power',
+                                powerKind: 'boost',
+                            });
+                        } else if (triggeredPower === 'shield') {
+                            nextShields = [
+                                ...nextShields.filter(
+                                    (s) => !(s.color === actor && s.tokenIdx === targetIdx),
+                                ),
+                                { color: actor, tokenIdx: targetIdx },
+                            ];
+                            pushLiveEventTip({
+                                id: `pwr-shield-${Date.now()}`,
+                                badge: 'POWER · SHIELD ARMED',
+                                detail: `${actor.toUpperCase()} armed a hex Shield — immune to the next rival capture`,
+                                tone: 'accent',
+                                icon: 'power',
+                                powerKind: 'shield',
+                            });
+                        } else if (triggeredPower === 'teleport') {
+                            // Warp onto the next forward Star Safe tile
+                            for (let offset = 4; offset < nextProfile.pathLen; offset++) {
+                                const cand = (nextPos + offset) % nextProfile.pathLen;
+                                const candPt = nextProfile.sharedPath[cand];
+                                if (
+                                    candPt &&
+                                    nextProfile.safePositions.some(
+                                        (sp) => sp.r === candPt.r && sp.c === candPt.c,
+                                    )
+                                ) {
+                                    nextPos = cand;
+                                    break;
+                                }
+                            }
+                            pushLiveEventTip({
+                                id: `pwr-tp-${Date.now()}`,
+                                badge: 'POWER · TELEPORT WARP',
+                                detail: `${actor.toUpperCase()} warped directly onto a Star Safe lane`,
+                                tone: 'positive',
+                                icon: 'power',
+                                powerKind: 'teleport',
+                            });
+                        } else if (triggeredPower === 'nuke') {
+                            const blastCells: { r: number; c: number }[] = [];
+                            for (let d = -2; d <= 2; d++) {
+                                const idx =
+                                    (nextPos + d + nextProfile.pathLen) % nextProfile.pathLen;
+                                const bpt = nextProfile.sharedPath[idx];
+                                if (bpt) blastCells.push({ r: bpt.r, c: bpt.c });
+                                for (const rival of activeSeatColors) {
+                                    if (rival === actor) continue;
+                                    nextPositions[rival] = nextPositions[rival].map((rp) =>
+                                        rp === idx ? -1 : rp,
+                                    );
+                                }
+                            }
+                            nextNukeFlash = blastCells;
+                            if (clearNukeTimerRef.current) {
+                                window.clearTimeout(clearNukeTimerRef.current);
+                            }
+                            clearNukeTimerRef.current = window.setTimeout(() => {
+                                setDemoState((cur) => ({ ...cur, nukeFlash: [] }));
+                            }, 900);
+                            pushLiveEventTip({
+                                id: `pwr-nuke-${Date.now()}`,
+                                badge: 'POWER · NUKE BLAST',
+                                detail: `${actor.toUpperCase()} detonated a 3-tile shockwave clearing nearby rivals`,
+                                tone: 'negative',
+                                icon: 'power',
+                                powerKind: 'nuke',
+                            });
+                        }
+                    }
+
+                    // Rival capture check on non-safe squares
+                    const finalPt = nextProfile.sharedPath[nextPos];
+                    const isFinalSafe = Boolean(
+                        finalPt &&
+                            nextProfile.safePositions.some(
+                                (sp) => sp.r === finalPt.r && sp.c === finalPt.c,
+                            ),
+                    );
+                    if (!isFinalSafe && finalPt) {
+                        for (const rival of activeSeatColors) {
+                            if (rival === actor) continue;
+                            nextPositions[rival] = nextPositions[rival].map((rp, rIdx) => {
+                                if (rp !== nextPos) return rp;
+                                const shielded = nextShields.some(
+                                    (s) => s.color === rival && s.tokenIdx === rIdx,
+                                );
+                                if (shielded) {
+                                    nextShields = nextShields.filter(
+                                        (s) => !(s.color === rival && s.tokenIdx === rIdx),
+                                    );
+                                    return rp;
+                                }
+                                capturedRival = true;
+                                return -1;
+                            });
+                        }
+                    }
+
+                    if (capturedRival && !triggeredPower) {
+                        pushLiveEventTip({
+                            id: `cap-${Date.now()}`,
+                            badge: 'TACTIC · RIVAL CAPTURE',
+                            detail: `${actor.toUpperCase()} captured an exposed rival token and sent it back to base`,
+                            tone: 'positive',
+                            icon: prev.gameMode === 'quicky' ? 'quicky' : 'classic',
+                        });
+                    }
+
+                    // CTF Flag Beacon demo when passing/landing near center beacon
+                    if (prev.gameMode === 'ctf' && nextCtfState) {
+                        if (
+                            nextCtfState.status === 'ground' &&
+                            Math.abs(nextPos - nextCtfState.tileIndex) <= 3
+                        ) {
+                            nextCtfState = {
+                                ...nextCtfState,
+                                status: 'carried',
+                                carrier: actor,
+                                tileIndex: nextPos,
+                            };
+                            pushLiveEventTip({
+                                id: `ctf-claim-${Date.now()}`,
+                                badge: 'CTF · FLAG CLAIMED',
+                                detail: `${actor.toUpperCase()} secured the Flag Beacon — escort home to score`,
+                                tone: 'warn',
+                                icon: 'ctf',
+                            });
+                        } else if (nextCtfState.status === 'carried' && nextCtfState.carrier === actor) {
+                            nextCtfState = { ...nextCtfState, tileIndex: nextPos };
+                        }
+                    }
+
+                    const fromPt = nextProfile.sharedPath[fromPos];
+                    if (fromPt && finalPt) {
+                        setTrajectory({
+                            id: Date.now(),
+                            color: actor,
+                            fromR: fromPt.r,
+                            fromC: fromPt.c,
+                            toR: finalPt.r,
+                            toC: finalPt.c,
+                            rollVal,
+                            landedSpecial:
+                                triggeredPower !== null
+                                    ? 'power'
+                                    : isFinalSafe
+                                      ? 'safe'
+                                      : null,
+                            powerKind: triggeredPower,
+                            captured: capturedRival,
+                        });
+                    }
+
+                    actorTokens[targetIdx] = nextPos;
+                    nextPositions[actor] = actorTokens;
                     return {
                         ...prev,
                         currentPlayer: nextActor,
                         diceValue: rollVal,
-                        lastSnakesJump: jumpEvent,
-                        positions: {
-                            ...prev.positions,
-                            [actor]: [finalTile],
-                        },
+                        positions: nextPositions,
+                        activeShields: nextShields,
+                        nukeFlash: nextNukeFlash,
+                        ctfState: nextCtfState,
                         lastUpdate: Date.now(),
                     };
-                }
+                });
 
-                // Standard 15x15 & Mini 11x11 track step + 3D parabolic jump-arc telemetry
-                const nextProfile = getBoardProfile(prev.boardVariant);
-                const prevTokens = [...(prev.positions[actor] ?? [-1, -1, -1, -1])];
-                const movingIdx = prevTokens.findIndex((p) => p >= 0 && p < nextProfile.pathLen);
-                const targetIdx = movingIdx >= 0 ? movingIdx : 0;
-                const currentPos = prevTokens[targetIdx];
-                const startIdx = nextProfile.cornerSlots[colorCorner[actor]].startIdx;
-                const fromPos = currentPos < 0 ? startIdx : currentPos;
-                const nextPos =
-                    currentPos < 0
-                        ? startIdx
-                        : (currentPos + rollVal) % nextProfile.pathLen;
+                setIsRolling(false);
+                if (clearDiceTimerRef.current) window.clearTimeout(clearDiceTimerRef.current);
+                if (clearArcTimerRef.current) window.clearTimeout(clearArcTimerRef.current);
+                clearDiceTimerRef.current = window.setTimeout(() => {
+                    setDemoState((cur) => ({ ...cur, diceValue: null }));
+                }, 1350);
+                clearArcTimerRef.current = window.setTimeout(() => {
+                    setTrajectory(null);
+                }, 1650);
+            }, delay);
+        },
+        [isRolling, reduced, activeSeatColors, colorCorner, pushLiveEventTip, flashTileHighlight],
+    );
 
-                const fromPt = nextProfile.sharedPath[fromPos];
-                const toPt = nextProfile.sharedPath[nextPos];
-                if (fromPt && toPt) {
-                    const hitPower = (prev.powerTiles || []).some(
-                        (pt) => pt.r === toPt.r && pt.c === toPt.c,
-                    );
-                    const hitSafe = nextProfile.safePositions.some(
-                        (sp) => sp.r === toPt.r && sp.c === toPt.c,
-                    );
-                    setTrajectory({
-                        id: Date.now(),
-                        color: actor,
-                        fromR: fromPt.r,
-                        fromC: fromPt.c,
-                        toR: toPt.r,
-                        toC: toPt.c,
-                        rollVal,
-                        landedSpecial: hitPower ? 'power' : hitSafe ? 'safe' : null,
-                    });
-                }
+    const handleTestRoll = useCallback(() => {
+        executeTrainingStep(true);
+    }, [executeTrainingStep]);
 
-                prevTokens[targetIdx] = nextPos;
-                return {
-                    ...prev,
-                    currentPlayer: nextActor,
-                    diceValue: rollVal,
-                    positions: {
-                        ...prev.positions,
-                        [actor]: prevTokens,
-                    },
-                    lastUpdate: Date.now(),
-                };
-            });
-
-            setIsRolling(false);
-            clearDiceTimerRef.current = window.setTimeout(() => {
-                setDemoState((cur) => ({ ...cur, diceValue: null }));
-            }, 1350);
-            clearArcTimerRef.current = window.setTimeout(() => {
-                setTrajectory(null);
-            }, 1650);
-        }, delay);
-    }, [isRolling, viewMode, autoOrbit, triggerTopDown, reduced, activeSeatColors, colorCorner]);
+    const handleSelectInspectTile = useCallback(
+        (tile: InspectableTile) => {
+            getSoundEngine().play('ui_select');
+            const tone: ShowcaseTrainingTip['tone'] =
+                tile.kind === 'power'
+                    ? tile.powerKind === 'nuke'
+                        ? 'negative'
+                        : tile.powerKind === 'teleport'
+                          ? 'positive'
+                          : tile.powerKind === 'shield'
+                            ? 'accent'
+                            : 'warn'
+                    : tile.kind === 'snake'
+                      ? 'negative'
+                      : tile.kind === 'ctf'
+                        ? 'warn'
+                        : 'positive';
+            pushLiveEventTip(
+                {
+                    id: `inspect-${tile.id}-${Date.now()}`,
+                    badge: tile.title,
+                    detail: tile.detail,
+                    tone,
+                    icon: effectiveMode,
+                    powerKind: tile.powerKind,
+                },
+                4800,
+            );
+        },
+        [effectiveMode, pushLiveEventTip],
+    );
 
     const snakesTheme: SnakesVisualTheme =
         theme === 'light' || theme === 'daybreak'
@@ -664,6 +1108,27 @@ export function DesktopArenaShowcase({
         liveOnline?.active && (liveOnline.mmStatus === 'matched' || liveOnline.isLockInActive),
     );
     const isLiveSquadActive = Boolean(liveSquad);
+    const isTrainingIdle = !isLiveSquadActive && !isLiveOnlineActive;
+
+    // Continuous silent autonomous training loop (paused in live rooms, hidden tabs, dragging, or reduced motion)
+    useEffect(() => {
+        if (!isTrainingIdle || !autoPlay || reduced || pageHidden || isDraggingOrbit) return;
+        const iv = window.setInterval(() => {
+            executeTrainingStep(false);
+        }, 2350);
+        return () => window.clearInterval(iv);
+    }, [isTrainingIdle, autoPlay, reduced, pageHidden, isDraggingOrbit, executeTrainingStep]);
+
+    // Gentle rotation of curated mode tips when no live event callout is showing
+    useEffect(() => {
+        if (!isTrainingIdle || !autoPlay || pageHidden || liveEventTip) return;
+        const iv = window.setInterval(() => {
+            setTipIdx((idx) => (idx + 1) % modeTips.length);
+        }, 5600);
+        return () => window.clearInterval(iv);
+    }, [isTrainingIdle, autoPlay, pageHidden, liveEventTip, modeTips.length]);
+
+    const activeTrainingTip = liveEventTip ?? modeTips[tipIdx % modeTips.length] ?? modeTips[0];
 
     const opponentsForSocial = useMemo(() => {
         const myColor = social?.myColor ?? 'green';
@@ -688,12 +1153,31 @@ export function DesktopArenaShowcase({
 
     return (
         <div className="relative w-full flex flex-col items-center gap-3">
-            {/* Dedicated Overhead Setting Telemetry Lane (cleanly above the board — zero top-rim overlap) */}
-            {(isLiveSquadActive || isLiveOnlineActive || Boolean(settingNotice)) && (
-                <div className="relative w-full min-h-[38px] flex items-center justify-center z-30 pointer-events-none">
+            {/* Dedicated Overhead Lane: Live Setting Telemetry (Squad/Online) OR Interactive Training Tip Ticker (Idle) */}
+            <div className="relative w-full min-h-[38px] flex items-center justify-center z-30 pointer-events-none">
+                {isLiveSquadActive || isLiveOnlineActive || Boolean(settingNotice) ? (
                     <TableSettingOverlay notice={settingNotice ?? null} />
-                </div>
-            )}
+                ) : (
+                    activeTrainingTip && (
+                        <ShowcaseTrainingBanner
+                            tip={activeTrainingTip}
+                            tipIndex={tipIdx % modeTips.length}
+                            tipCount={modeTips.length}
+                            autoPlay={autoPlay && !reduced}
+                            onPrevTip={() => {
+                                getSoundEngine().play('ui_select');
+                                setLiveEventTip(null);
+                                setTipIdx((idx) => (idx - 1 + modeTips.length) % modeTips.length);
+                            }}
+                            onNextTip={() => {
+                                getSoundEngine().play('ui_select');
+                                setLiveEventTip(null);
+                                setTipIdx((idx) => (idx + 1) % modeTips.length);
+                            }}
+                        />
+                    )
+                )}
+            </div>
 
             <div
                 ref={stageRef}
@@ -806,15 +1290,18 @@ export function DesktopArenaShowcase({
                             </BoardGrid>
                         )}
 
-                        {/* Interactive 3D Command Tabletop Layer (Tile Inspector + Jump-Arc Trajectory + Orbit Ring) */}
-                        {viewMode === '3d' && !isLiveSquadActive && !isLiveOnlineActive && (
+                        {/* Interactive Training Tabletop Layer (Clickable Power/Special Tile Inspector + Jump-Arc Trajectory + 3D Orbit Ring) */}
+                        {isTrainingIdle && (
                             <Showcase3DInspectorLayer
+                                viewMode={viewMode}
                                 boardVariant={boardVariant}
                                 gameMode={effectiveMode}
                                 gameState={demoState}
                                 inspectEnabled={inspectEnabled}
                                 hoveredTileId={hoveredTileId}
+                                highlightedTileId={highlightedTileId}
                                 onHoverTile={setHoveredTileId}
+                                onSelectTile={handleSelectInspectTile}
                                 trajectory={trajectory}
                                 isDraggingOrbit={isDraggingOrbit}
                                 orbitZDeg={orbitRz}
@@ -884,7 +1371,7 @@ export function DesktopArenaShowcase({
                 />
             )}
 
-            {/* Floating Camera + Interactive 3D Command Dock */}
+            {/* Floating Camera + Interactive Training Command Dock */}
             <div className="z-20 flex flex-wrap items-center justify-center gap-1 px-2 py-1 rounded-full bg-surface-panel/90 backdrop-blur-md border border-line-soft shadow-lg">
                 {(
                     [
@@ -971,35 +1458,57 @@ export function DesktopArenaShowcase({
                                 +
                             </button>
                         </div>
-
-                        {!isLiveSquadActive && !isLiveOnlineActive && (
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setInspectEnabled((v) => {
-                                        const next = !v;
-                                        if (!next) setHoveredTileId(null);
-                                        return next;
-                                    });
-                                }}
-                                aria-pressed={inspectEnabled}
-                                title="Inspect Power Tiles, Safe Zones, and special squares in 3D"
-                                className={`px-2 py-0.5 rounded-full text-ludo-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer ${
-                                    inspectEnabled
-                                        ? 'bg-accent-soft text-accent'
-                                        : 'text-ink-faint hover:text-ink-strong'
-                                }`}
-                            >
-                                <EyeSpectateIcon className="w-3 h-3" active={inspectEnabled} />
-                                <span>Inspect</span>
-                            </button>
-                        )}
                     </>
                 )}
 
-                {!isLiveSquadActive && !isLiveOnlineActive && (
+                {isTrainingIdle && (
                     <>
                         <span className="w-px h-3 bg-line-soft mx-0.5" aria-hidden="true" />
+                        <button
+                            type="button"
+                            onClick={() => {
+                                getSoundEngine().play('ui_select');
+                                setInspectEnabled((v) => {
+                                    const next = !v;
+                                    if (!next) setHoveredTileId(null);
+                                    return next;
+                                });
+                            }}
+                            aria-pressed={inspectEnabled}
+                            title="Highlight Power Tiles, Safe Zones, and special squares"
+                            className={`px-2 py-0.5 rounded-full text-ludo-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                                inspectEnabled
+                                    ? 'bg-accent-soft text-accent'
+                                    : 'text-ink-faint hover:text-ink-strong'
+                            }`}
+                        >
+                            <EyeSpectateIcon className="w-3 h-3" active={inspectEnabled} />
+                            <span>Inspect</span>
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={() => {
+                                getSoundEngine().play('ui_select');
+                                setAutoPlay((v) => !v);
+                            }}
+                            aria-pressed={autoPlay}
+                            title={autoPlay ? 'Pause live training demo' : 'Resume live training demo'}
+                            className={`px-2 py-0.5 rounded-full text-ludo-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                                autoPlay
+                                    ? 'bg-positive/15 text-positive'
+                                    : 'text-ink-faint hover:text-ink-strong'
+                            }`}
+                        >
+                            <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                    autoPlay ? 'bg-positive desktop-live-dot' : 'bg-ink-faint'
+                                }`}
+                                aria-hidden="true"
+                            />
+                            <span>{autoPlay ? 'Auto' : 'Paused'}</span>
+                        </button>
+
                         <button
                             type="button"
                             onClick={handleTestRoll}

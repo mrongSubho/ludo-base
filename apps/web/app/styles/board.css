@@ -4281,48 +4281,128 @@ body.theme-3077 .token-shield-dome {
   animation: moveDestPulse 1.1s ease-in-out infinite;
 }
 
-/* ─── Mystery power marker: sealed cache, identical for every hidden tile ── */
-/* .mystery-upright counter-rotates against board rotation so the seal
+/* ─── Power Cache Tile: high-visibility focal landmark of Power Arena ───── */
+/* .board-cell-power energizes the underlying track cell with a warm
+   solar-gold & electric-cyan reactor well so all 6 power caches read at a
+   glance across the 15×15 grid on 3077, Retro, and Daybreak themes. */
+.board-cell-power {
+  background-image:
+    radial-gradient(circle at 50% 50%, rgba(251, 191, 36, 0.34) 0%, rgba(34, 211, 238, 0.16) 54%, transparent 82%) !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(251, 191, 36, 0.58),
+    inset 0 0 10px rgba(251, 191, 36, 0.28) !important;
+}
+
+body.theme-daybreak .board-cell-power {
+  background-image:
+    radial-gradient(circle at 50% 50%, rgba(245, 158, 11, 0.3) 0%, rgba(14, 165, 233, 0.14) 56%, transparent 82%) !important;
+  box-shadow:
+    inset 0 0 0 1.25px rgba(217, 119, 6, 0.65),
+    inset 0 0 9px rgba(245, 158, 11, 0.24) !important;
+}
+
+/* .mystery-upright counter-rotates against board rotation so the cache
    always sits upright (rotation-proof) no matter the viewer corner. */
 .mystery-upright {
-  width: 64%;
-  height: 64%;
-  max-width: 22px;
-  max-height: 22px;
+  position: relative;
+  width: 84%;
+  height: 84%;
+  max-width: 34px;
+  max-height: 34px;
   display: flex;
   align-items: center;
   justify-content: center;
   pointer-events: none;
-  z-index: 4;
+  z-index: 5;
 }
+
+@keyframes mystery-halo-ping {
+  0% {
+    transform: scale(0.82);
+    opacity: 0.72;
+  }
+  70% {
+    transform: scale(1.24);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.24);
+    opacity: 0;
+  }
+}
+
+.mystery-power-pulse {
+  position: absolute;
+  inset: -2px;
+  border-radius: 30%;
+  border: 1.5px solid rgba(251, 191, 36, 0.75);
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.55);
+  pointer-events: none;
+  animation: mystery-halo-ping 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
 .mystery-power {
   position: relative;
   width: 100%;
   height: 100%;
-  border-radius: 9999px;
+  border-radius: 30%;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at 35% 28%, #164e63 0%, #020617 68%);
-  border: 1px solid rgba(103, 232, 249, 0.65);
-  box-shadow: 0 0 12px rgba(103, 232, 249, 0.5), inset 0 0 8px rgba(103, 232, 249, 0.3), inset 0 -3px 6px rgba(0, 0, 0, 0.6);
+  background: radial-gradient(circle at 32% 24%, rgba(251, 191, 36, 0.42) 0%, rgba(14, 116, 144, 0.45) 48%, rgba(6, 11, 22, 0.94) 100%);
+  border: 1.25px solid rgba(251, 191, 36, 0.85);
+  box-shadow:
+    0 0 14px rgba(251, 191, 36, 0.62),
+    0 0 22px rgba(34, 211, 238, 0.34),
+    inset 0 0 8px rgba(254, 240, 138, 0.36),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.55);
   overflow: hidden;
   animation: mystery-breathe 2.2s ease-in-out infinite;
   pointer-events: none;
 }
+
+body.theme-daybreak .mystery-power {
+  background: radial-gradient(circle at 32% 24%, rgba(254, 240, 138, 0.92) 0%, rgba(245, 158, 11, 0.72) 48%, rgba(15, 23, 42, 0.92) 100%);
+  border-color: rgba(217, 119, 6, 0.95);
+  box-shadow:
+    0 2px 10px rgba(217, 119, 6, 0.48),
+    0 0 12px rgba(14, 165, 233, 0.32),
+    inset 0 1px 4px rgba(255, 255, 255, 0.55);
+}
+
 .mystery-power::before {
   content: '';
   position: absolute;
   inset: -45%;
-  background: conic-gradient(transparent 0deg, rgba(103, 232, 249, 0.55) 40deg, transparent 80deg);
-  animation: mystery-spin 3.2s linear infinite;
+  background: conic-gradient(
+    transparent 0deg,
+    rgba(254, 240, 138, 0.72) 34deg,
+    rgba(34, 211, 238, 0.58) 62deg,
+    transparent 96deg
+  );
+  animation: mystery-spin 2.8s linear infinite;
 }
+
 .mystery-power svg {
   position: relative;
   z-index: 1;
-  width: 74%;
-  height: 74%;
-  filter: drop-shadow(0 0 4px rgba(103, 232, 249, 0.8));
+  width: 86%;
+  height: 86%;
+  filter: drop-shadow(0 0 5px rgba(251, 191, 36, 0.9));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body:not(.motion-force-full) .mystery-power-pulse,
+  body:not(.motion-force-full) .mystery-power,
+  body:not(.motion-force-full) .mystery-power::before {
+    animation: none !important;
+  }
+}
+
+body.motion-force-reduced .mystery-power-pulse,
+body.motion-force-reduced .mystery-power,
+body.motion-force-reduced .mystery-power::before {
+  animation: none !important;
 }
 
 /* ─── A11y: focus-visible + reduced motion (UI pass) ─── */

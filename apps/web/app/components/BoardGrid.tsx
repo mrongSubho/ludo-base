@@ -320,7 +320,7 @@ export function BoardGrid({
                 return (
                     <div
                         key={`${row}-${col}`}
-                        className={`${cls}${isCtfExtractLane ? ' ctf-extract-lane' : ''}`}
+                        className={`${cls}${isCtfExtractLane ? ' ctf-extract-lane' : ''}${mysteryPower ? ' board-cell-power' : ''}`}
                         style={{
                             gridRow: row,
                             gridColumn: col,
@@ -351,12 +351,50 @@ export function BoardGrid({
                             </span>
                         )}
                         {mysteryPower && (
-                            <span className="mystery-upright" style={{ transform: `rotate(${counterRotationDeg || 0}deg)` }} aria-hidden>
+                            <span
+                                className="mystery-upright"
+                                style={{ transform: `rotate(${counterRotationDeg || 0}deg)` }}
+                                aria-label="Power Cache Tile"
+                            >
+                                <span className="mystery-power-pulse" aria-hidden="true" />
                                 <span className="mystery-power">
-                                    <svg viewBox="0 0 24 24" fill="none">
-                                        <circle cx="12" cy="12" r="8.6" stroke="#67e8f9" strokeWidth="1.6" strokeDasharray="3 2.4" opacity="0.9" />
-                                        <path d="M12 6.5 L17.5 12 L12 17.5 L6.5 12 Z" fill="rgba(103,232,249,0.18)" stroke="#a5f3fc" strokeWidth="1.6" strokeLinejoin="round" />
-                                        <circle cx="12" cy="12" r="1.8" fill="#a5f3fc" />
+                                    <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                                        <defs>
+                                            <linearGradient id={`pwr-bezel-${row}-${col}`} x1="3" y1="3" x2="29" y2="29" gradientUnits="userSpaceOnUse">
+                                                <stop offset="0%" stopColor="#FEF08A" />
+                                                <stop offset="48%" stopColor="#F59E0B" />
+                                                <stop offset="100%" stopColor="#22D3EE" />
+                                            </linearGradient>
+                                            <linearGradient id={`pwr-bolt-${row}-${col}`} x1="16" y1="5" x2="16" y2="27" gradientUnits="userSpaceOnUse">
+                                                <stop offset="0%" stopColor="#FFFFFF" />
+                                                <stop offset="45%" stopColor="#FEF08A" />
+                                                <stop offset="100%" stopColor="#F59E0B" />
+                                            </linearGradient>
+                                        </defs>
+                                        {/* Outer faceted octagonal energy bezel */}
+                                        <polygon
+                                            points="11,2.5 21,2.5 29.5,11 29.5,21 21,29.5 11,29.5 2.5,21 2.5,11"
+                                            fill="rgba(12, 18, 32, 0.72)"
+                                            stroke={`url(#pwr-bezel-${row}-${col})`}
+                                            strokeWidth="2.1"
+                                            strokeLinejoin="round"
+                                        />
+                                        {/* Inner plasma diamond halo */}
+                                        <polygon
+                                            points="16,5.5 26.5,16 16,26.5 5.5,16"
+                                            fill="rgba(251, 191, 36, 0.16)"
+                                            stroke="#67E8F9"
+                                            strokeWidth="1.15"
+                                            opacity="0.92"
+                                        />
+                                        {/* High-contrast Radiant Overdrive Bolt core */}
+                                        <path
+                                            d="M17.8 6.4 L10.2 17.2 H15.6 L13.8 25.6 L22.2 14.4 H16.7 L17.8 6.4 Z"
+                                            fill={`url(#pwr-bolt-${row}-${col})`}
+                                            stroke="#78350F"
+                                            strokeWidth="0.65"
+                                            strokeLinejoin="round"
+                                        />
                                     </svg>
                                 </span>
                             </span>

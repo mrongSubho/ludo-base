@@ -15,6 +15,17 @@ export interface TableSettingNotice {
     icon: 'public' | 'inspect' | 'betting' | 'timer' | 'bots' | 'stake' | 'broadcast';
 }
 
+export type ShowcasePowerKind = 'boost' | 'shield' | 'teleport' | 'nuke';
+
+export interface ShowcaseTrainingTip {
+    id: string;
+    badge: string;
+    detail: string;
+    tone: 'accent' | 'positive' | 'warn' | 'negative';
+    icon: 'power' | 'classic' | 'quicky' | 'snakes' | 'ctf';
+    powerKind?: ShowcasePowerKind;
+}
+
 export interface ShowcaseTrajectoryArc {
     id: number;
     color: PlayerColor;
@@ -24,6 +35,8 @@ export interface ShowcaseTrajectoryArc {
     toC: number;
     rollVal: number;
     landedSpecial?: 'power' | 'safe' | 'ctf' | 'ladder' | 'snake' | null;
+    powerKind?: ShowcasePowerKind | null;
+    captured?: boolean;
 }
 
 export interface ShowcaseLiveOnlineConfig {

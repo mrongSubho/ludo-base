@@ -47,6 +47,7 @@ const CHARACTER_STAGE_FILES = [
     'apps/web/app/components/desktop/character/CharacterHexPodiumSvg.tsx',
     'apps/web/app/components/desktop/character/CharacterHoloPodium.tsx',
     'apps/web/app/components/desktop/character/CharacterFlankTotem.tsx',
+    'apps/web/app/components/desktop/character/CharacterSocialCallout.tsx',
     'apps/web/app/components/desktop/character/DuelCommanderRig.tsx',
     'apps/web/app/components/desktop/character/DuelVsTetherSvg.tsx',
     'apps/web/app/components/desktop/character/DesktopCharacterStage.tsx',
@@ -57,6 +58,7 @@ const SHOWCASE_STAGE_FILES = [
     'apps/web/app/components/desktop/showcase/BoardRadarOverlay.tsx',
     'apps/web/app/components/desktop/showcase/BoardCornerSeatsOverlay.tsx',
     'apps/web/app/components/desktop/showcase/Showcase3DInspectorLayer.tsx',
+    'apps/web/app/components/desktop/showcase/ShowcaseTrainingBanner.tsx',
     'apps/web/app/components/desktop/showcase/LiveTableCommsBar.tsx',
     'apps/web/app/components/desktop/showcase/TableSettingOverlay.tsx',
 ] as const;
@@ -340,12 +342,15 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         assert.match(read('apps/web/app/styles/landing.css'), /\.desktop-editorial-surface h1/);
     });
 
-    it('Desktop Play Tab Upgrade: verifies 3D Orbit default + auto Top-Down on interaction, Live Squad Board + Free Host Controls, and Online Radar + 5s Lock-In', () => {
-        // Phase 1: 3D Orbit default -> Top-Down on interaction + Interactive 3D Command Tabletop
+    it('Desktop Play Tab Upgrade: verifies Living Training Board, launch-only 3D-to-Top-Down, Radiant Power Tiles, Live Squad Board, Online Radar, and Clean Match Avatar Bubbles', () => {
+        // Phase 1: 3D Orbit default -> launch-only Top-Down + Living Training Board + Interactive Tile Inspector
         const showcaseSrc = read('apps/web/app/components/desktop/DesktopArenaShowcase.tsx');
         assert.match(showcaseSrc, /useState<ShowcaseViewMode>\(\(\)\s*=>[\s\S]*?'3d'/);
         assert.match(showcaseSrc, /interactionSignal\?:\s*number/);
         assert.match(showcaseSrc, /setViewMode\('top'\)/);
+        assert.match(showcaseSrc, /TRAINING_TIPS_BY_MODE/);
+        assert.match(showcaseSrc, /executeTrainingStep/);
+        assert.match(showcaseSrc, /<ShowcaseTrainingBanner/);
         assert.match(showcaseSrc, /<Showcase3DInspectorLayer/);
         assert.match(showcaseSrc, /<BoardRadarOverlay/);
         assert.match(showcaseSrc, /<BoardCornerSeatsOverlay/);
@@ -360,12 +365,33 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         const commsSrc = read('apps/web/app/components/desktop/showcase/LiveTableCommsBar.tsx');
         assert.match(commsSrc, /desktop-table-comms-pill/);
 
+        // Radiant Power Tile Landmark (BoardGrid + board.css)
+        const gridSrc = read('apps/web/app/components/BoardGrid.tsx');
+        assert.match(gridSrc, /board-cell-power/);
+        assert.match(gridSrc, /mystery-power-pulse/);
+        const boardCss = read('apps/web/app/styles/board.css');
+        assert.match(boardCss, /\.board-cell-power/);
+        assert.match(boardCss, /\.mystery-power-pulse/);
+
+        // Clean Desktop Match Board (no duplicate board chat/emote relay) + Full-Text Avatar Callout & Hero Emotes
+        const boardSrc = read('apps/web/app/components/Board.tsx');
+        assert.match(boardSrc, /chatBubbles=\{isDesktopDeck \? \[\] : chatBubbles\}/);
+        assert.match(boardSrc, /emoteFloats=\{isDesktopDeck \? \[\] : emoteFloats\}/);
+        for (const rigRel of [
+            'apps/web/app/components/desktop/character/CharacterHoloPodium.tsx',
+            'apps/web/app/components/desktop/character/CharacterFlankTotem.tsx',
+            'apps/web/app/components/desktop/character/DuelCommanderRig.tsx',
+        ]) {
+            assert.match(read(rigRel), /<CharacterSocialCallout/, `${rigRel} must render CharacterSocialCallout`);
+        }
+
         // Phase 2: Live Squad Board + Host Room Console + Free-Entry-Only Turn Timer & Bot Fill
         const squadSrc = read('apps/web/app/components/desktop/DesktopSquadStage.tsx');
         assert.match(squadSrc, /FREE_TURN_TIMERS/);
         assert.match(squadSrc, /updateFreeRoomSettings/);
         assert.match(squadSrc, /fillEmptySeatsWithBots/);
         assert.match(squadSrc, /updateLobbyPrivacy/);
+        assert.match(squadSrc, /onLaunchAction\?:\s*\(\)\s*=>\s*void/);
         assert.match(squadSrc, /Broadcast Arena|Public & Broadcast/);
 
         const optionsApiSrc = read('apps/web/app/api/lobby/options/route.ts');
@@ -380,7 +406,7 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         assert.match(matchRoomSrc, /this\.state\.turnTimerSecs/);
         assert.match(matchRoomSrc, /isFreeEntry/);
 
-        // Phase 3: Online Radar + Live Matched Seating + 5-second Table Lock-In beat
+        // Phase 3: Online Radar + Live Matched Seating + 5-second Table Lock-In beat + Launch-Only Top-Down
         const queueSrc = read('apps/web/hooks/MatchQueueContext.tsx');
         assert.match(queueSrc, /TABLE_LOCK_IN_SECS\s*=\s*5/);
         assert.match(queueSrc, /enterMatchedTableNow/);
@@ -390,8 +416,10 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         assert.match(playSrc, /useRoomAnnounce/);
         assert.match(playSrc, /<InvitePopupSheet/);
         assert.doesNotMatch(playSrc, /<SquadCommsSheet/);
+        assert.doesNotMatch(playSrc, /onClickCapture=/);
         assert.match(playSrc, /settingNotice=\{settingNotice\}/);
         assert.match(playSrc, /interactionSignal=\{boardInteractionSeq\}/);
+        assert.match(playSrc, /onLaunchAction=\{triggerBoardInteraction\}/);
         assert.match(playSrc, /Enter Now/);
     });
 });

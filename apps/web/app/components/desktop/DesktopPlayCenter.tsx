@@ -1030,21 +1030,7 @@ export function DesktopPlayCenter({
             </div>
 
             {/* ── RIGHT DOCK: Single Clean Obsidian Glass Play Card (420px) ── */}
-            <section
-                className="desktop-card p-6 flex flex-col gap-5 desktop-play-dock"
-                onClickCapture={(e) => {
-                    const target = e.target as HTMLElement | null;
-                    if (target?.closest('button, input, select, textarea, a, [role="tab"]')) {
-                        triggerBoardInteraction();
-                    }
-                }}
-                onChangeCapture={(e) => {
-                    const target = e.target as HTMLElement | null;
-                    if (target?.closest('input, select, textarea')) {
-                        triggerBoardInteraction();
-                    }
-                }}
-            >
+            <section className="desktop-card p-6 flex flex-col gap-5 desktop-play-dock">
                 {/* 1. Clean Underline Play Mode Tabs: Online | Squad | Practice */}
                 <div
                     role="tablist"
@@ -1312,6 +1298,7 @@ export function DesktopPlayCenter({
                                     disabled={hasSquadRoom}
                                     leftIcon={<ChipsHexIcon className="w-4 h-4" active />}
                                     onClick={() => {
+                                        triggerBoardInteraction();
                                         launch?.handleStartQuickMatch(gameMode, matchType, wager);
                                     }}
                                 >
@@ -1336,14 +1323,17 @@ export function DesktopPlayCenter({
                             onChangeBotDifficulty={onChangeBotDifficulty}
                             onStartPracticeBots={(diff) => {
                                 if (isQueueActive) return;
+                                triggerBoardInteraction();
                                 onStartGame(true, diff);
                             }}
                             onStartPassAndPlay={() => {
                                 if (isQueueActive) return;
+                                triggerBoardInteraction();
                                 onStartPassAndPlay();
                             }}
                             onOpenProfile={onOpenProfile}
                             onOpenInviteSlot={openInviteForSlot}
+                            onLaunchAction={triggerBoardInteraction}
                             roomAnnounce={roomAnnounce}
                         />
                     )}
@@ -1358,13 +1348,16 @@ export function DesktopPlayCenter({
                             onChangeBotDifficulty={onChangeBotDifficulty}
                             onStartPracticeBots={(diff) => {
                                 if (isQueueActive) return;
+                                triggerBoardInteraction();
                                 onStartGame(true, diff);
                             }}
                             onStartPassAndPlay={() => {
                                 if (isQueueActive) return;
+                                triggerBoardInteraction();
                                 onStartPassAndPlay();
                             }}
                             onOpenProfile={onOpenProfile}
+                            onLaunchAction={triggerBoardInteraction}
                         />
                     )}
                 </div>

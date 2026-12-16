@@ -922,40 +922,212 @@
     left: -50px;
   }
 
-  /* Transient Inward Speech Callout & Emote Float */
+  /* Expressive Full-Text Multi-Line Inward Speech Bubble & Hero Emote Float */
   .character-speech-bubble {
     position: absolute;
-    bottom: 6px;
-    z-index: 32;
-    max-width: 148px;
-    padding: 4px 10px;
-    border-radius: 10px;
-    background-color: var(--surface-panel);
-    border: 1px solid var(--seat-color, var(--line-strong));
+    bottom: 8px;
+    z-index: 48;
+    min-width: 136px;
+    max-width: 248px;
+    width: max-content;
+    padding: 8px 12px 8px 10px;
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--surface-panel) 96%, transparent);
+    backdrop-filter: blur(12px);
+    border: 1.5px solid color-mix(in srgb, var(--seat-color, var(--accent)) 68%, var(--line-strong));
     color: var(--ink-strong);
-    font-size: 0.6875rem;
-    font-weight: 600;
-    line-height: 1.25;
-    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.32);
+    box-shadow:
+      0 14px 32px rgba(0, 0, 0, 0.42),
+      0 0 18px rgba(var(--seat-rgb, 0, 229, 255), 0.18),
+      inset 0 1px 0 rgba(255, 255, 255, 0.08);
     pointer-events: none;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    text-align: left;
+  }
+
+  .character-speech-bubble.is-commander-bubble {
+    bottom: 22px;
+    max-width: 268px;
   }
 
   .character-speech-bubble.is-bubble-right {
-    left: calc(100% - 6px);
+    left: calc(100% + 10px);
   }
 
   .character-speech-bubble.is-bubble-left {
-    right: calc(100% - 6px);
+    right: calc(100% + 10px);
+  }
+
+  .character-speech-bubble.is-bubble-right::before,
+  .character-speech-bubble.is-bubble-left::before {
+    content: '';
+    position: absolute;
+    bottom: 14px;
+    width: 10px;
+    height: 10px;
+    background: color-mix(in srgb, var(--surface-panel) 96%, transparent);
+    border-bottom: 1.5px solid color-mix(in srgb, var(--seat-color, var(--accent)) 68%, var(--line-strong));
+    border-left: 1.5px solid color-mix(in srgb, var(--seat-color, var(--accent)) 68%, var(--line-strong));
+  }
+
+  .character-speech-bubble.is-bubble-right::before {
+    left: -6px;
+    transform: rotate(45deg);
+  }
+
+  .character-speech-bubble.is-bubble-left::before {
+    right: -6px;
+    transform: rotate(-135deg);
+  }
+
+  body.theme-daybreak .character-speech-bubble {
+    background: rgba(255, 255, 255, 0.97);
+    box-shadow:
+      0 12px 28px rgba(15, 23, 42, 0.16),
+      0 0 0 1px rgba(15, 23, 42, 0.05);
+  }
+
+  body.theme-daybreak .character-speech-bubble.is-bubble-right::before,
+  body.theme-daybreak .character-speech-bubble.is-bubble-left::before {
+    background: rgba(255, 255, 255, 0.97);
+  }
+
+  .character-speech-accent {
+    width: 3px;
+    border-radius: 9999px;
+    background-color: var(--seat-color, var(--accent));
+    box-shadow: 0 0 10px rgba(var(--seat-rgb, 0, 229, 255), 0.6);
+    flex: 0 0 auto;
+  }
+
+  .character-speech-body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .character-speech-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .character-speech-sender {
+    font-family: var(--font-mono), monospace;
+    font-size: 0.625rem;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--seat-color, var(--accent));
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .character-speech-team-pill {
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-family: var(--font-mono), monospace;
+    font-size: 0.5625rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    background: var(--accent-soft);
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    color: var(--accent);
+  }
+
+  .character-speech-text {
+    font-size: 0.8125rem;
+    font-weight: 650;
+    line-height: 1.38;
+    color: var(--ink-strong);
+    white-space: normal;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+
+  .character-speech-text .chat-rich-emote {
+    width: 26px;
+    height: 26px;
   }
 
   .character-emote-float {
     position: absolute;
-    top: -18px;
-    z-index: 33;
+    top: -12px;
+    z-index: 52;
     pointer-events: none;
+  }
+
+  .character-emote-float.is-emote-right {
+    left: calc(100% - 10px);
+  }
+
+  .character-emote-float.is-emote-left {
+    right: calc(100% - 10px);
+  }
+
+  .character-emote-float.is-commander-emote {
+    top: 8px;
+  }
+
+  .character-emote-medallion {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px;
+    border-radius: 22px;
+    background: color-mix(in srgb, var(--surface-panel) 92%, transparent);
+    backdrop-filter: blur(12px);
+    border: 1.5px solid color-mix(in srgb, var(--seat-color, var(--accent)) 72%, var(--line-strong));
+    box-shadow:
+      0 14px 32px rgba(0, 0, 0, 0.44),
+      0 0 24px rgba(var(--seat-rgb, 0, 229, 255), 0.34);
+  }
+
+  .character-emote-emoji-burst {
+    min-width: 76px;
+    min-height: 76px;
+    border-radius: 9999px;
+  }
+
+  .character-emote-sticker-img {
+    object-fit: contain;
+    display: block;
+    filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35));
+  }
+
+  .character-emote-phrase {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 220px;
+    padding: 7px 12px 7px 8px;
+    border-radius: 9999px;
+    background: color-mix(in srgb, var(--surface-panel) 96%, transparent);
+    backdrop-filter: blur(12px);
+    border: 1.5px solid color-mix(in srgb, var(--seat-color, var(--accent)) 68%, var(--line-strong));
+    box-shadow:
+      0 12px 26px rgba(0, 0, 0, 0.4),
+      0 0 18px rgba(var(--seat-rgb, 0, 229, 255), 0.24);
+  }
+
+  .character-emote-glyph-orb {
+    width: 30px;
+    height: 30px;
+    border-radius: 9999px;
+    border-width: 1px;
+    border-style: solid;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1rem;
+    font-weight: 900;
+    flex: 0 0 auto;
   }
 
   .token-hotkey-badge {

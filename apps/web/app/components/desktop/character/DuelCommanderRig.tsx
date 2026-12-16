@@ -10,11 +10,10 @@ import { computeQuickyScore, getBoardProfile, resolveBoardVariant } from '@3077/
 import { SNAKES_FINISH_TILE } from '@3077/engine/engine/snakes';
 import type { Player } from '@/hooks/useGameEngine';
 import { AnchoredDiceBay } from '../../AnchoredDiceBay';
-import { CyberSticker } from '../../emotes/CyberStickers';
-import { ChatContent } from '../../EmojiPicker';
 import { PowerArmory } from '../PowerArmory';
 import { CharacterActorRig } from './CharacterActorRig';
 import { CharacterQuickThrowBar } from './CharacterQuickThrowBar';
+import { CharacterSocialCallout } from './CharacterSocialCallout';
 import { SEAT_VARS, type ResolvedCharacterVisual } from './characterVisuals';
 import type { CharacterReactionSignal } from './useCharacterReactionEngine';
 
@@ -231,33 +230,15 @@ export function DuelCommanderRig({
                     </div>
                 )}
 
-                {/* Transient Speech Callout */}
-                {latestChat && (
-                    <div
-                        className={`character-speech-bubble ${
-                            side === 'left' ? 'is-bubble-right' : 'is-bubble-left'
-                        }`}
-                    >
-                        <ChatContent value={latestChat.text} />
-                    </div>
-                )}
-
-                {/* Transient CyberSticker Float */}
-                {latestEmote && (
-                    <div
-                        className={`character-emote-float ${
-                            side === 'left' ? 'right-1' : 'left-1'
-                        }`}
-                    >
-                        {latestEmote.emoteId?.startsWith('cyber-orb-') ? (
-                            <CyberSticker id={latestEmote.emoteId as Parameters<typeof CyberSticker>[0]['id']} size={44} />
-                        ) : latestEmote.customText ? (
-                            <span className="px-2 py-1 rounded-lg bg-surface-panel border border-line-strong text-ludo-xs font-mono font-bold text-ink-strong">
-                                {latestEmote.customText}
-                            </span>
-                        ) : null}
-                    </div>
-                )}
+                {/* Expressive Full-Text Speech Bubble & Hero-Sized Emote Burst */}
+                <CharacterSocialCallout
+                    playerName={player.name}
+                    color={color}
+                    side={side}
+                    size="commander"
+                    latestChat={latestChat}
+                    latestEmote={latestEmote}
+                />
             </div>
 
             {/* ── ZONE 2: Dedicated Unobstructed Callsign, Status & Objective Plaque ── */}

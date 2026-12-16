@@ -985,8 +985,8 @@ export default function Board({
                         players={players}
                         getDisplayName={getDisplayNameHelper}
                         counterRotationDeg={liveBoardVariant === 'snakes10' ? 0 : counterRotationDeg}
-                        chatBubbles={chatBubbles}
-                        emoteFloats={emoteFloats}
+                        chatBubbles={isDesktopDeck ? [] : chatBubbles}
+                        emoteFloats={isDesktopDeck ? [] : emoteFloats}
                         viewerColor={ownColor}
                         playerCount={playerCount}
                         boardVariant={liveBoardVariant}

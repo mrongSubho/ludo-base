@@ -4,7 +4,7 @@ import React, { useMemo } from 'react';
 import { getBoardProfile } from '@3077/engine/core';
 import type { BoardVariant, GameState, PlayerColor } from '@3077/engine/types';
 import { OverdriveBoltIcon, CtfFlagBeaconIcon, SnakesLadderIcon, ClassicGridIcon } from '../../icons';
-import type { ShowcaseTrajectoryArc } from './showcaseTypes';
+import type { ShowcasePowerKind, ShowcaseTrajectoryArc } from './showcaseTypes';
 
 export interface InspectableTile {
     id: string;
@@ -13,27 +13,31 @@ export interface InspectableTile {
     kind: 'power' | 'safe' | 'ctf' | 'ladder' | 'snake';
     title: string;
     detail: string;
+    powerKind?: ShowcasePowerKind;
 }
 
 interface Showcase3DInspectorLayerProps {
+    viewMode: 'top' | '3d';
     boardVariant: BoardVariant;
     gameMode: 'classic' | 'power' | 'quicky' | 'snakes' | 'ctf';
     gameState: GameState;
     inspectEnabled: boolean;
     hoveredTileId: string | null;
+    highlightedTileId?: string | null;
     onHoverTile: (id: string | null) => void;
+    onSelectTile?: (tile: InspectableTile) => void;
     trajectory: ShowcaseTrajectoryArc | null;
     isDraggingOrbit: boolean;
     orbitZDeg: number;
 }
 
-const POWER_SPECS: ReadonlyArray<{ title: string; detail: string }> = [
-    { title: 'BOOST TILE', detail: '+6 Chain Roll & Overdrive' },
-    { title: 'SHIELD TILE', detail: 'Blocks Next Rival Capture' },
-    { title: 'TELEPORT TILE', detail: 'Warp Across Safe Lanes' },
-    { title: 'NUKE TILE', detail: '3-Tile Blast Knockback' },
-    { title: 'BOOST TILE', detail: '+6 Chain Roll & Overdrive' },
-    { title: 'SHIELD TILE', detail: 'Blocks Next Rival Capture' },
+const POWER_SPECS: ReadonlyArray<{ title: string; detail: string; powerKind: ShowcasePowerKind }> = [
+    { title: 'BOOST TILE', detail: '+6 Chain Roll & Overdrive Sprint', powerKind: 'boost' },
+    { title: 'SHIELD TILE', detail: 'Blocks Next Rival Capture', powerKind: 'shield' },
+    { title: 'TELEPORT TILE', detail: 'Warp Straight to Safe Lane', powerKind: 'teleport' },
+    { title: 'NUKE TILE', detail: '3-Tile Blast Knockback', powerKind: 'nuke' },
+    { title: 'BOOST TILE', detail: '+6 Chain Roll & Overdrive Sprint', powerKind: 'boost' },
+    { title: 'SHIELD TILE', detail: 'Blocks Next Rival Capture', powerKind: 'shield' },
 ];
 
 const COLOR_STROKE: Record<PlayerColor, string> = {
@@ -54,18 +58,22 @@ function snakesTileToRC(tileNum: number): { r: number; c: number } {
 }
 
 export function Showcase3DInspectorLayer({
+    viewMode,
     boardVariant,
     gameMode,
     gameState,
     inspectEnabled,
     hoveredTileId,
+    highlightedTileId,
     onHoverTile,
+    onSelectTile,
     trajectory,
     isDraggingOrbit,
     orbitZDeg,
 }: Showcase3DInspectorLayerProps) {
     const profile = useMemo(() => getBoardProfile(boardVariant), [boardVariant]);
     const gridN = boardVariant === 'snakes10' ? 10 : profile.gridSize;
+    const is3D = viewMode === '3d';
 
     const inspectTiles = useMemo<InspectableTile[]>(() => {
         const list: InspectableTile[] = [];
@@ -100,6 +108,7 @@ export function Showcase3DInspectorLayer({
                     kind: 'power',
                     title: spec.title,
                     detail: spec.detail,
+                    powerKind: spec.powerKind,
                 });
             });
         }
@@ -137,11 +146,14 @@ export function Showcase3DInspectorLayer({
         if (hoveredTileId) {
             return inspectTiles.find((t) => t.id === hoveredTileId) ?? null;
         }
+        if (highlightedTileId) {
+            return inspectTiles.find((t) => t.id === highlightedTileId) ?? null;
+        }
         if (inspectEnabled && inspectTiles.length > 0) {
             return inspectTiles[0];
         }
         return null;
-    }, [hoveredTileId, inspectEnabled, inspectTiles]);
+    }, [hoveredTileId, highlightedTileId, inspectEnabled, inspectTiles]);
 
     const cellPct = 100 / gridN;
 
@@ -155,57 +167,70 @@ export function Showcase3DInspectorLayer({
         const dist = Math.hypot(x2 - x1, y2 - y1);
         const lift = Math.min(24, Math.max(10, dist * 0.45));
         const my = (y1 + y2) / 2 - lift;
+        const stroke =
+            trajectory.powerKind === 'boost'
+                ? 'var(--warn, #f59e0b)'
+                : trajectory.powerKind === 'nuke'
+                  ? 'var(--negative, #ef4444)'
+                  : trajectory.powerKind === 'teleport'
+                    ? 'var(--positive, #10b981)'
+                    : COLOR_STROKE[trajectory.color] ?? 'var(--accent)';
         return {
             d: `M ${x1.toFixed(2)} ${y1.toFixed(2)} Q ${mx.toFixed(2)} ${my.toFixed(2)} ${x2.toFixed(2)} ${y2.toFixed(2)}`,
             x1,
             y1,
             x2,
             y2,
-            stroke: COLOR_STROKE[trajectory.color] ?? 'var(--accent)',
+            stroke,
         };
     }, [trajectory, gridN]);
 
     return (
-        <div className="pointer-events-none absolute inset-0 z-20" style={{ transformStyle: 'preserve-3d' }}>
-            {/* Subtle 360-degree orbit dial guide ticks when dragging in 3D */}
-            <svg
-                viewBox="0 0 120 120"
-                className={`arena-3d-orbit-ring absolute -inset-[8%] w-[116%] h-[116%] transition-opacity duration-200 ${
-                    isDraggingOrbit ? 'opacity-85' : 'opacity-25'
-                }`}
-                aria-hidden="true"
-            >
-                <circle
-                    cx="60"
-                    cy="60"
-                    r="56"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="0.45"
-                    strokeDasharray="2 3"
-                    className="text-accent/60"
-                />
-                <circle
-                    cx="60"
-                    cy="60"
-                    r="58.5"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="0.3"
-                    strokeDasharray="1 7"
-                    className="text-ink-faint/55"
-                />
-                <g transform={`rotate(${Math.round(orbitZDeg)} 60 60)`}>
-                    <polygon points="60,1.5 61.8,4.8 58.2,4.8" className="fill-accent" />
-                </g>
-            </svg>
+        <div
+            className="pointer-events-none absolute inset-0 z-20"
+            style={is3D ? { transformStyle: 'preserve-3d' } : undefined}
+        >
+            {/* Subtle 360-degree orbit dial guide ticks in 3D mode */}
+            {is3D && (
+                <svg
+                    viewBox="0 0 120 120"
+                    className={`arena-3d-orbit-ring absolute -inset-[8%] w-[116%] h-[116%] transition-opacity duration-200 ${
+                        isDraggingOrbit ? 'opacity-85' : 'opacity-25'
+                    }`}
+                    aria-hidden="true"
+                >
+                    <circle
+                        cx="60"
+                        cy="60"
+                        r="56"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="0.45"
+                        strokeDasharray="2 3"
+                        className="text-accent/60"
+                    />
+                    <circle
+                        cx="60"
+                        cy="60"
+                        r="58.5"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="0.3"
+                        strokeDasharray="1 7"
+                        className="text-ink-faint/55"
+                    />
+                    <g transform={`rotate(${Math.round(orbitZDeg)} 60 60)`}>
+                        <polygon points="60,1.5 61.8,4.8 58.2,4.8" className="fill-accent" />
+                    </g>
+                </svg>
+            )}
 
-            {/* Luminous 3D Parabolic Jump-Arc Trajectory Preview */}
+            {/* Luminous Parabolic Jump-Arc Trajectory Preview (3D & Top-Down Training) */}
             {arcPath && trajectory && (
                 <svg
                     viewBox="0 0 100 100"
                     className="absolute inset-0 w-full h-full overflow-visible"
-                    style={{ transform: 'translateZ(16px)' }}
+                    style={is3D ? { transform: 'translateZ(16px)' } : undefined}
                     aria-hidden="true"
                 >
                     <defs>
@@ -217,7 +242,6 @@ export function Showcase3DInspectorLayer({
                             </feMerge>
                         </filter>
                     </defs>
-                    {/* Ground shadow of jump arc */}
                     <line
                         x1={arcPath.x1}
                         y1={arcPath.y1}
@@ -228,39 +252,37 @@ export function Showcase3DInspectorLayer({
                         strokeDasharray="1.8 1.8"
                         className="text-ink-strong/20"
                     />
-                    {/* Elevated glowing parabolic arc */}
                     <path
                         d={arcPath.d}
                         fill="none"
                         stroke={arcPath.stroke}
-                        strokeWidth="1.45"
+                        strokeWidth="1.5"
                         strokeLinecap="round"
                         strokeDasharray="2.2 1.8"
                         filter="url(#showcase-arc-glow)"
                         className="arena-3d-arc-dash"
                     />
-                    {/* Target landing beacon ring */}
                     <circle
                         cx={arcPath.x2}
                         cy={arcPath.y2}
-                        r="2.9"
+                        r={trajectory.captured || trajectory.powerKind ? '3.6' : '2.9'}
                         fill="none"
                         stroke={arcPath.stroke}
-                        strokeWidth="1.1"
-                        opacity="0.9"
+                        strokeWidth="1.15"
+                        opacity="0.92"
                     />
-                    <circle cx={arcPath.x2} cy={arcPath.y2} r="1.2" fill={arcPath.stroke} />
+                    <circle cx={arcPath.x2} cy={arcPath.y2} r="1.25" fill={arcPath.stroke} />
                 </svg>
             )}
 
-            {/* Interactive Tile Hotspots & Holographic 3D Light Pillars */}
+            {/* Interactive Tile Hotspots & Holographic Spec Plaques (Clickable in 3D & Top-Down) */}
             {inspectTiles.map((tile) => {
                 const isSelected = activeTile?.id === tile.id;
                 const leftPct = tile.c * cellPct;
                 const topPct = tile.r * cellPct;
                 const toneClass =
                     tile.kind === 'power'
-                        ? 'text-accent border-accent/65 bg-accent/20'
+                        ? 'text-warn border-warn/75 bg-warn/20'
                         : tile.kind === 'ctf'
                           ? 'text-warn border-warn/65 bg-warn/20'
                           : tile.kind === 'snake'
@@ -277,7 +299,8 @@ export function Showcase3DInspectorLayer({
                         onBlur={() => onHoverTile(null)}
                         onClick={(e) => {
                             e.stopPropagation();
-                            onHoverTile(isSelected ? null : tile.id);
+                            onHoverTile(isSelected && hoveredTileId === tile.id ? null : tile.id);
+                            onSelectTile?.(tile);
                         }}
                         aria-label={`${tile.title}: ${tile.detail}`}
                         className="pointer-events-auto absolute cursor-pointer focus:outline-none"
@@ -286,10 +309,9 @@ export function Showcase3DInspectorLayer({
                             top: `${topPct}%`,
                             width: `${cellPct}%`,
                             height: `${cellPct}%`,
-                            transformStyle: 'preserve-3d',
+                            ...(is3D ? { transformStyle: 'preserve-3d' as const } : {}),
                         }}
                     >
-                        {/* Subtle beacon ring when Inspect mode is enabled */}
                         {(inspectEnabled || isSelected) && (
                             <span
                                 className={`block w-full h-full rounded-sm border transition-opacity ${toneClass} ${
@@ -298,27 +320,38 @@ export function Showcase3DInspectorLayer({
                             />
                         )}
 
-                        {/* Vertical 3D Holographic Light Pillar + Floating Spec Plaque */}
                         {isSelected && (
                             <span
                                 className="arena-3d-holo-pillar pointer-events-none absolute left-1/2 top-1/2"
                                 style={{
-                                    transform: 'translate(-50%, -50%) translateZ(24px) rotateX(-46deg)',
+                                    transform: is3D
+                                        ? 'translate(-50%, -50%) translateZ(26px) rotateX(-46deg)'
+                                        : 'translate(-50%, calc(-100% - 10px))',
                                 }}
                             >
-                                <span
-                                    className={`block w-5 h-16 -mb-1 mx-auto rounded-t-full opacity-55 ${
-                                        tile.kind === 'power'
-                                            ? 'bg-gradient-to-t from-accent/70 via-accent/25 to-transparent'
-                                            : tile.kind === 'ctf'
-                                              ? 'bg-gradient-to-t from-warn/70 via-warn/25 to-transparent'
-                                              : tile.kind === 'snake'
-                                                ? 'bg-gradient-to-t from-negative/70 via-negative/25 to-transparent'
-                                                : 'bg-gradient-to-t from-positive/70 via-positive/25 to-transparent'
-                                    }`}
-                                />
-                                <span className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-surface-panel/95 border border-line-strong shadow-xl backdrop-blur-md whitespace-nowrap">
-                                    <span className="w-5 h-5 rounded-md bg-surface-recessed border border-line-soft flex items-center justify-center shrink-0 text-accent">
+                                {is3D && (
+                                    <span
+                                        className={`block w-5 h-14 -mb-1 mx-auto rounded-t-full opacity-60 ${
+                                            tile.kind === 'power'
+                                                ? 'bg-gradient-to-t from-warn/80 via-accent/30 to-transparent'
+                                                : tile.kind === 'ctf'
+                                                  ? 'bg-gradient-to-t from-warn/70 via-warn/25 to-transparent'
+                                                  : tile.kind === 'snake'
+                                                    ? 'bg-gradient-to-t from-negative/70 via-negative/25 to-transparent'
+                                                    : 'bg-gradient-to-t from-positive/70 via-positive/25 to-transparent'
+                                        }`}
+                                    />
+                                )}
+                                <span className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-surface-panel/96 border border-line-strong shadow-xl backdrop-blur-md whitespace-nowrap">
+                                    <span
+                                        className={`w-5 h-5 rounded-md bg-surface-recessed border border-line-soft flex items-center justify-center shrink-0 ${
+                                            tile.kind === 'power'
+                                                ? 'text-warn'
+                                                : tile.kind === 'snake'
+                                                  ? 'text-negative'
+                                                  : 'text-accent'
+                                        }`}
+                                    >
                                         {tile.kind === 'power' ? (
                                             <OverdriveBoltIcon className="w-3.5 h-3.5" active />
                                         ) : tile.kind === 'ctf' ? (

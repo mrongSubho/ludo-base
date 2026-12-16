@@ -49,6 +49,7 @@ interface DesktopSquadStageProps {
     onStartPassAndPlay: () => void;
     onOpenProfile?: (address: string) => void;
     onOpenInviteSlot?: (slot: LobbySlot) => void;
+    onLaunchAction?: () => void;
     roomAnnounce?: RoomAnnounceController;
 }
 
@@ -87,6 +88,7 @@ export function DesktopSquadStage({
     onStartPracticeBots,
     onStartPassAndPlay,
     onOpenInviteSlot,
+    onLaunchAction,
     roomAnnounce,
 }: DesktopSquadStageProps) {
     const queue = useMatchQueue();
@@ -117,6 +119,7 @@ export function DesktopSquadStage({
 
     const triggerCreateSquad = () => {
         if (!launch || isQueueActive) return;
+        onLaunchAction?.();
         setDeployModeTheme('team', false);
         launch.handleCreateAndHostTeamUp();
     };
@@ -129,6 +132,7 @@ export function DesktopSquadStage({
             toast('Enter a valid room code or invite link.', 'error');
             return;
         }
+        onLaunchAction?.();
         void launch.startPartyJoin(code, undefined, secret);
     };
 
