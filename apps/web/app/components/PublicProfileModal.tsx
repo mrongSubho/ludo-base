@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { useChipsBalanceFor } from '@/hooks/useChipsBalance';
 import { useGuestWall } from '@/hooks/GuestWallContext';
 import { getProgression } from '@3077/engine/progression';
@@ -62,6 +63,7 @@ export default function PublicProfileModal({
     const { ensureAppSession } = useAppSession();
     const { address: currentUserAddress, isGuest } = useCurrentUser();
     const { guard } = useGuestWall();
+    const isDesktop = useIsDesktop();
     const [mounted, setMounted] = useState(false);
     useEffect(() => setMounted(true), []);
 
@@ -651,6 +653,335 @@ export default function PublicProfileModal({
               ? { dot: 'bg-warn', text: 'text-warn', label: 'In Match' }
               : { dot: 'bg-ink-faint', text: 'text-ink-faint', label: 'Offline' };
 
+    const heroIdentityCard = (
+        <div className="rounded-2xl bg-surface-recessed border border-line-soft p-4 flex flex-col items-center text-center gap-2.5">
+            <PilotAvatar
+                avatarUrl={profile?.avatar_url}
+                name={displayName}
+                size="xl"
+                tier={progression.tier}
+            />
+
+            <div className="w-full min-w-0 flex flex-col items-center gap-1">
+                <div className="flex items-center justify-center gap-1.5 max-w-full">
+                    <h3 className="text-ludo-xl font-extrabold text-ink-strong truncate">
+                        {displayName}
+                    </h3>
+                    {profile?.clan_tag && (
+                        <span className="px-1.5 py-0.5 rounded-sm bg-accent-soft border border-accent/35 text-ludo-xs font-mono font-bold text-accent shrink-0">
+                            [{profile.clan_tag}]
+                        </span>
+                    )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                    {isSelf && (
+                        <span className="px-2 py-0.5 rounded-sm bg-accent text-accent-ink text-ludo-xs font-bold uppercase tracking-wider">
+                            You
+                        </span>
+                    )}
+                    <span className="inline-flex items-center gap-1 text-ludo-xs font-bold text-accent uppercase tracking-widest px-2 py-0.5 bg-accent-soft rounded-full border border-accent/30">
+                        <RankTierIcon
+                            tier={progression.tier}
+                            className="w-3 h-3 shrink-0"
+                        />
+                        <span>
+                            {progression.tier} {progression.subRank}
+                        </span>
+                    </span>
+                    <span className="text-ludo-xs font-mono font-bold text-ink-muted uppercase tracking-wider px-2 py-0.5 bg-surface-panel rounded-full border border-line-soft">
+                        Lv. {progression.level}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-ludo-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border border-accent/30 bg-accent-soft">
+                        <ChipsHexIcon className="w-3 h-3 text-accent" active />
+                        <span className="text-ink-strong tabular-nums">
+                            {chipsBal.human}
+                        </span>
+                        <span className="text-accent">CHIPS</span>
+                    </span>
+                </div>
+
+                {!isFriendValidationLoading && (isFriend || isSelf) && (
+                    <button
+                        type="button"
+                        onClick={handleCopyAddress}
+                        className="mt-0.5 bg-surface-panel px-2.5 py-0.5 rounded-full border border-line-soft flex items-center gap-1.5 hover:border-line-strong transition-colors cursor-pointer"
+                        title="Copy wallet address"
+                    >
+                        <span className="w-1.5 h-1.5 rounded-full bg-accent" />
+                        <span className="text-ludo-xs text-ink-faint font-mono">
+                            {copiedAddr
+                                ? 'Copied to clipboard'
+                                : `${userAddress.slice(0, 6)}…${userAddress.slice(-4)}`}
+                        </span>
+                    </button>
+                )}
+            </div>
+
+            {/* Stats KPIs or Redacted Notice */}
+            {isPrivateRedacted ? (
+                <div className="w-full rounded-xl bg-surface-panel border border-line-soft px-3 py-3 flex items-center gap-2.5 text-left">
+                    <div className="w-8 h-8 rounded-lg bg-accent-soft border border-accent/30 text-accent flex items-center justify-center shrink-0">
+                        <svg
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            className="w-4 h-4"
+                        >
+                            <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                        </svg>
+                    </div>
+                    <div className="min-w-0">
+                        <div className="text-ludo-xs font-mono font-bold uppercase tracking-widest text-ink-strong">
+                            Restricted Dossier
+                        </div>
+                        <div className="text-ludo-xs font-bold text-ink-faint leading-snug">
+                            Profile telemetry is private. Become friends to inspect full combat stats.
+                        </div>
+                    </div>
+                </div>
+            ) : (
+                <div className="grid grid-cols-3 gap-2 w-full">
+                    <div className="bg-surface-panel border border-line-soft rounded-xl p-2 flex flex-col items-center justify-center">
+                        <span className="text-ludo-lg font-extrabold text-accent tabular-nums leading-none">
+                            {displayWins.toLocaleString()}
+                        </span>
+                        <span className="text-ludo-xs text-ink-faint font-bold uppercase tracking-widest mt-1">
+                            Wins
+                        </span>
+                    </div>
+                    <div className="bg-surface-panel border border-line-soft rounded-xl p-2 flex flex-col items-center justify-center">
+                        <span className="text-ludo-lg font-extrabold text-ink-strong tabular-nums leading-none">
+                            {displayWinRate}
+                        </span>
+                        <span className="text-ludo-xs text-ink-faint font-bold uppercase tracking-widest mt-1">
+                            Win Rate
+                        </span>
+                    </div>
+                    <div className="bg-surface-panel border border-line-soft rounded-xl p-2 flex flex-col items-center justify-center">
+                        <span className="text-ludo-lg font-extrabold text-ink-muted tabular-nums leading-none">
+                            {displayGames.toLocaleString()}
+                        </span>
+                        <span className="text-ludo-xs text-ink-faint font-bold uppercase tracking-widest mt-1">
+                            Matches
+                        </span>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+
+    const telemetryBlock = !isPrivateRedacted ? (
+        <div className="flex flex-col gap-3">
+            <HudSectionLabel>Combat Telemetry</HudSectionLabel>
+            {renderBreakdown()}
+            {(isSelf || isFriend) && renderActivity()}
+            {(!isFriend || isSelf) && renderScout()}
+        </div>
+    ) : isDesktop ? (
+        <div className="rounded-2xl border border-dashed border-line-soft bg-surface-recessed/50 p-8 flex flex-col items-center justify-center text-center gap-2">
+            <div className="text-ludo-sm font-extrabold text-ink-strong uppercase tracking-wider">
+                Telemetry Redacted
+            </div>
+            <p className="text-ludo-xs text-ink-muted max-w-[260px]">
+                Add {displayName} as a friend to unlock mode breakdowns, 30-day activity, and scout form charts.
+            </p>
+        </div>
+    ) : null;
+
+    const actionsBlock = !isSelf ? (
+        <div className="flex flex-col gap-2.5">
+            <HudSectionLabel>Comms &amp; Actions</HudSectionLabel>
+
+            {actionFeedback ? (
+                <div
+                    className={`w-full rounded-2xl p-3 border flex items-center justify-center gap-2 ${
+                        actionFeedback.tone === 'negative'
+                            ? 'bg-negative/10 border-negative/35 text-negative'
+                            : 'bg-positive/10 border-positive/35 text-positive'
+                    }`}
+                >
+                    <span className="text-ludo-md font-bold">
+                        {actionFeedback.text}
+                    </span>
+                </div>
+            ) : reportStep !== 'none' ? (
+                <div className="w-full bg-surface-recessed border border-line-soft rounded-2xl p-3 flex flex-col gap-2.5">
+                    {reportStep === 'done' ? (
+                        <div className="flex items-center justify-center p-2 text-positive font-bold text-ludo-md gap-2">
+                            Report Submitted
+                        </div>
+                    ) : (
+                        <>
+                            <span className="text-ludo-xs uppercase tracking-widest text-ink-muted font-bold">
+                                Select Reason
+                            </span>
+                            <div className="flex gap-2">
+                                {['Cheating', 'Abuse', 'Spam'].map((reason) => (
+                                    <button
+                                        key={reason}
+                                        type="button"
+                                        onClick={() => setSelectedReportReason(reason)}
+                                        className={`flex-1 py-1.5 text-ludo-sm font-bold rounded-xl border transition-colors ${
+                                            selectedReportReason === reason
+                                                ? 'bg-negative/15 text-negative border-negative/50'
+                                                : 'bg-surface-panel text-ink-muted border-line-soft hover:text-ink-strong'
+                                        }`}
+                                    >
+                                        {reason}
+                                    </button>
+                                ))}
+                            </div>
+                            <div className="flex gap-2">
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => setReportStep('none')}
+                                    className="flex-1"
+                                >
+                                    Cancel
+                                </Button>
+                                <Button
+                                    variant="danger"
+                                    size="sm"
+                                    onClick={submitReport}
+                                    loading={reportStep === 'submitting'}
+                                    disabled={!selectedReportReason || reportStep === 'submitting'}
+                                    className="flex-1"
+                                >
+                                    Submit
+                                </Button>
+                            </div>
+                        </>
+                    )}
+                </div>
+            ) : isFriend && !isBlocked ? (
+                <div className="flex flex-col gap-2">
+                    <Button
+                        variant="primary"
+                        size="lg"
+                        fullWidth
+                        onClick={() => guard('dm', () => onDM(userAddress))}
+                    >
+                        <ChatIcon className="w-4 h-4" active />
+                        <span>Direct Message</span>
+                    </Button>
+
+                    {renderPokeRow()}
+
+                    <div className="flex gap-2 w-full">
+                        <Button
+                            variant="secondary"
+                            size="md"
+                            onClick={() => handleAction('Unfriend')}
+                            disabled={isActionLoading}
+                            className="flex-1"
+                        >
+                            Remove Friend
+                        </Button>
+                        <button
+                            type="button"
+                            onClick={() => handleAction('Block')}
+                            disabled={isActionLoading}
+                            className="flex-1 bg-negative/10 hover:bg-negative/20 text-negative text-ludo-sm font-bold py-2.5 rounded-xl transition-colors border border-negative/25 flex items-center justify-center gap-1.5 disabled:opacity-50"
+                        >
+                            Block
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => handleAction('Report')}
+                            disabled={isActionLoading}
+                            className="w-10 flex items-center justify-center bg-surface-recessed hover:bg-surface-hover text-ink-muted hover:text-ink-strong rounded-xl transition-colors border border-line-soft shrink-0 disabled:opacity-50"
+                            title="Report Pilot"
+                            aria-label="Report Pilot"
+                        >
+                            <svg
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                className="w-4 h-4"
+                            >
+                                <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" />
+                                <line x1="4" y1="22" x2="4" y2="15" />
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+            ) : (
+                <div className="flex flex-col gap-2">
+                    {!isBlocked && renderPokeRow()}
+                    <div className="flex gap-2 w-full">
+                        {isBlocked ? (
+                            <Button
+                                variant="secondary"
+                                size="md"
+                                onClick={() => handleAction('Unblock')}
+                                disabled={isActionLoading}
+                                className="flex-1"
+                            >
+                                Unblock Pilot
+                            </Button>
+                        ) : (
+                            <>
+                                <Button
+                                    variant={isPending || requestsDisabled ? 'secondary' : 'primary'}
+                                    size="md"
+                                    onClick={() => handleAction('Add Friend')}
+                                    disabled={isActionLoading || isPending || requestsDisabled}
+                                    className="flex-1"
+                                >
+                                    {isPending
+                                        ? 'Request Pending'
+                                        : requestsDisabled
+                                          ? 'Requests Paused'
+                                          : 'Add Friend'}
+                                </Button>
+
+                                <button
+                                    type="button"
+                                    onClick={() => handleAction('Block')}
+                                    disabled={isActionLoading}
+                                    className="px-3.5 bg-negative/10 hover:bg-negative/20 text-negative text-ludo-sm font-bold rounded-xl transition-colors border border-negative/25 flex items-center justify-center disabled:opacity-50"
+                                >
+                                    Block
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() => handleAction('Report')}
+                                    disabled={isActionLoading}
+                                    className="w-10 flex items-center justify-center bg-surface-recessed hover:bg-surface-hover text-ink-muted hover:text-ink-strong rounded-xl transition-colors border border-line-soft shrink-0 disabled:opacity-50"
+                                    title="Report Pilot"
+                                    aria-label="Report Pilot"
+                                >
+                                    <svg
+                                        viewBox="0 0 24 24"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        strokeWidth="2"
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                        className="w-4 h-4"
+                                    >
+                                        <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" />
+                                        <line x1="4" y1="22" x2="4" y2="15" />
+                                    </svg>
+                                </button>
+                            </>
+                        )}
+                    </div>
+                </div>
+            )}
+        </div>
+    ) : null;
+
     return createPortal(
         <>
             {/* Backdrop */}
@@ -665,7 +996,11 @@ export default function PublicProfileModal({
                 role="dialog"
                 aria-modal="true"
                 aria-label={`${displayName} dossier`}
-                className="panel-shell-3077 ludo-pubprofile-scope fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100%-32px)] max-w-sm max-h-[84dvh] rounded-[32px] z-[1100] flex flex-col overflow-hidden"
+                className={`panel-shell-3077 ludo-pubprofile-scope fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100%-32px)] ${
+                    isDesktop
+                        ? 'max-w-[820px] max-h-[86dvh] rounded-2xl'
+                        : 'max-w-sm max-h-[84dvh] rounded-[32px]'
+                } z-[1100] flex flex-col overflow-hidden`}
                 style={{
                     background: 'var(--panel-bg)',
                     border: '1px solid var(--panel-border)',
@@ -675,11 +1010,11 @@ export default function PublicProfileModal({
                     WebkitBackdropFilter: 'blur(32px)',
                 }}
             >
-                <HudCornerTicks />
+                {!isDesktop && <HudCornerTicks />}
 
                 {/* Header Bar */}
                 <div
-                    className="px-5 pt-3.5 pb-2.5 flex items-center justify-between gap-2 relative z-10 shrink-0"
+                    className={`${isDesktop ? 'px-6 py-4' : 'px-5 pt-3.5 pb-2.5'} flex items-center justify-between gap-2 relative z-10 shrink-0`}
                     style={{ borderBottom: '1px solid var(--line-soft)' }}
                 >
                     <div className="min-w-0 flex flex-col">
@@ -714,7 +1049,7 @@ export default function PublicProfileModal({
                 </div>
 
                 {/* Main Scrollable Dossier */}
-                <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-5 py-3.5 relative z-10 flex flex-col gap-3">
+                <div className={`flex-1 min-h-0 overflow-y-auto no-scrollbar ${isDesktop ? 'px-6 py-5' : 'px-5 py-3.5'} relative z-10 flex flex-col gap-3`}>
                     {isProfileLoading ? (
                         <div className="py-12 flex flex-col items-center justify-center gap-3">
                             <div className="w-8 h-8 border-2 border-line-soft border-t-accent rounded-full animate-spin" />
@@ -722,130 +1057,30 @@ export default function PublicProfileModal({
                                 Syncing Pilot Dossier…
                             </span>
                         </div>
-                    ) : (
-                        <>
-                            {/* Hero Identity Card */}
-                            <div className="rounded-2xl bg-surface-recessed border border-line-soft p-3.5 flex flex-col items-center text-center gap-2.5">
-                                <PilotAvatar
-                                    avatarUrl={profile?.avatar_url}
-                                    name={displayName}
-                                    size="xl"
-                                    tier={progression.tier}
-                                />
-
-                                <div className="w-full min-w-0 flex flex-col items-center gap-1">
-                                    <div className="flex items-center justify-center gap-1.5 max-w-full">
-                                        <h3 className="text-ludo-xl font-extrabold text-ink-strong truncate">
-                                            {displayName}
-                                        </h3>
-                                        {profile?.clan_tag && (
-                                            <span className="px-1.5 py-0.5 rounded-sm bg-accent-soft border border-accent/35 text-ludo-xs font-mono font-bold text-accent shrink-0">
-                                                [{profile.clan_tag}]
-                                            </span>
-                                        )}
-                                    </div>
-
-                                    <div className="flex flex-wrap items-center justify-center gap-1.5">
-                                        {isSelf && (
-                                            <span className="px-2 py-0.5 rounded-sm bg-accent text-accent-ink text-ludo-xs font-bold uppercase tracking-wider">
-                                                You
-                                            </span>
-                                        )}
-                                        <span className="inline-flex items-center gap-1 text-ludo-xs font-bold text-accent uppercase tracking-widest px-2 py-0.5 bg-accent-soft rounded-full border border-accent/30">
-                                            <RankTierIcon
-                                                tier={progression.tier}
-                                                className="w-3 h-3 shrink-0"
-                                            />
-                                            <span>
-                                                {progression.tier} {progression.subRank}
-                                            </span>
-                                        </span>
-                                        <span className="text-ludo-xs font-mono font-bold text-ink-muted uppercase tracking-wider px-2 py-0.5 bg-surface-panel rounded-full border border-line-soft">
-                                            Lv. {progression.level}
-                                        </span>
-                                        <span className="inline-flex items-center gap-1 text-ludo-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border border-accent/30 bg-accent-soft">
-                                            <ChipsHexIcon className="w-3 h-3 text-accent" active />
-                                            <span className="text-ink-strong tabular-nums">
-                                                {chipsBal.human}
-                                            </span>
-                                            <span className="text-accent">CHIPS</span>
-                                        </span>
-                                    </div>
-
-                                    {!isFriendValidationLoading && (isFriend || isSelf) && (
-                                        <button
-                                            type="button"
-                                            onClick={handleCopyAddress}
-                                            className="mt-0.5 bg-surface-panel px-2.5 py-0.5 rounded-full border border-line-soft flex items-center gap-1.5 hover:border-line-strong transition-colors"
-                                            title="Copy wallet address"
-                                        >
-                                            <span className="w-1.5 h-1.5 rounded-full bg-accent" />
-                                            <span className="text-ludo-xs text-ink-faint font-mono">
-                                                {copiedAddr
-                                                    ? 'Copied to clipboard'
-                                                    : `${userAddress.slice(0, 6)}…${userAddress.slice(-4)}`}
-                                            </span>
-                                        </button>
-                                    )}
-                                </div>
-
-                                {/* Stats KPIs or Redacted Notice */}
-                                {isPrivateRedacted ? (
-                                    <div className="w-full rounded-xl bg-surface-panel border border-line-soft px-3 py-3 flex items-center gap-2.5 text-left">
-                                        <div className="w-8 h-8 rounded-lg bg-accent-soft border border-accent/30 text-accent flex items-center justify-center shrink-0">
-                                            <svg
-                                                viewBox="0 0 24 24"
-                                                fill="none"
-                                                stroke="currentColor"
-                                                strokeWidth="2"
-                                                strokeLinecap="round"
-                                                strokeLinejoin="round"
-                                                className="w-4 h-4"
-                                            >
-                                                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                                                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                                            </svg>
-                                        </div>
-                                        <div className="min-w-0">
-                                            <div className="text-ludo-xs font-mono font-bold uppercase tracking-widest text-ink-strong">
-                                                Restricted Dossier
-                                            </div>
-                                            <div className="text-ludo-xs font-bold text-ink-faint leading-snug">
-                                                Profile telemetry is private. Become friends to inspect full combat stats.
-                                            </div>
-                                        </div>
-                                    </div>
+                    ) : isDesktop ? (
+                        <div className="grid grid-cols-12 gap-5 items-start">
+                            <div className="col-span-5 flex flex-col gap-4">
+                                {heroIdentityCard}
+                                {isFriendValidationLoading ? (
+                                    <div className="w-full h-14 bg-surface-recessed rounded-2xl border border-line-soft animate-pulse" />
                                 ) : (
-                                    <div className="grid grid-cols-3 gap-2 w-full">
-                                        <div className="bg-surface-panel border border-line-soft rounded-xl p-2 flex flex-col items-center justify-center">
-                                            <span className="text-ludo-lg font-extrabold text-accent tabular-nums leading-none">
-                                                {displayWins.toLocaleString()}
-                                            </span>
-                                            <span className="text-ludo-xs text-ink-faint font-bold uppercase tracking-widest mt-1">
-                                                Wins
-                                            </span>
-                                        </div>
-                                        <div className="bg-surface-panel border border-line-soft rounded-xl p-2 flex flex-col items-center justify-center">
-                                            <span className="text-ludo-lg font-extrabold text-ink-strong tabular-nums leading-none">
-                                                {displayWinRate}
-                                            </span>
-                                            <span className="text-ludo-xs text-ink-faint font-bold uppercase tracking-widest mt-1">
-                                                Win Rate
-                                            </span>
-                                        </div>
-                                        <div className="bg-surface-panel border border-line-soft rounded-xl p-2 flex flex-col items-center justify-center">
-                                            <span className="text-ludo-lg font-extrabold text-ink-muted tabular-nums leading-none">
-                                                {displayGames.toLocaleString()}
-                                            </span>
-                                            <span className="text-ludo-xs text-ink-faint font-bold uppercase tracking-widest mt-1">
-                                                Matches
-                                            </span>
-                                        </div>
-                                    </div>
+                                    actionsBlock
                                 )}
                             </div>
-
-                            {/* Telemetry & Actions */}
+                            <div className="col-span-7 flex flex-col gap-4">
+                                {isFriendValidationLoading ? (
+                                    <div className="flex flex-col gap-2 animate-pulse">
+                                        <div className="w-full h-24 bg-surface-recessed rounded-2xl border border-line-soft" />
+                                        <div className="w-full h-24 bg-surface-recessed rounded-2xl border border-line-soft" />
+                                    </div>
+                                ) : (
+                                    telemetryBlock
+                                )}
+                            </div>
+                        </div>
+                    ) : (
+                        <>
+                            {heroIdentityCard}
                             {isFriendValidationLoading ? (
                                 <div className="flex flex-col gap-2 animate-pulse">
                                     <div className="w-full h-14 bg-surface-recessed rounded-2xl border border-line-soft" />
@@ -853,203 +1088,8 @@ export default function PublicProfileModal({
                                 </div>
                             ) : (
                                 <div className="flex flex-col gap-2.5">
-                                    {!isPrivateRedacted && (
-                                        <>
-                                            <HudSectionLabel>Combat Telemetry</HudSectionLabel>
-                                            {renderBreakdown()}
-                                            {(isSelf || isFriend) && renderActivity()}
-                                            {(!isFriend || isSelf) && renderScout()}
-                                        </>
-                                    )}
-
-                                    {!isSelf && (
-                                        <>
-                                            <HudSectionLabel>Comms &amp; Actions</HudSectionLabel>
-
-                                            {actionFeedback ? (
-                                                <div
-                                                    className={`w-full rounded-2xl p-3 border flex items-center justify-center gap-2 ${
-                                                        actionFeedback.tone === 'negative'
-                                                            ? 'bg-negative/10 border-negative/35 text-negative'
-                                                            : 'bg-positive/10 border-positive/35 text-positive'
-                                                    }`}
-                                                >
-                                                    <span className="text-ludo-md font-bold">
-                                                        {actionFeedback.text}
-                                                    </span>
-                                                </div>
-                                            ) : reportStep !== 'none' ? (
-                                                <div className="w-full bg-surface-recessed border border-line-soft rounded-2xl p-3 flex flex-col gap-2.5">
-                                                    {reportStep === 'done' ? (
-                                                        <div className="flex items-center justify-center p-2 text-positive font-bold text-ludo-md gap-2">
-                                                            Report Submitted
-                                                        </div>
-                                                    ) : (
-                                                        <>
-                                                            <span className="text-ludo-xs uppercase tracking-widest text-ink-muted font-bold">
-                                                                Select Reason
-                                                            </span>
-                                                            <div className="flex gap-2">
-                                                                {['Cheating', 'Abuse', 'Spam'].map((reason) => (
-                                                                    <button
-                                                                        key={reason}
-                                                                        type="button"
-                                                                        onClick={() => setSelectedReportReason(reason)}
-                                                                        className={`flex-1 py-1.5 text-ludo-sm font-bold rounded-xl border transition-colors ${
-                                                                            selectedReportReason === reason
-                                                                                ? 'bg-negative/15 text-negative border-negative/50'
-                                                                                : 'bg-surface-panel text-ink-muted border-line-soft hover:text-ink-strong'
-                                                                        }`}
-                                                                    >
-                                                                        {reason}
-                                                                    </button>
-                                                                ))}
-                                                            </div>
-                                                            <div className="flex gap-2">
-                                                                <Button
-                                                                    variant="secondary"
-                                                                    size="sm"
-                                                                    onClick={() => setReportStep('none')}
-                                                                    className="flex-1"
-                                                                >
-                                                                    Cancel
-                                                                </Button>
-                                                                <Button
-                                                                    variant="danger"
-                                                                    size="sm"
-                                                                    onClick={submitReport}
-                                                                    loading={reportStep === 'submitting'}
-                                                                    disabled={!selectedReportReason || reportStep === 'submitting'}
-                                                                    className="flex-1"
-                                                                >
-                                                                    Submit
-                                                                </Button>
-                                                            </div>
-                                                        </>
-                                                    )}
-                                                </div>
-                                            ) : isFriend && !isBlocked ? (
-                                                <div className="flex flex-col gap-2">
-                                                    <Button
-                                                        variant="primary"
-                                                        size="lg"
-                                                        fullWidth
-                                                        onClick={() => guard('dm', () => onDM(userAddress))}
-                                                    >
-                                                        <ChatIcon className="w-4 h-4" active />
-                                                        <span>Direct Message</span>
-                                                    </Button>
-
-                                                    {renderPokeRow()}
-
-                                                    <div className="flex gap-2 w-full">
-                                                        <Button
-                                                            variant="secondary"
-                                                            size="md"
-                                                            onClick={() => handleAction('Unfriend')}
-                                                            disabled={isActionLoading}
-                                                            className="flex-1"
-                                                        >
-                                                            Remove Friend
-                                                        </Button>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleAction('Block')}
-                                                            disabled={isActionLoading}
-                                                            className="flex-1 bg-negative/10 hover:bg-negative/20 text-negative text-ludo-sm font-bold py-2.5 rounded-xl transition-colors border border-negative/25 flex items-center justify-center gap-1.5 disabled:opacity-50"
-                                                        >
-                                                            Block
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleAction('Report')}
-                                                            disabled={isActionLoading}
-                                                            className="w-10 flex items-center justify-center bg-surface-recessed hover:bg-surface-hover text-ink-muted hover:text-ink-strong rounded-xl transition-colors border border-line-soft shrink-0 disabled:opacity-50"
-                                                            title="Report Pilot"
-                                                            aria-label="Report Pilot"
-                                                        >
-                                                            <svg
-                                                                viewBox="0 0 24 24"
-                                                                fill="none"
-                                                                stroke="currentColor"
-                                                                strokeWidth="2"
-                                                                strokeLinecap="round"
-                                                                strokeLinejoin="round"
-                                                                className="w-4 h-4"
-                                                            >
-                                                                <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" />
-                                                                <line x1="4" y1="22" x2="4" y2="15" />
-                                                            </svg>
-                                                        </button>
-                                                    </div>
-                                                </div>
-                                            ) : (
-                                                <div className="flex flex-col gap-2">
-                                                    {!isBlocked && renderPokeRow()}
-                                                    <div className="flex gap-2 w-full">
-                                                        {isBlocked ? (
-                                                            <Button
-                                                                variant="secondary"
-                                                                size="md"
-                                                                onClick={() => handleAction('Unblock')}
-                                                                disabled={isActionLoading}
-                                                                className="flex-1"
-                                                            >
-                                                                Unblock Pilot
-                                                            </Button>
-                                                        ) : (
-                                                            <>
-                                                                <Button
-                                                                    variant={isPending || requestsDisabled ? 'secondary' : 'primary'}
-                                                                    size="md"
-                                                                    onClick={() => handleAction('Add Friend')}
-                                                                    disabled={isActionLoading || isPending || requestsDisabled}
-                                                                    className="flex-1"
-                                                                >
-                                                                    {isPending
-                                                                        ? 'Request Pending'
-                                                                        : requestsDisabled
-                                                                          ? 'Requests Paused'
-                                                                          : 'Add Friend'}
-                                                                </Button>
-
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => handleAction('Block')}
-                                                                    disabled={isActionLoading}
-                                                                    className="px-3.5 bg-negative/10 hover:bg-negative/20 text-negative text-ludo-sm font-bold rounded-xl transition-colors border border-negative/25 flex items-center justify-center disabled:opacity-50"
-                                                                >
-                                                                    Block
-                                                                </button>
-
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => handleAction('Report')}
-                                                                    disabled={isActionLoading}
-                                                                    className="w-10 flex items-center justify-center bg-surface-recessed hover:bg-surface-hover text-ink-muted hover:text-ink-strong rounded-xl transition-colors border border-line-soft shrink-0 disabled:opacity-50"
-                                                                    title="Report Pilot"
-                                                                    aria-label="Report Pilot"
-                                                                >
-                                                                    <svg
-                                                                        viewBox="0 0 24 24"
-                                                                        fill="none"
-                                                                        stroke="currentColor"
-                                                                        strokeWidth="2"
-                                                                        strokeLinecap="round"
-                                                                        strokeLinejoin="round"
-                                                                        className="w-4 h-4"
-                                                                    >
-                                                                        <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" />
-                                                                        <line x1="4" y1="22" x2="4" y2="15" />
-                                                                    </svg>
-                                                                </button>
-                                                            </>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                            )}
-                                        </>
-                                    )}
+                                    {telemetryBlock}
+                                    {actionsBlock}
                                 </div>
                             )}
                         </>

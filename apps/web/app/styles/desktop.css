@@ -1785,3 +1785,75 @@ body.theme-daybreak .desktop-profile-hero {
     linear-gradient(90deg, rgba(15, 23, 42, 0.035) 1px, transparent 1px);
   background-size: 100% 100%, 32px 32px, 32px 32px;
 }
+
+/* ── Phase 3: Split-Pane Desktop Wallet & Match Vault Modal ──────────────── */
+.desktop-wallet-split {
+  display: grid;
+  grid-template-columns: 296px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.desktop-wallet-rail {
+  border-right: 1px solid var(--line-soft);
+  background: color-mix(in srgb, var(--surface-recessed) 74%, transparent);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 16px 14px;
+  gap: 14px;
+  overflow-y: auto;
+}
+
+.desktop-wallet-nav-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.desktop-wallet-nav-btn:hover {
+  background-color: var(--surface-hover);
+  color: var(--ink-strong);
+}
+
+.desktop-wallet-nav-btn[data-active='true'] {
+  background-color: var(--surface-panel);
+  border-color: rgba(var(--accent-rgb), 0.35);
+  color: var(--ink-strong);
+}
+
+/* ── Phase 4: Unified 2-Pane Desktop Social Hub Slide-Over ───────────────── */
+.desktop-social-split {
+  display: grid;
+  grid-template-columns: 312px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.desktop-social-left {
+  border-right: 1px solid var(--line-soft);
+  background: color-mix(in srgb, var(--surface-recessed) 60%, transparent);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.desktop-social-right {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}

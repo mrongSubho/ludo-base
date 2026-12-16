@@ -23,6 +23,9 @@ interface FriendsPanelProps {
     onDM?: (friendId: string) => void;
     onOpenProfile?: (address: string) => void;
     onSpectate?: (roomCode: string) => void;
+    desktopEmbedded?: boolean;
+    initialMainTab?: MainTab;
+    activeChatId?: string | null;
 }
 
 type MainTab = 'social' | 'global' | 'requests';
@@ -170,13 +173,24 @@ const ActionIconBtn = ({
     );
 };
 
-export default function FriendsPanel({ onClose, onDM, onOpenProfile, onSpectate }: FriendsPanelProps) {
+export default function FriendsPanel({
+    onClose,
+    onDM,
+    onOpenProfile,
+    onSpectate,
+    desktopEmbedded = false,
+    initialMainTab,
+    activeChatId,
+}: FriendsPanelProps) {
     const { ensureAppSession, peekAppSession, sessionId } = useAppSession();
     const { address: connectedAddress, isGuest } = useCurrentUser();
     const { guard } = useGuestWall();
     const toast = useToast();
 
-    const [activeMainTab, setActiveMainTab] = useState<MainTab>('social');
+    const [activeMainTab, setActiveMainTab] = useState<MainTab>(initialMainTab ?? 'social');
+    useEffect(() => {
+        if (initialMainTab) setActiveMainTab(initialMainTab);
+    }, [initialMainTab]);
     const [activeRequestTab, setActiveRequestTab] = useState<RequestTab>('incoming');
     const [searchQuery, setSearchQuery] = useState('');
     const { friends: globalFriends } = useGameData();
@@ -643,14 +657,17 @@ export default function FriendsPanel({ onClose, onDM, onOpenProfile, onSpectate 
                     const isPoking = pokingId === low;
                     const alreadyPoked = pokedToday.includes(low);
                     const canSpectate = friend.status === 'In Match' && Boolean(friend.current_room_code);
+                    const isActiveDm = desktopEmbedded && activeChatId?.toLowerCase() === low;
 
                     return (
                         <div
                             key={friend.wallet_address}
                             className={`group relative rounded-2xl bg-surface-recessed border overflow-hidden transition-colors ${
-                                hasIncomingPoke
-                                    ? 'border-accent/55 shadow-[0_0_16px_color-mix(in_srgb,var(--accent)_14%,transparent)]'
-                                    : 'border-line-soft hover:border-accent/40 hover:bg-surface-hover'
+                                isActiveDm
+                                    ? 'border-accent/65 bg-surface-hover'
+                                    : hasIncomingPoke
+                                      ? 'border-accent/55 shadow-[0_0_16px_color-mix(in_srgb,var(--accent)_14%,transparent)]'
+                                      : 'border-line-soft hover:border-accent/40 hover:bg-surface-hover'
                             }`}
                         >
                             <div
@@ -944,43 +961,8 @@ export default function FriendsPanel({ onClose, onDM, onOpenProfile, onSpectate 
         );
     };
 
-    return (
-        <GamePanelShell
-            scopeClass="ludo-friends-scope"
-            kicker="// SQUAD LINK"
-            hideOrbs
-            onClose={onClose}
-            title={
-                <span className="flex items-center gap-2">
-                    <span className="hud-chamfer-sm w-7 h-7 rounded-xl bg-accent-soft border border-accent/40 flex items-center justify-center text-accent shrink-0">
-                        <SquadLinkIcon className="w-4 h-4" active />
-                    </span>
-                    <span>Friends</span>
-                </span>
-            }
-            subtitle={
-                <span className="flex items-center gap-2 px-0.5 text-ludo-xs font-mono uppercase tracking-[0.14em]">
-                    <span className="inline-flex items-center gap-1.5">
-                        <span
-                            className={`w-1.5 h-1.5 rounded-full ${
-                                onlineCount > 0 ? 'hud-status-breath bg-positive' : 'bg-ink-faint'
-                            }`}
-                        />
-                        <span className="font-bold text-ink-muted tabular-nums">
-                            {onlineCount} online
-                        </span>
-                    </span>
-                    {pendingIncoming.length > 0 && (
-                        <>
-                            <span className="text-ink-faint" aria-hidden="true">·</span>
-                            <span className="px-2 py-0.5 rounded-full bg-negative/15 border border-negative/35 text-negative font-bold tabular-nums">
-                                {pendingIncoming.length} request{pendingIncoming.length === 1 ? '' : 's'}
-                            </span>
-                        </>
-                    )}
-                </span>
-            }
-        >
+    const bodyContent = (
+        <>
             {/* Tabs + Slim Search */}
             <div className="flex flex-col gap-2">
                 <PanelTabs
@@ -1157,6 +1139,55 @@ export default function FriendsPanel({ onClose, onDM, onOpenProfile, onSpectate 
                         : renderRequestList(visibleOutgoing, false)}
                 </div>
             )}
+        </>
+    );
+
+    if (desktopEmbedded) {
+        return (
+            <div className="ludo-friends-scope flex-1 min-h-0 overflow-y-auto no-scrollbar p-3.5 flex flex-col gap-3">
+                {bodyContent}
+            </div>
+        );
+    }
+
+    return (
+        <GamePanelShell
+            scopeClass="ludo-friends-scope"
+            kicker="// SQUAD LINK"
+            hideOrbs
+            onClose={onClose}
+            title={
+                <span className="flex items-center gap-2">
+                    <span className="hud-chamfer-sm w-7 h-7 rounded-xl bg-accent-soft border border-accent/40 flex items-center justify-center text-accent shrink-0">
+                        <SquadLinkIcon className="w-4 h-4" active />
+                    </span>
+                    <span>Friends</span>
+                </span>
+            }
+            subtitle={
+                <span className="flex items-center gap-2 px-0.5 text-ludo-xs font-mono uppercase tracking-[0.14em]">
+                    <span className="inline-flex items-center gap-1.5">
+                        <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                                onlineCount > 0 ? 'hud-status-breath bg-positive' : 'bg-ink-faint'
+                            }`}
+                        />
+                        <span className="font-bold text-ink-muted tabular-nums">
+                            {onlineCount} online
+                        </span>
+                    </span>
+                    {pendingIncoming.length > 0 && (
+                        <>
+                            <span className="text-ink-faint" aria-hidden="true">·</span>
+                            <span className="px-2 py-0.5 rounded-full bg-negative/15 border border-negative/35 text-negative font-bold tabular-nums">
+                                {pendingIncoming.length} request{pendingIncoming.length === 1 ? '' : 's'}
+                            </span>
+                        </>
+                    )}
+                </span>
+            }
+        >
+            {bodyContent}
         </GamePanelShell>
     );
 }

@@ -24,6 +24,9 @@ interface MessagesPanelProps {
     onClose: () => void;
     initialChatId?: string | null;
     onOpenProfile?: (address: string) => void;
+    desktopEmbedded?: 'list' | 'thread';
+    externalChatId?: string | null;
+    onSelectChat?: (chatId: string | null) => void;
 }
 
 const BellTile = () => (
@@ -98,6 +101,9 @@ export default function MessagesPanel({
     onClose,
     initialChatId,
     onOpenProfile,
+    desktopEmbedded,
+    externalChatId,
+    onSelectChat,
 }: MessagesPanelProps) {
     const { address, profile: myProfile, isGuest } = useCurrentUser();
     const { sessionId: appSessionId, ready: sessionReady, ensureAppSession } = useAppSession();
@@ -105,7 +111,9 @@ export default function MessagesPanel({
     const { guard } = useGuestWall();
     const toast = useToast();
 
-    const [selectedChatId, setSelectedChatId] = useState<string | null>(() => initialChatId ?? null);
+    const [selectedChatId, setSelectedChatId] = useState<string | null>(() =>
+        desktopEmbedded ? (externalChatId ?? null) : (initialChatId ?? null),
+    );
     const {
         messages,
         conversations,
@@ -119,6 +127,12 @@ export default function MessagesPanel({
     const markAsRead = markChatAsRead;
 
     useEffect(() => {
+        if (desktopEmbedded) {
+            setSelectedChatId(externalChatId ?? null);
+        }
+    }, [desktopEmbedded, externalChatId]);
+
+    useEffect(() => {
         if (address && appSessionId) {
             void ensureEcdhPublished();
         }
@@ -130,7 +144,7 @@ export default function MessagesPanel({
     const [cooldownTime, setCooldownTime] = useState(0);
     const [searchQuery, setSearchQuery] = useState('');
     const [notifTab, setNotifTab] = useState<'notifications' | 'messages'>(() =>
-        initialChatId ? 'messages' : 'notifications',
+        desktopEmbedded === 'list' ? 'messages' : initialChatId ? 'messages' : 'notifications',
     );
     const sendingRef = useRef(false);
 
@@ -213,6 +227,7 @@ export default function MessagesPanel({
 
     const openDM = (id: string) => {
         setSelectedChatId(id);
+        onSelectChat?.(id);
         setNotifTab('messages');
     };
 
@@ -626,279 +641,276 @@ export default function MessagesPanel({
         )
     ) : undefined;
 
-    return (
-        <GamePanelShell
-            scopeClass="ludo-messages-scope"
-            kicker={selectedChatId ? undefined : '// ENCRYPTED COMMS'}
-            title={headerTitle}
-            subtitle={headerSubtitle}
-            onClose={onClose}
-            bodyScroll={false}
-            hideOrbs
-        >
-            {/* Tabs (list mode only) */}
-            {!selectedChatId && (
-                <div className="px-5 pt-3 relative z-10 shrink-0">
-                    <PanelTabs
-                        value={notifTab}
-                        onPick={setNotifTab}
-                        options={[
-                            {
-                                value: 'notifications',
-                                label: 'Notifications',
-                                badge:
-                                    notifCount > 0 ? (
-                                        <TabCount active={notifTab === 'notifications'}>
-                                            {notifCount}
-                                        </TabCount>
-                                    ) : undefined,
-                            },
-                            {
-                                value: 'messages',
-                                label: 'Messages',
-                                badge:
-                                    unreadCount > 0 ? (
-                                        <TabCount active={notifTab === 'messages'}>
-                                            {unreadCount}
-                                        </TabCount>
-                                    ) : undefined,
-                            },
-                        ]}
-                    />
-                </div>
-            )}
+    const listPanePadding = desktopEmbedded ? 'px-3.5' : 'px-5';
 
-            {/* Body */}
+    const listContent = (
+        <>
+            <div className={`${listPanePadding} pt-3 relative z-10 shrink-0`}>
+                <PanelTabs
+                    value={notifTab}
+                    onPick={setNotifTab}
+                    options={[
+                        {
+                            value: 'notifications',
+                            label: 'Notifications',
+                            badge:
+                                notifCount > 0 ? (
+                                    <TabCount active={notifTab === 'notifications'}>
+                                        {notifCount}
+                                    </TabCount>
+                                ) : undefined,
+                        },
+                        {
+                            value: 'messages',
+                            label: 'Messages',
+                            badge:
+                                unreadCount > 0 ? (
+                                    <TabCount active={notifTab === 'messages'}>
+                                        {unreadCount}
+                                    </TabCount>
+                                ) : undefined,
+                        },
+                    ]}
+                />
+            </div>
+
             <div className="flex-1 min-h-0 overflow-hidden relative z-10 flex flex-col">
-                {!selectedChatId ? (
-                    notifTab === 'notifications' ? (
-                        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar pt-3 px-5 pb-3 flex flex-col gap-3">
-                            {inboxLocked ? (
-                                renderSessionLockedCard()
-                            ) : (
-                                <>
-                                    {requests.length > 0 && (
-                                        <div className="flex flex-col gap-1.5">
-                                            <HudSectionLabel>
-                                                {requests.length} request{requests.length === 1 ? '' : 's'}
-                                            </HudSectionLabel>
-                                            {requests.map((r) => (
-                                                <div
-                                                    key={r.id}
-                                                    className="flex items-center gap-2.5 p-2.5 rounded-xl bg-surface-recessed border border-line-soft"
+                {notifTab === 'notifications' ? (
+                    <div className={`flex-1 min-h-0 overflow-y-auto no-scrollbar pt-3 ${listPanePadding} pb-3 flex flex-col gap-3`}>
+                        {inboxLocked ? (
+                            renderSessionLockedCard()
+                        ) : (
+                            <>
+                                {requests.length > 0 && (
+                                    <div className="flex flex-col gap-1.5">
+                                        <HudSectionLabel>
+                                            {requests.length} request{requests.length === 1 ? '' : 's'}
+                                        </HudSectionLabel>
+                                        {requests.map((r) => (
+                                            <div
+                                                key={r.id}
+                                                className="flex items-center gap-2.5 p-2.5 rounded-xl bg-surface-recessed border border-line-soft"
+                                            >
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        markSeenRequest(r.id);
+                                                        onOpenProfile?.(r.wallet_address);
+                                                    }}
+                                                    aria-label={`Open ${r.name} profile`}
+                                                    className="shrink-0 rounded-full hover:scale-105 transition-transform"
                                                 >
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                            markSeenRequest(r.id);
-                                                            onOpenProfile?.(r.wallet_address);
-                                                        }}
-                                                        aria-label={`Open ${r.name} profile`}
-                                                        className="shrink-0 rounded-full hover:scale-105 transition-transform"
-                                                    >
-                                                        <AvatarWithDot url={r.avatar} name={r.name} />
-                                                    </button>
-                                                    <div className="flex-1 min-w-0">
-                                                        <div className="font-bold text-ink-strong truncate text-ludo-md leading-tight">
-                                                            {r.name}
-                                                        </div>
-                                                        <div className="text-ludo-xs text-ink-faint font-mono font-bold mt-0.5">
-                                                            Wants to be friends · {r.time}
-                                                        </div>
+                                                    <AvatarWithDot url={r.avatar} name={r.name} />
+                                                </button>
+                                                <div className="flex-1 min-w-0">
+                                                    <div className="font-bold text-ink-strong truncate text-ludo-md leading-tight">
+                                                        {r.name}
                                                     </div>
-                                                    <div className="flex items-center gap-1.5 shrink-0">
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => acceptRequest(r.id)}
-                                                            aria-label={`Accept ${r.name}`}
-                                                            className="px-2.5 py-1 rounded-lg bg-accent-soft border border-accent/40 text-accent text-ludo-xs font-bold uppercase hover:bg-accent hover:text-accent-ink active:scale-95 transition-colors"
-                                                        >
-                                                            Accept
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => declineRequest(r.id)}
-                                                            aria-label={`Decline ${r.name}`}
-                                                            className="px-2.5 py-1 rounded-lg bg-surface-panel border border-line-soft text-ink-muted text-ludo-xs font-bold uppercase hover:text-ink-strong active:scale-95 transition-colors"
-                                                        >
-                                                            Skip
-                                                        </button>
+                                                    <div className="text-ludo-xs text-ink-faint font-mono font-bold mt-0.5">
+                                                        Wants to be friends · {r.time}
                                                     </div>
                                                 </div>
-                                            ))}
-                                        </div>
-                                    )}
+                                                <div className="flex items-center gap-1.5 shrink-0">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => acceptRequest(r.id)}
+                                                        aria-label={`Accept ${r.name}`}
+                                                        className="px-2.5 py-1 rounded-lg bg-accent-soft border border-accent/40 text-accent text-ludo-xs font-bold uppercase hover:bg-accent hover:text-accent-ink active:scale-95 transition-colors"
+                                                    >
+                                                        Accept
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => declineRequest(r.id)}
+                                                        aria-label={`Decline ${r.name}`}
+                                                        className="px-2.5 py-1 rounded-lg bg-surface-panel border border-line-soft text-ink-muted text-ludo-xs font-bold uppercase hover:text-ink-strong active:scale-95 transition-colors"
+                                                    >
+                                                        Skip
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
 
-                                    {pokes.length > 0 && (
-                                        <div className="flex flex-col gap-1.5">
-                                            <HudSectionLabel>
-                                                {pokes.length} poke{pokes.length === 1 ? '' : 's'}
-                                            </HudSectionLabel>
-                                            {pokes.map((p) => (
-                                                <div
-                                                    key={p.id}
-                                                    className="flex items-center gap-2.5 p-2.5 rounded-xl bg-surface-recessed border border-line-soft"
+                                {pokes.length > 0 && (
+                                    <div className="flex flex-col gap-1.5">
+                                        <HudSectionLabel>
+                                            {pokes.length} poke{pokes.length === 1 ? '' : 's'}
+                                        </HudSectionLabel>
+                                        {pokes.map((p) => (
+                                            <div
+                                                key={p.id}
+                                                className="flex items-center gap-2.5 p-2.5 rounded-xl bg-surface-recessed border border-line-soft"
+                                            >
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        markSeenPoke(p.sender_id);
+                                                        onOpenProfile?.(p.sender_id);
+                                                    }}
+                                                    aria-label={`Open ${p.name} profile`}
+                                                    className="shrink-0 rounded-full hover:scale-105 transition-transform"
                                                 >
+                                                    <AvatarWithDot url={p.avatar} name={p.name} />
+                                                </button>
+                                                <div className="flex-1 min-w-0">
+                                                    <div className="font-bold text-ink-strong truncate text-ludo-md leading-tight">
+                                                        {p.name}
+                                                    </div>
+                                                    <div className="text-ludo-xs text-ink-faint font-mono font-bold mt-0.5">
+                                                        Poked you · {p.time}
+                                                    </div>
+                                                </div>
+                                                <div className="flex items-center gap-1.5 shrink-0">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => void pokeBack(p.sender_id)}
+                                                        disabled={pokingId === p.sender_id}
+                                                        className="px-2.5 py-1 rounded-lg bg-warn/15 border border-warn/40 text-warn text-ludo-xs font-bold uppercase hover:bg-warn hover:text-accent-ink active:scale-95 transition-colors disabled:opacity-50"
+                                                    >
+                                                        {pokingId === p.sender_id ? '…' : 'Poke back'}
+                                                    </button>
                                                     <button
                                                         type="button"
                                                         onClick={() => {
                                                             markSeenPoke(p.sender_id);
-                                                            onOpenProfile?.(p.sender_id);
+                                                            openDM(p.sender_id);
                                                         }}
-                                                        aria-label={`Open ${p.name} profile`}
-                                                        className="shrink-0 rounded-full hover:scale-105 transition-transform"
+                                                        aria-label={`Message ${p.name}`}
+                                                        className="px-2.5 py-1 rounded-lg bg-surface-panel border border-line-soft text-ink-muted text-ludo-xs font-bold uppercase hover:text-ink-strong active:scale-95 transition-colors"
                                                     >
-                                                        <AvatarWithDot url={p.avatar} name={p.name} />
-                                                    </button>
-                                                    <div className="flex-1 min-w-0">
-                                                        <div className="font-bold text-ink-strong truncate text-ludo-md leading-tight">
-                                                            {p.name}
-                                                        </div>
-                                                        <div className="text-ludo-xs text-ink-faint font-mono font-bold mt-0.5">
-                                                            Poked you · {p.time}
-                                                        </div>
-                                                    </div>
-                                                    <div className="flex items-center gap-1.5 shrink-0">
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => void pokeBack(p.sender_id)}
-                                                            disabled={pokingId === p.sender_id}
-                                                            className="px-2.5 py-1 rounded-lg bg-warn/15 border border-warn/40 text-warn text-ludo-xs font-bold uppercase hover:bg-warn hover:text-accent-ink active:scale-95 transition-colors disabled:opacity-50"
-                                                        >
-                                                            {pokingId === p.sender_id ? '…' : 'Poke back'}
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => {
-                                                                markSeenPoke(p.sender_id);
-                                                                openDM(p.sender_id);
-                                                            }}
-                                                            aria-label={`Message ${p.name}`}
-                                                            className="px-2.5 py-1 rounded-lg bg-surface-panel border border-line-soft text-ink-muted text-ludo-xs font-bold uppercase hover:text-ink-strong active:scale-95 transition-colors"
-                                                        >
-                                                            DM
-                                                        </button>
-                                                    </div>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    )}
-
-                                    {congrats.length > 0 && (
-                                        <div className="flex flex-col gap-1.5">
-                                            <HudSectionLabel>Celebrations</HudSectionLabel>
-                                            {congrats.map((c) => (
-                                                <div
-                                                    key={c.id}
-                                                    className="flex items-center gap-2.5 p-2.5 rounded-xl bg-surface-recessed border border-line-soft"
-                                                >
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => onOpenProfile?.(c.actor_id)}
-                                                        aria-label={`Open ${c.name} profile`}
-                                                        className="shrink-0 rounded-full hover:scale-105 transition-transform"
-                                                    >
-                                                        <AvatarWithDot url={c.avatar} name={c.name} />
-                                                    </button>
-                                                    <div className="flex-1 min-w-0">
-                                                        <div className="font-bold text-ink-strong truncate text-ludo-md leading-tight">
-                                                            {c.name}
-                                                        </div>
-                                                        <div className="text-ludo-xs text-ink-faint font-mono font-bold mt-0.5">
-                                                            Celebrated you · {c.time}
-                                                        </div>
-                                                    </div>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => openDM(c.actor_id)}
-                                                        aria-label={`Thank ${c.name}`}
-                                                        className="shrink-0 px-2.5 py-1 rounded-lg bg-surface-panel border border-line-soft text-ink-muted text-ludo-xs font-bold uppercase hover:text-ink-strong active:scale-95 transition-colors"
-                                                    >
-                                                        Thanks
+                                                        DM
                                                     </button>
                                                 </div>
-                                            ))}
-                                        </div>
-                                    )}
-
-                                    {notifCount === 0 && congrats.length === 0 && (
-                                        <div className="flex flex-col items-center justify-center text-center py-14 px-6 rounded-2xl border border-line-soft bg-surface-recessed">
-                                            <div className="mb-3">
-                                                <BellTile />
                                             </div>
-                                            <h3 className="text-ink-strong font-extrabold text-ludo-md mb-1">
-                                                All caught up
-                                            </h3>
-                                            <p className="text-ink-faint text-ludo-xs max-w-[220px]">
-                                                Requests, pokes, and celebrations land here.
-                                            </p>
+                                        ))}
+                                    </div>
+                                )}
+
+                                {congrats.length > 0 && (
+                                    <div className="flex flex-col gap-1.5">
+                                        <HudSectionLabel>Celebrations</HudSectionLabel>
+                                        {congrats.map((c) => (
+                                            <div
+                                                key={c.id}
+                                                className="flex items-center gap-2.5 p-2.5 rounded-xl bg-surface-recessed border border-line-soft"
+                                            >
+                                                <button
+                                                    type="button"
+                                                    onClick={() => onOpenProfile?.(c.actor_id)}
+                                                    aria-label={`Open ${c.name} profile`}
+                                                    className="shrink-0 rounded-full hover:scale-105 transition-transform"
+                                                >
+                                                    <AvatarWithDot url={c.avatar} name={c.name} />
+                                                </button>
+                                                <div className="flex-1 min-w-0">
+                                                    <div className="font-bold text-ink-strong truncate text-ludo-md leading-tight">
+                                                        {c.name}
+                                                    </div>
+                                                    <div className="text-ludo-xs text-ink-faint font-mono font-bold mt-0.5">
+                                                        Celebrated you · {c.time}
+                                                    </div>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => openDM(c.actor_id)}
+                                                    aria-label={`Thank ${c.name}`}
+                                                    className="shrink-0 px-2.5 py-1 rounded-lg bg-surface-panel border border-line-soft text-ink-muted text-ludo-xs font-bold uppercase hover:text-ink-strong active:scale-95 transition-colors"
+                                                >
+                                                    Thanks
+                                                </button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+
+                                {notifCount === 0 && congrats.length === 0 && (
+                                    <div className="flex flex-col items-center justify-center text-center py-14 px-6 rounded-2xl border border-line-soft bg-surface-recessed">
+                                        <div className="mb-3">
+                                            <BellTile />
                                         </div>
-                                    )}
-                                </>
-                            )}
-                        </div>
-                    ) : (
-                        <>
-                            <div className="px-5 pt-2.5 shrink-0">
-                                <div className="search-shell flex items-center gap-2 bg-surface-recessed border border-line-soft rounded-xl px-2.5 h-8 focus-within:border-accent transition-colors overflow-hidden">
-                                    <SearchIcon />
-                                    <input
-                                        type="text"
-                                        value={searchQuery}
-                                        onChange={(e) => setSearchQuery(e.target.value)}
-                                        aria-label="Search threads"
-                                        placeholder="Search threads…"
-                                        autoComplete="off"
-                                        autoCorrect="off"
-                                        autoCapitalize="none"
-                                        spellCheck={false}
-                                        className="flex-1 min-w-0 bg-transparent border-0 p-0 text-ludo-sm font-bold text-ink-strong placeholder:text-ink-faint focus:outline-none"
-                                    />
-                                    {searchQuery && (
-                                        <button
-                                            type="button"
-                                            onClick={() => setSearchQuery('')}
-                                            aria-label="Clear search"
-                                            className="shrink-0 w-5 h-5 flex items-center justify-center rounded-full bg-surface-hover text-ink-muted hover:text-ink-strong"
-                                        >
-                                            <CloseReticleIcon className="w-2.5 h-2.5" />
-                                        </button>
-                                    )}
-                                </div>
+                                        <h3 className="text-ink-strong font-extrabold text-ludo-md mb-1">
+                                            All caught up
+                                        </h3>
+                                        <p className="text-ink-faint text-ludo-xs max-w-[220px]">
+                                            Requests, pokes, and celebrations land here.
+                                        </p>
+                                    </div>
+                                )}
+                            </>
+                        )}
+                    </div>
+                ) : (
+                    <>
+                        <div className={`${listPanePadding} pt-2.5 shrink-0`}>
+                            <div className="search-shell flex items-center gap-2 bg-surface-recessed border border-line-soft rounded-xl px-2.5 h-8 focus-within:border-accent transition-colors overflow-hidden">
+                                <SearchIcon />
+                                <input
+                                    type="text"
+                                    value={searchQuery}
+                                    onChange={(e) => setSearchQuery(e.target.value)}
+                                    aria-label="Search threads"
+                                    placeholder="Search threads…"
+                                    autoComplete="off"
+                                    autoCorrect="off"
+                                    autoCapitalize="none"
+                                    spellCheck={false}
+                                    className="flex-1 min-w-0 bg-transparent border-0 p-0 text-ludo-sm font-bold text-ink-strong placeholder:text-ink-faint focus:outline-none"
+                                />
+                                {searchQuery && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setSearchQuery('')}
+                                        aria-label="Clear search"
+                                        className="shrink-0 w-5 h-5 flex items-center justify-center rounded-full bg-surface-hover text-ink-muted hover:text-ink-strong"
+                                    >
+                                        <CloseReticleIcon className="w-2.5 h-2.5" />
+                                    </button>
+                                )}
                             </div>
+                        </div>
 
-                            <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar pt-2.5 px-5 pb-3 flex flex-col gap-2">
-                                <HudSectionLabel>
-                                    {visibleChats.length} chat{visibleChats.length === 1 ? '' : 's'}
-                                </HudSectionLabel>
+                        <div className={`flex-1 min-h-0 overflow-y-auto no-scrollbar pt-2.5 ${listPanePadding} pb-3 flex flex-col gap-2`}>
+                            <HudSectionLabel>
+                                {visibleChats.length} chat{visibleChats.length === 1 ? '' : 's'}
+                            </HudSectionLabel>
 
-                                {inboxLocked ? (
-                                    renderSessionLockedCard()
-                                ) : visibleChats.length === 0 ? (
-                                    <EmptyState
-                                        title={
-                                            q
-                                                ? 'No chats match'
-                                                : isGuest
-                                                  ? 'Connect wallet to message'
-                                                  : 'No messages yet'
-                                        }
-                                        body={
-                                            q
-                                                ? 'Try a different search.'
-                                                : isGuest
-                                                  ? 'Connect a wallet to start chatting with friends.'
-                                                  : 'Say hi from a friend profile to start a thread.'
-                                        }
-                                    />
-                                ) : (
-                                    <div className="flex flex-col gap-1.5 pb-2">
-                                        {visibleChats.map((chat) => (
+                            {inboxLocked ? (
+                                renderSessionLockedCard()
+                            ) : visibleChats.length === 0 ? (
+                                <EmptyState
+                                    title={
+                                        q
+                                            ? 'No chats match'
+                                            : isGuest
+                                              ? 'Connect wallet to message'
+                                              : 'No messages yet'
+                                    }
+                                    body={
+                                        q
+                                            ? 'Try a different search.'
+                                            : isGuest
+                                              ? 'Connect a wallet to start chatting with friends.'
+                                              : 'Say hi from a friend profile to start a thread.'
+                                    }
+                                />
+                            ) : (
+                                <div className="flex flex-col gap-1.5 pb-2">
+                                    {visibleChats.map((chat) => {
+                                        const isSelected =
+                                            Boolean(desktopEmbedded) &&
+                                            selectedChatId?.toLowerCase() === chat.id.toLowerCase();
+                                        return (
                                             <div
                                                 key={chat.id}
-                                                className="group relative rounded-xl bg-surface-recessed border border-line-soft overflow-hidden transition-colors hover:border-line-strong hover:bg-surface-hover focus-within:border-accent"
+                                                className={`group relative rounded-xl border overflow-hidden transition-colors focus-within:border-accent ${
+                                                    isSelected
+                                                        ? 'bg-surface-hover border-accent/65'
+                                                        : 'bg-surface-recessed border-line-soft hover:border-line-strong hover:bg-surface-hover'
+                                                }`}
                                             >
-                                                {chat.unread && (
+                                                {(chat.unread || isSelected) && (
                                                     <div className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-accent" />
                                                 )}
                                                 <div className="flex items-center gap-2.5 p-2.5 pl-3">
@@ -916,8 +928,11 @@ export default function MessagesPanel({
                                                     </button>
                                                     <button
                                                         type="button"
-                                                        onClick={() => setSelectedChatId(chat.id)}
-                                                        className="flex-1 min-w-0 text-left focus:outline-none"
+                                                        onClick={() => {
+                                                            setSelectedChatId(chat.id);
+                                                            onSelectChat?.(chat.id);
+                                                        }}
+                                                        className="flex-1 min-w-0 text-left focus:outline-none cursor-pointer"
                                                     >
                                                         <div className="flex items-center justify-between gap-2">
                                                             <span className="font-bold text-ink-strong truncate text-ludo-md leading-tight">
@@ -944,115 +959,234 @@ export default function MessagesPanel({
                                                     </button>
                                                 </div>
                                             </div>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-                        </>
-                    )
-                ) : (
-                    /* Chat Detail */
-                    <div className="flex flex-col flex-1 min-h-0 px-4 pt-2 pb-3">
-                        <div className="flex-1 min-h-0 flex flex-col justify-between rounded-2xl bg-surface-recessed border border-line-soft p-3.5">
-                            <div
-                                ref={scrollRef}
-                                className="flex-1 min-h-0 overflow-y-auto no-scrollbar space-y-2.5 pr-1"
-                            >
-                                {threadMessages.length === 0 ? (
-                                    <div className="h-full flex flex-col items-center justify-center text-center px-4 py-10">
-                                        <p className="text-ludo-sm font-bold text-ink-strong">
-                                            Encrypted thread ready
-                                        </p>
-                                        <p className="mt-1 text-ludo-xs text-ink-faint max-w-[230px]">
-                                            Messages are end-to-end encrypted and vanish after leaving this session.
-                                        </p>
-                                    </div>
-                                ) : (
-                                    threadMessages.map((msg) => {
-                                        const isMe =
-                                            msg.sender_id.toLowerCase() === address?.toLowerCase();
-                                        const timeString = new Date(msg.created_at).toLocaleTimeString(
-                                            [],
-                                            { hour: '2-digit', minute: '2-digit' },
                                         );
-                                        const otherName = threadName || 'User';
-                                        const myName =
-                                            myProfile?.username && !myProfile.username.startsWith('0x')
-                                                ? myProfile.username
-                                                : address
-                                                  ? `User ${address.slice(-4).toUpperCase()}`
-                                                  : 'Guest';
-                                        return (
-                                            <TacticalMessageBubble
-                                                key={msg.id}
-                                                isMine={isMe}
-                                                sender={isMe ? myName : otherName}
-                                                meta={
-                                                    msg.send_status === 'sending'
-                                                        ? 'Sending…'
-                                                        : timeString
-                                                }
-                                                content={msg.content}
-                                                sending={msg.send_status === 'sending'}
-                                                failed={msg.send_status === 'failed'}
-                                                failedError={msg.send_error}
-                                                onRetry={
-                                                    isMe ? () => void retrySend(msg) : undefined
-                                                }
-                                                avatar={
-                                                    <button
-                                                        type="button"
-                                                        onClick={() =>
-                                                            onOpenProfile?.(
-                                                                isMe ? address || '' : selectedChatId!,
-                                                            )
-                                                        }
-                                                        aria-label={
-                                                            isMe
-                                                                ? 'Open your profile'
-                                                                : `Open ${otherName} profile`
-                                                        }
-                                                        className="shrink-0 rounded-full hover:scale-105 transition-transform"
-                                                    >
-                                                        <PilotAvatar
-                                                            avatarUrl={
-                                                                isMe ? myProfile?.avatar_url : threadAvatar
-                                                            }
-                                                            name={isMe ? myName : otherName}
-                                                            size="xs"
-                                                        />
-                                                    </button>
-                                                }
-                                            />
-                                        );
-                                    })
-                                )}
-                            </div>
-
-                            <TacticalChatComposer
-                                className="mt-3"
-                                value={inputValue}
-                                emotes={inputEmotes}
-                                emojiOpen={emojiOpen}
-                                onValueChange={(next) => {
-                                    setInputValue(next);
-                                    setTyping(next.trim().length > 0);
-                                }}
-                                onEmotesChange={setInputEmotes}
-                                onEmojiToggle={() => setEmojiOpen((value) => !value)}
-                                onEmojiClose={() => setEmojiOpen(false)}
-                                onSend={() => void handleSendMessage()}
-                                placeholder="Transmit encrypted message..."
-                                ariaLabel="Message"
-                                maxLength={140}
-                                maxEncodedLength={140}
-                                cooldown={cooldownTime}
-                                showCounter
-                            />
+                                    })}
+                                </div>
+                            )}
                         </div>
+                    </>
+                )}
+            </div>
+        </>
+    );
+
+    const threadContent = (
+        <div className="flex flex-col flex-1 min-h-0 px-4 pt-3 pb-3.5">
+            <div className="flex-1 min-h-0 flex flex-col justify-between rounded-2xl bg-surface-recessed border border-line-soft p-3.5">
+                <div
+                    ref={scrollRef}
+                    className="flex-1 min-h-0 overflow-y-auto no-scrollbar space-y-2.5 pr-1"
+                >
+                    {threadMessages.length === 0 ? (
+                        <div className="h-full flex flex-col items-center justify-center text-center px-4 py-10">
+                            <p className="text-ludo-sm font-bold text-ink-strong">
+                                Encrypted thread ready
+                            </p>
+                            <p className="mt-1 text-ludo-xs text-ink-faint max-w-[260px]">
+                                Messages are end-to-end encrypted and vanish after leaving this session.
+                            </p>
+                        </div>
+                    ) : (
+                        threadMessages.map((msg) => {
+                            const isMe =
+                                msg.sender_id.toLowerCase() === address?.toLowerCase();
+                            const timeString = new Date(msg.created_at).toLocaleTimeString(
+                                [],
+                                { hour: '2-digit', minute: '2-digit' },
+                            );
+                            const otherName = threadName || 'User';
+                            const myName =
+                                myProfile?.username && !myProfile.username.startsWith('0x')
+                                    ? myProfile.username
+                                    : address
+                                      ? `User ${address.slice(-4).toUpperCase()}`
+                                      : 'Guest';
+                            return (
+                                <TacticalMessageBubble
+                                    key={msg.id}
+                                    isMine={isMe}
+                                    sender={isMe ? myName : otherName}
+                                    meta={
+                                        msg.send_status === 'sending'
+                                            ? 'Sending…'
+                                            : timeString
+                                    }
+                                    content={msg.content}
+                                    sending={msg.send_status === 'sending'}
+                                    failed={msg.send_status === 'failed'}
+                                    failedError={msg.send_error}
+                                    onRetry={
+                                        isMe ? () => void retrySend(msg) : undefined
+                                    }
+                                    avatar={
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                onOpenProfile?.(
+                                                    isMe ? address || '' : selectedChatId!,
+                                                )
+                                            }
+                                            aria-label={
+                                                isMe
+                                                    ? 'Open your profile'
+                                                    : `Open ${otherName} profile`
+                                            }
+                                            className="shrink-0 rounded-full hover:scale-105 transition-transform"
+                                        >
+                                            <PilotAvatar
+                                                avatarUrl={
+                                                    isMe ? myProfile?.avatar_url : threadAvatar
+                                                }
+                                                name={isMe ? myName : otherName}
+                                                size="xs"
+                                            />
+                                        </button>
+                                    }
+                                />
+                            );
+                        })
+                    )}
+                </div>
+
+                <TacticalChatComposer
+                    className="mt-3"
+                    value={inputValue}
+                    emotes={inputEmotes}
+                    emojiOpen={emojiOpen}
+                    onValueChange={(next) => {
+                        setInputValue(next);
+                        setTyping(next.trim().length > 0);
+                    }}
+                    onEmotesChange={setInputEmotes}
+                    onEmojiToggle={() => setEmojiOpen((value) => !value)}
+                    onEmojiClose={() => setEmojiOpen(false)}
+                    onSend={() => void handleSendMessage()}
+                    placeholder={threadName ? `Message ${threadName}...` : 'Transmit encrypted message...'}
+                    ariaLabel="Message"
+                    maxLength={140}
+                    maxEncodedLength={140}
+                    cooldown={cooldownTime}
+                    showCounter
+                />
+            </div>
+        </div>
+    );
+
+    if (desktopEmbedded === 'list') {
+        return (
+            <div className="ludo-messages-scope flex-1 min-h-0 flex flex-col overflow-hidden">
+                {listContent}
+            </div>
+        );
+    }
+
+    if (desktopEmbedded === 'thread') {
+        return (
+            <div className="ludo-messages-scope flex-1 min-h-0 flex flex-col overflow-hidden">
+                {selectedChatId && activeChat ? (
+                    <>
+                        <div className="px-4 py-3 border-b border-line-soft bg-surface-panel/60 flex items-center justify-between gap-3 shrink-0">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                                <button
+                                    type="button"
+                                    onClick={() => onOpenProfile?.(selectedChatId)}
+                                    aria-label={`Open ${threadName || 'User'} profile`}
+                                    className="shrink-0 rounded-full hover:scale-105 transition-transform cursor-pointer"
+                                >
+                                    <AvatarWithDot
+                                        url={threadAvatar}
+                                        name={threadName || 'User'}
+                                        size="sm"
+                                        dot={activeChat.status}
+                                    />
+                                </button>
+                                <div className="min-w-0">
+                                    <div className="text-ludo-md font-extrabold text-ink-strong truncate leading-tight">
+                                        {threadName}
+                                    </div>
+                                    <div className="flex items-center gap-1.5 mt-0.5">
+                                        {peerTyping ? (
+                                            <span className="inline-flex items-center gap-1.5">
+                                                <ThinkingOrb state="composing" size={20} />
+                                                <span className="text-ludo-xs font-mono font-bold uppercase tracking-widest text-accent">
+                                                    typing…
+                                                </span>
+                                            </span>
+                                        ) : (
+                                            <span
+                                                className={`text-ludo-xs font-mono font-bold uppercase tracking-widest ${
+                                                    activeChat.status === 'Online'
+                                                        ? 'text-positive'
+                                                        : activeChat.status === 'In Match'
+                                                          ? 'text-warn'
+                                                          : 'text-ink-faint'
+                                                }`}
+                                            >
+                                                {activeChat.status}
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => onOpenProfile?.(selectedChatId)}
+                                className="shrink-0"
+                            >
+                                Profile
+                            </Button>
+                        </div>
+                        {threadContent}
+                    </>
+                ) : (
+                    <div className="flex-1 min-h-0 flex flex-col items-center justify-center text-center px-8 py-10 gap-3">
+                        <div className="w-12 h-12 rounded-2xl bg-accent-soft border border-accent/35 text-accent flex items-center justify-center">
+                            <ChatIcon className="w-5 h-5" active />
+                        </div>
+                        <div className="max-w-[300px]">
+                            <h3 className="text-ludo-md font-extrabold text-ink-strong">
+                                Encrypted Direct Comms
+                            </h3>
+                            <p className="mt-1 text-ludo-xs text-ink-muted leading-relaxed">
+                                Select any friend or conversation on the left to open a live end-to-end encrypted thread.
+                            </p>
+                        </div>
+                        {conversations.length > 0 && (
+                            <div className="mt-2 flex flex-wrap items-center justify-center gap-2 max-w-[360px]">
+                                {conversations.slice(0, 4).map((c) => (
+                                    <button
+                                        key={c.id}
+                                        type="button"
+                                        onClick={() => {
+                                            setSelectedChatId(c.id);
+                                            onSelectChat?.(c.id);
+                                        }}
+                                        className="px-3 py-1.5 rounded-full bg-surface-recessed border border-line-soft hover:border-accent/50 text-ludo-xs font-bold text-ink-strong inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                                    >
+                                        <span className="truncate max-w-[120px]">{c.name}</span>
+                                        {c.unread && <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" />}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
                     </div>
                 )}
             </div>
+        );
+    }
+
+    return (
+        <GamePanelShell
+            scopeClass="ludo-messages-scope"
+            kicker={selectedChatId ? undefined : '// ENCRYPTED COMMS'}
+            title={headerTitle}
+            subtitle={headerSubtitle}
+            onClose={onClose}
+            bodyScroll={false}
+            hideOrbs
+        >
+            {!selectedChatId ? listContent : threadContent}
         </GamePanelShell>
     );
 }

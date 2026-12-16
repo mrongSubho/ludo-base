@@ -49,6 +49,8 @@ type Props = {
     headerActions?: ReactNode;
     /** When true in desktop workspace mode, omits the redundant shell title/kicker header so the workspace owns its single integrated toolbar. */
     hideWorkspaceHeader?: boolean;
+    /** Optional custom width (px) for desktop slide-over drawer mode (defaults to --desktop-drawer-w / 420px). */
+    drawerWidthPx?: number;
 };
 
 export function GamePanelShell({
@@ -66,6 +68,7 @@ export function GamePanelShell({
     desktopMode,
     headerActions,
     hideWorkspaceHeader = false,
+    drawerWidthPx,
 }: Props) {
     const isDesktop = useIsDesktop();
     const contextMode = useContext(DesktopPanelModeContext);
@@ -211,6 +214,7 @@ export function GamePanelShell({
                     animate={{ opacity: 1, x: 0 }}
                     transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
                     className={`${scopeClass} desktop-drawer-sheet`}
+                    style={drawerWidthPx ? { width: drawerWidthPx } : undefined}
                     role="dialog"
                     aria-modal="true"
                     aria-labelledby={titleId}

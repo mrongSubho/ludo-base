@@ -65,6 +65,10 @@ const DesktopOverviewWorkspace = dynamic(
     () => import('./components/desktop/DesktopOverviewWorkspace'),
     { ssr: false },
 );
+const DesktopSocialHub = dynamic(
+    () => import('./components/desktop/DesktopSocialHub'),
+    { ssr: false },
+);
 const DesktopLandingPage = dynamic(
     () => import('./components/landing/DesktopLandingPage'),
     { ssr: false },
@@ -1264,38 +1268,6 @@ function ArenaPageContent() {
                         />
                       </PanelErrorBoundary>
                     )}
-                  </DesktopPanelModeProvider>
-                  <DesktopPanelModeProvider mode="drawer">
-                    {desktopDrawer === 'friends' && (
-                      <PanelErrorBoundary name="friends" onClose={closeDesktopDrawer}>
-                        <FriendsPanel
-                          key="desktop-friends"
-                          onClose={closeDesktopDrawer}
-                          onDM={(friendId: string) => {
-                            setSelectedChatId(friendId);
-                            setDesktopDrawer('messages');
-                          }}
-                          onSpectate={(code: string) => {
-                            closeDesktopDrawer();
-                            void handleWatchMatch(code);
-                          }}
-                          onOpenProfile={(uid: string) => setSelectedProfileAddress(uid)}
-                        />
-                      </PanelErrorBoundary>
-                    )}
-                    {desktopDrawer === 'messages' && (
-                      <PanelErrorBoundary name="messages" onClose={closeDesktopDrawer}>
-                        <MessagesPanel
-                          key="desktop-messages"
-                          onClose={() => {
-                            closeDesktopDrawer();
-                            setSelectedChatId(null);
-                          }}
-                          initialChatId={selectedChatId}
-                          onOpenProfile={(uid: string) => setSelectedProfileAddress(uid)}
-                        />
-                      </PanelErrorBoundary>
-                    )}
                     {desktopDrawer === 'wallet' && (
                       <PanelErrorBoundary name="wallet" onClose={closeDesktopDrawer}>
                         <WalletPanel
@@ -1308,6 +1280,35 @@ function ArenaPageContent() {
                     {desktopDrawer === 'burn' && (
                       <PanelErrorBoundary name="burn" onClose={closeDesktopDrawer}>
                         <BurnPanel key="desktop-burn" onClose={closeDesktopDrawer} />
+                      </PanelErrorBoundary>
+                    )}
+                  </DesktopPanelModeProvider>
+                  <DesktopPanelModeProvider mode="drawer">
+                    {(desktopDrawer === 'friends' || desktopDrawer === 'messages') && (
+                      <PanelErrorBoundary
+                        name="social-hub"
+                        onClose={() => {
+                          closeDesktopDrawer();
+                          setSelectedChatId(null);
+                        }}
+                      >
+                        <DesktopSocialHub
+                          key="desktop-social-hub"
+                          initialTab={desktopDrawer === 'friends' ? 'friends' : 'messages'}
+                          selectedChatId={selectedChatId}
+                          onSelectChat={(chatId) => setSelectedChatId(chatId)}
+                          onClose={() => {
+                            closeDesktopDrawer();
+                            setSelectedChatId(null);
+                          }}
+                          onSpectate={(code: string) => {
+                            closeDesktopDrawer();
+                            void handleWatchMatch(code);
+                          }}
+                          onOpenProfile={(uid: string) => setSelectedProfileAddress(uid)}
+                          unreadCount={totalUnreadCount}
+                          notifCount={notifCount}
+                        />
                       </PanelErrorBoundary>
                     )}
                   </DesktopPanelModeProvider>

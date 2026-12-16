@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useMemo, useRef, useState } from "react";
 import { formatUnits } from "viem";
 import { useWalletAssets } from "@/hooks/useWalletAssets";
 import { useWalletMode } from "@/hooks/useWalletMode";
@@ -21,14 +20,15 @@ import WalletSecurityPanel from "./WalletSecurityPanel";
 import AllowanceHubSheet from "./AllowanceHubSheet";
 import RevokeAllowanceSheet from "./RevokeAllowanceSheet";
 import ClaimHubSheet from "./ClaimHubSheet";
+import { BurnFeed } from "./BurnFeed";
+import { GamePanelShell } from "./GamePanelShell";
 import { HudCornerTicks } from "./HudPrimitives";
 import { ChipsHexIcon, CloseReticleIcon } from "./icons";
 
 /**
- * Wallet — Coinbase-style card.
- * Footer: Home · Swap · Activity · More.
- * More hosts Allowances, Claims, Dapps, and Security. App Settings live in the header gear only
- * (never duplicated here). Activity is footer-only (no second action tile).
+ * Wallet — Coinbase-style card on mobile, widescreen split-pane modal on desktop.
+ * Mobile Footer: Home · Swap · Activity · More.
+ * Desktop Rail: Assets · Send · Receive · Swap · Claims · Activity · Allowances · Burn · Dapps · Security.
  */
 type Screen =
     | "home"
@@ -41,7 +41,8 @@ type Screen =
     | "security"
     | "allowance"
     | "revoke-allowance"
-    | "claims";
+    | "claims"
+    | "burn";
 
 function shortAddr(a: string | undefined) {
     if (!a) return "—";
@@ -186,6 +187,7 @@ const TITLES: Record<Screen, string> = {
     allowance: "Token Allowances",
     "revoke-allowance": "Revoke Allowances",
     claims: "Claim Hub",
+    burn: "Burn & Explorer",
 };
 
 export default function WalletPanel({
@@ -196,7 +198,6 @@ export default function WalletPanel({
     onOpenBurn?: () => void;
 }) {
     const isDesktop = useIsDesktop();
-    const [mounted, setMounted] = useState(false);
     const drawerRef = useRef<HTMLDivElement | null>(null);
     const { tokens, loading, refresh, needsReconnect, address, usdc } = useWalletAssets();
     const totalChips = useTotalChips();
@@ -208,55 +209,7 @@ export default function WalletPanel({
     const [screen, setScreen] = useState<Screen>("home");
     const [copied, setCopied] = useState(false);
 
-    useEffect(() => {
-        setMounted(true);
-        if (isDesktop) {
-            getSoundEngine().play("ui_sheet_open");
-        }
-    }, [isDesktop]);
-
-    useEffect(() => {
-        if (!isDesktop || !mounted) return;
-        const node = drawerRef.current;
-        const previouslyFocused = document.activeElement as HTMLElement | null;
-        node?.focus();
-
-        const onKeyDown = (e: KeyboardEvent) => {
-            if (e.key !== "Tab" || !node) return;
-            const focusables = Array.from(
-                node.querySelectorAll<HTMLElement>(
-                    'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
-                ),
-            ).filter((el) => el.offsetParent !== null);
-            if (focusables.length === 0) return;
-            const first = focusables[0];
-            const last = focusables[focusables.length - 1];
-            if (e.shiftKey && (document.activeElement === first || document.activeElement === node)) {
-                e.preventDefault();
-                last.focus();
-            } else if (!e.shiftKey && document.activeElement === last) {
-                e.preventDefault();
-                first.focus();
-            }
-        };
-
-        window.addEventListener("keydown", onKeyDown);
-        return () => {
-            window.removeEventListener("keydown", onKeyDown);
-            const active = document.activeElement as HTMLElement | null;
-            const movedToAnotherDialog = Boolean(
-                active && active !== node && active.closest('[role="dialog"]'),
-            );
-            if (!movedToAnotherDialog && previouslyFocused && previouslyFocused.isConnected) {
-                previouslyFocused.focus?.();
-            }
-        };
-    }, [isDesktop, mounted]);
-
     const handleClose = () => {
-        if (isDesktop) {
-            getSoundEngine().play("ui_sheet_close");
-        }
         onClose();
     };
 
@@ -955,8 +908,608 @@ export default function WalletPanel({
         </>
     );
 
+    const desktopNavItems: Array<{
+        id: Screen;
+        label: string;
+        badge?: string;
+        icon: React.ReactNode;
+    }> = [
+        {
+            id: "home",
+            label: "Assets",
+            icon: (
+                <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="2" y="6" width="20" height="14" rx="3" />
+                    <path d="M2 10h20" />
+                    <circle cx="17" cy="15" r="1.2" fill="currentColor" stroke="none" />
+                </svg>
+            ),
+        },
+        {
+            id: "send",
+            label: "Send",
+            icon: (
+                <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M7 17L17 7M8 7h9v9" />
+                </svg>
+            ),
+        },
+        {
+            id: "receive",
+            label: "Receive",
+            icon: (
+                <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M17 7L7 17M16 17H7V8" />
+                </svg>
+            ),
+        },
+        {
+            id: "swap",
+            label: "Swap",
+            icon: (
+                <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M7 7h11l-3-3M17 17H6l3 3" />
+                </svg>
+            ),
+        },
+        {
+            id: "claims",
+            label: "Claims & Vault",
+            badge: totalChips.unclaimedChips > 0 ? formatCompactChips(totalChips.unclaimedChips) : undefined,
+            icon: (
+                <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
+                    <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
+                    <path d="M4 22h16" />
+                    <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" />
+                </svg>
+            ),
+        },
+        {
+            id: "activity",
+            label: "Activity",
+            icon: (
+                <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M4 6h16M4 12h10M4 18h7" />
+                    <circle cx="18" cy="12" r="2" fill="currentColor" stroke="none" />
+                </svg>
+            ),
+        },
+        {
+            id: "allowance",
+            label: "Allowances",
+            icon: (
+                <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                    <path d="m9 12 2 2 4-4" />
+                </svg>
+            ),
+        },
+        {
+            id: "burn",
+            label: "Burn Feed",
+            icon: (
+                <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 2c.5 4-3 6.5-3 10a5 5 0 0 0 10 0c0-3.5-2.5-6-3.5-7.5-.5 2-1.5 3-2.5 3 1-2 .5-4-1-5.5Z" />
+                </svg>
+            ),
+        },
+        {
+            id: "dapps",
+            label: "Dapps",
+            icon: (
+                <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="4" y="5" width="16" height="14" rx="3" />
+                    <path d="M8 10h3M8 14h8" />
+                </svg>
+            ),
+        },
+        {
+            id: "security",
+            label: "Security",
+            icon: (
+                <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 3l8 4v5c0 5-3.5 8.2-8 9-4.5-.8-8-4-8-9V7l8-4z" />
+                    <path d="M9.5 12l1.8 1.8L15 10" />
+                </svg>
+            ),
+        },
+    ];
+
+    const activeDesktopNav: Screen =
+        screen === "revoke-allowance" ? "allowance" : screen === "more" ? "home" : screen;
+
     if (isDesktop) {
-        return mounted ? createPortal(content, document.body) : null;
+        return (
+            <GamePanelShell
+                scopeClass="ludo-wallet-scope"
+                desktopMode="modal"
+                maxWidthPx={960}
+                bodyScroll={false}
+                hideOrbs
+                onClose={handleClose}
+                kicker="// ONCHAIN VAULT"
+                title={
+                    <span className="inline-flex items-center gap-2.5">
+                        <span className="w-7 h-7 rounded-xl bg-accent-soft border border-accent/40 flex items-center justify-center text-accent shrink-0">
+                            <ChipsHexIcon className="w-4 h-4" active />
+                        </span>
+                        <span>Wallet &amp; Match Vault</span>
+                        <span
+                            className="relative flex h-2 w-2 items-center justify-center cursor-help"
+                            title={hasActiveSession ? "Session Active (Authenticated)" : "Session Inactive (Not Authenticated)"}
+                        >
+                            {hasActiveSession && (
+                                <span className="hud-status-breath absolute inline-flex h-full w-full rounded-full bg-positive opacity-60" />
+                            )}
+                            <span className={`cb-session-dot ${hasActiveSession ? "active" : "inactive"}`} />
+                        </span>
+                    </span>
+                }
+                subtitle={
+                    <span className="inline-flex items-center gap-2 font-mono uppercase tracking-wider">
+                        <BaseIcon className="w-3.5 h-3.5 shrink-0" />
+                        <span>{network.long}</span>
+                        <span className="text-ink-faint" aria-hidden="true">·</span>
+                        <span className={mode === "ingame" ? "text-accent font-bold" : "text-warn font-bold"}>
+                            {mode === "ingame" ? "In-Game Smart Wallet" : mode === "external" ? "External Wallet" : "Offline"}
+                        </span>
+                    </span>
+                }
+            >
+                <div className="desktop-wallet-split">
+                    {/* Left Balance Dossier + Vertical Rail */}
+                    <aside className="desktop-wallet-rail">
+                        <div className="flex flex-col gap-3.5">
+                            {/* Balance Dossier Card */}
+                            <div className="rounded-2xl bg-surface-panel border border-line-soft p-4 flex flex-col gap-3">
+                                <div>
+                                    <div className="text-ludo-xs font-mono font-bold uppercase tracking-[0.18em] text-ink-faint">
+                                        Total Balance
+                                    </div>
+                                    <div className="mt-1 flex items-baseline gap-1.5">
+                                        <span className="text-ludo-2xl font-extrabold text-ink-strong tabular-nums leading-none">
+                                            {totalChips.totalFormatted}
+                                        </span>
+                                        <span className="text-ludo-xs font-mono font-bold text-accent uppercase tracking-wider">
+                                            CHIPS
+                                        </span>
+                                    </div>
+                                    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-ludo-xs font-mono">
+                                        <span className="px-2 py-0.5 rounded-md bg-surface-recessed border border-line-soft text-ink-muted tabular-nums">
+                                            Vault: {formatCompactChips(totalChips.vaultAvailableChips)}
+                                        </span>
+                                        <span className="px-2 py-0.5 rounded-md bg-surface-recessed border border-line-soft text-ink-muted tabular-nums">
+                                            ${usdTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <div className="pt-2.5 border-t border-line-soft flex items-center justify-between gap-2">
+                                    <span className="inline-flex items-center gap-1 text-ludo-xs font-mono text-ink-muted truncate">
+                                        {mode === "ingame" ? (
+                                            <InGameIcon className="w-3.5 h-3.5 text-accent shrink-0" />
+                                        ) : mode === "external" ? (
+                                            <ExternalWalletIcon className="w-3.5 h-3.5 text-warn shrink-0" />
+                                        ) : (
+                                            <DisconnectedIcon className="w-3.5 h-3.5 text-ink-faint shrink-0" />
+                                        )}
+                                        <span className="truncate">
+                                            {mode === "ingame" ? "In-Game" : mode === "external" ? "External" : "Offline"}
+                                        </span>
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={() => void copyAddress()}
+                                        disabled={!address}
+                                        title={address ? "Copy wallet address" : "No wallet connected"}
+                                        className="px-2 py-0.5 rounded-md bg-surface-recessed border border-line-soft hover:border-accent/50 text-ludo-xs font-mono font-semibold text-ink-strong transition-colors cursor-pointer disabled:opacity-45 shrink-0"
+                                    >
+                                        {copied ? "Copied" : shortAddr(address)}
+                                    </button>
+                                </div>
+                            </div>
+
+                            {/* Vertical Navigation */}
+                            <nav className="flex flex-col gap-0.5" role="tablist" aria-orientation="vertical" aria-label="Wallet sections">
+                                {desktopNavItems.map((item) => {
+                                    const active = activeDesktopNav === item.id;
+                                    return (
+                                        <button
+                                            key={item.id}
+                                            type="button"
+                                            role="tab"
+                                            aria-selected={active}
+                                            data-active={active ? "true" : "false"}
+                                            onClick={() => {
+                                                getSoundEngine().play("ui_select");
+                                                setScreen(item.id);
+                                            }}
+                                            className="desktop-wallet-nav-btn"
+                                        >
+                                            <span
+                                                className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                                                    active
+                                                        ? "bg-accent-soft text-accent"
+                                                        : "bg-surface-panel border border-line-soft text-ink-muted"
+                                                }`}
+                                            >
+                                                {item.icon}
+                                            </span>
+                                            <span className="flex-1 min-w-0 text-ludo-sm font-bold truncate">
+                                                {item.label}
+                                            </span>
+                                            {item.badge && (
+                                                <span className="px-1.5 py-0.5 rounded-full bg-positive/15 border border-positive/35 text-positive text-ludo-xs font-mono font-bold tabular-nums shrink-0">
+                                                    {item.badge}
+                                                </span>
+                                            )}
+                                        </button>
+                                    );
+                                })}
+                            </nav>
+                        </div>
+
+                        <div className="pt-3 border-t border-line-soft flex items-center justify-between gap-2 text-ludo-xs font-mono">
+                            <span className="inline-flex items-center gap-1.5 text-ink-faint truncate">
+                                <BaseIcon className="w-3.5 h-3.5 shrink-0" />
+                                <span className="truncate">{network.isTestnet ? "Base Sepolia" : "Base Mainnet"}</span>
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => void Promise.all([refresh(), totalChips.refresh()])}
+                                className="text-accent hover:underline font-bold cursor-pointer shrink-0"
+                            >
+                                {loading || totalChips.loading ? "Updating…" : "Refresh"}
+                            </button>
+                        </div>
+                    </aside>
+
+                    {/* Right Spacious In-Place Content Pane */}
+                    <div
+                        role="tabpanel"
+                        className="flex-1 min-w-0 min-h-0 overflow-y-auto no-scrollbar px-7 py-6 flex flex-col gap-5"
+                    >
+                        {needsReconnect && (
+                            <div className="rounded-xl border border-warn/40 bg-warn/10 px-4 py-3 text-ludo-xs font-bold text-warn">
+                                Session expired — reconnect to restore in-game wallet. External wallets stay connected.
+                            </div>
+                        )}
+
+                        {activeDesktopNav === "home" && (
+                            <>
+                                <div className="flex items-start justify-between gap-4">
+                                    <div>
+                                        <h3 className="text-ludo-xl font-extrabold text-ink-strong">
+                                            Assets &amp; Activity
+                                        </h3>
+                                        <p className="text-ludo-xs text-ink-muted mt-0.5">
+                                            Manage onchain balances, 0-gas match vault escrow, and prize claims.
+                                        </p>
+                                    </div>
+                                </div>
+
+                                {/* 4-Button Horizontal Quick Actions */}
+                                <div className="grid grid-cols-4 gap-2.5">
+                                    {(
+                                        [
+                                            { id: "receive" as const, label: "Receive", primary: false },
+                                            { id: "send" as const, label: "Send", primary: false },
+                                            { id: "swap" as const, label: "Swap", primary: false },
+                                            { id: "claims" as const, label: totalChips.unclaimedChips > 0 ? "Claim Prizes" : "Match Vault", primary: true },
+                                        ] as const
+                                    ).map((act) => (
+                                        <button
+                                            key={act.id}
+                                            type="button"
+                                            onClick={() => {
+                                                getSoundEngine().play("ui_click");
+                                                setScreen(act.id);
+                                            }}
+                                            className={`h-10 px-3 rounded-xl border text-ludo-sm font-bold transition-colors cursor-pointer flex items-center justify-center gap-2 ${
+                                                act.primary
+                                                    ? "bg-accent-soft border-accent/50 text-accent hover:bg-accent hover:text-accent-ink"
+                                                    : "bg-surface-recessed border-line-soft text-ink-strong hover:border-line-strong hover:bg-surface-hover"
+                                            }`}
+                                        >
+                                            <span>{act.label}</span>
+                                        </button>
+                                    ))}
+                                </div>
+
+                                {/* Token Balances */}
+                                <div className="cb-section">
+                                    <div className="cb-section-head">
+                                        <span>Token Balances</span>
+                                        <span className="text-ludo-xs font-mono text-ink-faint">
+                                            CHIPS excluded from USD total
+                                        </span>
+                                    </div>
+                                    <div className="cb-card">
+                                        {tokens.map((t) => {
+                                            const isChips = t.key === "chips";
+                                            const amountText = loading
+                                                ? "…"
+                                                : isChips
+                                                  ? formatCompactChips(t.raw)
+                                                  : t.formatted;
+                                            const secondaryText = isChips
+                                                ? totalChips.walletChips >= 1000
+                                                    ? `${totalChips.walletChips.toLocaleString()} CHIPS`
+                                                    : "On-chain"
+                                                : t.unpriced || t.key === "eth"
+                                                  ? "—"
+                                                  : `$${Number(t.formatted).toFixed(2)}`;
+                                            return (
+                                                <button
+                                                    key={t.key}
+                                                    type="button"
+                                                    className="cb-asset-row"
+                                                    onClick={() => setScreen("send")}
+                                                >
+                                                    <TokenIcon kind={t.key} />
+                                                    <div className="cb-asset-meta">
+                                                        <div className="cb-asset-name">
+                                                            {t.label}
+                                                            {t.unpriced && <span className="cb-badge">Unpriced</span>}
+                                                        </div>
+                                                        <div className="cb-asset-sub">
+                                                            {isChips ? "In Wallet · Spendable on Base" : "Base"}
+                                                        </div>
+                                                    </div>
+                                                    <div className="cb-asset-bal">
+                                                        <div className="cb-asset-amt">{amountText}</div>
+                                                        <div className="cb-asset-fiat">{secondaryText}</div>
+                                                    </div>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+
+                                {/* CHIPS Breakdown */}
+                                <div className="cb-section">
+                                    <div className="cb-section-head">
+                                        <span>CHIPS Vault Breakdown</span>
+                                        <button type="button" className="cb-link" onClick={() => setScreen("claims")}>
+                                            Open Claim Hub
+                                        </button>
+                                    </div>
+                                    <div className="cb-card">
+                                        <button type="button" className="cb-asset-row" onClick={() => setScreen("claims")}>
+                                            <div className="cb-asset-icon bg-accent-soft border border-accent/40 text-accent">
+                                                <ChipsHexIcon className="w-4 h-4 text-accent" active />
+                                            </div>
+                                            <div className="cb-asset-meta">
+                                                <div className="cb-asset-name">Arena Match Vault</div>
+                                                <div className="cb-asset-sub">
+                                                    {totalChips.vaultReservedChips > 0
+                                                        ? `Reusable 0-gas · ${formatCompactChips(totalChips.vaultReservedChips)} locked`
+                                                        : "Reusable 0-gas match balance"}
+                                                </div>
+                                            </div>
+                                            <div className="cb-asset-bal">
+                                                <div className="cb-asset-amt">
+                                                    {formatCompactChips(totalChips.vaultAvailableChips)}
+                                                </div>
+                                                <div className="cb-asset-fiat">
+                                                    {totalChips.vaultAvailableChips >= 1000
+                                                        ? `${totalChips.vaultAvailableChips.toLocaleString()} CHIPS`
+                                                        : "Ready"}
+                                                </div>
+                                            </div>
+                                        </button>
+
+                                        <button type="button" className="cb-asset-row" onClick={() => setScreen("claims")}>
+                                            <div className="cb-asset-icon bg-positive/15 border border-positive/40 text-positive">
+                                                <svg viewBox="0 0 24 24" className="w-4 h-4 text-positive" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                                    <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
+                                                    <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
+                                                    <path d="M4 22h16" />
+                                                    <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" />
+                                                </svg>
+                                            </div>
+                                            <div className="cb-asset-meta">
+                                                <div className="cb-asset-name">
+                                                    Unclaimed Rewards
+                                                    {totalChips.unclaimedChips > 0 && <span className="cb-badge">Claimable</span>}
+                                                </div>
+                                                <div className="cb-asset-sub">
+                                                    {unclaimedSourceParts.length > 0
+                                                        ? unclaimedSourceParts.join(" · ")
+                                                        : "Claim Hub · Match & Clan prizes"}
+                                                </div>
+                                            </div>
+                                            <div className="cb-asset-bal">
+                                                <div className="cb-asset-amt">
+                                                    {formatCompactChips(totalChips.unclaimedChips)}
+                                                </div>
+                                                <div className={`cb-asset-fiat ${totalChips.unclaimedChips > 0 ? "status-confirmed" : ""}`}>
+                                                    {totalChips.unclaimedChips > 0 ? "Ready to claim" : "None pending"}
+                                                </div>
+                                            </div>
+                                        </button>
+
+                                        {totalChips.escrowChips > 0 && (
+                                            <div className="cb-asset-row static">
+                                                <div className="cb-asset-icon bg-surface-recessed border border-line-soft text-accent">
+                                                    <ChipsHexIcon className="w-4 h-4 text-accent" active />
+                                                </div>
+                                                <div className="cb-asset-meta">
+                                                    <div className="cb-asset-name">Marketplace Escrow</div>
+                                                    <div className="cb-asset-sub">Spendable in Marketplace</div>
+                                                </div>
+                                                <div className="cb-asset-bal">
+                                                    <div className="cb-asset-amt">{formatCompactChips(totalChips.escrowChips)}</div>
+                                                    <div className="cb-asset-fiat">{`${totalChips.escrowChips.toLocaleString()} CHIPS`}</div>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+
+                                {/* Recent Activity Preview */}
+                                <div className="cb-section">
+                                    <div className="cb-section-head">
+                                        <span>Recent Activity</span>
+                                        <button type="button" className="cb-link" onClick={() => setScreen("activity")}>
+                                            All transactions
+                                        </button>
+                                    </div>
+                                    <div className="cb-card">
+                                        {activity.length === 0 ? (
+                                            <p className="cb-empty">No transfers yet. Sends you confirm show up here.</p>
+                                        ) : (
+                                            activity.slice(0, 4).map((i) => (
+                                                <div key={i.hash || i.id} className="cb-asset-row static">
+                                                    <div className="cb-asset-icon neutral">{i.kind === "receive" ? "↓" : "↑"}</div>
+                                                    <div className="cb-asset-meta">
+                                                        <div className="cb-asset-name">
+                                                            {i.kind === "receive" ? "Received" : i.kind === "send" ? "Sent" : i.kind}
+                                                        </div>
+                                                        <div className="cb-asset-sub font-mono">{i.counterparty}</div>
+                                                    </div>
+                                                    <div className="cb-asset-bal">
+                                                        <div className="cb-asset-amt">
+                                                            {i.kind === "receive" ? "+" : "−"}
+                                                            {i.amount} {i.token}
+                                                        </div>
+                                                        <div className={`cb-asset-fiat status-${i.status}`}>{i.status}</div>
+                                                    </div>
+                                                </div>
+                                            ))
+                                        )}
+                                    </div>
+                                </div>
+                            </>
+                        )}
+
+                        {screen === "send" && (
+                            <div className="max-w-[540px] flex flex-col gap-4">
+                                <div>
+                                    <h3 className="text-ludo-xl font-extrabold text-ink-strong">Send Assets</h3>
+                                    <p className="text-ludo-xs text-ink-muted mt-0.5">
+                                        Transfer CHIPS, ETH, or USDC on {network.long}.
+                                    </p>
+                                </div>
+                                <SendTokenSheet onDone={() => setScreen("activity")} />
+                            </div>
+                        )}
+
+                        {screen === "receive" && (
+                            <div className="max-w-[540px] flex flex-col gap-4">
+                                <div>
+                                    <h3 className="text-ludo-xl font-extrabold text-ink-strong">Receive Assets</h3>
+                                    <p className="text-ludo-xs text-ink-muted mt-0.5">
+                                        Deposit Base assets to your connected address.
+                                    </p>
+                                </div>
+                                <ReceiveSheet />
+                            </div>
+                        )}
+
+                        {screen === "swap" && (
+                            <div className="max-w-[540px] flex flex-col gap-4">
+                                <div>
+                                    <h3 className="text-ludo-xl font-extrabold text-ink-strong">Swap</h3>
+                                    <p className="text-ludo-xs text-ink-muted mt-0.5">
+                                        In-wallet token conversion powered by Base liquidity.
+                                    </p>
+                                </div>
+                                <div className="rounded-2xl border border-line-soft bg-surface-recessed p-6">
+                                    <p className="text-ludo-md font-extrabold text-ink-strong">
+                                        {network.isTestnet ? "Swap ships with Base mainnet" : "Swap coming soon"}
+                                    </p>
+                                    <p className="mt-1.5 text-ludo-sm text-ink-muted leading-relaxed">
+                                        {network.isTestnet
+                                            ? "The app is on Base Sepolia. Coinbase swap is mainnet-only — it unlocks when we launch on Base."
+                                            : "In-wallet Coinbase swap is rolling out shortly on Base."}
+                                    </p>
+                                </div>
+                            </div>
+                        )}
+
+                        {screen === "claims" && (
+                            <div className="flex flex-col gap-4">
+                                <div>
+                                    <h3 className="text-ludo-xl font-extrabold text-ink-strong">Match Vault &amp; Claim Hub</h3>
+                                    <p className="text-ludo-xs text-ink-muted mt-0.5">{claimsHubHint}</p>
+                                </div>
+                                <ClaimHubSheet />
+                            </div>
+                        )}
+
+                        {screen === "activity" && (
+                            <div className="flex flex-col gap-4">
+                                <div>
+                                    <h3 className="text-ludo-xl font-extrabold text-ink-strong">Transaction Activity</h3>
+                                    <p className="text-ludo-xs text-ink-muted mt-0.5">
+                                        Confirmed transfers and recent onchain activity.
+                                    </p>
+                                </div>
+                                <WalletActivityList />
+                            </div>
+                        )}
+
+                        {screen === "allowance" && (
+                            <div className="flex flex-col gap-4">
+                                <div>
+                                    <h3 className="text-ludo-xl font-extrabold text-ink-strong">Token Allowances</h3>
+                                    <p className="text-ludo-xs text-ink-muted mt-0.5">
+                                        Manage pre-approved budgets for 1-click arena entry.
+                                    </p>
+                                </div>
+                                <AllowanceHubSheet onOpenRevoke={() => setScreen("revoke-allowance")} />
+                            </div>
+                        )}
+
+                        {screen === "revoke-allowance" && (
+                            <div className="flex flex-col gap-4">
+                                <RevokeAllowanceSheet onBack={() => setScreen("allowance")} />
+                            </div>
+                        )}
+
+                        {screen === "burn" && (
+                            <div className="flex flex-col gap-4">
+                                <div>
+                                    <h3 className="text-ludo-xl font-extrabold text-ink-strong">Burn &amp; Token Explorer</h3>
+                                    <p className="text-ludo-xs text-ink-muted mt-0.5">
+                                        Live CHIPS supply telemetry, burn ledger, and verified Base contracts.
+                                    </p>
+                                </div>
+                                <BurnFeed />
+                            </div>
+                        )}
+
+                        {screen === "dapps" && (
+                            <div className="max-w-[560px] flex flex-col gap-4">
+                                <div>
+                                    <h3 className="text-ludo-xl font-extrabold text-ink-strong">Connected Dapps</h3>
+                                    <p className="text-ludo-xs text-ink-muted mt-0.5">
+                                        Connect external Base apps via WalletConnect.
+                                    </p>
+                                </div>
+                                <WcWalletPanel />
+                            </div>
+                        )}
+
+                        {screen === "security" && (
+                            <div className="max-w-[560px] flex flex-col gap-4">
+                                <div>
+                                    <h3 className="text-ludo-xl font-extrabold text-ink-strong">Wallet Security</h3>
+                                    <p className="text-ludo-xs text-ink-muted mt-0.5">
+                                        {mode === "ingame"
+                                            ? "Export key, linked wallets, and push notifications."
+                                            : "Push notifications and connected wallet details."}
+                                    </p>
+                                </div>
+                                <WalletSecurityPanel />
+                            </div>
+                        )}
+                    </div>
+                </div>
+            </GamePanelShell>
+        );
     }
 
     return content;
