@@ -25,6 +25,7 @@ import { ConnectionBadge } from './components/ConnectionBadge';
 import LandscapeGuard from './components/LandscapeGuard';
 import {
   consumeExternalConnectPending,
+  getLastAppSessionError,
   revokeServerSession,
   useAppSession,
 } from '../hooks/useAppSession';
@@ -144,7 +145,7 @@ function ArenaPageContent() {
   const { profile, address, isConnected, displayName: finalName, isGuest, isSessionChecking } = useCurrentUser();
   // Needed to prove the canonical host to /api/match/start (SEC-06). Best-effort:
   // offline/bot games still post the anonymous marker and are simply not settleable.
-  const { sessionId, isSignerReady, ensureAppSession, peekAppSession } = useAppSession();
+  const { sessionId, isSignerReady, ensureAppSession, peekAppSession, walletMode: signerWalletMode } = useAppSession();
   const walletMode = useWalletMode();
   const { autoSign } = useSecurityPrefs();
   const bootLockPending = useBootLockPending();
@@ -952,7 +953,7 @@ function ArenaPageContent() {
       mode: curAddr ? walletMode : null,
     };
 
-    if (!curAddr || walletMode !== 'external' || !isSignerReady) return;
+    if (!curAddr || walletMode !== 'external' || signerWalletMode !== 'external' || !isSignerReady) return;
     if (peekAppSession()) return;
 
     const shouldPromptExternalSiwe = consumeExternalConnectPending() || switchedAccount;
@@ -963,7 +964,15 @@ function ArenaPageContent() {
     void ensureAppSession({ force: true, context: 'general' })
       .then((sid) => {
         if (sid) return;
-        // User rejected or cancelled SIWE: disconnect external wallet back to Sign-In.
+        const reason = getLastAppSessionError(curAddr);
+        // Only an explicit user rejection sends the wallet back to Sign-In.
+        // Any other failure must NOT disconnect-and-reopen: that produced a
+        // connect → flash → disconnect loop with no chance to read the error.
+        if (reason !== 'rejected') {
+          console.warn('[siwe-auto] sign-in failed', { address: curAddr, reason });
+          toast('Sign-in failed. Open your account menu to retry.', 'error');
+          return;
+        }
         void revokeServerSession(curAddr);
         writeWalletMode(null);
         if (isDesktop) {
@@ -981,6 +990,7 @@ function ArenaPageContent() {
     address,
     isGuest,
     walletMode,
+    signerWalletMode,
     isSignerReady,
     peekAppSession,
     ensureAppSession,

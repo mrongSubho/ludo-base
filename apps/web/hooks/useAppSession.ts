@@ -50,6 +50,12 @@ export function consumeExternalConnectPending(): boolean {
     return fresh;
 }
 
+/** Last guard-level failure reason for an address ('rejected', 'verify-failed', …). */
+export function getLastAppSessionError(address?: string): string | null {
+    if (!address) return null;
+    return guard.getSnapshot(address).lastError;
+}
+
 function withSignTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_, reject) => {
