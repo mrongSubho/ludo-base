@@ -57,6 +57,7 @@ const MATRIX = {
     'lobby/leave':            { methods: ['POST'], auth: 'session', resource: 'self', serviceRole: true },
     'lobby/kick':             { methods: ['POST'], auth: 'session', resource: 'host', serviceRole: true },
     'lobby/options':          { methods: ['POST'], auth: 'session', resource: 'host', serviceRole: true },
+    'lobby/fill-bots':        { methods: ['POST'], auth: 'session', resource: 'host', serviceRole: true },
     'lobby/ready':            { methods: ['POST'], auth: 'session', resource: 'self', serviceRole: true },
     'lobby/start':            { methods: ['POST'], auth: 'session', resource: 'host', serviceRole: true },
     'lobby/invite':           { methods: ['POST'], auth: 'session', resource: 'host', serviceRole: true },

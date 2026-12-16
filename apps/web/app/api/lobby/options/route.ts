@@ -1,10 +1,16 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { requireAppSession, requireSession } from '@3077/server/serverAuth';
+import { requireAppSession, requireSession, serviceDb } from '@3077/server/serverAuth';
 import { parseJsonBody } from '@/lib/apiValidation';
 import { checkRateLimitShared } from '@3077/server/rateLimitShared';
 import { rateKey, rateLimitHeaders } from '@3077/server/rateLimit';
-import { lobbyRpcResponse, notifyRoomLobbySync, runLobbyRpc } from '@/lib/lobby/lobbyServer';
+import {
+    enrichLobbyState,
+    lobbyRpcResponse,
+    notifyRoomLobbySync,
+    parseFreeTurnTimerSecs,
+    runLobbyRpc,
+} from '@/lib/lobby/lobbyServer';
 import { broadcastArenaDirectoryDelta } from '@3077/server/realtime/serverBroadcast';
 import { extractTraceId } from '@3077/client/latencyTrace';
 import { complianceErrorResponse, requirePaidPlayCompliance } from '@/lib/compliance';
@@ -22,6 +28,8 @@ const lobbyOptionsSchema = z
         joinPolicy: z.string().optional().nullable(),
         allowInspect: z.boolean().optional().nullable(),
         allowBetting: z.boolean().optional().nullable(),
+        turnTimerSecs: z.union([z.number(), z.string()]).optional().nullable(),
+        botDifficulty: z.enum(['rookie', 'pro', 'master']).optional().nullable(),
         traceId: z.string().max(128).optional(),
     })
     .passthrough();
@@ -88,10 +96,27 @@ export async function POST(request: Request) {
         const allowInspect = typeof body.allowInspect === 'boolean' ? body.allowInspect : null;
         const allowBetting = typeof body.allowBetting === 'boolean' ? body.allowBetting : null;
 
+        const hasTurnTimerParam =
+            body.turnTimerSecs !== undefined &&
+            body.turnTimerSecs !== null &&
+            String(body.turnTimerSecs).trim() !== '';
+        const turnTimerSecs = parseFreeTurnTimerSecs(body.turnTimerSecs);
+        if (hasTurnTimerParam && turnTimerSecs === null) {
+            return NextResponse.json(
+                { error: 'turnTimerSecs must be 10, 15, or 20' },
+                { status: 400 },
+            );
+        }
+        const botDifficulty =
+            body.botDifficulty === 'rookie' || body.botDifficulty === 'pro' || body.botDifficulty === 'master'
+                ? body.botDifficulty
+                : null;
+
         const hasCoreOptionChange = swapFrom !== null || swapTo !== null || entryFee !== null || gameMode !== null;
         const hasPrivacyChange = allowInspect !== null || allowBetting !== null || joinPolicy !== null;
+        const hasFreeMetaChange = turnTimerSecs !== null || botDifficulty !== null;
 
-        let res = hasCoreOptionChange || !hasPrivacyChange
+        let res = hasCoreOptionChange || (!hasPrivacyChange && !hasFreeMetaChange)
             ? await runLobbyRpc('lobby_update_options', {
                 p_actor: actorWallet,
                 p_match_id: matchId,
@@ -111,6 +136,97 @@ export async function POST(request: Request) {
                 p_allow_inspect: allowInspect,
                 p_allow_betting: allowBetting,
             });
+        }
+
+        let matchMetadata: Record<string, unknown> | null = null;
+        let matchEntryFee: number | null = null;
+        const db = serviceDb();
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- dynamic JSONB metadata column update
+        const adminDb = db as any;
+
+        if (res.ok && hasFreeMetaChange) {
+            const { data: matchRow, error: fetchErr } = await adminDb
+                .from('matches')
+                .select('entry_fee, lifecycle_status, origin, participants, metadata')
+                .eq('id', matchId)
+                .maybeSingle();
+
+            if (fetchErr || !matchRow) {
+                return NextResponse.json({ ok: false, error: 'LOBBY_NOT_FOUND' }, { status: 404 });
+            }
+            if (matchRow.lifecycle_status !== 'forming') {
+                return NextResponse.json({ ok: false, error: 'LOBBY_NOT_FORMING' }, { status: 409 });
+            }
+            const existingMeta = (matchRow.metadata && typeof matchRow.metadata === 'object'
+                ? matchRow.metadata
+                : {}) as Record<string, unknown>;
+            const hostWallet = String(
+                existingMeta.hostWallet ||
+                (Array.isArray(matchRow.participants) ? matchRow.participants[0] : '') ||
+                '',
+            ).toLowerCase();
+            if (hostWallet !== actorWallet.toLowerCase()) {
+                return NextResponse.json({ ok: false, error: 'ONLY_HOST_CAN_EDIT' }, { status: 403 });
+            }
+            const effectiveFee = Number(matchRow.entry_fee ?? 0);
+            if (effectiveFee > 0 || matchRow.origin === 'clan_war') {
+                return NextResponse.json(
+                    {
+                        ok: false,
+                        error: 'FREE_MODE_ONLY',
+                        message: 'Custom turn timers and bot settings are available only in free entry rooms.',
+                    },
+                    { status: 403 },
+                );
+            }
+
+            const nextMeta: Record<string, unknown> = {
+                ...existingMeta,
+                ...(turnTimerSecs !== null ? { turnTimerSecs } : {}),
+                ...(botDifficulty !== null ? { botDifficulty } : {}),
+            };
+            const { error: updErr } = await adminDb
+                .from('matches')
+                .update({ metadata: nextMeta })
+                .eq('id', matchId)
+                .eq('lifecycle_status', 'forming');
+
+            if (updErr) {
+                return NextResponse.json({ ok: false, error: updErr.message || 'Failed to save room settings' }, { status: 500 });
+            }
+
+            matchMetadata = nextMeta;
+            matchEntryFee = effectiveFee;
+
+            if (!res.lobbyState) {
+                const rebuilt = await adminDb.rpc('lobby_build_state', { p_match_id: matchId, p_include_secret: true });
+                if (rebuilt.data) {
+                    res = { ...res, ok: true, matchId, lobbyState: rebuilt.data };
+                }
+            }
+        } else if (res.ok && res.lobbyState) {
+            const { data: metaRow } = await adminDb
+                .from('matches')
+                .select('entry_fee, metadata')
+                .eq('id', matchId)
+                .maybeSingle();
+            if (metaRow) {
+                matchMetadata = (metaRow.metadata && typeof metaRow.metadata === 'object'
+                    ? metaRow.metadata
+                    : null) as Record<string, unknown> | null;
+                matchEntryFee = Number(metaRow.entry_fee ?? 0);
+            }
+        }
+
+        if (res.ok && res.lobbyState && typeof res.lobbyState === 'object') {
+            res = {
+                ...res,
+                lobbyState: enrichLobbyState(
+                    res.lobbyState as Record<string, unknown>,
+                    matchMetadata,
+                    matchEntryFee,
+                ),
+            };
         }
 
         await notifyRoomLobbySync(matchId);

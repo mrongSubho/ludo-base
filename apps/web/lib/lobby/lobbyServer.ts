@@ -32,7 +32,64 @@ const ERROR_STATUS_MAP: Record<string, number> = {
     INVALID_LOBBY_CONFIG: 400,
     INVALID_INPUT: 400,
     INVALID_SWAP_SLOT: 400,
+    FREE_MODE_ONLY: 403,
+    BOT_FILL_FREE_ONLY: 403,
 };
+
+export const LOBBY_SHAPE_COLORS: Record<'1v1' | '2v2' | '4P', readonly string[]> = {
+    '1v1': ['green', 'yellow'],
+    '2v2': ['green', 'blue', 'red', 'yellow'],
+    '4P': ['green', 'red', 'yellow', 'blue'],
+};
+
+const BOT_CALLSIGNS = ['Vanguard [AI]', 'Helios [AI]', 'Cipher [AI]', 'Nova [AI]'] as const;
+
+export function parseFreeTurnTimerSecs(value: unknown): 10 | 15 | 20 | null {
+    if (value === undefined || value === null || String(value).trim() === '') return null;
+    const n = Number(value);
+    return n === 10 || n === 15 || n === 20 ? n : null;
+}
+
+export function enrichLobbyState(
+    lobby: Record<string, unknown> | null | undefined,
+    metadata?: Record<string, unknown> | null,
+    entryFeeOverride?: number | null,
+): Record<string, unknown> | null {
+    if (!lobby || typeof lobby !== 'object') return null;
+    const effectiveFee = Number(entryFeeOverride ?? lobby.entryFee ?? 0);
+    const isFree = Number.isFinite(effectiveFee) && effectiveFee === 0;
+    const rawSlots = Array.isArray(lobby.slots) ? (lobby.slots as Array<Record<string, unknown>>) : [];
+    const enrichedSlots = rawSlots.map((slot, idx) => {
+        const pid = typeof slot.playerId === 'string' ? slot.playerId : '';
+        const isBot = Boolean(slot.isBot) || pid.startsWith('bot:');
+        if (!isBot) return slot;
+        const slotIdx = typeof slot.slotIndex === 'number' ? slot.slotIndex : idx;
+        const rawName = typeof slot.playerName === 'string' ? slot.playerName.trim() : '';
+        return {
+            ...slot,
+            isBot: true,
+            playerName:
+                rawName && rawName !== 'Player'
+                    ? rawName
+                    : BOT_CALLSIGNS[slotIdx % BOT_CALLSIGNS.length],
+        };
+    });
+
+    const timerFromMeta = isFree ? parseFreeTurnTimerSecs(metadata?.turnTimerSecs) : null;
+    const rawDiff = metadata?.botDifficulty;
+    const botDifficulty =
+        isFree && (rawDiff === 'rookie' || rawDiff === 'pro' || rawDiff === 'master')
+            ? rawDiff
+            : isFree
+              ? 'pro'
+              : undefined;
+
+    return {
+        ...lobby,
+        slots: enrichedSlots,
+        ...(isFree ? { turnTimerSecs: timerFromMeta ?? 15, botDifficulty } : {}),
+    };
+}
 
 export interface LobbyRpcPayload extends Record<string, unknown> {
     ok?: boolean;

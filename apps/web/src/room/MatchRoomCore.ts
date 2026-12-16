@@ -526,11 +526,18 @@ export class MatchRoomCore {
         ? 'move'
         : 'cast';
     const phaseKind: 'cast' | 'move' | 'ai_roll' | 'ai_move' = kind;
+    const customSecs = this.state.turnTimerSecs;
+    const hasCustomSecs = customSecs === 10 || customSecs === 15 || customSecs === 20;
+    const customMoveMs = hasCustomSecs ? customSecs * 1000 : TURN_TIMERS.moveMs;
+    const customCastMs = hasCustomSecs
+      ? Math.max(8_000, Math.round(customSecs * 1000 * 0.8))
+      : TURN_TIMERS.castMs;
+
     let delayMs = isAiTurn
       ? sampleHumanizedBotDelayMs(phaseKind === 'ai_move' ? 'move' : 'roll')
       : phaseKind === 'move'
-        ? TURN_TIMERS.moveMs
-        : TURN_TIMERS.castMs;
+        ? customMoveMs
+        : customCastMs;
 
     // Pillar 1: Turn-1 boot grace while room is still in 'joining' at seq 0.
     if (!isAiTurn && !opts?.skipBootGrace && this.roomPhase === 'joining' && this.seq === 0 && phaseKind === 'cast') {
@@ -903,7 +910,7 @@ export class MatchRoomCore {
         let dbLookupFailed = false;
         try {
           const [matchRes, seatsRes] = await Promise.all([
-            fetch(`${supabaseUrl}/rest/v1/matches?id=eq.${encodeURIComponent(effectiveMatchId)}&select=room_code,lifecycle_status,match_shape,game_mode,metadata`, {
+            fetch(`${supabaseUrl}/rest/v1/matches?id=eq.${encodeURIComponent(effectiveMatchId)}&select=room_code,lifecycle_status,match_shape,game_mode,entry_fee,metadata`, {
               headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
             }),
             fetch(`${supabaseUrl}/rest/v1/match_seats?match_id=eq.${encodeURIComponent(effectiveMatchId)}&seat_status=neq.left&select=color,wallet_address,seat_index,seat_kind&order=seat_index.asc`, {
@@ -919,7 +926,8 @@ export class MatchRoomCore {
               lifecycle_status?: string;
               match_shape: string;
               game_mode: string;
-              metadata?: { botDifficulty?: string; unranked?: boolean; botBackfill?: boolean } | null;
+              entry_fee?: number | null;
+              metadata?: { botDifficulty?: string; unranked?: boolean; botBackfill?: boolean; turnTimerSecs?: number } | null;
             }>;
             const seatsRows = (await seatsRes.json()) as Array<{
               color: string;
@@ -1011,6 +1019,12 @@ export class MatchRoomCore {
               const metaDiff = matchRows[0].metadata?.botDifficulty;
               const botDifficulty =
                 metaDiff === 'rookie' || metaDiff === 'master' ? metaDiff : 'pro';
+              const isFreeEntry = Number(matchRows[0].entry_fee ?? 0) === 0;
+              const rawTurnTimer = matchRows[0].metadata?.turnTimerSecs;
+              const turnTimerSecs =
+                isFreeEntry && (rawTurnTimer === 10 || rawTurnTimer === 15 || rawTurnTimer === 20)
+                  ? rawTurnTimer
+                  : null;
 
               const now = Date.now();
               const seededState: GameState = {
@@ -1026,6 +1040,7 @@ export class MatchRoomCore {
                 isStarted: true,
                 isBotMatch: false,
                 botDifficulty,
+                ...(turnTimerSecs ? { turnTimerSecs } : {}),
                 powerTiles,
                 ...(powerTileSeed !== undefined ? { powerTileSeed } : {}),
                 ...(ctfState ? { ctfState } : {}),

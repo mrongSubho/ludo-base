@@ -1129,29 +1129,115 @@ body.theme-daybreak .arena-3d-ambient-glow {
   position: relative;
   transform-style: preserve-3d;
   transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), filter 280ms ease;
-  pointer-events: none;
+}
+
+.arena-3d-board-plane[data-dragging='true'] {
+  transition: none;
+}
+
+/* Tactile physical tabletop realism for both Top-Down and 3D */
+.arena-showcase-realistic .board-grid {
+  border-radius: 26px;
 }
 
 .arena-3d-board-plane[data-view-mode='3d'] {
   filter:
-    drop-shadow(0 6px 0 rgba(8, 12, 18, 0.92))
-    drop-shadow(0 12px 0 rgba(5, 8, 13, 0.78))
-    drop-shadow(0 30px 38px rgba(0, 0, 0, 0.68));
+    drop-shadow(0 6px 0 rgba(8, 12, 18, 0.94))
+    drop-shadow(0 13px 0 rgba(5, 8, 13, 0.8))
+    drop-shadow(0 32px 42px rgba(0, 0, 0, 0.72));
 }
 
 body.theme-daybreak .arena-3d-board-plane[data-view-mode='3d'] {
   filter:
-    drop-shadow(0 5px 0 rgba(148, 163, 184, 0.55))
-    drop-shadow(0 10px 0 rgba(100, 116, 139, 0.32))
-    drop-shadow(0 24px 32px rgba(15, 23, 42, 0.22));
+    drop-shadow(0 5px 0 rgba(180, 165, 138, 0.7))
+    drop-shadow(0 11px 0 rgba(140, 124, 98, 0.42))
+    drop-shadow(0 28px 36px rgba(24, 24, 27, 0.24));
 }
 
 .arena-3d-board-plane[data-view-mode='top'] {
-  filter: drop-shadow(0 18px 34px rgba(0, 0, 0, 0.45));
+  filter:
+    drop-shadow(0 4px 10px rgba(0, 0, 0, 0.28))
+    drop-shadow(0 20px 38px rgba(0, 0, 0, 0.42));
 }
 
 body.theme-daybreak .arena-3d-board-plane[data-view-mode='top'] {
-  filter: drop-shadow(0 12px 24px rgba(15, 23, 42, 0.14));
+  filter:
+    drop-shadow(0 3px 8px rgba(24, 24, 27, 0.1))
+    drop-shadow(0 16px 32px rgba(24, 24, 27, 0.16));
+}
+
+/* Physical multi-layer extruded 3D ceramic / obsidian tabletop chassis rim */
+.arena-3d-slab-extrusion {
+  position: absolute;
+  inset: -4px;
+  border-radius: 30px;
+  transform: translateZ(-12px);
+  background: linear-gradient(
+    145deg,
+    rgba(var(--accent-rgb), 0.26),
+    rgba(15, 23, 42, 0.75) 45%,
+    rgba(8, 12, 18, 0.92)
+  );
+  border: 1px solid rgba(var(--accent-rgb), 0.28);
+  pointer-events: none;
+}
+
+body.theme-daybreak .arena-3d-slab-extrusion {
+  background: linear-gradient(
+    145deg,
+    rgba(217, 198, 165, 0.92),
+    rgba(186, 166, 132, 0.88) 55%,
+    rgba(145, 126, 94, 0.85)
+  );
+  border: 1px solid rgba(180, 155, 112, 0.65);
+}
+
+/* Upright sculpted miniature shadow elevation in 3D mode */
+.arena-3d-board-plane[data-view-mode='3d'] .token-piece,
+.arena-3d-board-plane[data-view-mode='3d'] .board-token-wrap {
+  filter: drop-shadow(0 6px 5px rgba(0, 0, 0, 0.42));
+}
+
+body.theme-daybreak .arena-3d-board-plane[data-view-mode='3d'] .token-piece,
+body.theme-daybreak .arena-3d-board-plane[data-view-mode='3d'] .board-token-wrap {
+  filter: drop-shadow(0 5px 4px rgba(24, 24, 27, 0.28));
+}
+
+/* Tactical Matchmaking Radar layered over the showpiece board */
+.arena-radar-halo {
+  background: radial-gradient(
+    circle at center,
+    rgba(var(--accent-rgb), 0.16) 0%,
+    rgba(var(--accent-rgb), 0.05) 48%,
+    transparent 74%
+  );
+}
+
+.arena-radar-sweep {
+  background: conic-gradient(
+    from 0deg,
+    transparent 62%,
+    rgba(var(--accent-rgb), 0.24) 100%
+  );
+}
+
+/* 3D Parabolic Trajectory & Holographic Tile Inspector Pillar */
+@keyframes arenaArcDash {
+  from {
+    stroke-dashoffset: 16;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.arena-3d-arc-dash {
+  animation: arenaArcDash 0.9s linear infinite;
+}
+
+.arena-3d-holo-pillar {
+  z-index: 45;
+  transform-origin: center bottom;
 }
 
 /* Keep showcase board silhouette ultra-clean & proportionally scaled */
@@ -1172,10 +1258,17 @@ body.theme-daybreak .arena-3d-board-plane[data-view-mode='top'] {
   body:not(.motion-force-full) .arena-3d-board-plane {
     transition-duration: 0.01ms !important;
   }
+  body:not(.motion-force-full) .arena-3d-arc-dash {
+    animation-play-state: paused !important;
+  }
 }
 
 body.motion-force-reduced .arena-3d-board-plane {
   transition-duration: 0.01ms !important;
+}
+
+body.motion-force-reduced .arena-3d-arc-dash {
+  animation-play-state: paused !important;
 }
 
 

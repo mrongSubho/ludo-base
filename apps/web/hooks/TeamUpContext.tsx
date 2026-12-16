@@ -103,6 +103,17 @@ export interface TeamUpContextType {
         allowInspect?: boolean;
         allowBetting?: boolean;
     }) => Promise<boolean>;
+    /** Host-only (free entryFee === 0 rooms): update Turn Timer (10|15|20s) and AI Bot difficulty. */
+    updateFreeRoomSettings: (patch: {
+        turnTimerSecs?: 10 | 15 | 20;
+        botDifficulty?: 'rookie' | 'pro' | 'master';
+    }) => Promise<boolean>;
+    /** Host-only (free entryFee === 0 rooms): fill empty squad seat(s) with AI bots or clear bots. */
+    fillEmptySeatsWithBots: (opts?: {
+        slotIndex?: number;
+        botDifficulty?: 'rookie' | 'pro' | 'master';
+        clearBots?: boolean;
+    }) => Promise<{ ok: boolean; error?: string }>;
     activeBetWindow: ActiveBettingWindow | null;
     startBettingWindow: (betType: BetType) => Promise<string>;
     /** P4: monotonic match_states.seq known to this client. */
@@ -715,6 +726,8 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
         allowOpenJoins,
         lowerEntryFee,
         updateLobbyPrivacy,
+        updateFreeRoomSettings,
+        fillEmptySeatsWithBots,
         acceptInvite,
         rejectInvite,
     } = useLobbyRoomActions({
@@ -948,7 +961,7 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
         swapPlayers, kickPlayer, sendInvite, acceptInvite, rejectInvite, myAddress, updateGameState,
         participants, intentQueue, lastIntent: intentQueue[0] ?? null, clearIntent, leaveGame, validationToken,
         recordDisconnect, clearDisconnect, classifyAndRecordAbandon, abandonGraceFor,
-        roomSecret, allowOpenJoins, lowerEntryFee, updateLobbyPrivacy, serverSeq, serverSeqRef, applyServerState, matchConnectionStatus, hasAuthoritativeSnapshot,
+        roomSecret, allowOpenJoins, lowerEntryFee, updateLobbyPrivacy, updateFreeRoomSettings, fillEmptySeatsWithBots, serverSeq, serverSeqRef, applyServerState, matchConnectionStatus, hasAuthoritativeSnapshot,
         matchPhase, matchFsmIllegal, roomAuthority, roomStatus, roomError, retryRoom, roomInstance, sendRoomIntent, connectRoom, getRoomServerNow,
         activeBetWindow, startBettingWindow, roomResyncCount, roomPhase,
         createLobbyRoom, joinLobbyRoom, startLobbyMatch, toggleLobbyReady, deployClanWarFixture
@@ -957,7 +970,7 @@ const TeamUpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
         sendIntent, broadcastAction, broadcastSocial, swapPlayers, kickPlayer, sendInvite, acceptInvite, rejectInvite,
         myAddress, updateGameState, participants, intentQueue, clearIntent, leaveGame, validationToken,
         recordDisconnect, clearDisconnect, classifyAndRecordAbandon, abandonGraceFor,
-        roomSecret, allowOpenJoins, lowerEntryFee, updateLobbyPrivacy, serverSeq, serverSeqRef, applyServerState, matchConnectionStatus, hasAuthoritativeSnapshot, matchPhase, matchFsmIllegal,
+        roomSecret, allowOpenJoins, lowerEntryFee, updateLobbyPrivacy, updateFreeRoomSettings, fillEmptySeatsWithBots, serverSeq, serverSeqRef, applyServerState, matchConnectionStatus, hasAuthoritativeSnapshot, matchPhase, matchFsmIllegal,
         roomAuthority, roomStatus, roomError, retryRoom, roomInstance, sendRoomIntent, connectRoom, getRoomServerNow,
         activeBetWindow, startBettingWindow, roomResyncCount, roomPhase,
         createLobbyRoom, joinLobbyRoom, startLobbyMatch, toggleLobbyReady, deployClanWarFixture

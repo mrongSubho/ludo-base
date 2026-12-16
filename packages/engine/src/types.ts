@@ -3,6 +3,7 @@ export type PowerType = 'shield' | 'boost' | 'nuke' | 'teleport';
 export type Corner = 'BL' | 'BR' | 'TR' | 'TL';
 export type ColorCorner = Record<PlayerColor, Corner>;
 export type BoardVariant = 'standard' | 'mini11_1v1' | 'snakes10';
+export type FreeTurnTimerSecs = 10 | 15 | 20;
 
 /** Authoritative 2-phase animation & commentary record for a Snakes & Ladders move. */
 export interface SnakesJumpEvent {
@@ -208,6 +209,8 @@ export interface GameState {
     deadlineAt?: number | null;
     /** Server-authoritative duration of the active turn phase (ms). */
     turnDurationMs?: number | null;
+    /** Free-entry custom turn timer preset selected by room host (10 | 15 | 20 seconds). */
+    turnTimerSecs?: FreeTurnTimerSecs | null;
     /** Current server timer phase kind. */
     turnPhaseKind?: 'cast' | 'move' | 'ai_roll' | 'ai_move' | 'ai_turn' | null;
     /** Epoch timestamp (ms) when gameplay started, used for AFK reclaim scaling. */
@@ -296,6 +299,8 @@ export interface LobbySlot {
     ready?: boolean;             // Server-owned ready flag
     /** Self-reported balance at join — host badges low-balance seats. */
     playerCoins?: number | null;
+    /** True when this seat is filled by a server-authoritative AI bot (free rooms only). */
+    isBot?: boolean;
 }
 
 export interface LobbyState {
@@ -308,6 +313,10 @@ export interface LobbyState {
     joinPolicy?: 'open' | 'invite' | 'matchmaking' | 'clan_war';
     allowInspect?: boolean;
     allowBetting?: boolean;
+    /** Free-entry-only custom turn timer preset (10 | 15 | 20 seconds). */
+    turnTimerSecs?: FreeTurnTimerSecs;
+    /** Free-entry-only AI bot tier for bot-filled seats. */
+    botDifficulty?: BotDifficulty;
     origin?: string;
     lifecycleStatus?: string;
     joinDeadlineAt?: string | null;

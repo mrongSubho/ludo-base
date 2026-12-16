@@ -52,6 +52,14 @@ const CHARACTER_STAGE_FILES = [
     'apps/web/app/components/desktop/character/DesktopCharacterStage.tsx',
 ] as const;
 
+const SHOWCASE_STAGE_FILES = [
+    'apps/web/app/components/desktop/showcase/showcaseTypes.ts',
+    'apps/web/app/components/desktop/showcase/BoardRadarOverlay.tsx',
+    'apps/web/app/components/desktop/showcase/BoardCornerSeatsOverlay.tsx',
+    'apps/web/app/components/desktop/showcase/Showcase3DInspectorLayer.tsx',
+    'apps/web/app/components/desktop/showcase/LiveTableCommsBar.tsx',
+] as const;
+
 const LANDING_COMPONENTS = [
     'apps/web/app/components/landing/DesktopLandingPage.tsx',
     'apps/web/app/components/landing/LandingNavbar.tsx',
@@ -136,11 +144,19 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
             .sort();
         assert.deepEqual(actualCharacterFiles, [...CHARACTER_STAGE_FILES].sort());
 
+        const actualShowcaseFiles = readdirSync(join(root, 'apps/web/app/components/desktop/showcase'))
+            .filter((f) => f.endsWith('.tsx') || f.endsWith('.ts'))
+            .map((f) => `apps/web/app/components/desktop/showcase/${f}`)
+            .sort();
+        assert.deepEqual(actualShowcaseFiles, [...SHOWCASE_STAGE_FILES].sort());
+
         for (const rel of [
             ...DESKTOP_COMPONENTS,
             ...CHARACTER_STAGE_FILES,
+            ...SHOWCASE_STAGE_FILES,
             ...LANDING_COMPONENTS,
             'apps/web/hooks/MatchQueueContext.tsx',
+            'apps/web/hooks/useRoomAnnounce.ts',
         ]) {
             const src = read(rel);
             assert.doesNotMatch(src, DARK_FIRST_RE, `${rel} must use semantic CSS tokens instead of DARK_FIRST utilities`);
@@ -321,5 +337,49 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         const overviewSrc = read('apps/web/app/components/desktop/DesktopOverviewWorkspace.tsx');
         assert.match(overviewSrc, /desktop-editorial-surface/);
         assert.match(read('apps/web/app/styles/landing.css'), /\.desktop-editorial-surface h1/);
+    });
+
+    it('Desktop Play Tab Upgrade: verifies Top-Down default, 3D Command Tabletop, Live Squad Board + Free Host Controls, and Online Radar + 5s Lock-In', () => {
+        // Phase 1: Top-Down default + Interactive 3D Command Tabletop
+        const showcaseSrc = read('apps/web/app/components/desktop/DesktopArenaShowcase.tsx');
+        assert.match(showcaseSrc, /useState<ShowcaseViewMode>\('top'\)/);
+        assert.match(showcaseSrc, /<Showcase3DInspectorLayer/);
+        assert.match(showcaseSrc, /<BoardRadarOverlay/);
+        assert.match(showcaseSrc, /<BoardCornerSeatsOverlay/);
+        assert.match(showcaseSrc, /<LiveTableCommsBar/);
+        assert.match(showcaseSrc, /<BoardProjectileLayer/);
+        assert.match(showcaseSrc, /arena-3d-slab-extrusion/);
+
+        // Phase 2: Live Squad Board + Host Room Console + Free-Entry-Only Turn Timer & Bot Fill
+        const squadSrc = read('apps/web/app/components/desktop/DesktopSquadStage.tsx');
+        assert.match(squadSrc, /FREE_TURN_TIMERS/);
+        assert.match(squadSrc, /updateFreeRoomSettings/);
+        assert.match(squadSrc, /fillEmptySeatsWithBots/);
+        assert.match(squadSrc, /updateLobbyPrivacy/);
+        assert.match(squadSrc, /Broadcast Arena|Public & Broadcast/);
+
+        const optionsApiSrc = read('apps/web/app/api/lobby/options/route.ts');
+        assert.match(optionsApiSrc, /FREE_MODE_ONLY/);
+        assert.match(optionsApiSrc, /turnTimerSecs/);
+
+        const fillBotsApiSrc = read('apps/web/app/api/lobby/fill-bots/route.ts');
+        assert.match(fillBotsApiSrc, /BOT_FILL_FREE_ONLY/);
+        assert.match(fillBotsApiSrc, /seat_kind:\s*'bot'/);
+
+        const matchRoomSrc = read('apps/web/src/room/MatchRoomCore.ts');
+        assert.match(matchRoomSrc, /this\.state\.turnTimerSecs/);
+        assert.match(matchRoomSrc, /isFreeEntry/);
+
+        // Phase 3: Online Radar + Live Matched Seating + 5-second Table Lock-In beat
+        const queueSrc = read('apps/web/hooks/MatchQueueContext.tsx');
+        assert.match(queueSrc, /TABLE_LOCK_IN_SECS\s*=\s*5/);
+        assert.match(queueSrc, /enterMatchedTableNow/);
+        assert.match(queueSrc, /matchedPlayers/);
+
+        const playSrc = read('apps/web/app/components/desktop/DesktopPlayCenter.tsx');
+        assert.match(playSrc, /useRoomAnnounce/);
+        assert.match(playSrc, /<InvitePopupSheet/);
+        assert.match(playSrc, /<SquadCommsSheet/);
+        assert.match(playSrc, /Enter Now/);
     });
 });

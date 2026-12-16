@@ -397,6 +397,52 @@ export function useLobbyRoomActions({
         return false;
     }, [isHost, postLobbyApi, applyServerLobbyState, roomClientRef]);
 
+    const updateFreeRoomSettings = useCallback(async (patch: {
+        turnTimerSecs?: 10 | 15 | 20;
+        botDifficulty?: 'rookie' | 'pro' | 'master';
+    }): Promise<boolean> => {
+        if (!isHost) return false;
+        const cur = lobbyStateRef.current;
+        if (!cur?.matchId || cur.entryFee > 0) return false;
+        const { ok, data } = await postLobbyApi('/api/lobby/options', {
+            matchId: cur.matchId,
+            ...(patch.turnTimerSecs !== undefined ? { turnTimerSecs: patch.turnTimerSecs } : {}),
+            ...(patch.botDifficulty !== undefined ? { botDifficulty: patch.botDifficulty } : {}),
+        });
+        if (ok && data.lobbyState) {
+            applyServerLobbyState(data.lobbyState as Record<string, unknown>, 'forming');
+            roomClientRef.current?.sendLobbyRefresh();
+            return true;
+        }
+        return false;
+    }, [isHost, postLobbyApi, applyServerLobbyState, roomClientRef]);
+
+    const fillEmptySeatsWithBots = useCallback(async (opts?: {
+        slotIndex?: number;
+        botDifficulty?: 'rookie' | 'pro' | 'master';
+        clearBots?: boolean;
+    }): Promise<{ ok: boolean; error?: string }> => {
+        if (!isHost) return { ok: false, error: 'ONLY_HOST_CAN_EDIT' };
+        const cur = lobbyStateRef.current;
+        if (!cur?.matchId) return { ok: false, error: 'LOBBY_NOT_FOUND' };
+        if (cur.entryFee > 0) return { ok: false, error: 'BOT_FILL_FREE_ONLY' };
+        const { ok, data } = await postLobbyApi('/api/lobby/fill-bots', {
+            matchId: cur.matchId,
+            ...(opts?.slotIndex !== undefined ? { slotIndex: opts.slotIndex } : {}),
+            ...(opts?.botDifficulty !== undefined ? { botDifficulty: opts.botDifficulty } : {}),
+            ...(opts?.clearBots ? { clearBots: true } : {}),
+        });
+        if (ok && data.lobbyState) {
+            applyServerLobbyState(data.lobbyState as Record<string, unknown>, 'forming');
+            roomClientRef.current?.sendLobbyRefresh();
+            return { ok: true };
+        }
+        return {
+            ok: false,
+            error: typeof data.error === 'string' ? data.error : 'BOT_FILL_FAILED',
+        };
+    }, [isHost, postLobbyApi, applyServerLobbyState, roomClientRef]);
+
     const acceptInvite = useCallback(() => {
         if (!pendingInvite) return;
         const inv = pendingInvite as InvitePayload & { matchId?: string; validationToken?: string };
@@ -429,6 +475,8 @@ export function useLobbyRoomActions({
         allowOpenJoins,
         lowerEntryFee,
         updateLobbyPrivacy,
+        updateFreeRoomSettings,
+        fillEmptySeatsWithBots,
         acceptInvite,
         rejectInvite,
     };

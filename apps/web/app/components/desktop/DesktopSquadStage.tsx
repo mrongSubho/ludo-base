@@ -1,23 +1,41 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Button } from '../Button';
-import { PilotAvatar } from '../PilotAvatar';
 import {
     CheckGlyphIcon,
-    CloseReticleIcon,
     CopyClipboardIcon,
-    PilotAvatarFallbackIcon,
+    EyeSpectateIcon,
+    LiveRadarIcon,
     QuickDeployIcon,
     SimBotIcon,
+    SquadLinkIcon,
     SquadRoomIcon,
+    WarningHexIcon,
 } from '../icons';
 import { canStartMatch } from '@3077/engine/gameLogic';
-import type { BotDifficulty, LobbySlot, LobbyState, PlayerColor } from '@3077/engine/types';
+import type {
+    BotDifficulty,
+    FreeTurnTimerSecs,
+    LobbySlot,
+    LobbyState,
+} from '@3077/engine/types';
 import { formatCompactChips } from '@3077/web3/chips';
 import { useMatchQueue } from '@/hooks/MatchQueueContext';
+import { useTeamUpContext } from '@/hooks/TeamUpContext';
+import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useToast } from '../Toast';
 import { setDeployModeTheme } from '@/lib/deployTheme';
+
+interface RoomAnnounceController {
+    announced: boolean;
+    announceCd: number;
+    isBroadcasting: boolean;
+    canAnnounceRoom: boolean;
+    isPublicRoom: boolean;
+    announceRoom: (opts?: { makePublicIfPrivate?: boolean }) => Promise<boolean>;
+    markBroadcastClosed: (label: 'Started' | 'Closed') => void;
+}
 
 interface DesktopSquadStageProps {
     section: 'squad' | 'practice';
@@ -30,20 +48,17 @@ interface DesktopSquadStageProps {
     onStartPracticeBots: (diff: BotDifficulty) => void;
     onStartPassAndPlay: () => void;
     onOpenProfile?: (address: string) => void;
+    onOpenInviteSlot?: (slot: LobbySlot) => void;
+    roomAnnounce?: RoomAnnounceController;
 }
-
-const SEAT_TONE: Record<PlayerColor, { dotClass: string; dotStyle?: React.CSSProperties; label: string }> = {
-    green: { dotClass: 'bg-positive', label: 'Green' },
-    blue: { dotClass: '', dotStyle: { backgroundColor: 'var(--seat-blue, var(--ludo-blue))' }, label: 'Blue' },
-    red: { dotClass: 'bg-negative', label: 'Red' },
-    yellow: { dotClass: 'bg-warn', label: 'Yellow' },
-};
 
 const BOT_TIERS: ReadonlyArray<{ id: BotDifficulty; label: string; desc: string }> = [
     { id: 'rookie', label: 'Rookie', desc: 'Casual' },
     { id: 'pro', label: 'Pro', desc: 'Balanced' },
     { id: 'master', label: 'Master', desc: 'Tactical' },
 ];
+
+const FREE_TURN_TIMERS: readonly FreeTurnTimerSecs[] = [10, 15, 20];
 
 function parseRoomCodeInput(raw: string): { code: string; secret?: string } {
     const trimmed = raw.trim();
@@ -71,22 +86,90 @@ export function DesktopSquadStage({
     onChangeBotDifficulty,
     onStartPracticeBots,
     onStartPassAndPlay,
-    onOpenProfile,
+    onOpenInviteSlot,
+    roomAnnounce,
 }: DesktopSquadStageProps) {
     const queue = useMatchQueue();
+    const {
+        updateLobbyPrivacy,
+        updateFreeRoomSettings,
+        fillEmptySeatsWithBots,
+        toggleLobbyReady,
+    } = useTeamUpContext();
+    const { address } = useCurrentUser();
     const toast = useToast();
+
     const [joinCodeInput, setJoinCodeInput] = useState('');
+    const [privacyBusy, setPrivacyBusy] = useState<'public' | 'inspect' | 'betting' | null>(null);
+    const [freeSettingBusy, setFreeSettingBusy] = useState(false);
+    const [botFillBusy, setBotFillBusy] = useState(false);
 
     const launch = queue?.launch;
     const lobbyState: LobbyState | null = launch?.lobbyState ?? null;
     const isHost = Boolean(launch?.isHost);
     const isQueueActive = Boolean(queue?.isQueueActive);
 
-    React.useEffect(() => {
+    const prevPrivacyRef = useRef<{
+        joinPolicy?: string;
+        allowInspect: boolean;
+        allowBetting: boolean;
+        turnTimerSecs?: number;
+    } | null>(null);
+
+    useEffect(() => {
         if (lobbyState?.roomCode) {
             setJoinCodeInput('');
         }
     }, [lobbyState?.roomCode]);
+
+    // Notify guests when the host changes room settings live
+    useEffect(() => {
+        if (!lobbyState) {
+            prevPrivacyRef.current = null;
+            return;
+        }
+        const next = {
+            joinPolicy: lobbyState.joinPolicy,
+            allowInspect: lobbyState.allowInspect !== false,
+            allowBetting: lobbyState.allowBetting !== false,
+            turnTimerSecs: lobbyState.turnTimerSecs,
+        };
+        const prev = prevPrivacyRef.current;
+        prevPrivacyRef.current = next;
+        if (!prev || isHost) return;
+        if (prev.joinPolicy !== next.joinPolicy) {
+            toast(
+                next.joinPolicy === 'open'
+                    ? 'Host set room to Public (visible in Live Arena).'
+                    : 'Host set room to Invite-Only.',
+                'info',
+            );
+        } else if (prev.allowInspect !== next.allowInspect) {
+            toast(
+                next.allowInspect
+                    ? 'Host enabled Spectator Inspect.'
+                    : 'Host disabled Spectator Inspect.',
+                'info',
+            );
+        } else if (prev.allowBetting !== next.allowBetting) {
+            toast(
+                next.allowBetting
+                    ? 'Host enabled Prediction Betting.'
+                    : 'Host disabled Prediction Betting.',
+                'info',
+            );
+        } else if (prev.turnTimerSecs !== next.turnTimerSecs && next.turnTimerSecs) {
+            toast(`Host set Turn Timer to ${next.turnTimerSecs}s.`, 'info');
+        }
+    }, [
+        lobbyState?.joinPolicy,
+        lobbyState?.allowInspect,
+        lobbyState?.allowBetting,
+        lobbyState?.turnTimerSecs,
+        lobbyState,
+        isHost,
+        toast,
+    ]);
 
     const triggerCreateSquad = () => {
         if (!launch || isQueueActive) return;
@@ -192,90 +275,128 @@ export function DesktopSquadStage({
         );
     }
 
-    // ── Squad Section ──────────────────────────────────────────────────────────
-    const renderSeatRow = (slot: LobbySlot) => {
-        const tone = SEAT_TONE[slot.color] ?? SEAT_TONE.green;
-        const occupied = slot.status === 'joined' && slot.playerId;
-
-        return (
-            <div
-                key={slot.slotIndex}
-                className={`px-3 py-2.5 rounded-[10px] border flex items-center justify-between gap-2 ${
-                    occupied
-                        ? 'bg-surface-recessed border-line-soft'
-                        : 'bg-transparent border-line-soft border-dashed'
-                }`}
-            >
-                <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-7 h-7 rounded-md bg-surface-panel border border-line-soft flex items-center justify-center overflow-hidden shrink-0">
-                        {occupied ? (
-                            slot.playerAvatar ? (
-                                <PilotAvatar
-                                    avatarUrl={slot.playerAvatar}
-                                    name={slot.playerName || 'Pilot'}
-                                    size="xs"
-                                    className="!w-full !h-full !rounded-none !border-0 !ring-0"
-                                />
-                            ) : (
-                                <PilotAvatarFallbackIcon className="w-4 h-4 text-accent" active />
-                            )
-                        ) : (
-                            <span
-                                className={`w-2 h-2 rounded-full opacity-75 ${tone.dotClass}`}
-                                style={tone.dotStyle}
-                            />
-                        )}
-                    </div>
-
-                    <div className="flex items-center gap-2 min-w-0">
-                        {occupied ? (
-                            <button
-                                type="button"
-                                onClick={() => slot.playerId && onOpenProfile?.(slot.playerId)}
-                                className="text-left text-ludo-sm font-semibold text-ink-strong hover:text-accent truncate cursor-pointer"
-                            >
-                                {slot.playerName || `User ${slot.playerId?.slice(-4).toUpperCase()}`}
-                            </button>
-                        ) : (
-                            <span className="text-ludo-xs text-ink-faint">
-                                Open {tone.label} seat
-                            </span>
-                        )}
-                        {slot.role === 'host' && (
-                            <span className="text-ludo-xs font-mono text-ink-faint shrink-0">
-                                · Host
-                            </span>
-                        )}
-                    </div>
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                    {occupied && slot.ready && (
-                        <span className="inline-flex items-center gap-1 text-positive text-ludo-xs font-mono font-semibold">
-                            <CheckGlyphIcon className="w-3.5 h-3.5" />
-                            <span>Ready</span>
-                        </span>
-                    )}
-                    {isHost && occupied && slot.role !== 'host' && launch && (
-                        <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => launch.kickPlayer(slot.slotIndex)}
-                            aria-label="Remove player from seat"
-                            title="Remove player"
-                            className="!w-7 !h-7 text-ink-faint hover:text-negative"
-                        >
-                            <CloseReticleIcon className="w-3.5 h-3.5" />
-                        </Button>
-                    )}
-                </div>
-            </div>
-        );
-    };
-
+    // ── Active Squad Room: Clean Host Command Console (Seats Live on Board) ───
     if (lobbyState) {
+        const slots = lobbyState.slots || [];
+        const joinedCount = slots.filter((s) => s.status === 'joined').length;
+        const totalSeats = slots.length;
+        const hasEmptySeats = slots.some((s) => s.status === 'empty');
+        const firstEmptySlot = slots.find((s) => s.status === 'empty') ?? null;
+        const hasBotSeats = slots.some(
+            (s) => s.status === 'joined' && (s.isBot || s.playerId?.startsWith('bot:')),
+        );
+        const isFreeRoom = lobbyState.entryFee === 0;
+        const isPublicRoom = lobbyState.joinPolicy === 'open';
+        const allowInspect = lobbyState.allowInspect !== false;
+        const allowBetting = lobbyState.allowBetting !== false;
+        const activeTurnTimer: FreeTurnTimerSecs = lobbyState.turnTimerSecs ?? 15;
+        const activeBotDiff: BotDifficulty = lobbyState.botDifficulty ?? botDifficulty ?? 'pro';
+        const meLower = address?.toLowerCase();
+        const mySlot = meLower
+            ? slots.find((s) => s.status === 'joined' && s.playerId?.toLowerCase() === meLower)
+            : null;
+        const lowBalanceCount =
+            lobbyState.entryFee > 0
+                ? slots.filter(
+                      (s) =>
+                          s.status === 'joined' &&
+                          !s.isBot &&
+                          typeof s.playerCoins === 'number' &&
+                          s.playerCoins < lobbyState.entryFee,
+                  ).length
+                : 0;
+
+        const handleTogglePrivacy = async (key: 'public' | 'inspect' | 'betting') => {
+            if (!isHost || privacyBusy) return;
+            setPrivacyBusy(key);
+            try {
+                const ok = await updateLobbyPrivacy(
+                    key === 'public'
+                        ? { joinPolicy: isPublicRoom ? 'invite' : 'open' }
+                        : key === 'inspect'
+                          ? { allowInspect: !allowInspect }
+                          : { allowBetting: !allowBetting },
+                );
+                if (!ok) {
+                    toast('Could not update room setting right now.', 'error');
+                }
+            } finally {
+                setPrivacyBusy(null);
+            }
+        };
+
+        const handlePickTurnTimer = async (secs: FreeTurnTimerSecs) => {
+            if (!isHost || !isFreeRoom || freeSettingBusy || secs === activeTurnTimer) return;
+            setFreeSettingBusy(true);
+            try {
+                const ok = await updateFreeRoomSettings({ turnTimerSecs: secs });
+                if (ok) {
+                    toast(`Turn timer set to ${secs}s.`, 'info');
+                } else {
+                    toast('Turn timer can only be changed on free entry rooms.', 'error');
+                }
+            } finally {
+                setFreeSettingBusy(false);
+            }
+        };
+
+        const handlePickBotDiff = async (diff: BotDifficulty) => {
+            if (!isHost || !isFreeRoom || freeSettingBusy) return;
+            onChangeBotDifficulty(diff);
+            setFreeSettingBusy(true);
+            try {
+                await updateFreeRoomSettings({ botDifficulty: diff });
+            } finally {
+                setFreeSettingBusy(false);
+            }
+        };
+
+        const handleFillAllBots = async () => {
+            if (!isHost || !isFreeRoom || botFillBusy) return;
+            setBotFillBusy(true);
+            try {
+                const res = await fillEmptySeatsWithBots({ botDifficulty: activeBotDiff });
+                if (res.ok) {
+                    toast(`Filled open seats with ${activeBotDiff.toUpperCase()} AI bots.`, 'info');
+                } else {
+                    toast(res.error || 'Could not fill open seats with bots.', 'error');
+                }
+            } finally {
+                setBotFillBusy(false);
+            }
+        };
+
+        const handleClearBots = async () => {
+            if (!isHost || !isFreeRoom || botFillBusy) return;
+            setBotFillBusy(true);
+            try {
+                const res = await fillEmptySeatsWithBots({ clearBots: true });
+                if (res.ok) {
+                    toast('Cleared AI bots from squad seats.', 'info');
+                } else {
+                    toast(res.error || 'Could not clear AI bots.', 'error');
+                }
+            } finally {
+                setBotFillBusy(false);
+            }
+        };
+
+        const handleStartMatch = () => {
+            if (!isHost || !launch) return;
+            roomAnnounce?.markBroadcastClosed('Started');
+            launch.handleStartTeamUpMatch();
+        };
+
+        const handleLeaveOrClose = () => {
+            if (isHost) {
+                roomAnnounce?.markBroadcastClosed('Closed');
+            }
+            launch?.handleCloseTeamUp();
+        };
+
         return (
-            <div className="flex flex-col gap-4 pt-1 border-t border-line-soft">
+            <div className="flex flex-col gap-3.5 pt-1 border-t border-line-soft">
+                {/* Room Identity & Copy Link */}
                 <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                         <span className="w-2 h-2 rounded-full bg-positive desktop-live-dot shrink-0" />
@@ -286,13 +407,45 @@ export function DesktopSquadStage({
                             {lobbyState.matchType} · {lobbyState.gameMode}
                         </span>
                     </div>
-                    <span className="text-ludo-xs font-mono text-ink-muted tabular-nums shrink-0">
-                        {lobbyState.entryFee > 0
-                            ? `${formatCompactChips(lobbyState.entryFee)} CHIPS`
-                            : 'Free'}
-                    </span>
+
+                    <button
+                        type="button"
+                        onClick={() => void copyInviteLink(lobbyState.roomCode)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-surface-recessed border border-line-soft hover:border-accent text-ludo-xs font-semibold text-ink-muted hover:text-accent transition-colors cursor-pointer shrink-0"
+                    >
+                        <CopyClipboardIcon className="w-3 h-3" />
+                        <span>Copy Link</span>
+                    </button>
                 </div>
 
+                {/* Live Board Seating Summary Banner + Lower Stake Chip */}
+                <div className="px-3 py-2 rounded-[10px] bg-surface-recessed border border-line-soft flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                        <SquadLinkIcon className="w-3.5 h-3.5 text-accent shrink-0" active />
+                        <span className="text-ludo-xs font-semibold text-ink-strong truncate">
+                            {joinedCount}/{totalSeats} Seated on Live Board
+                        </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-ludo-xs font-mono font-bold text-ink-muted tabular-nums">
+                            {lobbyState.entryFee > 0
+                                ? `${formatCompactChips(lobbyState.entryFee)} CHIPS`
+                                : 'Free'}
+                        </span>
+                        {isHost && lobbyState.entryFee > 0 && launch && (
+                            <button
+                                type="button"
+                                onClick={launch.handleLowerTeamUpFee}
+                                title="Step entry fee down one preset"
+                                className="px-1.5 py-0.5 rounded bg-surface-panel border border-line-soft hover:border-warn text-ludo-xs font-mono font-semibold text-warn cursor-pointer transition-colors"
+                            >
+                                Lower
+                            </button>
+                        )}
+                    </div>
+                </div>
+
+                {/* Embedded Pool Autofill Banner */}
                 {launch?.embeddedHunt && (
                     <div className="px-3 py-2 rounded-lg bg-accent-soft/50 border border-accent/40 flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
@@ -313,24 +466,188 @@ export function DesktopSquadStage({
                     </div>
                 )}
 
-                <div className="flex flex-col gap-1.5">
-                    {(lobbyState.slots || []).map(renderSeatRow)}
+                {/* Host Room Controls (or Read-Only Summary for Guests) */}
+                <div className="flex flex-col gap-2">
+                    <div className="flex items-center justify-between">
+                        <span className="text-ludo-xs font-medium text-ink-muted">
+                            {isHost ? 'Host Settings' : 'Room Settings'}
+                        </span>
+                        <span className="text-ludo-xs font-mono text-ink-faint">
+                            {isPublicRoom ? 'Live Arena' : 'Invite-Only'}
+                        </span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Room visibility and spectator settings">
+                        {(
+                            [
+                                {
+                                    key: 'public' as const,
+                                    label: 'Public',
+                                    active: isPublicRoom,
+                                    dotClass: isPublicRoom ? 'bg-accent' : 'bg-ink-faint/50',
+                                    activeClass: 'bg-accent-soft border-accent/45 text-accent',
+                                },
+                                {
+                                    key: 'inspect' as const,
+                                    label: 'Inspect',
+                                    active: allowInspect,
+                                    dotClass: allowInspect ? 'bg-positive' : 'bg-ink-faint/50',
+                                    activeClass: 'bg-positive/12 border-positive/40 text-positive',
+                                },
+                                {
+                                    key: 'betting' as const,
+                                    label: 'Betting',
+                                    active: allowBetting,
+                                    dotClass: allowBetting ? 'bg-warn' : 'bg-ink-faint/50',
+                                    activeClass: 'bg-warn/12 border-warn/40 text-warn',
+                                },
+                            ]
+                        ).map((item) => (
+                            <button
+                                key={item.key}
+                                type="button"
+                                disabled={!isHost || privacyBusy !== null || Boolean(launch?.embeddedHunt)}
+                                aria-pressed={item.active}
+                                onClick={() => void handleTogglePrivacy(item.key)}
+                                className={`h-8 px-2 rounded-lg border text-ludo-xs font-mono font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors ${
+                                    item.active
+                                        ? item.activeClass
+                                        : 'bg-surface-recessed border-line-soft text-ink-faint'
+                                } ${
+                                    isHost && !launch?.embeddedHunt
+                                        ? 'cursor-pointer hover:border-line-strong'
+                                        : 'cursor-default opacity-80'
+                                }`}
+                            >
+                                <span className={`w-1.5 h-1.5 rounded-full ${item.dotClass}`} />
+                                <span>{item.label}</span>
+                            </button>
+                        ))}
+                    </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                    <Button
-                        variant="secondary"
-                        size="sm"
-                        fullWidth
-                        leftIcon={<CopyClipboardIcon className="w-3.5 h-3.5" />}
-                        onClick={() => void copyInviteLink(lobbyState.roomCode)}
-                    >
-                        Copy Invite
-                    </Button>
+                {/* Free-Entry-Only Host Controls: Turn Timer (10s/15s/20s) + AI Bot Fill */}
+                {isFreeRoom && (
+                    <div className="p-3 rounded-[10px] bg-surface-recessed/70 border border-line-soft flex flex-col gap-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                            <span className="text-ludo-xs font-medium text-ink-muted">
+                                Turn Timer
+                            </span>
+                            <span className="text-ludo-xs font-mono text-ink-faint">
+                                Free Mode
+                            </span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Turn timer speed">
+                            {FREE_TURN_TIMERS.map((secs) => {
+                                const selected = activeTurnTimer === secs;
+                                return (
+                                    <button
+                                        key={secs}
+                                        type="button"
+                                        disabled={!isHost || freeSettingBusy}
+                                        aria-pressed={selected}
+                                        data-selected={selected ? 'true' : 'false'}
+                                        onClick={() => void handlePickTurnTimer(secs)}
+                                        className={`desktop-choice-pill h-8 text-ludo-xs font-mono font-bold tabular-nums ${
+                                            isHost ? 'cursor-pointer' : 'cursor-default opacity-80'
+                                        }`}
+                                    >
+                                        {secs}s
+                                    </button>
+                                );
+                            })}
+                        </div>
 
-                    {isHost &&
-                    (lobbyState.slots || []).some((s) => s.status === 'empty') &&
-                    launch ? (
+                        {isHost && (
+                            <div className="flex flex-col gap-2 pt-1.5 border-t border-line-soft">
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-ludo-xs font-medium text-ink-muted">
+                                        AI Bot Fill
+                                    </span>
+                                    <div className="inline-flex items-center gap-1">
+                                        {BOT_TIERS.map((t) => (
+                                            <button
+                                                key={t.id}
+                                                type="button"
+                                                disabled={freeSettingBusy}
+                                                onClick={() => void handlePickBotDiff(t.id)}
+                                                className={`px-1.5 py-0.5 rounded text-ludo-xs font-mono font-semibold transition-colors cursor-pointer ${
+                                                    activeBotDiff === t.id
+                                                        ? 'bg-accent-soft text-accent border border-accent/40'
+                                                        : 'text-ink-faint hover:text-ink-strong'
+                                                }`}
+                                            >
+                                                {t.label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                <div className="flex items-center gap-1.5">
+                                    {hasEmptySeats && (
+                                        <Button
+                                            variant="secondary"
+                                            size="sm"
+                                            fullWidth
+                                            loading={botFillBusy}
+                                            disabled={Boolean(launch?.embeddedHunt)}
+                                            leftIcon={<SimBotIcon className="w-3.5 h-3.5 text-accent" />}
+                                            onClick={() => void handleFillAllBots()}
+                                        >
+                                            Fill Open Seats with Bots
+                                        </Button>
+                                    )}
+                                    {hasBotSeats && (
+                                        <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            disabled={botFillBusy}
+                                            onClick={() => void handleClearBots()}
+                                            className="border border-line-soft text-ink-muted hover:text-negative shrink-0"
+                                        >
+                                            Clear Bots
+                                        </Button>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {/* Broadcast to Live Arena + Autofill Pool (Host Only when Seats Open) */}
+                {isHost && hasEmptySeats && launch && (
+                    <div className="grid grid-cols-2 gap-2">
+                        {roomAnnounce && (
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                fullWidth
+                                loading={roomAnnounce.isBroadcasting}
+                                disabled={roomAnnounce.announced || Boolean(launch.embeddedHunt)}
+                                leftIcon={
+                                    roomAnnounce.announced ? (
+                                        <CheckGlyphIcon className="w-3.5 h-3.5 text-positive" />
+                                    ) : (
+                                        <LiveRadarIcon className="w-3.5 h-3.5 text-warn" active />
+                                    )
+                                }
+                                title={
+                                    roomAnnounce.canAnnounceRoom
+                                        ? 'Announce this room in Live Arena broadcast feed'
+                                        : 'Switches room to Public and broadcasts in Live Arena'
+                                }
+                                onClick={() =>
+                                    void roomAnnounce.announceRoom({ makePublicIfPrivate: true })
+                                }
+                            >
+                                {roomAnnounce.announced
+                                    ? `Live (${roomAnnounce.announceCd}s)`
+                                    : roomAnnounce.canAnnounceRoom
+                                      ? 'Broadcast Arena'
+                                      : 'Public & Broadcast'}
+                            </Button>
+                        )}
+
                         <Button
                             variant="secondary"
                             size="sm"
@@ -339,21 +656,35 @@ export function DesktopSquadStage({
                             leftIcon={<QuickDeployIcon className="w-3.5 h-3.5 text-accent" />}
                             onClick={launch.handleFillWithQuickMatch}
                         >
-                            {launch.embeddedHunt ? 'Searching Pool…' : 'Fill Open Seats'}
+                            {launch.embeddedHunt ? 'Searching Pool…' : 'Autofill Pool'}
                         </Button>
-                    ) : (
-                        <Button
-                            variant="ghost"
-                            size="sm"
-                            fullWidth
-                            onClick={() => launch?.handleCloseTeamUp()}
-                            className="border border-line-soft text-ink-muted hover:text-negative"
-                        >
-                            Leave Room
-                        </Button>
-                    )}
-                </div>
+                    </div>
+                )}
 
+                {/* Quick Invite Friend Trigger for First Open Seat */}
+                {hasEmptySeats && firstEmptySlot && onOpenInviteSlot && (
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        fullWidth
+                        leftIcon={<EyeSpectateIcon className="w-3.5 h-3.5 text-accent" />}
+                        onClick={() => onOpenInviteSlot(firstEmptySlot)}
+                        className="border border-line-soft text-ink-muted hover:text-ink-strong"
+                    >
+                        Invite Online Friends
+                    </Button>
+                )}
+
+                {isHost && lowBalanceCount > 0 && (
+                    <div className="px-2.5 py-1.5 rounded-lg bg-warn/12 border border-warn/35 flex items-center gap-2 text-ludo-xs text-warn">
+                        <WarningHexIcon className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                            {lowBalanceCount === 1 ? '1 player is' : `${lowBalanceCount} players are`} short on CHIPS. Lower the stake or wait.
+                        </span>
+                    </div>
+                )}
+
+                {/* Primary Launch / Guest Ready CTA */}
                 <div className="flex items-center gap-2">
                     {isHost && launch ? (
                         <Button
@@ -361,38 +692,41 @@ export function DesktopSquadStage({
                             size="lg"
                             fullWidth
                             disabled={!canStartMatch(lobbyState)}
-                            onClick={launch.handleStartTeamUpMatch}
+                            onClick={handleStartMatch}
                         >
                             Start Squad Match
                         </Button>
                     ) : (
-                        <div className="w-full py-2.5 text-center text-ludo-xs font-mono text-ink-muted rounded-lg bg-surface-recessed">
-                            Waiting for host to launch…
-                        </div>
+                        <Button
+                            variant={mySlot?.ready ? 'secondary' : 'primary'}
+                            size="lg"
+                            fullWidth
+                            leftIcon={mySlot?.ready ? <CheckGlyphIcon className="w-4 h-4 text-positive" /> : undefined}
+                            onClick={() => void toggleLobbyReady(!mySlot?.ready)}
+                        >
+                            {mySlot?.ready ? 'Ready — Waiting for Host' : 'Ready Up'}
+                        </Button>
                     )}
                 </div>
 
-                {isHost && launch && !canStartMatch(lobbyState) && (
+                {isHost && !canStartMatch(lobbyState) && (
                     <p className="text-center text-ludo-xs text-ink-faint">
-                        Waiting for every seat to be ready…
+                        Invite friends on the board or fill open seats to launch.
                     </p>
                 )}
 
-                {isHost &&
-                    (lobbyState.slots || []).some((s) => s.status === 'empty') &&
-                    launch && (
-                        <button
-                            type="button"
-                            onClick={launch.handleCloseTeamUp}
-                            className="self-center text-ludo-xs text-ink-faint hover:text-negative transition-colors cursor-pointer"
-                        >
-                            Close squad room
-                        </button>
-                    )}
+                <button
+                    type="button"
+                    onClick={handleLeaveOrClose}
+                    className="self-center text-ludo-xs text-ink-faint hover:text-negative transition-colors cursor-pointer"
+                >
+                    {isHost ? 'Close squad room' : 'Leave squad room'}
+                </button>
             </div>
         );
     }
 
+    // ── Pre-Creation Squad Dock ───────────────────────────────────────────────
     return (
         <div className="flex flex-col gap-4">
             {stakeSelector}
@@ -406,7 +740,7 @@ export function DesktopSquadStage({
                 leftIcon={<SquadRoomIcon className="w-4 h-4" active />}
                 onClick={triggerCreateSquad}
             >
-                {isQueueActive ? 'Cancel Online Queue First' : 'Create Private Room'}
+                {isQueueActive ? 'Cancel Online Queue First' : 'Create Squad Room'}
             </Button>
 
             <div className="flex items-center gap-3">

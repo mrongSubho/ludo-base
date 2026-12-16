@@ -232,7 +232,7 @@ export async function fetchLobbyStateFromPostgres(
   }
   try {
     const [matchRes, lobbyRes] = await Promise.all([
-      fetch(`${supabaseUrl}/rest/v1/matches?id=eq.${encodeURIComponent(matchId)}&select=lifecycle_status`, {
+      fetch(`${supabaseUrl}/rest/v1/matches?id=eq.${encodeURIComponent(matchId)}&select=lifecycle_status,entry_fee,metadata`, {
         headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
       }),
       fetch(`${supabaseUrl}/rest/v1/rpc/lobby_build_state`, {
@@ -247,17 +247,53 @@ export async function fetchLobbyStateFromPostgres(
     ]);
 
     let lifecycleStatus: string | null = null;
+    let entryFee = 0;
+    let metadata: Record<string, unknown> | null = null;
     if (matchRes.ok) {
-      const rows = (await matchRes.json()) as Array<{ lifecycle_status?: string }>;
-      if (Array.isArray(rows) && rows[0]?.lifecycle_status) {
-        lifecycleStatus = rows[0].lifecycle_status;
+      const rows = (await matchRes.json()) as Array<{
+        lifecycle_status?: string;
+        entry_fee?: number | null;
+        metadata?: Record<string, unknown> | null;
+      }>;
+      if (Array.isArray(rows) && rows[0]) {
+        if (rows[0].lifecycle_status) lifecycleStatus = rows[0].lifecycle_status;
+        entryFee = Number(rows[0].entry_fee ?? 0);
+        if (rows[0].metadata && typeof rows[0].metadata === 'object') {
+          metadata = rows[0].metadata;
+        }
       }
     }
     let lobby: Record<string, unknown> | null = null;
     if (lobbyRes.ok) {
       const data = await lobbyRes.json().catch(() => null);
       if (data && typeof data === 'object' && !Array.isArray(data)) {
-        lobby = data as Record<string, unknown>;
+        const rawLobby = data as Record<string, unknown>;
+        const botNames = ['Vanguard [AI]', 'Helios [AI]', 'Cipher [AI]', 'Nova [AI]'];
+        const rawSlots = Array.isArray(rawLobby.slots)
+          ? (rawLobby.slots as Array<Record<string, unknown>>)
+          : [];
+        const enrichedSlots = rawSlots.map((slot, idx) => {
+          const pid = typeof slot.playerId === 'string' ? slot.playerId : '';
+          if (!pid.startsWith('bot:')) return slot;
+          const slotIdx = typeof slot.slotIndex === 'number' ? slot.slotIndex : idx;
+          const curName = typeof slot.playerName === 'string' ? slot.playerName.trim() : '';
+          return {
+            ...slot,
+            isBot: true,
+            playerName: curName && curName !== 'Player' ? curName : botNames[slotIdx % botNames.length],
+          };
+        });
+        const isFree = Number.isFinite(entryFee) && entryFee === 0;
+        const rawTimer = Number(metadata?.turnTimerSecs);
+        const turnTimerSecs = isFree && (rawTimer === 10 || rawTimer === 15 || rawTimer === 20) ? rawTimer : 15;
+        const rawDiff = metadata?.botDifficulty;
+        const botDifficulty =
+          isFree && (rawDiff === 'rookie' || rawDiff === 'pro' || rawDiff === 'master') ? rawDiff : 'pro';
+        lobby = {
+          ...rawLobby,
+          slots: enrichedSlots,
+          ...(isFree ? { turnTimerSecs, botDifficulty } : {}),
+        };
       }
     }
     return { lifecycleStatus, lobby };
