@@ -1832,8 +1832,8 @@ body.theme-daybreak .desktop-profile-hero {
   color: var(--ink-strong);
 }
 
-/* ── Phase 4: Unified 2-Pane Desktop Social Hub Slide-Over ───────────────── */
-.desktop-social-split {
+/* ── Phase 4: Dedicated 2-Pane Desktop Messages Slide-Over ───────────────── */
+.desktop-dm-split {
   display: grid;
   grid-template-columns: 312px minmax(0, 1fr);
   flex: 1;
@@ -1841,19 +1841,66 @@ body.theme-daybreak .desktop-profile-hero {
   overflow: hidden;
 }
 
-.desktop-social-left {
+.desktop-dm-left {
   border-right: 1px solid var(--line-soft);
-  background: color-mix(in srgb, var(--surface-recessed) 60%, transparent);
+  background: color-mix(in srgb, var(--surface-recessed) 58%, transparent);
   display: flex;
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
 }
 
-.desktop-social-right {
+.desktop-dm-right {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+}
+
+/* ── Phase 4: Widescreen Split-Pane Desktop Friends Modal ────────────────── */
+.desktop-friends-split {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.desktop-friends-rail {
+  border-right: 1px solid var(--line-soft);
+  background: color-mix(in srgb, var(--surface-recessed) 72%, transparent);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 16px 14px;
+  gap: 14px;
+  overflow-y: auto;
+}
+
+.desktop-friends-nav-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.desktop-friends-nav-btn:hover {
+  background-color: var(--surface-hover);
+  color: var(--ink-strong);
+}
+
+.desktop-friends-nav-btn[data-active='true'] {
+  background-color: var(--surface-panel);
+  border-color: rgba(var(--accent-rgb), 0.35);
+  color: var(--ink-strong);
 }

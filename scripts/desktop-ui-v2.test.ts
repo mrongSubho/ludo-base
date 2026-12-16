@@ -28,7 +28,6 @@ const DESKTOP_COMPONENTS = [
     'apps/web/app/components/desktop/DesktopAppShell.tsx',
     'apps/web/app/components/desktop/DesktopTopBar.tsx',
     'apps/web/app/components/desktop/DesktopNavRail.tsx',
-    'apps/web/app/components/desktop/DesktopSocialHub.tsx',
     'apps/web/app/components/desktop/QueueStatusPill.tsx',
     'apps/web/app/components/desktop/DesktopSignInModal.tsx',
     'apps/web/app/components/desktop/DesktopArenaShowcase.tsx',
@@ -482,7 +481,7 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         assert.match(cssSrc, /\.desktop-profile-hero/);
     });
 
-    it('Desktop Panels Phase 3 & 4: verifies Split-Pane Wallet Vault Modal, Unified 2-Pane Social Hub, and Widescreen Dossier Modals', () => {
+    it('Desktop Panels Phase 3 & 4: verifies Split-Pane Wallet Vault Modal, Dedicated Desktop Friends Modal, 2-Pane Messages Drawer, and Widescreen Dossier Modals', () => {
         const shellSrc = read('apps/web/app/components/GamePanelShell.tsx');
         assert.match(shellSrc, /drawerWidthPx\?:\s*number/);
 
@@ -492,18 +491,23 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         assert.match(walletSrc, /desktop-wallet-rail/);
         assert.match(walletSrc, /<BurnFeed/);
 
-        const socialHubSrc = read('apps/web/app/components/desktop/DesktopSocialHub.tsx');
-        assert.match(socialHubSrc, /drawerWidthPx=\{780\}/);
-        assert.match(socialHubSrc, /desktop-social-split/);
-        assert.match(socialHubSrc, /<FriendsPanel/);
-        assert.match(socialHubSrc, /desktopEmbedded="list"/);
-        assert.match(socialHubSrc, /desktopEmbedded="thread"/);
-
         const friendsSrc = read('apps/web/app/components/FriendsPanel.tsx');
-        assert.match(friendsSrc, /desktopEmbedded\?:\s*boolean/);
+        assert.match(friendsSrc, /useIsDesktop/);
+        assert.match(friendsSrc, /desktopMode="modal"/);
+        assert.match(friendsSrc, /maxWidthPx=\{920\}/);
+        assert.match(friendsSrc, /desktop-friends-split/);
+        assert.match(friendsSrc, /desktop-friends-rail/);
+        assert.match(friendsSrc, /Discover Pilots/);
+        assert.match(friendsSrc, /grid-cols-2/);
 
         const messagesSrc = read('apps/web/app/components/MessagesPanel.tsx');
-        assert.match(messagesSrc, /desktopEmbedded\?:\s*'list'\s*\|\s*'thread'/);
+        assert.match(messagesSrc, /useIsDesktop/);
+        assert.match(messagesSrc, /desktopMode="drawer"/);
+        assert.match(messagesSrc, /drawerWidthPx=\{780\}/);
+        assert.match(messagesSrc, /desktop-dm-split/);
+        assert.match(messagesSrc, /desktop-dm-left/);
+        assert.match(messagesSrc, /desktop-dm-right/);
+        assert.match(messagesSrc, /Encrypted Direct Comms/);
 
         const pubProfileSrc = read('apps/web/app/components/PublicProfileModal.tsx');
         assert.match(pubProfileSrc, /useIsDesktop/);
@@ -515,10 +519,13 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         assert.match(clanProfileSrc, /max-w-4xl/);
 
         const pageSrc = read('apps/web/app/page.tsx');
-        assert.match(pageSrc, /<DesktopSocialHub/);
+        assert.match(pageSrc, /key="desktop-friends"/);
+        assert.match(pageSrc, /key="desktop-messages"/);
+        assert.doesNotMatch(pageSrc, /DesktopSocialHub/);
 
         const cssSrc = read('apps/web/app/styles/desktop.css');
         assert.match(cssSrc, /\.desktop-wallet-split/);
-        assert.match(cssSrc, /\.desktop-social-split/);
+        assert.match(cssSrc, /\.desktop-dm-split/);
+        assert.match(cssSrc, /\.desktop-friends-split/);
     });
 });

@@ -17,15 +17,16 @@ import { EmptyState } from './EmptyState';
 import { Button } from './Button';
 import { Chip } from './Chip';
 import { useToast } from './Toast';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
+import { getSoundEngine } from '@3077/client/audio/SoundEngine';
 
 interface FriendsPanelProps {
     onClose: () => void;
     onDM?: (friendId: string) => void;
+    onOpenMessages?: () => void;
     onOpenProfile?: (address: string) => void;
     onSpectate?: (roomCode: string) => void;
-    desktopEmbedded?: boolean;
     initialMainTab?: MainTab;
-    activeChatId?: string | null;
 }
 
 type MainTab = 'social' | 'global' | 'requests';
@@ -176,12 +177,12 @@ const ActionIconBtn = ({
 export default function FriendsPanel({
     onClose,
     onDM,
+    onOpenMessages,
     onOpenProfile,
     onSpectate,
-    desktopEmbedded = false,
     initialMainTab,
-    activeChatId,
 }: FriendsPanelProps) {
+    const isDesktop = useIsDesktop();
     const { ensureAppSession, peekAppSession, sessionId } = useAppSession();
     const { address: connectedAddress, isGuest } = useCurrentUser();
     const { guard } = useGuestWall();
@@ -657,17 +658,14 @@ export default function FriendsPanel({
                     const isPoking = pokingId === low;
                     const alreadyPoked = pokedToday.includes(low);
                     const canSpectate = friend.status === 'In Match' && Boolean(friend.current_room_code);
-                    const isActiveDm = desktopEmbedded && activeChatId?.toLowerCase() === low;
 
                     return (
                         <div
                             key={friend.wallet_address}
                             className={`group relative rounded-2xl bg-surface-recessed border overflow-hidden transition-colors ${
-                                isActiveDm
-                                    ? 'border-accent/65 bg-surface-hover'
-                                    : hasIncomingPoke
-                                      ? 'border-accent/55 shadow-[0_0_16px_color-mix(in_srgb,var(--accent)_14%,transparent)]'
-                                      : 'border-line-soft hover:border-accent/40 hover:bg-surface-hover'
+                                hasIncomingPoke
+                                    ? 'border-accent/55 shadow-[0_0_16px_color-mix(in_srgb,var(--accent)_14%,transparent)]'
+                                    : 'border-line-soft hover:border-accent/40 hover:bg-surface-hover'
                             }`}
                         >
                             <div
@@ -1142,11 +1140,674 @@ export default function FriendsPanel({
         </>
     );
 
-    if (desktopEmbedded) {
+    const inMatchCount = onchainFriends.filter((f) => f.status === 'In Match').length;
+    const incomingPokeCount = incomingPokes.length;
+
+    const renderDesktopFriendCard = (friend: Friend) => {
+        const low = friend.wallet_address.toLowerCase();
+        const hasIncomingPoke = incomingPokes.some((p) => p.sender_id.toLowerCase() === low);
+        const isPoking = pokingId === low;
+        const alreadyPoked = pokedToday.includes(low);
+        const canSpectate = friend.status === 'In Match' && Boolean(friend.current_room_code);
+
         return (
-            <div className="ludo-friends-scope flex-1 min-h-0 overflow-y-auto no-scrollbar p-3.5 flex flex-col gap-3">
-                {bodyContent}
+            <div
+                key={friend.wallet_address}
+                className={`group relative rounded-2xl bg-surface-recessed border overflow-hidden transition-colors flex flex-col justify-between p-3.5 pl-4 ${
+                    hasIncomingPoke
+                        ? 'border-accent/55 shadow-[0_0_16px_color-mix(in_srgb,var(--accent)_14%,transparent)]'
+                        : 'border-line-soft hover:border-accent/40 hover:bg-surface-hover'
+                }`}
+            >
+                <div
+                    className={`absolute left-0 top-3 bottom-3 w-[3px] rounded-r-full ${STATUS_BEAM[friend.status]}`}
+                />
+
+                <button
+                    type="button"
+                    onClick={() => onOpenProfile?.(friend.wallet_address)}
+                    aria-label={`Open ${friend.displayName} profile`}
+                    className="flex items-center gap-3 min-w-0 text-left focus-visible:outline-2 focus-visible:outline-accent rounded-xl cursor-pointer"
+                >
+                    <AvatarWithPresence
+                        url={friend.avatar_url}
+                        name={friend.displayName}
+                        status={friend.status}
+                    />
+                    <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="text-ink-strong font-bold truncate text-ludo-md leading-tight group-hover:text-accent transition-colors">
+                                {friend.displayName}
+                            </span>
+                            {hasIncomingPoke && (
+                                <span className="px-1.5 py-0.5 rounded-full bg-accent-soft border border-accent/35 text-accent text-ludo-xs font-mono font-bold uppercase tracking-wider shrink-0">
+                                    Poked
+                                </span>
+                            )}
+                        </div>
+                        <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+                            <span
+                                className={`text-ludo-xs font-mono font-bold uppercase tracking-[0.14em] shrink-0 ${STATUS_TEXT[friend.status]}`}
+                            >
+                                {friend.status}
+                            </span>
+                            <span className="text-ink-faint text-ludo-xs" aria-hidden="true">·</span>
+                            <span className="text-ludo-xs font-mono text-ink-faint truncate">
+                                {shortHex(friend.wallet_address)}
+                            </span>
+                        </div>
+                    </div>
+                </button>
+
+                <div className="flex items-center gap-2 pt-3 mt-3 border-t border-line-soft">
+                    <button
+                        type="button"
+                        onClick={() => void handlePoke(friend.wallet_address)}
+                        disabled={isPoking || alreadyPoked}
+                        title={
+                            hasIncomingPoke
+                                ? 'Poke Back for voucher'
+                                : alreadyPoked
+                                  ? 'Already poked today'
+                                  : 'Poke friend'
+                        }
+                        aria-label={hasIncomingPoke ? 'Poke back' : 'Poke friend'}
+                        className={`h-8 px-3 rounded-lg border font-mono text-ludo-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 transition-all active:scale-95 shrink-0 cursor-pointer ${
+                            hasIncomingPoke
+                                ? 'bg-accent text-accent-ink border-accent shadow-[0_0_12px_color-mix(in_srgb,var(--accent)_35%,transparent)] hover:brightness-110'
+                                : alreadyPoked
+                                  ? 'bg-surface-panel text-ink-faint border-line-soft opacity-60 cursor-default'
+                                  : 'bg-accent-soft text-accent border-accent/40 hover:bg-accent hover:text-accent-ink'
+                        } disabled:opacity-50 disabled:cursor-not-allowed`}
+                    >
+                        {isPoking ? <ThinkingOrb state="working" size={20} /> : <PokeIcon />}
+                        <span>{hasIncomingPoke ? 'Poke Back' : alreadyPoked ? 'Poked' : 'Poke'}</span>
+                    </button>
+
+                    {canSpectate && friend.current_room_code && (
+                        <button
+                            type="button"
+                            onClick={() => onSpectate?.(friend.current_room_code!)}
+                            title="Spectate Match"
+                            aria-label={`Spectate ${friend.displayName}`}
+                            className="h-8 px-3 rounded-lg border bg-warn/15 text-warn border-warn/40 hover:bg-warn hover:text-accent-ink font-mono text-ludo-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 transition-all active:scale-95 shrink-0 cursor-pointer"
+                        >
+                            <SpectateIcon />
+                            <span>Watch</span>
+                        </button>
+                    )}
+
+                    <button
+                        type="button"
+                        onClick={() => guard('dm', () => onDM?.(friend.wallet_address))}
+                        title="Direct Message"
+                        aria-label={`Message ${friend.displayName}`}
+                        className="ml-auto h-8 px-3 rounded-lg border bg-surface-panel text-accent border-accent/40 hover:bg-accent hover:text-accent-ink font-mono text-ludo-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 transition-all active:scale-95 shrink-0 cursor-pointer"
+                    >
+                        <ChatIcon className="w-3.5 h-3.5" active />
+                        <span>DM</span>
+                    </button>
+                </div>
             </div>
+        );
+    };
+
+    const renderDesktopFriendGrid = (friends: Friend[]) => {
+        if (friends.length === 0) {
+            const hasFilter = Boolean(q) || onlineOnly || activeOnly;
+            return (
+                <EmptyState
+                    title={hasFilter ? 'No matching friends' : 'No friends here yet'}
+                    body={
+                        hasFilter
+                            ? 'Clear your search or status filter to see all friends.'
+                            : 'Switch to Discover Pilots to add players to your squad.'
+                    }
+                />
+            );
+        }
+
+        const liveGroup = friends.filter(isLive);
+        const offlineGroup = friends.filter((f) => !isLive(f));
+
+        if (liveGroup.length > 0 && offlineGroup.length > 0) {
+            return (
+                <div className="flex flex-col gap-5 pb-2">
+                    <div className="flex flex-col gap-2.5">
+                        <HudSectionLabel>Live Now · {liveGroup.length}</HudSectionLabel>
+                        <div className="grid grid-cols-2 gap-3">
+                            {liveGroup.map(renderDesktopFriendCard)}
+                        </div>
+                    </div>
+                    <div className="flex flex-col gap-2.5">
+                        <HudSectionLabel>Offline · {offlineGroup.length}</HudSectionLabel>
+                        <div className="grid grid-cols-2 gap-3">
+                            {offlineGroup.map(renderDesktopFriendCard)}
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        return (
+            <div className="grid grid-cols-2 gap-3 pb-2">
+                {friends.map(renderDesktopFriendCard)}
+            </div>
+        );
+    };
+
+    const renderDesktopDirectoryGrid = (players: Friend[]) => {
+        if (players.length === 0) {
+            return (
+                <div className="flex flex-col items-center justify-center text-center py-16 px-6 rounded-2xl border border-line-soft bg-surface-recessed">
+                    <div className="w-12 h-12 rounded-2xl bg-surface-panel border border-line-soft flex items-center justify-center mb-3 text-ink-faint">
+                        <SearchIcon />
+                    </div>
+                    <h3 className="text-ink-strong font-extrabold text-ludo-md mb-1">No new pilots found</h3>
+                    <p className="text-ink-faint text-ludo-xs max-w-[260px]">
+                        Already-added friends stay in My Friends. Try a different callsign or 0x address.
+                    </p>
+                </div>
+            );
+        }
+
+        const incomingByWallet = new Map(
+            pendingIncoming.map((r) => [r.wallet_address.toLowerCase(), r.id] as const),
+        );
+        const sentSet = new Set([
+            ...pendingOutgoing.map((r) => r.wallet_address.toLowerCase()),
+            ...justSent,
+        ]);
+
+        return (
+            <div className="grid grid-cols-2 gap-3 pb-2">
+                {players.map((p) => {
+                    const low = p.wallet_address.toLowerCase();
+                    const incomingId = incomingByWallet.get(low);
+                    const pending = sentSet.has(low);
+                    const isAdding = addingWallet === low;
+
+                    return (
+                        <div
+                            key={p.wallet_address}
+                            className="group relative rounded-2xl bg-surface-recessed border border-line-soft overflow-hidden transition-colors hover:border-accent/40 hover:bg-surface-hover flex items-center gap-3 p-3.5 pl-4"
+                        >
+                            <div
+                                className={`absolute left-0 top-3 bottom-3 w-[3px] rounded-r-full ${STATUS_BEAM[p.status]}`}
+                            />
+                            <button
+                                type="button"
+                                onClick={() => onOpenProfile?.(p.wallet_address)}
+                                aria-label={`Open ${p.displayName} profile`}
+                                className="flex-1 min-w-0 flex items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-accent rounded-xl cursor-pointer"
+                            >
+                                <AvatarWithPresence
+                                    url={p.avatar_url}
+                                    name={p.displayName}
+                                    status={p.status}
+                                />
+                                <div className="flex-1 flex flex-col min-w-0">
+                                    <span className="text-ink-strong font-bold text-ludo-md truncate leading-tight group-hover:text-accent transition-colors">
+                                        {p.displayName}
+                                    </span>
+                                    <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+                                        <span
+                                            className={`text-ludo-xs font-mono font-bold uppercase tracking-[0.14em] shrink-0 ${STATUS_TEXT[p.status]}`}
+                                        >
+                                            {p.status}
+                                        </span>
+                                        <span className="text-ink-faint text-ludo-xs" aria-hidden="true">·</span>
+                                        <span className="text-ludo-xs font-mono text-ink-faint truncate">
+                                            {shortHex(p.wallet_address)}
+                                        </span>
+                                    </div>
+                                </div>
+                            </button>
+
+                            {incomingId ? (
+                                <button
+                                    type="button"
+                                    disabled={requestBusyId === incomingId}
+                                    onClick={() => void handleAcceptRequest(incomingId)}
+                                    className="h-8 px-3 rounded-lg bg-accent text-accent-ink font-mono text-ludo-xs font-bold uppercase tracking-wider inline-flex items-center gap-1 hover:brightness-110 active:scale-95 transition-all shrink-0 cursor-pointer disabled:opacity-50"
+                                >
+                                    <AcceptIcon />
+                                    <span>Accept</span>
+                                </button>
+                            ) : pending ? (
+                                <span className="h-8 px-3 rounded-lg bg-surface-panel text-ink-faint text-ludo-xs font-mono font-bold uppercase tracking-wider border border-line-soft inline-flex items-center shrink-0">
+                                    Pending
+                                </span>
+                            ) : (
+                                <button
+                                    type="button"
+                                    disabled={isAdding}
+                                    onClick={() => void handleAddFriend(p.wallet_address)}
+                                    className="h-8 px-3 rounded-lg bg-accent-soft text-accent border border-accent/45 hover:bg-accent hover:text-accent-ink font-mono text-ludo-xs font-bold uppercase tracking-wider inline-flex items-center gap-1 active:scale-95 transition-all shrink-0 cursor-pointer disabled:opacity-50"
+                                >
+                                    {isAdding ? <ThinkingOrb state="working" size={20} /> : <span>+ Add</span>}
+                                </button>
+                            )}
+                        </div>
+                    );
+                })}
+            </div>
+        );
+    };
+
+    const renderDesktopRequestGrid = (requests: Request[], isIncoming: boolean) => {
+        if (requests.length === 0) {
+            return (
+                <div className="flex flex-col items-center justify-center text-center py-16 px-6 rounded-2xl border border-line-soft bg-surface-recessed">
+                    <div className="w-12 h-12 rounded-2xl bg-surface-panel border border-line-soft flex items-center justify-center mb-3 text-ink-faint">
+                        <SquadLinkIcon className="w-6 h-6" />
+                    </div>
+                    <h3 className="text-ink-strong font-extrabold text-ludo-md mb-1">No pending requests</h3>
+                    <p className="text-ink-faint text-ludo-xs max-w-[260px]">
+                        {isIncoming ? 'Nobody is waiting on you right now.' : 'Invites you send will appear here.'}
+                    </p>
+                </div>
+            );
+        }
+
+        return (
+            <div className="grid grid-cols-2 gap-3 pb-2">
+                {requests.map((req) => (
+                    <div
+                        key={req.id}
+                        className="group relative rounded-2xl bg-surface-recessed border border-line-soft overflow-hidden transition-colors hover:border-accent/40 hover:bg-surface-hover p-3.5 flex flex-col justify-between gap-3"
+                    >
+                        <button
+                            type="button"
+                            onClick={() => onOpenProfile?.(req.wallet_address)}
+                            aria-label={`Open ${req.name} profile`}
+                            className="flex items-center gap-3 min-w-0 text-left focus-visible:outline-2 focus-visible:outline-accent rounded-xl cursor-pointer"
+                        >
+                            <AvatarWithPresence url={req.avatar} name={req.name} />
+                            <div className="flex-1 flex flex-col min-w-0">
+                                <span className="text-ink-strong font-bold text-ludo-md truncate leading-tight group-hover:text-accent transition-colors">
+                                    {req.name}
+                                </span>
+                                <span className="text-ludo-xs text-ink-faint font-mono font-bold uppercase tracking-widest mt-0.5 truncate">
+                                    {req.time} · {shortHex(req.wallet_address)}
+                                </span>
+                            </div>
+                        </button>
+
+                        {isIncoming ? (
+                            <div className="flex items-center gap-2 pt-2.5 border-t border-line-soft">
+                                <button
+                                    type="button"
+                                    disabled={requestBusyId === req.id}
+                                    onClick={() => void handleAcceptRequest(req.id)}
+                                    className="flex-1 h-8 px-3 rounded-lg bg-positive/15 text-positive border border-positive/35 hover:bg-positive hover:text-accent-ink font-mono text-ludo-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer disabled:opacity-45"
+                                >
+                                    <AcceptIcon />
+                                    <span>Accept</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={requestBusyId === req.id}
+                                    onClick={() => void handleRejectCancelRequest(req.id, true)}
+                                    className="flex-1 h-8 px-3 rounded-lg bg-negative/10 text-negative border border-negative/30 hover:bg-negative hover:text-accent-ink font-mono text-ludo-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer disabled:opacity-45"
+                                >
+                                    <RejectIcon />
+                                    <span>Decline</span>
+                                </button>
+                            </div>
+                        ) : (
+                            <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-line-soft">
+                                <span className="text-ludo-xs text-ink-faint font-mono font-bold uppercase tracking-widest">
+                                    Awaiting reply
+                                </span>
+                                <button
+                                    type="button"
+                                    disabled={requestBusyId === req.id}
+                                    onClick={() => void handleRejectCancelRequest(req.id, false)}
+                                    className="h-8 px-3 rounded-lg bg-negative/10 text-negative border border-negative/30 hover:bg-negative hover:text-accent-ink font-mono text-ludo-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer disabled:opacity-45"
+                                >
+                                    <RejectIcon />
+                                    <span>Cancel</span>
+                                </button>
+                            </div>
+                        )}
+                    </div>
+                ))}
+            </div>
+        );
+    };
+
+    if (isDesktop) {
+        const navItems: ReadonlyArray<{
+            id: MainTab;
+            label: string;
+            count: number;
+            highlight?: boolean;
+        }> = [
+            { id: 'social', label: 'My Friends', count: onchainFriends.length },
+            { id: 'global', label: 'Discover Pilots', count: visibleGlobal.length },
+            {
+                id: 'requests',
+                label: 'Requests',
+                count: pendingIncoming.length,
+                highlight: pendingIncoming.length > 0,
+            },
+        ];
+
+        const activeFilterMode: 'all' | 'online' | 'active' = onlineOnly
+            ? 'online'
+            : activeOnly
+              ? 'active'
+              : 'all';
+
+        return (
+            <GamePanelShell
+                scopeClass="ludo-friends-scope"
+                desktopMode="modal"
+                maxWidthPx={920}
+                kicker="// SQUAD LINK"
+                hideOrbs
+                bodyScroll={false}
+                onClose={onClose}
+                title={
+                    <span className="flex items-center gap-2">
+                        <span className="w-7 h-7 rounded-xl bg-accent-soft border border-accent/40 flex items-center justify-center text-accent shrink-0">
+                            <SquadLinkIcon className="w-4 h-4" active />
+                        </span>
+                        <span>Friends</span>
+                    </span>
+                }
+                subtitle={
+                    <span className="inline-flex items-center gap-2 text-ludo-xs font-mono uppercase tracking-[0.14em]">
+                        <span className="inline-flex items-center gap-1.5">
+                            <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                    onlineCount > 0 ? 'hud-status-breath bg-positive' : 'bg-ink-faint'
+                                }`}
+                            />
+                            <span className="font-bold text-ink-muted tabular-nums">
+                                {onlineCount} online
+                            </span>
+                        </span>
+                        {inMatchCount > 0 && (
+                            <>
+                                <span className="text-ink-faint" aria-hidden="true">·</span>
+                                <span className="font-bold text-warn tabular-nums">
+                                    {inMatchCount} in match
+                                </span>
+                            </>
+                        )}
+                        {pendingIncoming.length > 0 && (
+                            <>
+                                <span className="text-ink-faint" aria-hidden="true">·</span>
+                                <span className="px-2 py-0.5 rounded-full bg-negative/15 border border-negative/35 text-negative font-bold tabular-nums">
+                                    {pendingIncoming.length} request{pendingIncoming.length === 1 ? '' : 's'}
+                                </span>
+                            </>
+                        )}
+                    </span>
+                }
+                headerActions={
+                    onOpenMessages ? (
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={onOpenMessages}
+                            className="inline-flex items-center gap-1.5"
+                        >
+                            <ChatIcon className="w-3.5 h-3.5" active />
+                            <span>Messages</span>
+                        </Button>
+                    ) : undefined
+                }
+            >
+                <div className="desktop-friends-split">
+                    {/* Left Squad Telemetry & Navigation Rail */}
+                    <aside className="desktop-friends-rail">
+                        <div className="flex flex-col gap-4">
+                            <div className="rounded-2xl bg-surface-panel border border-line-soft p-3.5">
+                                <div className="text-ludo-xs font-mono font-bold uppercase tracking-[0.18em] text-ink-faint mb-2.5">
+                                    Squad Roster
+                                </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                    <div className="rounded-xl bg-surface-recessed border border-line-soft px-2.5 py-2">
+                                        <div className="text-ludo-xs font-mono uppercase tracking-wider text-ink-faint">
+                                            Online
+                                        </div>
+                                        <div className="text-ludo-lg font-extrabold text-positive tabular-nums leading-tight mt-0.5">
+                                            {onlineCount}
+                                        </div>
+                                    </div>
+                                    <div className="rounded-xl bg-surface-recessed border border-line-soft px-2.5 py-2">
+                                        <div className="text-ludo-xs font-mono uppercase tracking-wider text-ink-faint">
+                                            In Match
+                                        </div>
+                                        <div className="text-ludo-lg font-extrabold text-warn tabular-nums leading-tight mt-0.5">
+                                            {inMatchCount}
+                                        </div>
+                                    </div>
+                                    <div className="rounded-xl bg-surface-recessed border border-line-soft px-2.5 py-2">
+                                        <div className="text-ludo-xs font-mono uppercase tracking-wider text-ink-faint">
+                                            Friends
+                                        </div>
+                                        <div className="text-ludo-lg font-extrabold text-ink-strong tabular-nums leading-tight mt-0.5">
+                                            {onchainFriends.length}
+                                        </div>
+                                    </div>
+                                    <div className="rounded-xl bg-surface-recessed border border-line-soft px-2.5 py-2">
+                                        <div className="text-ludo-xs font-mono uppercase tracking-wider text-ink-faint">
+                                            Pokes
+                                        </div>
+                                        <div className="text-ludo-lg font-extrabold text-accent tabular-nums leading-tight mt-0.5">
+                                            {incomingPokeCount}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <nav aria-label="Friends sections" className="flex flex-col gap-1">
+                                {navItems.map((item) => {
+                                    const active = activeMainTab === item.id;
+                                    return (
+                                        <button
+                                            key={item.id}
+                                            type="button"
+                                            data-active={active ? 'true' : 'false'}
+                                            onClick={() => {
+                                                getSoundEngine().play('ui_select');
+                                                setActiveMainTab(item.id);
+                                            }}
+                                            className="desktop-friends-nav-btn"
+                                        >
+                                            <span className="text-ludo-sm font-bold truncate">
+                                                {item.label}
+                                            </span>
+                                            <span
+                                                className={`px-2 py-0.5 rounded-full text-ludo-xs font-mono font-bold tabular-nums shrink-0 ${
+                                                    item.highlight
+                                                        ? 'bg-negative/15 border border-negative/35 text-negative'
+                                                        : active
+                                                          ? 'bg-accent-soft border border-accent/35 text-accent'
+                                                          : 'bg-surface-recessed border border-line-soft text-ink-faint'
+                                                }`}
+                                            >
+                                                {item.count}
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </nav>
+
+                            {activeMainTab === 'social' && (
+                                <div className="flex flex-col gap-1.5 pt-2 border-t border-line-soft">
+                                    <div className="px-1 text-ludo-xs font-mono font-bold uppercase tracking-[0.16em] text-ink-faint">
+                                        Status Filter
+                                    </div>
+                                    {(
+                                        [
+                                            { id: 'all', label: 'All Friends' },
+                                            { id: 'online', label: 'Live Now' },
+                                            { id: 'active', label: 'Active (30d)' },
+                                        ] as const
+                                    ).map((f) => {
+                                        const isSelected = activeFilterMode === f.id;
+                                        return (
+                                            <button
+                                                key={f.id}
+                                                type="button"
+                                                onClick={() => {
+                                                    getSoundEngine().play('ui_select');
+                                                    setOnlineOnly(f.id === 'online');
+                                                    setActiveOnly(f.id === 'active');
+                                                }}
+                                                className={`w-full px-2.5 py-1.5 rounded-lg text-left text-ludo-xs font-bold inline-flex items-center justify-between transition-colors cursor-pointer ${
+                                                    isSelected
+                                                        ? 'bg-accent-soft text-accent border border-accent/35'
+                                                        : 'text-ink-muted hover:text-ink-strong hover:bg-surface-hover border border-transparent'
+                                                }`}
+                                            >
+                                                <span>{f.label}</span>
+                                                {f.id === 'online' && (
+                                                    <span className="w-1.5 h-1.5 rounded-full bg-positive" />
+                                                )}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
+
+                        {!sessionId && !isGuest && connectedAddress ? (
+                            <div className="p-3 rounded-xl bg-accent-soft border border-accent/35 flex flex-col gap-2">
+                                <div className="text-ludo-xs font-bold text-ink-strong">
+                                    Session Inactive
+                                </div>
+                                <div className="text-ludo-xs text-ink-muted leading-snug">
+                                    Activate your session to sync friends and requests.
+                                </div>
+                                <Button
+                                    size="sm"
+                                    variant="primary"
+                                    onClick={async () => {
+                                        await ensureAppSession({ context: 'social' });
+                                        void fetchFriends();
+                                    }}
+                                    className="w-full uppercase tracking-widest"
+                                >
+                                    Activate
+                                </Button>
+                            </div>
+                        ) : (
+                            <div className="px-1 pt-2 border-t border-line-soft flex items-center gap-3 text-ludo-xs font-mono text-ink-faint">
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="w-2 h-2 rounded-full bg-positive" />
+                                    Online
+                                </span>
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="w-2 h-2 rounded-full bg-warn" />
+                                    In Match
+                                </span>
+                            </div>
+                        )}
+                    </aside>
+
+                    {/* Right Spacious 2-Column Directory Stage */}
+                    <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+                        <div className="px-5 py-3.5 border-b border-line-soft flex items-center gap-3 shrink-0">
+                            <div className="search-shell flex-1 min-w-0 flex items-center gap-2 bg-surface-recessed border border-line-soft rounded-xl px-3 h-9 focus-within:border-accent transition-colors overflow-hidden">
+                                <SearchIcon />
+                                <input
+                                    type="text"
+                                    value={searchQuery}
+                                    onChange={(e) => setSearchQuery(e.target.value)}
+                                    aria-label="Search pilots or wallet address"
+                                    placeholder={
+                                        activeMainTab === 'global'
+                                            ? 'Search global pilots or 0x address…'
+                                            : activeMainTab === 'requests'
+                                              ? 'Filter requests by callsign or 0x…'
+                                              : 'Search friends by callsign or 0x address…'
+                                    }
+                                    autoComplete="off"
+                                    autoCorrect="off"
+                                    autoCapitalize="none"
+                                    spellCheck={false}
+                                    className="flex-1 min-w-0 bg-transparent border-0 p-0 text-ludo-sm font-bold text-ink-strong placeholder:text-ink-faint focus:outline-none"
+                                />
+                                {searchQuery && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setSearchQuery('')}
+                                        aria-label="Clear search"
+                                        className="shrink-0 w-5 h-5 flex items-center justify-center rounded-full bg-surface-hover text-ink-muted hover:text-ink-strong cursor-pointer"
+                                    >
+                                        <RejectIcon />
+                                    </button>
+                                )}
+                            </div>
+
+                            {activeMainTab === 'requests' ? (
+                                <div className="w-[240px] shrink-0">
+                                    <PanelTabs
+                                        value={activeRequestTab}
+                                        onPick={setActiveRequestTab}
+                                        options={[
+                                            {
+                                                value: 'incoming',
+                                                label: 'Incoming',
+                                                badge: (
+                                                    <TabCount active={activeRequestTab === 'incoming'}>
+                                                        {pendingIncoming.length}
+                                                    </TabCount>
+                                                ),
+                                            },
+                                            {
+                                                value: 'sent',
+                                                label: 'Sent',
+                                                badge: (
+                                                    <TabCount active={activeRequestTab === 'sent'}>
+                                                        {pendingOutgoing.length}
+                                                    </TabCount>
+                                                ),
+                                            },
+                                        ]}
+                                    />
+                                </div>
+                            ) : (
+                                <div className="flex items-center gap-2 shrink-0">
+                                    <Chip size="sm" className="font-mono uppercase tracking-[0.16em]">
+                                        {activeMainTab === 'social'
+                                            ? `${visibleSocial.length} shown`
+                                            : `${visibleGlobal.length} pilots`}
+                                    </Chip>
+                                    {activeMainTab === 'social' && (onlineOnly || activeOnly || Boolean(q)) && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setOnlineOnly(false);
+                                                setActiveOnly(false);
+                                                setSearchQuery('');
+                                            }}
+                                            className="text-ludo-xs font-mono font-bold uppercase tracking-wider text-accent hover:underline cursor-pointer"
+                                        >
+                                            Reset
+                                        </button>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar p-5">
+                            {activeMainTab === 'social' && renderDesktopFriendGrid(visibleSocial)}
+                            {activeMainTab === 'global' && renderDesktopDirectoryGrid(visibleGlobal)}
+                            {activeMainTab === 'requests' &&
+                                (activeRequestTab === 'incoming'
+                                    ? renderDesktopRequestGrid(visibleIncoming, true)
+                                    : renderDesktopRequestGrid(visibleOutgoing, false))}
+                        </div>
+                    </div>
+                </div>
+            </GamePanelShell>
         );
     }
 

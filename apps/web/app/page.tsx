@@ -65,10 +65,6 @@ const DesktopOverviewWorkspace = dynamic(
     () => import('./components/desktop/DesktopOverviewWorkspace'),
     { ssr: false },
 );
-const DesktopSocialHub = dynamic(
-    () => import('./components/desktop/DesktopSocialHub'),
-    { ssr: false },
-);
 const DesktopLandingPage = dynamic(
     () => import('./components/landing/DesktopLandingPage'),
     { ssr: false },
@@ -1277,6 +1273,24 @@ function ArenaPageContent() {
                         />
                       </PanelErrorBoundary>
                     )}
+                    {desktopDrawer === 'friends' && (
+                      <PanelErrorBoundary name="friends" onClose={closeDesktopDrawer}>
+                        <FriendsPanel
+                          key="desktop-friends"
+                          onClose={closeDesktopDrawer}
+                          onDM={(friendId: string) => {
+                            setSelectedChatId(friendId);
+                            setDesktopDrawer('messages');
+                          }}
+                          onOpenMessages={() => setDesktopDrawer('messages')}
+                          onSpectate={(code: string) => {
+                            closeDesktopDrawer();
+                            void handleWatchMatch(code);
+                          }}
+                          onOpenProfile={(uid: string) => setSelectedProfileAddress(uid)}
+                        />
+                      </PanelErrorBoundary>
+                    )}
                     {desktopDrawer === 'burn' && (
                       <PanelErrorBoundary name="burn" onClose={closeDesktopDrawer}>
                         <BurnPanel key="desktop-burn" onClose={closeDesktopDrawer} />
@@ -1284,30 +1298,23 @@ function ArenaPageContent() {
                     )}
                   </DesktopPanelModeProvider>
                   <DesktopPanelModeProvider mode="drawer">
-                    {(desktopDrawer === 'friends' || desktopDrawer === 'messages') && (
+                    {desktopDrawer === 'messages' && (
                       <PanelErrorBoundary
-                        name="social-hub"
+                        name="messages"
                         onClose={() => {
                           closeDesktopDrawer();
                           setSelectedChatId(null);
                         }}
                       >
-                        <DesktopSocialHub
-                          key="desktop-social-hub"
-                          initialTab={desktopDrawer === 'friends' ? 'friends' : 'messages'}
-                          selectedChatId={selectedChatId}
+                        <MessagesPanel
+                          key="desktop-messages"
+                          initialChatId={selectedChatId}
                           onSelectChat={(chatId) => setSelectedChatId(chatId)}
                           onClose={() => {
                             closeDesktopDrawer();
                             setSelectedChatId(null);
                           }}
-                          onSpectate={(code: string) => {
-                            closeDesktopDrawer();
-                            void handleWatchMatch(code);
-                          }}
                           onOpenProfile={(uid: string) => setSelectedProfileAddress(uid)}
-                          unreadCount={totalUnreadCount}
-                          notifCount={notifCount}
                         />
                       </PanelErrorBoundary>
                     )}

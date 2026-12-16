@@ -6,6 +6,7 @@ import { useGameData, Conversation } from '@/hooks/GameDataContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAppSession } from '@/hooks/useAppSession';
 import { useGuestWall } from '@/hooks/GuestWallContext';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { supabase } from '@3077/client/supabase';
 import { useNotifications } from '@/hooks/useNotifications';
 import { PanelTabs, TabCount } from './PanelTabs';
@@ -24,8 +25,6 @@ interface MessagesPanelProps {
     onClose: () => void;
     initialChatId?: string | null;
     onOpenProfile?: (address: string) => void;
-    desktopEmbedded?: 'list' | 'thread';
-    externalChatId?: string | null;
     onSelectChat?: (chatId: string | null) => void;
 }
 
@@ -101,19 +100,16 @@ export default function MessagesPanel({
     onClose,
     initialChatId,
     onOpenProfile,
-    desktopEmbedded,
-    externalChatId,
     onSelectChat,
 }: MessagesPanelProps) {
+    const isDesktop = useIsDesktop();
     const { address, profile: myProfile, isGuest } = useCurrentUser();
     const { sessionId: appSessionId, ready: sessionReady, ensureAppSession } = useAppSession();
     const inboxLocked = !!address && !isGuest && sessionReady && !appSessionId;
     const { guard } = useGuestWall();
     const toast = useToast();
 
-    const [selectedChatId, setSelectedChatId] = useState<string | null>(() =>
-        desktopEmbedded ? (externalChatId ?? null) : (initialChatId ?? null),
-    );
+    const [selectedChatId, setSelectedChatId] = useState<string | null>(initialChatId ?? null);
     const {
         messages,
         conversations,
@@ -127,10 +123,11 @@ export default function MessagesPanel({
     const markAsRead = markChatAsRead;
 
     useEffect(() => {
-        if (desktopEmbedded) {
-            setSelectedChatId(externalChatId ?? null);
+        if (initialChatId) {
+            setSelectedChatId(initialChatId);
+            setNotifTab('messages');
         }
-    }, [desktopEmbedded, externalChatId]);
+    }, [initialChatId]);
 
     useEffect(() => {
         if (address && appSessionId) {
@@ -144,7 +141,7 @@ export default function MessagesPanel({
     const [cooldownTime, setCooldownTime] = useState(0);
     const [searchQuery, setSearchQuery] = useState('');
     const [notifTab, setNotifTab] = useState<'notifications' | 'messages'>(() =>
-        desktopEmbedded === 'list' ? 'messages' : initialChatId ? 'messages' : 'notifications',
+        initialChatId || isDesktop ? 'messages' : 'notifications',
     );
     const sendingRef = useRef(false);
 
@@ -641,7 +638,7 @@ export default function MessagesPanel({
         )
     ) : undefined;
 
-    const listPanePadding = desktopEmbedded ? 'px-3.5' : 'px-5';
+    const listPanePadding = isDesktop ? 'px-3.5' : 'px-5';
 
     const listContent = (
         <>
@@ -899,7 +896,7 @@ export default function MessagesPanel({
                                 <div className="flex flex-col gap-1.5 pb-2">
                                     {visibleChats.map((chat) => {
                                         const isSelected =
-                                            Boolean(desktopEmbedded) &&
+                                            isDesktop &&
                                             selectedChatId?.toLowerCase() === chat.id.toLowerCase();
                                         return (
                                             <div
@@ -1072,107 +1069,144 @@ export default function MessagesPanel({
         </div>
     );
 
-    if (desktopEmbedded === 'list') {
+    if (isDesktop) {
         return (
-            <div className="ludo-messages-scope flex-1 min-h-0 flex flex-col overflow-hidden">
-                {listContent}
-            </div>
-        );
-    }
-
-    if (desktopEmbedded === 'thread') {
-        return (
-            <div className="ludo-messages-scope flex-1 min-h-0 flex flex-col overflow-hidden">
-                {selectedChatId && activeChat ? (
+            <GamePanelShell
+                scopeClass="ludo-messages-scope"
+                desktopMode="drawer"
+                drawerWidthPx={780}
+                kicker="// ENCRYPTED COMMS"
+                title={
                     <>
-                        <div className="px-4 py-3 border-b border-line-soft bg-surface-panel/60 flex items-center justify-between gap-3 shrink-0">
-                            <div className="flex items-center gap-2.5 min-w-0">
-                                <button
-                                    type="button"
-                                    onClick={() => onOpenProfile?.(selectedChatId)}
-                                    aria-label={`Open ${threadName || 'User'} profile`}
-                                    className="shrink-0 rounded-full hover:scale-105 transition-transform cursor-pointer"
-                                >
-                                    <AvatarWithDot
-                                        url={threadAvatar}
-                                        name={threadName || 'User'}
-                                        size="sm"
-                                        dot={activeChat.status}
-                                    />
-                                </button>
-                                <div className="min-w-0">
-                                    <div className="text-ludo-md font-extrabold text-ink-strong truncate leading-tight">
-                                        {threadName}
-                                    </div>
-                                    <div className="flex items-center gap-1.5 mt-0.5">
-                                        {peerTyping ? (
-                                            <span className="inline-flex items-center gap-1.5">
-                                                <ThinkingOrb state="composing" size={20} />
-                                                <span className="text-ludo-xs font-mono font-bold uppercase tracking-widest text-accent">
-                                                    typing…
-                                                </span>
-                                            </span>
-                                        ) : (
-                                            <span
-                                                className={`text-ludo-xs font-mono font-bold uppercase tracking-widest ${
-                                                    activeChat.status === 'Online'
-                                                        ? 'text-positive'
-                                                        : activeChat.status === 'In Match'
-                                                          ? 'text-warn'
-                                                          : 'text-ink-faint'
-                                                }`}
-                                            >
-                                                {activeChat.status}
-                                            </span>
-                                        )}
-                                    </div>
-                                </div>
-                            </div>
-                            <Button
-                                variant="secondary"
-                                size="sm"
-                                onClick={() => onOpenProfile?.(selectedChatId)}
-                                className="shrink-0"
-                            >
-                                Profile
-                            </Button>
-                        </div>
-                        {threadContent}
+                        <span className="w-7 h-7 rounded-xl bg-accent-soft border border-accent/40 flex items-center justify-center text-accent shrink-0">
+                            <ChatIcon className="w-4 h-4" active />
+                        </span>
+                        <span>Messages</span>
                     </>
-                ) : (
-                    <div className="flex-1 min-h-0 flex flex-col items-center justify-center text-center px-8 py-10 gap-3">
-                        <div className="w-12 h-12 rounded-2xl bg-accent-soft border border-accent/35 text-accent flex items-center justify-center">
-                            <ChatIcon className="w-5 h-5" active />
-                        </div>
-                        <div className="max-w-[300px]">
-                            <h3 className="text-ludo-md font-extrabold text-ink-strong">
-                                Encrypted Direct Comms
-                            </h3>
-                            <p className="mt-1 text-ludo-xs text-ink-muted leading-relaxed">
-                                Select any friend or conversation on the left to open a live end-to-end encrypted thread.
-                            </p>
-                        </div>
-                        {conversations.length > 0 && (
-                            <div className="mt-2 flex flex-wrap items-center justify-center gap-2 max-w-[360px]">
-                                {conversations.slice(0, 4).map((c) => (
-                                    <button
-                                        key={c.id}
-                                        type="button"
-                                        onClick={() => {
-                                            setSelectedChatId(c.id);
-                                            onSelectChat?.(c.id);
-                                        }}
-                                        className="px-3 py-1.5 rounded-full bg-surface-recessed border border-line-soft hover:border-accent/50 text-ludo-xs font-bold text-ink-strong inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                }
+                subtitle={
+                    <span className="inline-flex items-center gap-2 text-ludo-xs font-mono uppercase tracking-[0.14em]">
+                        <span className="font-bold text-ink-muted tabular-nums">
+                            {conversations.length} chat{conversations.length === 1 ? '' : 's'}
+                        </span>
+                        {unreadCount > 0 && (
+                            <>
+                                <span className="text-ink-faint" aria-hidden="true">·</span>
+                                <span className="px-2 py-0.5 rounded-full bg-accent-soft border border-accent/35 font-bold text-accent tabular-nums">
+                                    {unreadCount} unread
+                                </span>
+                            </>
+                        )}
+                        {notifCount > 0 && (
+                            <>
+                                <span className="text-ink-faint" aria-hidden="true">·</span>
+                                <span className="px-2 py-0.5 rounded-full bg-negative/15 border border-negative/35 font-bold text-negative tabular-nums">
+                                    {notifCount} alert{notifCount === 1 ? '' : 's'}
+                                </span>
+                            </>
+                        )}
+                    </span>
+                }
+                onClose={onClose}
+                bodyScroll={false}
+                hideOrbs
+            >
+                <div className="desktop-dm-split">
+                    <div className="desktop-dm-left">{listContent}</div>
+
+                    <div className="desktop-dm-right">
+                        {selectedChatId && activeChat ? (
+                            <>
+                                <div className="px-4 py-3 border-b border-line-soft bg-surface-panel/60 flex items-center justify-between gap-3 shrink-0">
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                        <button
+                                            type="button"
+                                            onClick={() => onOpenProfile?.(selectedChatId)}
+                                            aria-label={`Open ${threadName || 'User'} profile`}
+                                            className="shrink-0 rounded-full hover:scale-105 transition-transform cursor-pointer"
+                                        >
+                                            <AvatarWithDot
+                                                url={threadAvatar}
+                                                name={threadName || 'User'}
+                                                size="sm"
+                                                dot={activeChat.status}
+                                            />
+                                        </button>
+                                        <div className="min-w-0">
+                                            <div className="text-ludo-md font-extrabold text-ink-strong truncate leading-tight">
+                                                {threadName}
+                                            </div>
+                                            <div className="flex items-center gap-1.5 mt-0.5">
+                                                {peerTyping ? (
+                                                    <span className="inline-flex items-center gap-1.5">
+                                                        <ThinkingOrb state="composing" size={20} />
+                                                        <span className="text-ludo-xs font-mono font-bold uppercase tracking-widest text-accent">
+                                                            typing…
+                                                        </span>
+                                                    </span>
+                                                ) : (
+                                                    <span
+                                                        className={`text-ludo-xs font-mono font-bold uppercase tracking-widest ${
+                                                            activeChat.status === 'Online'
+                                                                ? 'text-positive'
+                                                                : activeChat.status === 'In Match'
+                                                                  ? 'text-warn'
+                                                                  : 'text-ink-faint'
+                                                        }`}
+                                                    >
+                                                        {activeChat.status}
+                                                    </span>
+                                                )}
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <Button
+                                        variant="secondary"
+                                        size="sm"
+                                        onClick={() => onOpenProfile?.(selectedChatId)}
+                                        className="shrink-0"
                                     >
-                                        <span className="truncate max-w-[120px]">{c.name}</span>
-                                        {c.unread && <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" />}
-                                    </button>
-                                ))}
+                                        Profile
+                                    </Button>
+                                </div>
+                                {threadContent}
+                            </>
+                        ) : (
+                            <div className="flex-1 min-h-0 flex flex-col items-center justify-center text-center px-8 py-10 gap-3">
+                                <div className="w-12 h-12 rounded-2xl bg-accent-soft border border-accent/35 text-accent flex items-center justify-center">
+                                    <ChatIcon className="w-5 h-5" active />
+                                </div>
+                                <div className="max-w-[300px]">
+                                    <h3 className="text-ludo-md font-extrabold text-ink-strong">
+                                        Encrypted Direct Comms
+                                    </h3>
+                                    <p className="mt-1 text-ludo-xs text-ink-muted leading-relaxed">
+                                        Select any conversation on the left to open a live end-to-end encrypted thread.
+                                    </p>
+                                </div>
+                                {conversations.length > 0 && (
+                                    <div className="mt-2 flex flex-wrap items-center justify-center gap-2 max-w-[360px]">
+                                        {conversations.slice(0, 4).map((c) => (
+                                            <button
+                                                key={c.id}
+                                                type="button"
+                                                onClick={() => {
+                                                    setSelectedChatId(c.id);
+                                                    onSelectChat?.(c.id);
+                                                }}
+                                                className="px-3 py-1.5 rounded-full bg-surface-recessed border border-line-soft hover:border-accent/50 text-ludo-xs font-bold text-ink-strong inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                                            >
+                                                <span className="truncate max-w-[120px]">{c.name}</span>
+                                                {c.unread && <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" />}
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
                             </div>
                         )}
                     </div>
-                )}
-            </div>
+                </div>
+            </GamePanelShell>
         );
     }
 
