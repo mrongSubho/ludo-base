@@ -94,10 +94,12 @@ export function GamePanelShell({
         };
     }, [resolvedDesktopMode]);
 
-    // B6: focus management for the desktop drawer. Move focus in on open,
-    // keep Tab inside it, and return focus to the TopBar trigger on close.
+    // B6: focus management for desktop drawers and centered modals. Move focus
+    // in on open, keep Tab inside, and return focus to the trigger on close.
+    const isDesktopOverlay = resolvedDesktopMode === "drawer" || resolvedDesktopMode === "modal";
+
     useEffect(() => {
-        if (resolvedDesktopMode !== "drawer") return;
+        if (!isDesktopOverlay) return;
         const node = drawerRef.current;
         const previouslyFocused = document.activeElement as HTMLElement | null;
         node?.focus();
@@ -132,10 +134,10 @@ export function GamePanelShell({
                 previouslyFocused.focus?.();
             }
         };
-    }, [resolvedDesktopMode]);
+    }, [isDesktopOverlay]);
 
     useEffect(() => {
-        if (resolvedDesktopMode !== "drawer") return;
+        if (!isDesktopOverlay) return;
         const onKeyDown = (e: KeyboardEvent) => {
             if (e.key === "Escape") {
                 getSoundEngine().play("ui_sheet_close");
@@ -144,7 +146,7 @@ export function GamePanelShell({
         };
         window.addEventListener("keydown", onKeyDown);
         return () => window.removeEventListener("keydown", onKeyDown);
-    }, [resolvedDesktopMode, onClose]);
+    }, [isDesktopOverlay, onClose]);
 
     const handleClose = () => {
         getSoundEngine().play("ui_sheet_close");
@@ -251,6 +253,81 @@ export function GamePanelShell({
                         {children}
                     </div>
                 </motion.aside>
+            </>,
+            document.body,
+        );
+    }
+
+    // ── Desktop Centered Widescreen Modal Mode (860px–960px) ─────────────────
+    if (resolvedDesktopMode === "modal") {
+        const modalMaxWidth = maxWidthPx > 500 ? maxWidthPx : 900;
+        return createPortal(
+            <>
+                <div
+                    onClick={handleClose}
+                    className="desktop-modal-backdrop"
+                    aria-hidden="true"
+                />
+                <div className="desktop-modal-host">
+                    <motion.section
+                        ref={drawerRef}
+                        tabIndex={-1}
+                        initial={{ opacity: 0, y: 10, scale: 0.985 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
+                        className={`${scopeClass} desktop-modal-sheet`}
+                        style={{ maxWidth: modalMaxWidth }}
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby={titleId}
+                    >
+                        <div className="px-6 py-4 border-b border-line-soft flex items-center justify-between gap-4 shrink-0">
+                            <div className="min-w-0 flex flex-col gap-0.5">
+                                {kicker && (
+                                    <p className="text-ludo-xs font-mono uppercase tracking-[0.2em] text-accent truncate">
+                                        {kicker}
+                                    </p>
+                                )}
+                                <div className="flex items-center gap-3 flex-wrap min-w-0">
+                                    <h2
+                                        id={titleId}
+                                        className="text-ludo-lg font-bold text-ink-strong flex items-center gap-2"
+                                    >
+                                        {title}
+                                    </h2>
+                                    {subtitle && (
+                                        <div className="text-ludo-xs text-ink-muted flex items-center gap-2">
+                                            {subtitle}
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                                {headerActions}
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    sound="none"
+                                    onClick={handleClose}
+                                    aria-label="Close modal"
+                                    className="bg-surface-recessed border border-line-soft shrink-0 !w-9 !h-9"
+                                >
+                                    <CloseReticleIcon className="icon-md" />
+                                </Button>
+                            </div>
+                        </div>
+
+                        <div
+                            className={`panel-body-3077 flex-1 min-h-0 relative z-10 flex flex-col ${
+                                bodyScroll
+                                    ? "overflow-y-auto no-scrollbar px-6 py-5 gap-5"
+                                    : "overflow-hidden px-0 pt-0 pb-0 gap-0"
+                            }`}
+                        >
+                            {children}
+                        </div>
+                    </motion.section>
+                </div>
             </>,
             document.body,
         );

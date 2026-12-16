@@ -23,7 +23,8 @@ export type DesktopWorkspaceId =
     | 'leaderboard'
     | 'mission'
     | 'marketplace'
-    | 'overview';
+    | 'overview'
+    | 'profile';
 
 export type DesktopDrawerId =
     | 'wallet'

@@ -804,6 +804,7 @@ function ArenaPageContent() {
   const [desktopWorkspace, setDesktopWorkspace] = useState<DesktopWorkspaceId>('play');
   const [desktopDrawer, setDesktopDrawer] = useState<DesktopDrawerId>(null);
   const [desktopSignInOpen, setDesktopSignInOpen] = useState(false);
+  const [profileInitialTab, setProfileInitialTab] = useState<'overview' | 'performance' | 'history'>('overview');
 
   // Screen stays on while playing, spectating, reading DMs, or watching the
   // live arena / broadcast feed across both mobile and desktop layouts.
@@ -851,7 +852,8 @@ function ArenaPageContent() {
       tabParam === 'leaderboard' ||
       tabParam === 'mission' ||
       tabParam === 'marketplace' ||
-      tabParam === 'overview'
+      tabParam === 'overview' ||
+      tabParam === 'profile'
     ) {
       setDesktopWorkspace(tabParam);
     }
@@ -940,6 +942,19 @@ function ArenaPageContent() {
     setSelectedChatId(null);
   }, []);
 
+  const handleOpenDesktopProfile = useCallback(
+    (tab: 'overview' | 'performance' | 'history' = 'overview') => {
+      setProfileInitialTab(tab);
+      if (appState === 'dashboard') {
+        setDesktopDrawer(null);
+        setDesktopWorkspace('profile');
+      } else {
+        setDesktopDrawer('profile');
+      }
+    },
+    [appState],
+  );
+
   const handleDesktopSelectWorkspace = useCallback(
     (target: DesktopWorkspaceId) => {
       if (appState === 'spectating') {
@@ -1005,6 +1020,10 @@ function ArenaPageContent() {
         setDesktopWorkspace('play');
         return;
       }
+      if (tab === 'profile') {
+        handleOpenDesktopProfile('overview');
+        return;
+      }
       if (
         tab === 'arena' ||
         tab === 'clan' ||
@@ -1019,13 +1038,12 @@ function ArenaPageContent() {
         tab === 'wallet' ||
         tab === 'friends' ||
         tab === 'messages' ||
-        tab === 'profile' ||
         tab === 'settings'
       ) {
         setDesktopDrawer(tab);
       }
     },
-    [],
+    [handleOpenDesktopProfile],
   );
 
   const liveOpenRoomCount = broadcastData.rooms.filter((r) => r.open).length;
@@ -1126,6 +1144,7 @@ function ArenaPageContent() {
               activeDrawer={desktopDrawer}
               onSelectWorkspace={handleDesktopSelectWorkspace}
               onToggleDrawer={toggleDesktopDrawer}
+              onOpenProfileWorkspace={handleOpenDesktopProfile}
               onOpenSignIn={() => setDesktopSignInOpen(true)}
               onReturnToLanding={returnToLanding}
               isConnected={isConnected}
@@ -1192,101 +1211,107 @@ function ArenaPageContent() {
                 </>
               }
               drawerContent={
-                <DesktopPanelModeProvider mode="drawer">
-                  {desktopDrawer === 'profile' && (
-                    <PanelErrorBoundary name="profile" onClose={closeDesktopDrawer}>
-                      <UserProfilePanel
-                        key="desktop-profile"
-                        onClose={closeDesktopDrawer}
-                        onOpenMarketplace={() => {
-                          closeDesktopDrawer();
-                          setDesktopWorkspace('marketplace');
-                        }}
-                        onOpenWallet={() => setDesktopDrawer('wallet')}
-                        onOpenProfile={(uid) => setSelectedProfileAddress(uid)}
-                        onOpenSignIn={() => setDesktopSignInOpen(true)}
-                      />
-                    </PanelErrorBoundary>
-                  )}
-                  {desktopDrawer === 'friends' && (
-                    <PanelErrorBoundary name="friends" onClose={closeDesktopDrawer}>
-                      <FriendsPanel
-                        key="desktop-friends"
-                        onClose={closeDesktopDrawer}
-                        onDM={(friendId: string) => {
-                          setSelectedChatId(friendId);
-                          setDesktopDrawer('messages');
-                        }}
-                        onSpectate={(code: string) => {
-                          closeDesktopDrawer();
-                          void handleWatchMatch(code);
-                        }}
-                        onOpenProfile={(uid: string) => setSelectedProfileAddress(uid)}
-                      />
-                    </PanelErrorBoundary>
-                  )}
-                  {desktopDrawer === 'messages' && (
-                    <PanelErrorBoundary name="messages" onClose={closeDesktopDrawer}>
-                      <MessagesPanel
-                        key="desktop-messages"
-                        onClose={() => {
-                          closeDesktopDrawer();
-                          setSelectedChatId(null);
-                        }}
-                        initialChatId={selectedChatId}
-                        onOpenProfile={(uid: string) => setSelectedProfileAddress(uid)}
-                      />
-                    </PanelErrorBoundary>
-                  )}
-                  {desktopDrawer === 'settings' && (
-                    <PanelErrorBoundary name="settings" onClose={closeDesktopDrawer}>
-                      <SettingsPanel
-                        key="desktop-settings"
-                        onClose={closeDesktopDrawer}
-                        onOpenWallet={() => setDesktopDrawer('wallet')}
-                        onOpenSignIn={() => setDesktopSignInOpen(true)}
-                        matchRole={
-                          appState === 'spectating'
-                            ? 'spectating'
-                            : appState === 'game'
-                              ? 'playing'
-                              : undefined
-                        }
-                        onLeaveMatch={
-                          appState === 'spectating'
-                            ? () => {
-                                closeDesktopDrawer();
-                                handleLeaveSpectating();
-                              }
-                            : appState === 'game'
+                <>
+                  <DesktopPanelModeProvider mode="modal">
+                    {desktopDrawer === 'profile' && (
+                      <PanelErrorBoundary name="profile" onClose={closeDesktopDrawer}>
+                        <UserProfilePanel
+                          key="desktop-profile-modal"
+                          initialTab={profileInitialTab}
+                          onClose={closeDesktopDrawer}
+                          onOpenMarketplace={() => {
+                            closeDesktopDrawer();
+                            handleDesktopSelectWorkspace('marketplace');
+                          }}
+                          onOpenWallet={() => setDesktopDrawer('wallet')}
+                          onOpenSettings={() => setDesktopDrawer('settings')}
+                          onOpenProfile={(uid) => setSelectedProfileAddress(uid)}
+                          onOpenSignIn={() => setDesktopSignInOpen(true)}
+                        />
+                      </PanelErrorBoundary>
+                    )}
+                    {desktopDrawer === 'settings' && (
+                      <PanelErrorBoundary name="settings" onClose={closeDesktopDrawer}>
+                        <SettingsPanel
+                          key="desktop-settings"
+                          onClose={closeDesktopDrawer}
+                          onOpenWallet={() => setDesktopDrawer('wallet')}
+                          onOpenSignIn={() => setDesktopSignInOpen(true)}
+                          matchRole={
+                            appState === 'spectating'
+                              ? 'spectating'
+                              : appState === 'game'
+                                ? 'playing'
+                                : undefined
+                          }
+                          onLeaveMatch={
+                            appState === 'spectating'
                               ? () => {
                                   closeDesktopDrawer();
-                                  if (mySeatAlreadyPlacedTop2) {
-                                    void handleBackToSubMenu();
-                                  } else {
-                                    setShowQuitWarning(true);
-                                  }
+                                  handleLeaveSpectating();
                                 }
-                              : undefined
-                        }
-                      />
-                    </PanelErrorBoundary>
-                  )}
-                  {desktopDrawer === 'wallet' && (
-                    <PanelErrorBoundary name="wallet" onClose={closeDesktopDrawer}>
-                      <WalletPanel
-                        key="desktop-wallet"
-                        onClose={closeDesktopDrawer}
-                        onOpenBurn={() => setDesktopDrawer('burn')}
-                      />
-                    </PanelErrorBoundary>
-                  )}
-                  {desktopDrawer === 'burn' && (
-                    <PanelErrorBoundary name="burn" onClose={closeDesktopDrawer}>
-                      <BurnPanel key="desktop-burn" onClose={closeDesktopDrawer} />
-                    </PanelErrorBoundary>
-                  )}
-                </DesktopPanelModeProvider>
+                              : appState === 'game'
+                                ? () => {
+                                    closeDesktopDrawer();
+                                    if (mySeatAlreadyPlacedTop2) {
+                                      void handleBackToSubMenu();
+                                    } else {
+                                      setShowQuitWarning(true);
+                                    }
+                                  }
+                                : undefined
+                          }
+                        />
+                      </PanelErrorBoundary>
+                    )}
+                  </DesktopPanelModeProvider>
+                  <DesktopPanelModeProvider mode="drawer">
+                    {desktopDrawer === 'friends' && (
+                      <PanelErrorBoundary name="friends" onClose={closeDesktopDrawer}>
+                        <FriendsPanel
+                          key="desktop-friends"
+                          onClose={closeDesktopDrawer}
+                          onDM={(friendId: string) => {
+                            setSelectedChatId(friendId);
+                            setDesktopDrawer('messages');
+                          }}
+                          onSpectate={(code: string) => {
+                            closeDesktopDrawer();
+                            void handleWatchMatch(code);
+                          }}
+                          onOpenProfile={(uid: string) => setSelectedProfileAddress(uid)}
+                        />
+                      </PanelErrorBoundary>
+                    )}
+                    {desktopDrawer === 'messages' && (
+                      <PanelErrorBoundary name="messages" onClose={closeDesktopDrawer}>
+                        <MessagesPanel
+                          key="desktop-messages"
+                          onClose={() => {
+                            closeDesktopDrawer();
+                            setSelectedChatId(null);
+                          }}
+                          initialChatId={selectedChatId}
+                          onOpenProfile={(uid: string) => setSelectedProfileAddress(uid)}
+                        />
+                      </PanelErrorBoundary>
+                    )}
+                    {desktopDrawer === 'wallet' && (
+                      <PanelErrorBoundary name="wallet" onClose={closeDesktopDrawer}>
+                        <WalletPanel
+                          key="desktop-wallet"
+                          onClose={closeDesktopDrawer}
+                          onOpenBurn={() => setDesktopDrawer('burn')}
+                        />
+                      </PanelErrorBoundary>
+                    )}
+                    {desktopDrawer === 'burn' && (
+                      <PanelErrorBoundary name="burn" onClose={closeDesktopDrawer}>
+                        <BurnPanel key="desktop-burn" onClose={closeDesktopDrawer} />
+                      </PanelErrorBoundary>
+                    )}
+                  </DesktopPanelModeProvider>
+                </>
               }
             >
               {pendingRejoinMatch && appState === 'dashboard' && (
@@ -1399,6 +1424,24 @@ function ArenaPageContent() {
                       onLaunchConfig={handleApplyLaunchConfig}
                       onReturnToLanding={returnToLanding}
                     />
+                  )}
+
+                  {desktopWorkspace === 'profile' && (
+                    <PanelErrorBoundary
+                      name="profile"
+                      onClose={() => setDesktopWorkspace('play')}
+                    >
+                      <UserProfilePanel
+                        key="desktop-profile-workspace"
+                        initialTab={profileInitialTab}
+                        onClose={() => setDesktopWorkspace('play')}
+                        onOpenMarketplace={() => setDesktopWorkspace('marketplace')}
+                        onOpenWallet={() => setDesktopDrawer('wallet')}
+                        onOpenSettings={() => setDesktopDrawer('settings')}
+                        onOpenProfile={(uid) => setSelectedProfileAddress(uid)}
+                        onOpenSignIn={() => setDesktopSignInOpen(true)}
+                      />
+                    </PanelErrorBoundary>
                   )}
                 </DesktopPanelModeProvider>
               )}

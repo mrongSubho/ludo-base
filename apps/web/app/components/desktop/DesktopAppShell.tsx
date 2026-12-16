@@ -13,6 +13,7 @@ interface DesktopAppShellProps {
     activeDrawer: DesktopDrawerId;
     onSelectWorkspace: (workspace: DesktopWorkspaceId) => void;
     onToggleDrawer: (drawer: Exclude<DesktopDrawerId, null>) => void;
+    onOpenProfileWorkspace?: (tab?: 'overview' | 'performance' | 'history') => void;
     onOpenSignIn: () => void;
     onReturnToLanding?: () => void;
     isConnected: boolean;
@@ -46,6 +47,7 @@ export function DesktopAppShell({
     activeDrawer,
     onSelectWorkspace,
     onToggleDrawer,
+    onOpenProfileWorkspace,
     onOpenSignIn,
     onReturnToLanding,
     isConnected,
@@ -112,6 +114,7 @@ export function DesktopAppShell({
                 activeDrawer={activeDrawer}
                 onSelectWorkspace={onSelectWorkspace}
                 onToggleDrawer={onToggleDrawer}
+                onOpenProfileWorkspace={onOpenProfileWorkspace}
                 onOpenSignIn={onOpenSignIn}
                 onReturnToLanding={onReturnToLanding}
                 isConnected={isConnected}

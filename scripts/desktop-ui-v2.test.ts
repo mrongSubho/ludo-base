@@ -24,6 +24,7 @@ const root = join(import.meta.dirname ?? __dirname, '..');
 const read = (rel: string) => readFileSync(join(root, rel), 'utf8');
 
 const DESKTOP_COMPONENTS = [
+    'apps/web/app/components/desktop/DesktopAccountMenu.tsx',
     'apps/web/app/components/desktop/DesktopAppShell.tsx',
     'apps/web/app/components/desktop/DesktopTopBar.tsx',
     'apps/web/app/components/desktop/DesktopNavRail.tsx',
@@ -319,6 +320,8 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
             'apps/web/app/components/activity/UnifiedBroadcastFeed.tsx',
             'apps/web/app/components/PanelTabs.tsx',
             'apps/web/app/components/SpectatorHUD.tsx',
+            'apps/web/app/components/SettingsPanel.tsx',
+            'apps/web/app/components/UserProfilePanel.tsx',
         ]) {
             const src = read(rel);
             assert.doesNotMatch(src, DARK_FIRST_RE, `${rel} must not use DARK_FIRST utilities`);
@@ -433,5 +436,48 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         assert.match(playSrc, /interactionSignal=\{boardInteractionSeq\}/);
         assert.match(playSrc, /onLaunchAction=\{triggerBoardInteraction\}/);
         assert.match(playSrc, /Enter Now/);
+    });
+
+    it('Desktop Panels Phase 1 & 2: verifies Account Popover Menu, Widescreen Modal Shell, Split-Pane Settings, and Full-Stage Profile Workspace', () => {
+        const shellSrc = read('apps/web/app/components/GamePanelShell.tsx');
+        assert.match(shellSrc, /resolvedDesktopMode === ['"]modal['"]/);
+        assert.match(shellSrc, /desktop-modal-backdrop/);
+        assert.match(shellSrc, /desktop-modal-sheet/);
+
+        const topBarSrc = read('apps/web/app/components/desktop/DesktopTopBar.tsx');
+        assert.match(topBarSrc, /<DesktopAccountMenu/);
+        assert.match(topBarSrc, /aria-haspopup="menu"/);
+        assert.match(topBarSrc, /profile:\s*'Pilot Dossier'/);
+        assert.doesNotMatch(topBarSrc, /onClick=\{\(\) => onToggleDrawer\('profile'\)\}/);
+
+        const accountMenuSrc = read('apps/web/app/components/desktop/DesktopAccountMenu.tsx');
+        assert.match(accountMenuSrc, /desktop-account-popover/);
+        assert.match(accountMenuSrc, /My Profile &amp; Stats/);
+        assert.match(accountMenuSrc, /Match History/);
+        assert.match(accountMenuSrc, /Wallet &amp; Match Vault/);
+        assert.match(accountMenuSrc, /Settings &amp; Security/);
+        assert.match(accountMenuSrc, /Sign Out/);
+
+        const settingsSrc = read('apps/web/app/components/SettingsPanel.tsx');
+        assert.match(settingsSrc, /useIsDesktop/);
+        assert.match(settingsSrc, /desktop-settings-split/);
+        assert.match(settingsSrc, /desktop-settings-rail/);
+
+        const profileSrc = read('apps/web/app/components/UserProfilePanel.tsx');
+        assert.match(profileSrc, /useIsDesktop/);
+        assert.match(profileSrc, /hideWorkspaceHeader=\{isDesktop\}/);
+        assert.match(profileSrc, /desktop-profile-hero/);
+        assert.match(profileSrc, /initialTab\?:\s*ProfileTab/);
+
+        const pageSrc = read('apps/web/app/page.tsx');
+        assert.match(pageSrc, /DesktopPanelModeProvider mode="modal"/);
+        assert.match(pageSrc, /desktopWorkspace === 'profile'/);
+        assert.match(pageSrc, /onOpenProfileWorkspace=\{handleOpenDesktopProfile\}/);
+
+        const cssSrc = read('apps/web/app/styles/desktop.css');
+        assert.match(cssSrc, /\.desktop-modal-sheet/);
+        assert.match(cssSrc, /\.desktop-account-popover/);
+        assert.match(cssSrc, /\.desktop-settings-split/);
+        assert.match(cssSrc, /\.desktop-profile-hero/);
     });
 });

@@ -1619,3 +1619,169 @@ body.theme-daybreak .desktop-signin-brand-bg {
   border-color: var(--accent);
   background: var(--surface-hover);
 }
+
+/* ── Desktop Centered Widescreen Modal Mode (GamePanelShell mode="modal") ── */
+.desktop-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(4, 7, 12, 0.62);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  z-index: 1090;
+}
+
+body.theme-daybreak .desktop-modal-backdrop {
+  background-color: rgba(24, 24, 27, 0.28);
+}
+
+.desktop-modal-host {
+  position: fixed;
+  inset: 0;
+  z-index: 1095;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  pointer-events: none;
+}
+
+.desktop-modal-sheet {
+  pointer-events: auto;
+  width: 100%;
+  max-height: min(86vh, 760px);
+  height: min(82vh, 700px);
+  background-color: var(--panel-bg);
+  border: 1px solid var(--line-strong);
+  border-radius: 18px;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.52);
+  color: var(--ink-strong);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  backdrop-filter: blur(32px);
+  -webkit-backdrop-filter: blur(32px);
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 10px;
+  --radius-2xl: 14px;
+}
+
+body.theme-daybreak .desktop-modal-sheet {
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.18);
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+}
+
+/* ── Top-Right Anchored Account Popover Menu ─────────────────────────────── */
+.desktop-account-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 304px;
+  border-radius: 14px;
+  background-color: var(--panel-bg);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.48);
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+  overflow: hidden;
+  z-index: 230;
+  animation: desktopAccountMenuIn 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+body.theme-daybreak .desktop-account-popover {
+  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.16);
+}
+
+@keyframes desktopAccountMenuIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.desktop-account-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.desktop-account-menu-item:hover {
+  background-color: var(--surface-hover);
+  border-color: var(--line-soft);
+}
+
+/* ── Split-Pane Desktop Settings Console ─────────────────────────────────── */
+.desktop-settings-split {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.desktop-settings-rail {
+  border-right: 1px solid var(--line-soft);
+  background: color-mix(in srgb, var(--surface-recessed) 72%, transparent);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 14px 12px;
+  overflow-y: auto;
+}
+
+.desktop-settings-nav-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.desktop-settings-nav-btn:hover {
+  background-color: var(--surface-hover);
+  color: var(--ink-strong);
+}
+
+.desktop-settings-nav-btn[data-active='true'] {
+  background-color: var(--surface-panel);
+  border-color: rgba(var(--accent-rgb), 0.35);
+  color: var(--ink-strong);
+}
+
+/* ── Full-Stage Desktop Operator Profile Hero ────────────────────────────── */
+.desktop-profile-hero {
+  background-color: var(--surface-recessed);
+  background-image:
+    radial-gradient(ellipse 65% 90% at 14% 20%, rgba(var(--accent-rgb), 0.14) 0%, transparent 68%),
+    linear-gradient(rgba(var(--accent-rgb), 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(var(--accent-rgb), 0.03) 1px, transparent 1px);
+  background-size: 100% 100%, 32px 32px, 32px 32px;
+}
+
+body.theme-daybreak .desktop-profile-hero {
+  background-image:
+    radial-gradient(ellipse 65% 90% at 14% 20%, rgba(var(--accent-rgb), 0.08) 0%, transparent 68%),
+    linear-gradient(rgba(15, 23, 42, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(15, 23, 42, 0.035) 1px, transparent 1px);
+  background-size: 100% 100%, 32px 32px, 32px 32px;
+}

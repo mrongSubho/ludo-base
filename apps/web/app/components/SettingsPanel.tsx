@@ -20,6 +20,7 @@ import {
 import { useSecurityPrefs } from '@/hooks/useSecurityPrefs';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAppSession } from '@/hooks/useAppSession';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { exitGuest } from '@3077/client/guest';
 import { APP_VERSION, APP_BUILD_HASH } from '@3077/tokens/version';
 import { GamePanelShell } from './GamePanelShell';
@@ -455,17 +456,479 @@ export function SettingsPanel({
     // signing out mid-match is forbidden; leave the match first.
     const inGame = !!onLeaveMatch;
     const isSpectating = matchRole === 'spectating';
+    const isDesktop = useIsDesktop();
     // Sub-views keep Help / Feedback / About / Terms / Privacy inside the
     // GamePanelShell so the user never leaves the app shell.
     const [view, setView] = useState<'main' | 'help' | 'feedback' | ArenaDocTab>('main');
+    type DesktopSettingsSection = 'audio' | 'appearance' | 'security' | 'support' | 'about';
+    const [desktopSection, setDesktopSection] = useState<DesktopSettingsSection>('audio');
+    const [desktopDocTab, setDesktopDocTab] = useState<ArenaDocTab>('about');
+
+    const activeDesktopSection: DesktopSettingsSection =
+        inGame && (desktopSection === 'security' || desktopSection === 'support' || desktopSection === 'about')
+            ? 'audio'
+            : isGuest && desktopSection === 'security'
+              ? 'audio'
+              : desktopSection;
+
+    const handleSignOut = async () => {
+        // T3-A5: Revoke server session & clear local SIWE token before signing out.
+        try {
+            const sid = peekAppSession();
+            await fetch('/api/auth/logout', {
+                method: 'POST',
+                headers: sid ? { Authorization: `Bearer ${sid}` } : undefined,
+            });
+        } catch {
+            /* best-effort server revocation */
+        }
+        clearAppSession();
+        void cdpSignOut().catch(() => undefined);
+        try {
+            disconnect();
+        } catch {
+            /* not connected */
+        }
+        onClose();
+    };
+
+    const audioPreferencesSection = (
+        <section>
+            <SectionLabel>Preferences</SectionLabel>
+            <div className="rounded-2xl border border-line-soft bg-surface-panel overflow-hidden divide-y divide-line-soft">
+                <PrefRow
+                    icon={<SoundIcon />} tint="bg-accent-soft text-accent"
+                    label="Sound Effects" hint="Rolls, captures, UI taps"
+                    sound={false}
+                    on={preferences.sfx}
+                    onToggle={() => {
+                        const next = !preferences.sfx;
+                        if (next) {
+                            updatePreference('ludo-sfx', 'on');
+                            getSoundEngine().updatePrefs({ sfx: true });
+                            getSoundEngine().play('pref_toggle_on', { force: true });
+                        } else {
+                            getSoundEngine().play('pref_toggle_off');
+                            updatePreference('ludo-sfx', 'off');
+                        }
+                    }}
+                />
+                <VolumeRow
+                    label="SFX Volume"
+                    value={preferences.sfxVolume}
+                    enabled={preferences.sfx}
+                    onChange={(next) => {
+                        updatePreference('ludo-sfx-vol', String(next));
+                        getSoundEngine().updatePrefs({ sfxVolume: next });
+                        getSoundEngine().play('ui_knob_tick', { tierIndex: Math.round((next / 100) * 9) });
+                    }}
+                />
+                <PrefRow
+                    icon={<MusicIcon />} tint="bg-accent-soft text-accent"
+                    label="Game Music" hint="Lobby and arena ambience"
+                    on={preferences.music} onToggle={() => updatePreference('ludo-music', preferences.music ? 'off' : 'on')}
+                />
+                <VolumeRow
+                    label="Music Volume"
+                    value={preferences.musicVolume}
+                    enabled={preferences.music}
+                    onChange={(next) => {
+                        updatePreference('ludo-music-vol', String(next));
+                        getSoundEngine().updatePrefs({ musicVolume: next });
+                    }}
+                />
+                <PrefRow
+                    icon={<HapticIcon />} tint="bg-accent-soft text-accent"
+                    label="Haptics" hint="Vibration on key moments"
+                    on={preferences.haptics}
+                    onToggle={() => {
+                        const next = !preferences.haptics;
+                        updatePreference('ludo-haptic', next ? 'on' : 'off');
+                        getSoundEngine().updatePrefs({ haptics: next });
+                    }}
+                />
+                <div
+                    className={`px-3.5 py-2.5 pl-12 bg-surface-recessed/50 flex items-center justify-between gap-3 transition-opacity ${
+                        preferences.haptics ? '' : 'opacity-45'
+                    }`}
+                    aria-disabled={!preferences.haptics}
+                >
+                    <div className="min-w-0">
+                        <div className="text-ludo-sm font-bold text-ink-strong leading-tight">
+                            Button Micro-Ticks
+                        </div>
+                        <div className="text-ludo-xs text-ink-muted leading-snug">
+                            Crisp tick on touch button release
+                        </div>
+                    </div>
+                    {preferences.haptics ? (
+                        <Switch
+                            on={preferences.pressHaptics}
+                            onToggle={() =>
+                                updatePreference(
+                                    'ludo-press-haptic',
+                                    preferences.pressHaptics ? 'off' : 'on',
+                                )
+                            }
+                            label="Button Micro-Ticks"
+                        />
+                    ) : (
+                        <button
+                            type="button"
+                            role="switch"
+                            aria-checked={false}
+                            aria-label="Button Micro-Ticks"
+                            disabled
+                            className="w-11 h-6 rounded-full bg-surface-recessed border border-line-soft p-0.5 cursor-not-allowed shrink-0 flex items-center"
+                        >
+                            <span className="w-4 h-4 rounded-full bg-ink-faint/60 block" />
+                        </button>
+                    )}
+                </div>
+            </div>
+        </section>
+    );
+
+    const appearanceSection = (
+        <section>
+            {/* ── SINGLE THEME ENTRY POINT (UI_DESIGN_AUDIT 1.4.3) ──
+                This is the only user-reachable theme CONTROL. FirstRunSetup,
+                ThemeNudge and the Marketplace also WRITE `ludo-theme`
+                (updatePreference('ludo-theme', …)) — those are intentional
+                touchpoints, not competing UIs; do not add a fifth. The old
+                standalone ThemeSwitcher.tsx component was deleted in 1.4 for
+                being dead (0 importers); if a second theme UI is ever needed,
+                extract a shared control from here instead of forking one. */}
+            <SectionLabel>Appearance</SectionLabel>
+            <div className="rounded-2xl border border-line-soft bg-surface-panel overflow-hidden divide-y divide-line-soft">
+                <div className="p-3.5">
+                    <div className="text-ludo-xs font-extrabold uppercase tracking-widest text-ink-faint mb-2">Theme</div>
+                    <PanelTabs
+                        cols={3}
+                        value={preferences.theme}
+                        onPick={(v) => {
+                            updatePreference('ludo-theme', v);
+                            getSoundEngine().updatePrefs({ theme: v });
+                            getSoundEngine().play('pref_theme_swap', { theme: v as AudioTheme });
+                        }}
+                        options={[
+                            { value: '3077', label: '3077', icon: <Theme3077Icon className="w-4 h-4" /> },
+                            { value: 'retro', label: 'Retro', icon: <ThemeRetroIcon className="w-4 h-4" /> },
+                            { value: 'light', label: 'Daybreak', icon: <ThemeDaybreakIcon className="w-4 h-4" /> },
+                        ]}
+                    />
+                </div>
+                <div className="p-3.5">
+                    <div className="text-ludo-xs font-extrabold uppercase tracking-widest text-ink-faint mb-2">Token style</div>
+                    <PanelTabs
+                        cols={2}
+                        value={preferences.tokenStyle}
+                        onPick={(v) => {
+                            updatePreference('token-style', v);
+                            getSoundEngine().play('pref_cosmetic_swap');
+                        }}
+                        options={[
+                            { value: 'pawn', label: 'Chess', icon: <TokenChessIcon className="w-4 h-4" /> },
+                            { value: 'orb', label: 'Orbs', icon: <TokenOrbIcon className="w-4 h-4" /> },
+                        ]}
+                    />
+                </div>
+                <div className="p-3.5">
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                        <span className="text-ludo-xs font-extrabold uppercase tracking-widest text-ink-faint">
+                            Reduced Motion
+                        </span>
+                        <span
+                            className={`text-ludo-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
+                                osReduced
+                                    ? 'bg-accent-soft text-accent border-accent/30'
+                                    : 'bg-surface-hover text-ink-muted border-line-soft'
+                            }`}
+                        >
+                            {osReduced ? 'OS: Reduce On' : 'OS: Normal'}
+                        </span>
+                    </div>
+                    <PanelTabs
+                        cols={3}
+                        value={preferences.motion}
+                        onPick={(v) => {
+                            updatePreference('ludo-motion', v);
+                            getSoundEngine().play('pref_cosmetic_swap');
+                        }}
+                        options={[
+                            { value: 'system', label: 'System' },
+                            { value: 'full', label: 'Full' },
+                            { value: 'reduced', label: 'Reduced' },
+                        ]}
+                    />
+                    <button
+                        type="button"
+                        onClick={() => setShowOsMotionHelp((v) => !v)}
+                        aria-expanded={showOsMotionHelp}
+                        className="mt-2.5 w-full flex items-center justify-between text-left text-ludo-xs font-bold text-ink-muted hover:text-ink-strong transition-colors"
+                    >
+                        <span>OS Reduce Motion guide</span>
+                        <svg
+                            viewBox="0 0 24 24"
+                            className={`w-3.5 h-3.5 transition-transform shrink-0 ${showOsMotionHelp ? 'rotate-180' : ''}`}
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2.2"
+                            strokeLinecap="round"
+                        >
+                            <path d="M6 9l6 6 6-6" />
+                        </svg>
+                    </button>
+                    {showOsMotionHelp && (
+                        <div className="mt-2 rounded-xl border border-line-soft bg-surface-hover/50 p-2.5 space-y-1.5">
+                            <p className="text-ludo-xs font-bold text-ink-muted leading-snug">
+                                Browsers cannot toggle device accessibility settings directly. Update it in your OS settings:
+                            </p>
+                            {[...(['macos', 'windows', 'ios', 'android'] as const)]
+                                .sort((a, b) => (a === osPlatform ? -1 : b === osPlatform ? 1 : 0))
+                                .map((key) => {
+                                    const hint = OS_REDUCED_MOTION_HINTS[key];
+                                    const isCurrent = key === osPlatform;
+                                    return (
+                                        <div
+                                            key={key}
+                                            className={`text-ludo-xs leading-snug rounded-lg px-2 py-1 ${
+                                                isCurrent
+                                                    ? 'bg-accent-soft/70 border border-accent/25 text-ink-strong'
+                                                    : 'text-ink-faint'
+                                            }`}
+                                        >
+                                            <span className="font-extrabold uppercase tracking-wider">
+                                                {hint.label}
+                                                {isCurrent ? ' (Detected)' : ''}:{' '}
+                                            </span>
+                                            <span className="font-semibold">{hint.steps}</span>
+                                        </div>
+                                    );
+                                })}
+                        </div>
+                    )}
+                </div>
+            </div>
+            <p className="text-ludo-xs font-bold text-ink-faint mt-2 px-1">
+                Dice skins live in the Marketplace — anything you own can be equipped from your Loadout.
+            </p>
+        </section>
+    );
+
+    const securitySection = !inGame && !isGuest ? (
+        <section>
+            <SectionLabel>Security</SectionLabel>
+            <div className="rounded-2xl border border-line-soft bg-surface-panel overflow-hidden divide-y divide-line-soft">
+                <NavRow
+                    icon={<WalletGlyph />}
+                    tint="bg-accent-soft text-accent"
+                    label="Open wallet"
+                    hint="Assets · send / receive · activity"
+                    last={!isCdpWallet}
+                    onClick={() => {
+                        onOpenWallet?.();
+                    }}
+                />
+                {isCdpWallet && (
+                    <>
+                        {/* Passkey — parent row; list is nested children */}
+                        <div>
+                            <button
+                                type="button"
+                                className="w-full flex items-center gap-3 p-3.5 hover:bg-surface-hover transition-colors text-left"
+                                onClick={() => setShowPasskeys((v) => !v)}
+                                aria-expanded={showPasskeys}
+                            >
+                                <div className="w-9 h-9 rounded-xl bg-accent-soft text-accent flex items-center justify-center shrink-0">
+                                    <KeyIcon />
+                                </div>
+                                <div className="flex-1 flex flex-col min-w-0">
+                                    <span className="text-ludo-md font-bold text-ink-strong truncate">Passkey</span>
+                                    <span className="text-ludo-xs font-bold text-ink-faint truncate">
+                                        {passkeyCount > 0
+                                            ? `Face ID / Touch ID · ${passkeyCount} active`
+                                            : 'Face ID / Touch ID · security key'}
+                                    </span>
+                                </div>
+                                <svg
+                                    viewBox="0 0 24 24"
+                                    className={`w-3.5 h-3.5 text-ink-muted transition-transform shrink-0 ${showPasskeys ? 'rotate-180' : ''}`}
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2.2"
+                                    strokeLinecap="round"
+                                >
+                                    <path d="M6 9l6 6 6-6" />
+                                </svg>
+                            </button>
+
+                            {showPasskeys && (
+                                <div className="px-3.5 pb-2">
+                                    {(passkeys || []).map((pk: { credentialId: string }, i: number) => (
+                                        <div
+                                            key={pk.credentialId}
+                                            className="flex items-center gap-2.5 py-2 pl-1 pr-1 border-t border-line-soft first:border-t-0"
+                                        >
+                                            <div className="w-7 h-7 rounded-lg bg-accent-soft border border-accent/30 text-accent flex items-center justify-center shrink-0">
+                                                <KeyIcon />
+                                            </div>
+                                            <div className="flex-1 min-w-0">
+                                                <div className="text-ludo-md font-semibold text-ink-strong truncate">
+                                                    {passkeyName(pk.credentialId, i)}
+                                                </div>
+                                                <div className="text-ludo-xs text-ink-faint truncate">
+                                                    Device unlock
+                                                </div>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                className="shrink-0 text-ludo-xs font-bold uppercase text-negative px-1.5 py-1 disabled:opacity-40"
+                                                disabled={passkeyBusy}
+                                                onClick={async () => {
+                                                    setPasskeyBusy(true);
+                                                    setPasskeyMsg(null);
+                                                    try {
+                                                        await deletePasskeyAsync(pk.credentialId);
+                                                        await refetchPasskeys();
+                                                        setPasskeyMsg('Passkey removed.');
+                                                    } catch (err) {
+                                                        setPasskeyMsg(
+                                                            err instanceof Error && err.message
+                                                                ? err.message
+                                                                : 'Could not remove passkey.',
+                                                        );
+                                                    } finally {
+                                                        setPasskeyBusy(false);
+                                                    }
+                                                }}
+                                            >
+                                                Remove
+                                            </button>
+                                        </div>
+                                    ))}
+
+                                    <button
+                                        type="button"
+                                        className="w-full flex items-center gap-2.5 py-2.5 border-t border-line-soft text-left disabled:opacity-40"
+                                        disabled={passkeyBusy || !passkeySupported.data || enrollStatus === 'pending'}
+                                        onClick={async () => {
+                                            setPasskeyBusy(true);
+                                            setPasskeyMsg(null);
+                                            const existingIds = new Set(
+                                                ((passkeys || []) as { credentialId: string }[]).map((p) => p.credentialId),
+                                            );
+                                            try {
+                                                await enrollPasskey();
+                                                const refetched = await refetchPasskeys();
+                                                try {
+                                                    const list = ((refetched?.data ?? passkeys) || []) as { credentialId: string }[];
+                                                    const added =
+                                                        list.find((p) => !existingIds.has(p.credentialId)) ??
+                                                        list[list.length - 1];
+                                                    if (added?.credentialId) {
+                                                        localStorage.setItem(
+                                                            `ludo-passkey-name-${added.credentialId}`,
+                                                            list.length <= 1 ? 'This device' : `Passkey ${list.length}`,
+                                                        );
+                                                    }
+                                                } catch {
+                                                    /* ignore */
+                                                }
+                                                setPasskeyMsg('Passkey added.');
+                                            } catch {
+                                                setPasskeyMsg('Could not add passkey.');
+                                            } finally {
+                                                setPasskeyBusy(false);
+                                            }
+                                        }}
+                                    >
+                                        <div className="w-7 h-7 rounded-lg border border-dashed border-line-strong text-ink-muted flex items-center justify-center shrink-0">
+                                            +
+                                        </div>
+                                        <span className="text-ludo-md font-bold text-ink-strong">
+                                            {enrollStatus === 'pending' ? 'Waiting…' : 'Add passkey'}
+                                        </span>
+                                    </button>
+
+                                    {!passkeySupported.data && (
+                                        <p className="pt-1 text-ludo-xs text-warn">Not available in this browser</p>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                        <PrefRow
+                            icon={<ShieldIcon />} tint="bg-accent-soft text-accent"
+                            label="App lock"
+                            hint="Face ID / passkey required when Ludo opens"
+                            on={security.bootLock}
+                            onToggle={() => void guardSecurityToggle(() => security.setBootLock(!security.bootLock))}
+                        />
+                        <PrefRow
+                            icon={<LockIcon />} tint="bg-accent-soft text-accent"
+                            label="Auto-approve messages"
+                            hint="Match & DM sign without extra prompts"
+                            on={security.autoSign}
+                            onToggle={() => void guardSecurityToggle(() => security.setAutoSign(!security.autoSign))}
+                        />
+                        <PrefRow
+                            icon={<LockIcon />} tint="bg-accent-soft text-accent"
+                            label="Transaction approval"
+                            hint={security.txStepUp === "strict"
+                                ? "Face ID / fingerprint required for send & swap"
+                                : "Confirm in Ludo only · no biometric"}
+                            on={security.txStepUp === "strict"}
+                            onToggle={() =>
+                                void guardSecurityToggle(() =>
+                                    security.setTxStepUp(
+                                        security.txStepUp === "strict" ? "confirm" : "strict",
+                                    ),
+                                )
+                            }
+                            last
+                        />
+                    </>
+                )}
+            </div>
+            {passkeyMsg && (
+                <p
+                    role="status"
+                    aria-live="polite"
+                    className="mt-2 px-2.5 py-1.5 rounded-xl bg-surface-recessed border border-line-soft text-ludo-xs font-bold text-ink-muted"
+                >
+                    {passkeyMsg}
+                </p>
+            )}
+        </section>
+    ) : null;
+
+    const desktopNavItems: Array<{
+        id: DesktopSettingsSection;
+        label: string;
+        hint: string;
+        icon: React.ReactNode;
+    }> = [
+        { id: 'audio', label: 'Audio & Haptics', hint: 'SFX, music & feedback', icon: <SoundIcon /> },
+        { id: 'appearance', label: 'Appearance', hint: 'Theme, tokens & motion', icon: <Theme3077Icon className="w-4 h-4" /> },
+        ...(!inGame && !isGuest
+            ? [{ id: 'security' as const, label: 'Wallet & Security', hint: 'Passkeys & signing', icon: <ShieldIcon /> }]
+            : []),
+        ...(!inGame
+            ? [
+                  { id: 'support' as const, label: 'Help & Feedback', hint: 'FAQ & bug reports', icon: <HelpIcon /> },
+                  { id: 'about' as const, label: 'About & Legal', hint: 'Guide, terms & privacy', icon: <InfoIcon /> },
+              ]
+            : []),
+    ];
 
     return (
         <GamePanelShell
             scopeClass="ludo-settings-scope"
             kicker="// SYSTEM CONFIGURATION"
+            maxWidthPx={isDesktop ? 900 : 500}
             title={(
                 <span className="inline-flex items-center gap-2">
-                    {view !== 'main' && (
+                    {!isDesktop && view !== 'main' && (
                         <Button
                             variant="ghost"
                             size="icon"
@@ -476,17 +939,17 @@ export function SettingsPanel({
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="icon-md"><line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" /></svg>
                         </Button>
                     )}
-                    {view === 'main' && (
+                    {(isDesktop || view === 'main') && (
                         <>
                             <GearTile />
                             <span>Settings</span>
                         </>
                     )}
-                    {view === 'help' && 'Help Center'}
-                    {view === 'feedback' && 'Feedback'}
-                    {view === 'about' && 'About Ludo 3077'}
-                    {view === 'terms' && 'Terms of Service'}
-                    {view === 'privacy' && 'Privacy Policy'}
+                    {!isDesktop && view === 'help' && 'Help Center'}
+                    {!isDesktop && view === 'feedback' && 'Feedback'}
+                    {!isDesktop && view === 'about' && 'About Ludo 3077'}
+                    {!isDesktop && view === 'terms' && 'Terms of Service'}
+                    {!isDesktop && view === 'privacy' && 'Privacy Policy'}
                 </span>
             )}
             subtitle={(
@@ -506,543 +969,305 @@ export function SettingsPanel({
             bodyScroll={false}
             hideOrbs
         >
-            {/* Scrollable Content */}
-            <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-5 pt-3.5 pb-5 relative z-10 flex flex-col gap-4">
-                {view === 'main' ? (
-                    <>
-                        {/* Preferences */}
-                        <section>
-                            <SectionLabel>Preferences</SectionLabel>
-                            <div className="rounded-2xl border border-line-soft bg-surface-panel overflow-hidden divide-y divide-line-soft">
-                                <PrefRow
-                                    icon={<SoundIcon />} tint="bg-accent-soft text-accent"
-                                    label="Sound Effects" hint="Rolls, captures, UI taps"
-                                    sound={false}
-                                    on={preferences.sfx}
-                                    onToggle={() => {
-                                        const next = !preferences.sfx;
-                                        if (next) {
-                                            updatePreference('ludo-sfx', 'on');
-                                            getSoundEngine().updatePrefs({ sfx: true });
-                                            getSoundEngine().play('pref_toggle_on', { force: true });
-                                        } else {
-                                            getSoundEngine().play('pref_toggle_off');
-                                            updatePreference('ludo-sfx', 'off');
-                                        }
-                                    }}
-                                />
-                                <VolumeRow
-                                    label="SFX Volume"
-                                    value={preferences.sfxVolume}
-                                    enabled={preferences.sfx}
-                                    onChange={(next) => {
-                                        updatePreference('ludo-sfx-vol', String(next));
-                                        getSoundEngine().updatePrefs({ sfxVolume: next });
-                                        getSoundEngine().play('ui_knob_tick', { tierIndex: Math.round((next / 100) * 9) });
-                                    }}
-                                />
-                                <PrefRow
-                                    icon={<MusicIcon />} tint="bg-accent-soft text-accent"
-                                    label="Game Music" hint="Lobby and arena ambience"
-                                    on={preferences.music} onToggle={() => updatePreference('ludo-music', preferences.music ? 'off' : 'on')}
-                                />
-                                <VolumeRow
-                                    label="Music Volume"
-                                    value={preferences.musicVolume}
-                                    enabled={preferences.music}
-                                    onChange={(next) => {
-                                        updatePreference('ludo-music-vol', String(next));
-                                        getSoundEngine().updatePrefs({ musicVolume: next });
-                                    }}
-                                />
-                                <PrefRow
-                                    icon={<HapticIcon />} tint="bg-accent-soft text-accent"
-                                    label="Haptics" hint="Vibration on key moments"
-                                    on={preferences.haptics}
-                                    onToggle={() => {
-                                        const next = !preferences.haptics;
-                                        updatePreference('ludo-haptic', next ? 'on' : 'off');
-                                        getSoundEngine().updatePrefs({ haptics: next });
-                                    }}
-                                />
-                                <div
-                                    className={`px-3.5 py-2.5 pl-12 bg-surface-recessed/50 flex items-center justify-between gap-3 transition-opacity ${
-                                        preferences.haptics ? '' : 'opacity-45'
-                                    }`}
-                                    aria-disabled={!preferences.haptics}
-                                >
-                                    <div className="min-w-0">
-                                        <div className="text-ludo-sm font-bold text-ink-strong leading-tight">
-                                            Button Micro-Ticks
-                                        </div>
-                                        <div className="text-ludo-xs text-ink-muted leading-snug">
-                                            Crisp tick on touch button release
-                                        </div>
-                                    </div>
-                                    {preferences.haptics ? (
-                                        <Switch
-                                            on={preferences.pressHaptics}
-                                            onToggle={() =>
-                                                updatePreference(
-                                                    'ludo-press-haptic',
-                                                    preferences.pressHaptics ? 'off' : 'on',
-                                                )
-                                            }
-                                            label="Button Micro-Ticks"
-                                        />
-                                    ) : (
-                                        <button
-                                            type="button"
-                                            role="switch"
-                                            aria-checked={false}
-                                            aria-label="Button Micro-Ticks"
-                                            disabled
-                                            className="w-11 h-6 rounded-full bg-surface-recessed border border-line-soft p-0.5 cursor-not-allowed shrink-0 flex items-center"
-                                        >
-                                            <span className="w-4 h-4 rounded-full bg-ink-faint/60 block" />
-                                        </button>
-                                    )}
-                                </div>
-                            </div>
-                        </section>
-
-                        {/* Appearance */}
-                        <section>
-                            {/* ── SINGLE THEME ENTRY POINT (UI_DESIGN_AUDIT 1.4.3) ──
-                                This is the only user-reachable theme CONTROL. FirstRunSetup,
-                                ThemeNudge and the Marketplace also WRITE `ludo-theme`
-                                (updatePreference('ludo-theme', …)) — those are intentional
-                                touchpoints, not competing UIs; do not add a fifth. The old
-                                standalone ThemeSwitcher.tsx component was deleted in 1.4 for
-                                being dead (0 importers); if a second theme UI is ever needed,
-                                extract a shared control from here instead of forking one. */}
-                            <SectionLabel>Appearance</SectionLabel>
-                            <div className="rounded-2xl border border-line-soft bg-surface-panel overflow-hidden divide-y divide-line-soft">
-                                <div className="p-3.5">
-                                    <div className="text-ludo-xs font-extrabold uppercase tracking-widest text-ink-faint mb-2">Theme</div>
-                                    <PanelTabs
-                                        cols={3}
-                                        value={preferences.theme}
-                                        onPick={(v) => {
-                                            updatePreference('ludo-theme', v);
-                                            getSoundEngine().updatePrefs({ theme: v });
-                                            getSoundEngine().play('pref_theme_swap', { theme: v as AudioTheme });
+            {isDesktop ? (
+                <div className="desktop-settings-split">
+                    {/* Left Vertical Category Rail */}
+                    <nav className="desktop-settings-rail" aria-label="Settings categories">
+                        <div className="flex flex-col gap-1" role="tablist" aria-orientation="vertical">
+                            {desktopNavItems.map((item) => {
+                                const isActive = activeDesktopSection === item.id;
+                                return (
+                                    <button
+                                        key={item.id}
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={isActive}
+                                        data-active={isActive ? 'true' : 'false'}
+                                        onClick={() => {
+                                            getSoundEngine().play('ui_select');
+                                            setDesktopSection(item.id);
                                         }}
-                                        options={[
-                                            { value: '3077', label: '3077', icon: <Theme3077Icon className="w-4 h-4" /> },
-                                            { value: 'retro', label: 'Retro', icon: <ThemeRetroIcon className="w-4 h-4" /> },
-                                            { value: 'light', label: 'Daybreak', icon: <ThemeDaybreakIcon className="w-4 h-4" /> },
-                                        ]}
-                                    />
-                                </div>
-                                <div className="p-3.5">
-                                    <div className="text-ludo-xs font-extrabold uppercase tracking-widest text-ink-faint mb-2">Token style</div>
-                                    <PanelTabs
-                                        cols={2}
-                                        value={preferences.tokenStyle}
-                                        onPick={(v) => {
-                                            updatePreference('token-style', v);
-                                            getSoundEngine().play('pref_cosmetic_swap');
-                                        }}
-                                        options={[
-                                            { value: 'pawn', label: 'Chess', icon: <TokenChessIcon className="w-4 h-4" /> },
-                                            { value: 'orb', label: 'Orbs', icon: <TokenOrbIcon className="w-4 h-4" /> },
-                                        ]}
-                                    />
-                                </div>
-                                <div className="p-3.5">
-                                    <div className="flex items-center justify-between gap-2 mb-2">
-                                        <span className="text-ludo-xs font-extrabold uppercase tracking-widest text-ink-faint">
-                                            Reduced Motion
-                                        </span>
+                                        className="desktop-settings-nav-btn"
+                                    >
                                         <span
-                                            className={`text-ludo-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
-                                                osReduced
-                                                    ? 'bg-accent-soft text-accent border-accent/30'
-                                                    : 'bg-surface-hover text-ink-muted border-line-soft'
+                                            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                                                isActive
+                                                    ? 'bg-accent-soft text-accent'
+                                                    : 'bg-surface-panel border border-line-soft text-ink-muted'
                                             }`}
                                         >
-                                            {osReduced ? 'OS: Reduce On' : 'OS: Normal'}
+                                            {item.icon}
                                         </span>
-                                    </div>
-                                    <PanelTabs
-                                        cols={3}
-                                        value={preferences.motion}
-                                        onPick={(v) => {
-                                            updatePreference('ludo-motion', v);
-                                            getSoundEngine().play('pref_cosmetic_swap');
+                                        <span className="min-w-0 flex-1">
+                                            <span className="block text-ludo-sm font-bold leading-tight truncate">
+                                                {item.label}
+                                            </span>
+                                            <span className="block text-ludo-xs text-ink-faint leading-tight mt-0.5 truncate">
+                                                {item.hint}
+                                            </span>
+                                        </span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+
+                        <div className="pt-3 mt-3 border-t border-line-soft flex flex-col gap-2.5">
+                            {onLeaveMatch && (
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    fullWidth
+                                    leftIcon={<LogOutIcon />}
+                                    className="bg-warn/10 border-warn/25 text-warn hover:bg-warn/20 uppercase tracking-wider"
+                                    onClick={() => {
+                                        onClose();
+                                        onLeaveMatch();
+                                    }}
+                                >
+                                    {isSpectating ? 'Exit Watch' : 'Leave Match'}
+                                </Button>
+                            )}
+
+                            {!inGame && (
+                                isGuest ? (
+                                    <Button
+                                        variant="primary"
+                                        size="sm"
+                                        fullWidth
+                                        onClick={() => {
+                                            exitGuest();
+                                            onClose();
+                                            onOpenSignIn?.();
                                         }}
-                                        options={[
-                                            { value: 'system', label: 'System' },
-                                            { value: 'full', label: 'Full' },
-                                            { value: 'reduced', label: 'Reduced' },
-                                        ]}
-                                    />
+                                        className="uppercase tracking-wider"
+                                    >
+                                        Sign In
+                                    </Button>
+                                ) : (
                                     <button
                                         type="button"
-                                        onClick={() => setShowOsMotionHelp((v) => !v)}
-                                        aria-expanded={showOsMotionHelp}
-                                        className="mt-2.5 w-full flex items-center justify-between text-left text-ludo-xs font-bold text-ink-muted hover:text-ink-strong transition-colors"
+                                        onClick={() => void handleSignOut()}
+                                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-negative/10 border border-negative/25 hover:bg-negative/20 transition-colors text-negative cursor-pointer"
                                     >
-                                        <span>OS Reduce Motion guide</span>
-                                        <svg
-                                            viewBox="0 0 24 24"
-                                            className={`w-3.5 h-3.5 transition-transform shrink-0 ${showOsMotionHelp ? 'rotate-180' : ''}`}
-                                            fill="none"
-                                            stroke="currentColor"
-                                            strokeWidth="2.2"
-                                            strokeLinecap="round"
-                                        >
-                                            <path d="M6 9l6 6 6-6" />
-                                        </svg>
+                                        <LogOutIcon />
+                                        <span className="flex-1 min-w-0 text-left">
+                                            <span className="block text-ludo-xs font-extrabold uppercase tracking-wider">
+                                                Sign Out
+                                            </span>
+                                            {player.address && (
+                                                <span className="block text-ludo-xs font-mono text-negative/80 truncate">
+                                                    {player.address.slice(0, 6)}…{player.address.slice(-4)}
+                                                </span>
+                                            )}
+                                        </span>
                                     </button>
-                                    {showOsMotionHelp && (
-                                        <div className="mt-2 rounded-xl border border-line-soft bg-surface-hover/50 p-2.5 space-y-1.5">
-                                            <p className="text-ludo-xs font-bold text-ink-muted leading-snug">
-                                                Browsers cannot toggle device accessibility settings directly. Update it in your OS settings:
-                                            </p>
-                                            {[...(['macos', 'windows', 'ios', 'android'] as const)]
-                                                .sort((a, b) => (a === osPlatform ? -1 : b === osPlatform ? 1 : 0))
-                                                .map((key) => {
-                                                    const hint = OS_REDUCED_MOTION_HINTS[key];
-                                                    const isCurrent = key === osPlatform;
-                                                    return (
-                                                        <div
-                                                            key={key}
-                                                            className={`text-ludo-xs leading-snug rounded-lg px-2 py-1 ${
-                                                                isCurrent
-                                                                    ? 'bg-accent-soft/70 border border-accent/25 text-ink-strong'
-                                                                    : 'text-ink-faint'
-                                                            }`}
-                                                        >
-                                                            <span className="font-extrabold uppercase tracking-wider">
-                                                                {hint.label}
-                                                                {isCurrent ? ' (Detected)' : ''}:{' '}
-                                                            </span>
-                                                            <span className="font-semibold">{hint.steps}</span>
-                                                        </div>
-                                                    );
-                                                })}
-                                        </div>
-                                    )}
+                                )
+                            )}
+
+                            <div className="px-1 pt-0.5 text-ludo-xs font-mono text-ink-faint">
+                                <div>Ludo 3077 · Onchain Arena</div>
+                                <div className="opacity-75">
+                                    {APP_VERSION} · {APP_BUILD_HASH}
                                 </div>
                             </div>
-                            <p className="text-ludo-xs font-bold text-ink-faint mt-2 px-1">
-                                Dice skins live in the Marketplace — anything you own can be equipped from your Loadout.
-                            </p>
-                        </section>
+                        </div>
+                    </nav>
 
-                        {/* Security — wallet + signing policy (CDP in-game wallet only for passkey/biometric) */}
-                        {!inGame && !isGuest && (
-                            <section>
-                                <SectionLabel>Security</SectionLabel>
-                                <div className="rounded-2xl border border-line-soft bg-surface-panel overflow-hidden divide-y divide-line-soft">
-                                    <NavRow
-                                        icon={<WalletGlyph />}
-                                        tint="bg-accent-soft text-accent"
-                                        label="Open wallet"
-                                        hint="Assets · send / receive · activity"
-                                        last={!isCdpWallet}
-                                        onClick={() => {
-                                            onOpenWallet?.();
-                                        }}
-                                    />
-                                    {isCdpWallet && (
-                                        <>
-                                            {/* Passkey — parent row; list is nested children */}
-                                            <div>
-                                                <button
-                                                    type="button"
-                                                    className="w-full flex items-center gap-3 p-3.5 hover:bg-surface-hover transition-colors text-left"
-                                                    onClick={() => setShowPasskeys((v) => !v)}
-                                                    aria-expanded={showPasskeys}
-                                                >
-                                                    <div className="w-9 h-9 rounded-xl bg-accent-soft text-accent flex items-center justify-center shrink-0">
-                                                        <KeyIcon />
-                                                    </div>
-                                                    <div className="flex-1 flex flex-col min-w-0">
-                                                        <span className="text-ludo-md font-bold text-ink-strong truncate">Passkey</span>
-                                                        <span className="text-ludo-xs font-bold text-ink-faint truncate">
-                                                            {passkeyCount > 0
-                                                                ? `Face ID / Touch ID · ${passkeyCount} active`
-                                                                : 'Face ID / Touch ID · security key'}
-                                                        </span>
-                                                    </div>
-                                                    <svg
-                                                        viewBox="0 0 24 24"
-                                                        className={`w-3.5 h-3.5 text-ink-muted transition-transform shrink-0 ${showPasskeys ? 'rotate-180' : ''}`}
-                                                        fill="none"
-                                                        stroke="currentColor"
-                                                        strokeWidth="2.2"
-                                                        strokeLinecap="round"
-                                                    >
-                                                        <path d="M6 9l6 6 6-6" />
-                                                    </svg>
-                                                </button>
-
-                                                {showPasskeys && (
-                                                    <div className="px-3.5 pb-2">
-                                                        {(passkeys || []).map((pk: { credentialId: string }, i: number) => (
-                                                            <div
-                                                                key={pk.credentialId}
-                                                                className="flex items-center gap-2.5 py-2 pl-1 pr-1 border-t border-line-soft first:border-t-0"
-                                                            >
-                                                                <div className="w-7 h-7 rounded-lg bg-accent-soft border border-accent/30 text-accent flex items-center justify-center shrink-0">
-                                                                    <KeyIcon />
-                                                                </div>
-                                                                <div className="flex-1 min-w-0">
-                                                                    <div className="text-ludo-md font-semibold text-ink-strong truncate">
-                                                                        {passkeyName(pk.credentialId, i)}
-                                                                    </div>
-                                                                    <div className="text-ludo-xs text-ink-faint truncate">
-                                                                        Device unlock
-                                                                    </div>
-                                                                </div>
-                                                                <button
-                                                                    type="button"
-                                                                    className="shrink-0 text-ludo-xs font-bold uppercase text-negative px-1.5 py-1 disabled:opacity-40"
-                                                                    disabled={passkeyBusy}
-                                                                    onClick={async () => {
-                                                                        setPasskeyBusy(true);
-                                                                        setPasskeyMsg(null);
-                                                                        try {
-                                                                            await deletePasskeyAsync(pk.credentialId);
-                                                                            await refetchPasskeys();
-                                                                            setPasskeyMsg('Passkey removed.');
-                                                                        } catch (err) {
-                                                                            setPasskeyMsg(
-                                                                                err instanceof Error && err.message
-                                                                                    ? err.message
-                                                                                    : 'Could not remove passkey.',
-                                                                            );
-                                                                        } finally {
-                                                                            setPasskeyBusy(false);
-                                                                        }
-                                                                    }}
-                                                                >
-                                                                    Remove
-                                                                </button>
-                                                            </div>
-                                                        ))}
-
-                                                        <button
-                                                            type="button"
-                                                            className="w-full flex items-center gap-2.5 py-2.5 border-t border-line-soft text-left disabled:opacity-40"
-                                                            disabled={passkeyBusy || !passkeySupported.data || enrollStatus === 'pending'}
-                                                            onClick={async () => {
-                                                                setPasskeyBusy(true);
-                                                                setPasskeyMsg(null);
-                                                                const existingIds = new Set(
-                                                                    ((passkeys || []) as { credentialId: string }[]).map((p) => p.credentialId),
-                                                                );
-                                                                try {
-                                                                    await enrollPasskey();
-                                                                    const refetched = await refetchPasskeys();
-                                                                    try {
-                                                                        const list = ((refetched?.data ?? passkeys) || []) as { credentialId: string }[];
-                                                                        const added =
-                                                                            list.find((p) => !existingIds.has(p.credentialId)) ??
-                                                                            list[list.length - 1];
-                                                                        if (added?.credentialId) {
-                                                                            localStorage.setItem(
-                                                                                `ludo-passkey-name-${added.credentialId}`,
-                                                                                list.length <= 1 ? 'This device' : `Passkey ${list.length}`,
-                                                                            );
-                                                                        }
-                                                                    } catch {
-                                                                        /* ignore */
-                                                                    }
-                                                                    setPasskeyMsg('Passkey added.');
-                                                                } catch {
-                                                                    setPasskeyMsg('Could not add passkey.');
-                                                                } finally {
-                                                                    setPasskeyBusy(false);
-                                                                }
-                                                            }}
-                                                        >
-                                                            <div className="w-7 h-7 rounded-lg border border-dashed border-line-strong text-ink-muted flex items-center justify-center shrink-0">
-                                                                +
-                                                            </div>
-                                                            <span className="text-ludo-md font-bold text-ink-strong">
-                                                                {enrollStatus === 'pending' ? 'Waiting…' : 'Add passkey'}
-                                                            </span>
-                                                        </button>
-
-                                                        {!passkeySupported.data && (
-                                                            <p className="pt-1 text-ludo-xs text-warn">Not available in this browser</p>
-                                                        )}
-                                                    </div>
-                                                )}
-                                            </div>
-                                            <PrefRow
-                                                icon={<ShieldIcon />} tint="bg-accent-soft text-accent"
-                                                label="App lock"
-                                                hint="Face ID / passkey required when Ludo opens"
-                                                on={security.bootLock}
-                                                onToggle={() => void guardSecurityToggle(() => security.setBootLock(!security.bootLock))}
-                                            />
-                                            <PrefRow
-                                                icon={<LockIcon />} tint="bg-accent-soft text-accent"
-                                                label="Auto-approve messages"
-                                                hint="Match & DM sign without extra prompts"
-                                                on={security.autoSign}
-                                                onToggle={() => void guardSecurityToggle(() => security.setAutoSign(!security.autoSign))}
-                                            />
-                                            <PrefRow
-                                                icon={<LockIcon />} tint="bg-accent-soft text-accent"
-                                                label="Transaction approval"
-                                                hint={security.txStepUp === "strict"
-                                                    ? "Face ID / fingerprint required for send & swap"
-                                                    : "Confirm in Ludo only · no biometric"}
-                                                on={security.txStepUp === "strict"}
-                                                onToggle={() =>
-                                                    void guardSecurityToggle(() =>
-                                                        security.setTxStepUp(
-                                                            security.txStepUp === "strict" ? "confirm" : "strict",
-                                                        ),
-                                                    )
-                                                }
-                                                last
-                                            />
-                                        </>
-                                    )}
-                                </div>
-                                {passkeyMsg && (
-                                    <p
-                                        role="status"
-                                        aria-live="polite"
-                                        className="mt-2 px-2.5 py-1.5 rounded-xl bg-surface-recessed border border-line-soft text-ludo-xs font-bold text-ink-muted"
-                                    >
-                                        {passkeyMsg}
+                    {/* Right Spacious Category Content Pane */}
+                    <div
+                        role="tabpanel"
+                        className="flex-1 min-w-0 min-h-0 overflow-y-auto no-scrollbar px-7 py-6 flex flex-col gap-5"
+                    >
+                        {activeDesktopSection === 'audio' && (
+                            <div className="max-w-[580px] flex flex-col gap-4">
+                                <div>
+                                    <h3 className="text-ludo-lg font-extrabold text-ink-strong">
+                                        Audio &amp; Haptics
+                                    </h3>
+                                    <p className="text-ludo-xs text-ink-muted mt-0.5">
+                                        Configure match sound effects, ambient lobby music, and tactile ticks.
                                     </p>
+                                </div>
+                                {audioPreferencesSection}
+                            </div>
+                        )}
+
+                        {activeDesktopSection === 'appearance' && (
+                            <div className="max-w-[580px] flex flex-col gap-4">
+                                <div>
+                                    <h3 className="text-ludo-lg font-extrabold text-ink-strong">
+                                        Appearance &amp; Motion
+                                    </h3>
+                                    <p className="text-ludo-xs text-ink-muted mt-0.5">
+                                        Choose your arena theme, board piece silhouette, and animation comfort.
+                                    </p>
+                                </div>
+                                {appearanceSection}
+                            </div>
+                        )}
+
+                        {activeDesktopSection === 'security' && securitySection && (
+                            <div className="max-w-[580px] flex flex-col gap-4">
+                                <div>
+                                    <h3 className="text-ludo-lg font-extrabold text-ink-strong">
+                                        Wallet &amp; Security
+                                    </h3>
+                                    <p className="text-ludo-xs text-ink-muted mt-0.5">
+                                        Manage device passkeys, biometric app lock, and onchain signing thresholds.
+                                    </p>
+                                </div>
+                                {securitySection}
+                            </div>
+                        )}
+
+                        {activeDesktopSection === 'support' && (
+                            <div className="flex flex-col gap-5">
+                                <div>
+                                    <h3 className="text-ludo-lg font-extrabold text-ink-strong">
+                                        Help &amp; Feedback
+                                    </h3>
+                                    <p className="text-ludo-xs text-ink-muted mt-0.5">
+                                        Common answers on fairness and payouts, or send a direct note to the team.
+                                    </p>
+                                </div>
+                                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+                                    <HelpView />
+                                    <FeedbackView />
+                                </div>
+                            </div>
+                        )}
+
+                        {activeDesktopSection === 'about' && (
+                            <div className="flex flex-col gap-4">
+                                <ArenaDocTabs activeTab={desktopDocTab} onSelectTab={setDesktopDocTab} />
+                                {desktopDocTab === 'about' && (
+                                    <AboutContent
+                                        layout="panel"
+                                        onSelectTab={setDesktopDocTab}
+                                        onClose={onClose}
+                                    />
                                 )}
-                            </section>
+                                {desktopDocTab === 'terms' && <TermsContent />}
+                                {desktopDocTab === 'privacy' && <PrivacyContent />}
+                            </div>
                         )}
+                    </div>
+                </div>
+            ) : (
+                /* ── Preserved < 1024px Mobile Scrollable Layout ── */
+                <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-5 pt-3.5 pb-5 relative z-10 flex flex-col gap-4">
+                    {view === 'main' ? (
+                        <>
+                            {audioPreferencesSection}
+                            {appearanceSection}
+                            {securitySection}
 
-                        {/* Support + About: lobby only — hidden mid-match */}
-                        {!inGame && (
-                            <>
-                                {/* Support */}
-                                <section>
-                                    <SectionLabel>Support</SectionLabel>
-                                    <div className="rounded-2xl border border-line-soft bg-surface-panel overflow-hidden divide-y divide-line-soft">
-                                        <NavRow icon={<HelpIcon />} tint="bg-accent-soft text-accent" label="Help Center" hint="Rules, fairness, payouts" onClick={() => setView('help')} />
-                                        <NavRow icon={<MessageIcon />} tint="bg-accent-soft text-accent" label="Feedback" hint="Tell us what to fix next" last onClick={() => setView('feedback')} />
-                                    </div>
-                                </section>
+                            {/* Support + About: lobby only — hidden mid-match */}
+                            {!inGame && (
+                                <>
+                                    {/* Support */}
+                                    <section>
+                                        <SectionLabel>Support</SectionLabel>
+                                        <div className="rounded-2xl border border-line-soft bg-surface-panel overflow-hidden divide-y divide-line-soft">
+                                            <NavRow icon={<HelpIcon />} tint="bg-accent-soft text-accent" label="Help Center" hint="Rules, fairness, payouts" onClick={() => setView('help')} />
+                                            <NavRow icon={<MessageIcon />} tint="bg-accent-soft text-accent" label="Feedback" hint="Tell us what to fix next" last onClick={() => setView('feedback')} />
+                                        </div>
+                                    </section>
 
-                                {/* About */}
-                                <section>
-                                    <SectionLabel>About</SectionLabel>
-                                    <div className="rounded-2xl border border-line-soft bg-surface-panel overflow-hidden divide-y divide-line-soft">
-                                        <NavRow icon={<InfoIcon />} tint="bg-accent-soft text-accent" label="About Ludo 3077" hint="Guide, logo & launch video" onClick={() => setView('about')} />
-                                        <NavRow icon={<FileTextIcon />} tint="bg-accent-soft text-accent" label="Terms of Service" onClick={() => setView('terms')} />
-                                        <NavRow icon={<ShieldIcon />} tint="bg-accent-soft text-accent" label="Privacy Policy" last onClick={() => setView('privacy')} />
-                                    </div>
-                                </section>
-                            </>
-                        )}
+                                    {/* About */}
+                                    <section>
+                                        <SectionLabel>About</SectionLabel>
+                                        <div className="rounded-2xl border border-line-soft bg-surface-panel overflow-hidden divide-y divide-line-soft">
+                                            <NavRow icon={<InfoIcon />} tint="bg-accent-soft text-accent" label="About Ludo 3077" hint="Guide, logo & launch video" onClick={() => setView('about')} />
+                                            <NavRow icon={<FileTextIcon />} tint="bg-accent-soft text-accent" label="Terms of Service" onClick={() => setView('terms')} />
+                                            <NavRow icon={<ShieldIcon />} tint="bg-accent-soft text-accent" label="Privacy Policy" last onClick={() => setView('privacy')} />
+                                        </div>
+                                    </section>
+                                </>
+                            )}
 
-                        {/* Leave match / exit watch (in-game only). */}
-                        {onLeaveMatch && (
-                            <Button
-                                variant="secondary"
-                                size="lg"
-                                fullWidth
-                                leftIcon={<LogOutIcon />}
-                                className="rounded-2xl bg-warn/10 border-warn/25 text-warn hover:bg-warn/20 uppercase tracking-[0.18em]"
-                                onClick={() => {
-                                    onClose();
-                                    onLeaveMatch();
-                                }}
-                            >
-                                {isSpectating ? 'Exit Watch' : 'Leave Match'}
-                            </Button>
-                        )}
-
-                        {/* Sign in (guest) or Sign out (signed-in): lobby only — mid-match exits go via Leave Match. */}
-                        {!inGame && (
-                            isGuest ? (
+                            {/* Leave match / exit watch (in-game only). */}
+                            {onLeaveMatch && (
                                 <Button
-                                    variant="primary"
+                                    variant="secondary"
                                     size="lg"
                                     fullWidth
+                                    leftIcon={<LogOutIcon />}
+                                    className="rounded-2xl bg-warn/10 border-warn/25 text-warn hover:bg-warn/20 uppercase tracking-[0.18em]"
                                     onClick={() => {
-                                        exitGuest();
                                         onClose();
-                                        onOpenSignIn?.();
+                                        onLeaveMatch();
                                     }}
-                                    className="rounded-2xl uppercase tracking-[0.18em]"
                                 >
-                                    Sign In
+                                    {isSpectating ? 'Exit Watch' : 'Leave Match'}
                                 </Button>
-                            ) : (
-                                <button
-                                    type="button"
-                                    className="w-full flex flex-col items-center justify-center gap-1 py-3.5 rounded-2xl bg-negative/10 border border-negative/25 hover:bg-negative/20 active:scale-[0.99] transition-all text-negative disabled:opacity-45 disabled:cursor-not-allowed"
-                                    onClick={async () => {
-                                        // T3-A5: Revoke server session & clear local SIWE token before signing out.
-                                        try {
-                                            const sid = peekAppSession();
-                                            await fetch('/api/auth/logout', {
-                                                method: 'POST',
-                                                headers: sid ? { Authorization: `Bearer ${sid}` } : undefined,
-                                            });
-                                        } catch {
-                                            /* best-effort server revocation */
-                                        }
-                                        clearAppSession();
-                                        void cdpSignOut().catch(() => undefined);
-                                        try {
-                                            disconnect();
-                                        } catch {
-                                            /* not connected */
-                                        }
-                                        onClose();
-                                    }}
-                                >
-                                    <span className="flex items-center gap-2 text-ludo-sm font-extrabold uppercase tracking-[0.18em]">
-                                        <LogOutIcon />
-                                        Sign Out
-                                    </span>
-                                    {player.address && (
-                                        <span className="settings-signout-addr max-w-full px-3 text-ludo-xs font-mono leading-tight break-all">
-                                            {player.address}
-                                        </span>
-                                    )}
-                                </button>
-                            )
-                        )}
+                            )}
 
-                        {/* Version footer: always last, lobby + in-match */}
-                        <div className="flex flex-col items-center gap-0.5 pt-1 pb-1">
-                            <p className="text-ludo-xs font-extrabold uppercase tracking-[0.2em] text-ink-faint">
-                                Ludo 3077 · Onchain Arena
-                            </p>
-                            <p className="text-ludo-xs text-ink-faint font-mono">
-                                {APP_VERSION} · build {APP_BUILD_HASH}
-                            </p>
+                            {/* Sign in (guest) or Sign out (signed-in): lobby only — mid-match exits go via Leave Match. */}
+                            {!inGame && (
+                                isGuest ? (
+                                    <Button
+                                        variant="primary"
+                                        size="lg"
+                                        fullWidth
+                                        onClick={() => {
+                                            exitGuest();
+                                            onClose();
+                                            onOpenSignIn?.();
+                                        }}
+                                        className="rounded-2xl uppercase tracking-[0.18em]"
+                                    >
+                                        Sign In
+                                    </Button>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        className="w-full flex flex-col items-center justify-center gap-1 py-3.5 rounded-2xl bg-negative/10 border border-negative/25 hover:bg-negative/20 active:scale-[0.99] transition-all text-negative disabled:opacity-45 disabled:cursor-not-allowed"
+                                        onClick={() => void handleSignOut()}
+                                    >
+                                        <span className="flex items-center gap-2 text-ludo-sm font-extrabold uppercase tracking-[0.18em]">
+                                            <LogOutIcon />
+                                            Sign Out
+                                        </span>
+                                        {player.address && (
+                                            <span className="settings-signout-addr max-w-full px-3 text-ludo-xs font-mono leading-tight break-all">
+                                                {player.address}
+                                            </span>
+                                        )}
+                                    </button>
+                                )
+                            )}
+
+                            {/* Version footer: always last, lobby + in-match */}
+                            <div className="flex flex-col items-center gap-0.5 pt-1 pb-1">
+                                <p className="text-ludo-xs font-extrabold uppercase tracking-[0.2em] text-ink-faint">
+                                    Ludo 3077 · Onchain Arena
+                                </p>
+                                <p className="text-ludo-xs text-ink-faint font-mono">
+                                    {APP_VERSION} · build {APP_BUILD_HASH}
+                                </p>
+                            </div>
+                        </>
+                    ) : view === 'help' ? (
+                        <HelpView />
+                    ) : view === 'feedback' ? (
+                        <FeedbackView />
+                    ) : (
+                        <div className="flex flex-col gap-4">
+                            <ArenaDocTabs activeTab={view} onSelectTab={setView} />
+                            {view === 'about' && (
+                                <AboutContent
+                                    layout="panel"
+                                    onSelectTab={setView}
+                                    onClose={onClose}
+                                />
+                            )}
+                            {view === 'terms' && <TermsContent />}
+                            {view === 'privacy' && <PrivacyContent />}
                         </div>
-                    </>
-                ) : view === 'help' ? (
-                    <HelpView />
-                ) : view === 'feedback' ? (
-                    <FeedbackView />
-                ) : (
-                    <div className="flex flex-col gap-4">
-                        <ArenaDocTabs activeTab={view} onSelectTab={setView} />
-                        {view === 'about' && (
-                            <AboutContent
-                                layout="panel"
-                                onSelectTab={setView}
-                                onClose={onClose}
-                            />
-                        )}
-                        {view === 'terms' && <TermsContent />}
-                        {view === 'privacy' && <PrivacyContent />}
-                    </div>
-                )}
-            </div>
+                    )}
+                </div>
+            )}
         </GamePanelShell>
     );
 }

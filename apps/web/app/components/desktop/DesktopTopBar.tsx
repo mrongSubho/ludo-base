@@ -1,12 +1,13 @@
 'use client';
 
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import { Ludo3077Emblem } from '../Ludo3077Logo';
 import { Button } from '../Button';
 import { ConnectionBadge } from '../ConnectionBadge';
 import { PilotAvatar } from '../PilotAvatar';
 import { RankTierIcon } from '../RankTierIcon';
 import { QueueStatusPill } from './QueueStatusPill';
+import { DesktopAccountMenu, type AccountProfileTab } from './DesktopAccountMenu';
 import type { DesktopDrawerId, DesktopWorkspaceId } from './DesktopNavRail';
 import {
     AudioSpeakerIcon,
@@ -23,6 +24,7 @@ import { usePreferences } from '@/hooks/usePreferences';
 import { useTotalChips } from '@/hooks/useTotalChips';
 import { formatCompactChips } from '@3077/web3/chips';
 import { useDeployTheme } from '@/lib/deployTheme';
+import { getSoundEngine } from '@3077/client/audio/SoundEngine';
 import type { MatchConnectionStatus } from '@3077/protocol/matchProtocol';
 
 interface DesktopTopBarProps {
@@ -31,6 +33,7 @@ interface DesktopTopBarProps {
     activeDrawer: DesktopDrawerId;
     onSelectWorkspace: (workspace: DesktopWorkspaceId) => void;
     onToggleDrawer: (drawer: Exclude<DesktopDrawerId, null>) => void;
+    onOpenProfileWorkspace?: (tab?: AccountProfileTab) => void;
     onOpenSignIn: () => void;
     onReturnToLanding?: () => void;
     isConnected: boolean;
@@ -63,6 +66,7 @@ const WORKSPACE_TITLES: Record<DesktopWorkspaceId, string> = {
     mission: 'Directives',
     marketplace: 'Armory Market',
     overview: 'Arena Overview',
+    profile: 'Pilot Dossier',
 };
 
 const MODE_LABELS: Record<string, string> = {
@@ -79,6 +83,7 @@ export function DesktopTopBar({
     activeDrawer,
     onSelectWorkspace,
     onToggleDrawer,
+    onOpenProfileWorkspace,
     onOpenSignIn,
     onReturnToLanding,
     isConnected,
@@ -102,6 +107,8 @@ export function DesktopTopBar({
 }: DesktopTopBarProps) {
     const { preferences, updatePreference } = usePreferences();
     const chips = useTotalChips();
+    const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+    const accountTriggerRef = useRef<HTMLButtonElement | null>(null);
     useDeployTheme();
 
     const hasWalletIdentity = isConnected && !isGuest;
@@ -328,41 +335,86 @@ export function DesktopTopBar({
                     )}
                 </button>
 
-                {/* Identity Dossier OR Connect Wallet CTA */}
+                {/* Identity Account Menu OR Connect Wallet CTA */}
                 {hasWalletIdentity ? (
-                    <button
-                        type="button"
-                        onClick={() => onToggleDrawer('profile')}
-                        title="Open Operator Dossier"
-                        aria-label="Open Operator Dossier"
-                        className={`h-9 pl-1.5 pr-2.5 rounded-lg border flex items-center gap-2 transition-colors cursor-pointer max-w-[196px] ${
-                            activeDrawer === 'profile'
-                                ? 'bg-surface-hover border-accent'
-                                : 'bg-surface-recessed border-line-soft hover:border-line-strong'
-                        }`}
-                    >
-                        <div className="w-6 h-6 rounded-md overflow-hidden bg-surface-panel border border-line-soft flex items-center justify-center shrink-0">
-                            {finalAvatar ? (
-                                <PilotAvatar
-                                    avatarUrl={finalAvatar}
-                                    name={finalName}
-                                    size="xs"
-                                    className="!w-full !h-full !rounded-none !border-0 !ring-0"
-                                />
-                            ) : (
-                                <PilotAvatarFallbackIcon className="w-3.5 h-3.5 text-accent" active />
-                            )}
-                        </div>
-                        <div className="flex flex-col items-start min-w-0 leading-none">
-                            <span className="text-ludo-xs font-bold text-ink-strong truncate max-w-[120px]">
-                                {finalName}
-                            </span>
-                            <span className="flex items-center gap-1 mt-0.5 text-ludo-xs font-mono text-ink-muted">
-                                <RankTierIcon tier={tier} size={10} className="shrink-0" />
-                                <span className="tabular-nums">LV.{level}</span>
-                            </span>
-                        </div>
-                    </button>
+                    <div className="relative">
+                        <button
+                            ref={accountTriggerRef}
+                            type="button"
+                            onClick={() => {
+                                getSoundEngine().play('ui_click');
+                                setAccountMenuOpen((prev) => !prev);
+                            }}
+                            title="Account menu"
+                            aria-label="Open account menu"
+                            aria-haspopup="menu"
+                            aria-expanded={accountMenuOpen}
+                            className={`h-9 pl-1.5 pr-2 rounded-lg border flex items-center gap-2 transition-colors cursor-pointer max-w-[216px] ${
+                                accountMenuOpen || activeWorkspace === 'profile' || activeDrawer === 'profile'
+                                    ? 'bg-surface-hover border-accent'
+                                    : 'bg-surface-recessed border-line-soft hover:border-line-strong'
+                            }`}
+                        >
+                            <div className="w-6 h-6 rounded-md overflow-hidden bg-surface-panel border border-line-soft flex items-center justify-center shrink-0">
+                                {finalAvatar ? (
+                                    <PilotAvatar
+                                        avatarUrl={finalAvatar}
+                                        name={finalName}
+                                        size="xs"
+                                        className="!w-full !h-full !rounded-none !border-0 !ring-0"
+                                    />
+                                ) : (
+                                    <PilotAvatarFallbackIcon className="w-3.5 h-3.5 text-accent" active />
+                                )}
+                            </div>
+                            <div className="flex flex-col items-start min-w-0 leading-none">
+                                <span className="text-ludo-xs font-bold text-ink-strong truncate max-w-[120px]">
+                                    {finalName}
+                                </span>
+                                <span className="flex items-center gap-1 mt-0.5 text-ludo-xs font-mono text-ink-muted">
+                                    <RankTierIcon tier={tier} size={10} className="shrink-0" />
+                                    <span className="tabular-nums">LV.{level}</span>
+                                </span>
+                            </div>
+                            <svg
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2.4"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                className={`w-3 h-3 shrink-0 transition-transform ${
+                                    accountMenuOpen ? 'rotate-180 text-accent' : 'text-ink-faint'
+                                }`}
+                                aria-hidden="true"
+                            >
+                                <path d="M6 9l6 6 6-6" />
+                            </svg>
+                        </button>
+
+                        <DesktopAccountMenu
+                            open={accountMenuOpen}
+                            onClose={() => setAccountMenuOpen(false)}
+                            anchorRef={accountTriggerRef}
+                            finalAvatar={finalAvatar}
+                            finalName={finalName}
+                            level={level}
+                            tier={tier}
+                            balanceDisplay={balanceDisplay}
+                            inMatchOrSpectating={inMatch || inSpectate}
+                            onOpenProfile={(tab) => {
+                                if (onOpenProfileWorkspace) {
+                                    onOpenProfileWorkspace(tab);
+                                } else {
+                                    onToggleDrawer('profile');
+                                }
+                            }}
+                            onOpenWallet={() => onToggleDrawer('wallet')}
+                            onOpenFriends={() => onToggleDrawer('friends')}
+                            onOpenSettings={() => onToggleDrawer('settings')}
+                            onOpenOverview={() => onSelectWorkspace('overview')}
+                        />
+                    </div>
                 ) : (
                     <div className="flex items-center gap-2">
                         {isGuest && (
