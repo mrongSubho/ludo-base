@@ -960,6 +960,7 @@ function ArenaPageContent() {
     if (!shouldPromptExternalSiwe) return;
     if (externalSiweInFlightRef.current === curAddr) return;
 
+    console.info('[siwe-auto] trigger', { address: curAddr, walletMode, t: Date.now() });
     externalSiweInFlightRef.current = curAddr;
     void ensureAppSession({ force: true, context: 'general' })
       .then((sid) => {

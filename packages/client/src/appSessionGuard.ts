@@ -211,9 +211,13 @@ export class AppSessionGuard {
         entry.sessionId = null;
 
         // One shared promise per address: N hook instances → ONE popup.
+        // A forced (explicit) retry must not inherit a failed attempt: if the
+        // shared run comes back empty, fall through and start a fresh one.
         if (entry.inFlight) {
             const shared = await entry.inFlight;
-            return { sessionId: shared.sessionId, reason: 'in-flight-shared' };
+            if (shared.sessionId || !force) {
+                return { sessionId: shared.sessionId, reason: 'in-flight-shared' };
+            }
         }
 
         if (!force) {
