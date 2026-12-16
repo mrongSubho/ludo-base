@@ -340,10 +340,12 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         assert.match(read('apps/web/app/styles/landing.css'), /\.desktop-editorial-surface h1/);
     });
 
-    it('Desktop Play Tab Upgrade: verifies Top-Down default, 3D Command Tabletop, Live Squad Board + Free Host Controls, and Online Radar + 5s Lock-In', () => {
-        // Phase 1: Top-Down default + Interactive 3D Command Tabletop
+    it('Desktop Play Tab Upgrade: verifies 3D Orbit default + auto Top-Down on interaction, Live Squad Board + Free Host Controls, and Online Radar + 5s Lock-In', () => {
+        // Phase 1: 3D Orbit default -> Top-Down on interaction + Interactive 3D Command Tabletop
         const showcaseSrc = read('apps/web/app/components/desktop/DesktopArenaShowcase.tsx');
-        assert.match(showcaseSrc, /useState<ShowcaseViewMode>\('top'\)/);
+        assert.match(showcaseSrc, /useState<ShowcaseViewMode>\(\(\)\s*=>[\s\S]*?'3d'/);
+        assert.match(showcaseSrc, /interactionSignal\?:\s*number/);
+        assert.match(showcaseSrc, /setViewMode\('top'\)/);
         assert.match(showcaseSrc, /<Showcase3DInspectorLayer/);
         assert.match(showcaseSrc, /<BoardRadarOverlay/);
         assert.match(showcaseSrc, /<BoardCornerSeatsOverlay/);
@@ -389,6 +391,7 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         assert.match(playSrc, /<InvitePopupSheet/);
         assert.doesNotMatch(playSrc, /<SquadCommsSheet/);
         assert.match(playSrc, /settingNotice=\{settingNotice\}/);
+        assert.match(playSrc, /interactionSignal=\{boardInteractionSeq\}/);
         assert.match(playSrc, /Enter Now/);
     });
 });

@@ -817,12 +817,18 @@ function ArenaPageContent() {
   );
   // B2: `useIsDesktop` resolves from matchMedia in an effect, so the first
   // client paint still reports false and the mobile branch would flash on
-  // desktop. Hold the branch decision until after mount; the boot splash covers
-  // this window, so neither form factor sees a visible change.
+  // desktop. Hold the branch decision until after mount; mobile then runs
+  // the boot sequence while desktop lands directly on the home page/client.
   const [desktopReady, setDesktopReady] = useState(false);
   useEffect(() => {
     setDesktopReady(true);
   }, []);
+  useEffect(() => {
+    if (desktopReady && isDesktop) {
+      setShowSplash(false);
+      setLobbyRevealing(true);
+    }
+  }, [desktopReady, isDesktop]);
   const [pendingQuitWorkspace, setPendingQuitWorkspace] = useState<DesktopWorkspaceId | null>(null);
   const [pendingLaunchAction, setPendingLaunchAction] = useState<{
     startBotMatch?: boolean;
@@ -1058,8 +1064,9 @@ function ArenaPageContent() {
 
   return (
     <>
-      {showSplash &&
-        !(isDesktop && showLanding) &&
+      {desktopReady &&
+        !isDesktop &&
+        showSplash &&
         (reducedMotion ? (
           <SplashScreen />
         ) : (
@@ -1094,7 +1101,7 @@ function ArenaPageContent() {
           theme={preferences?.theme}
           tokenStyle={preferences?.tokenStyle === 'chess' ? 'chess' : 'orb'}
         />
-      ) : showSplash && !lobbyRevealing ? null : isDesktop ? (
+      ) : !isDesktop && showSplash && !lobbyRevealing ? null : isDesktop ? (
         /* ══════════════════════════════════════════════════════════════════════
            DESKTOP CLIENT v3 (>= 1024px fine-pointer)
            Entered from Landing Page CTA or direct room/spectate deep-link

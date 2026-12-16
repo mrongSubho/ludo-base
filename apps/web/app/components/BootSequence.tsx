@@ -9,6 +9,7 @@ import {
     BOOT_LOCKUP_MIN_MS,
     BOOT_MAX_TIMEOUT_MS,
     BOOT_POSTER_SRC,
+    BOOT_SKIP_UNLOCK_MS,
     BOOT_STALL_TIMEOUT_MS,
     BOOT_SUBSYSTEM_NODES,
     BOOT_VIDEO_BYTES,
@@ -69,8 +70,9 @@ export const BootSequence: React.FC<BootSequenceProps> = ({
     const [isMuted, setIsMuted] = useState(true);
     const [telemetry, setTelemetry] = useState('BOOT // KERNEL INIT');
     const [videoProgress, setVideoProgress] = useState(0);
+    const [videoElapsedMs, setVideoElapsedMs] = useState(0);
 
-    // Defer heavy DB/chunk preload until the 1.24 MB boot video finishes streaming into RAM
+    // Defer heavy DB/chunk preload until the mobile boot video finishes streaming into RAM
     const preload = useBootPreload(isSessionChecking, canPreloadHeavy);
 
     const updatePhase = useCallback((next: BootPhase) => {
@@ -227,6 +229,7 @@ export const BootSequence: React.FC<BootSequenceProps> = ({
 
             launchedVideo = true;
             lastProgressAtRef.current = performance.now();
+            setVideoElapsedMs(0);
             updatePhase('video');
 
             const ua =
@@ -266,8 +269,10 @@ export const BootSequence: React.FC<BootSequenceProps> = ({
                 });
         };
 
-        const onUserGesture = () => {
+        const onUserGesture = (ev: Event) => {
             if (!sfxPrefRef.current || completedRef.current) return;
+            const target = ev.target as HTMLElement | null;
+            if (target?.closest?.('[data-boot-control="true"]')) return;
             synth.tryResume();
             const video = videoRef.current;
             if (video && phaseRef.current === 'video' && video.muted) {
@@ -362,6 +367,20 @@ export const BootSequence: React.FC<BootSequenceProps> = ({
         };
     }, [beginLobbyTransition, finishBoot, updatePhase]);
 
+    // Smoothly track actual Phase 2 video playback time for the 3-second Skip unlock (never during Phase 1)
+    useEffect(() => {
+        if (phase !== 'video') return;
+        const tick = window.setInterval(() => {
+            const video = videoRef.current;
+            if (!video || video.paused || videoEndedRef.current) return;
+            const mediaMs = Math.round((video.currentTime || 0) * 1000);
+            if (mediaMs > 0) {
+                setVideoElapsedMs((prev) => (mediaMs > prev ? mediaMs : prev));
+            }
+        }, 150);
+        return () => window.clearInterval(tick);
+    }, [phase]);
+
     const markVideoEnded = useCallback(() => {
         if (videoEndedRef.current) return;
         videoEndedRef.current = true;
@@ -385,6 +404,9 @@ export const BootSequence: React.FC<BootSequenceProps> = ({
             lastTimeRef.current = cur;
             lastProgressAtRef.current = performance.now();
         }
+        const mediaMs = Math.round(cur * 1000);
+        setVideoElapsedMs((prev) => (mediaMs > prev ? mediaMs : prev));
+
         const hasValidDur = Number.isFinite(video.duration) && video.duration >= 1;
         const dur = hasValidDur ? video.duration : BOOT_DURATION_MS / 1000;
         const pct = Math.min(100, Math.round((cur / dur) * 100));
@@ -423,6 +445,35 @@ export const BootSequence: React.FC<BootSequenceProps> = ({
             setIsMuted(nextMuted);
         },
         [preferences.sfx, phase],
+    );
+
+    const skipRemainingMs = Math.max(0, BOOT_SKIP_UNLOCK_MS - videoElapsedMs);
+    const canSkipVideo = phase === 'video' && skipRemainingMs === 0;
+    const skipCountdownSec = Math.ceil(skipRemainingMs / 1000);
+
+    const handleSkipVideo = useCallback(
+        (e: React.MouseEvent<HTMLButtonElement>) => {
+            e.stopPropagation();
+            if (!canSkipVideo || videoEndedRef.current || exitingRef.current || completedRef.current) {
+                return;
+            }
+            const video = videoRef.current;
+            if (video) {
+                video.muted = true;
+                video.pause();
+            }
+            setIsMuted(true);
+            videoEndedRef.current = true;
+            setCanPreloadHeavy(true);
+            setVideoProgress(100);
+            setTelemetry(
+                sessionCheckingRef.current ? 'AUTH // SYNCING SESSION' : 'CLAIMS // ENTERING ARENA',
+            );
+            if (!sessionCheckingRef.current) {
+                beginLobbyTransition();
+            }
+        },
+        [canSkipVideo, beginLobbyTransition],
     );
 
     const isOpeningExit = phase === 'exit-open';
@@ -628,30 +679,71 @@ export const BootSequence: React.FC<BootSequenceProps> = ({
                     </div>
                 )}
 
-                {/* Minimal Icon-Only Corner Speaker Toggle scoped inside 9:16 stage */}
-                {phase === 'video' && preferences.sfx && (
-                    <button
-                        type="button"
-                        onPointerDown={handleToggleMute}
-                        aria-label={isMuted ? 'Unmute boot audio' : 'Mute boot audio'}
-                        title={isMuted ? 'Unmute boot audio' : 'Mute boot audio'}
-                        className="absolute right-3 z-20 w-8 h-8 flex items-center justify-center rounded-md border border-line-soft bg-surface-panel/60 text-ink-muted hover:text-accent cursor-pointer backdrop-blur-sm active:scale-95 transition-transform"
+                {/* Subtle Top & Bottom Edge Scrim during Phase 2 Video for crisp HUD control contrast */}
+                {phase === 'video' && (
+                    <div
+                        className="pointer-events-none absolute inset-0 z-10"
+                        style={{
+                            background:
+                                'linear-gradient(180deg, rgba(5, 7, 10, 0.52) 0%, rgba(5, 7, 10, 0) 14%, rgba(5, 7, 10, 0) 84%, rgba(5, 7, 10, 0.68) 100%)',
+                        }}
+                        aria-hidden="true"
+                    />
+                )}
+
+                {/* Phase 2 Top-Right Controls: Speaker Toggle + 3-Second Unlocked Skip Pill (Never shown in Phase 1) */}
+                {phase === 'video' && (
+                    <div
+                        className="absolute right-3 z-20 flex items-center gap-1.5"
                         style={{ top: 'max(12px, env(safe-area-inset-top))' }}
                     >
-                        {isMuted ? (
-                            <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                <path d="M11 5L6 9H2v6h4l5 4V5z" />
-                                <line x1="23" y1="9" x2="17" y2="15" />
-                                <line x1="17" y1="9" x2="23" y2="15" />
-                            </svg>
-                        ) : (
-                            <svg viewBox="0 0 24 24" className="w-4 h-4 text-accent" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                <path d="M11 5L6 9H2v6h4l5 4V5z" />
-                                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-                                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-                            </svg>
+                        {preferences.sfx && (
+                            <button
+                                type="button"
+                                data-boot-control="true"
+                                onPointerDown={handleToggleMute}
+                                aria-label={isMuted ? 'Unmute boot audio' : 'Mute boot audio'}
+                                title={isMuted ? 'Unmute boot audio' : 'Mute boot audio'}
+                                className="w-8 h-8 flex items-center justify-center rounded-md border border-line-soft bg-surface-panel/75 text-ink-muted hover:text-accent cursor-pointer backdrop-blur-sm active:scale-95 transition-transform"
+                            >
+                                {isMuted ? (
+                                    <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                        <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                                        <line x1="23" y1="9" x2="17" y2="15" />
+                                        <line x1="17" y1="9" x2="23" y2="15" />
+                                    </svg>
+                                ) : (
+                                    <svg viewBox="0 0 24 24" className="w-4 h-4 text-accent" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                        <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                                        <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                                    </svg>
+                                )}
+                            </button>
                         )}
-                    </button>
+
+                        <button
+                            type="button"
+                            data-boot-control="true"
+                            disabled={!canSkipVideo}
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={handleSkipVideo}
+                            aria-label={canSkipVideo ? 'Skip boot video' : `Skip unlocks in ${skipCountdownSec} seconds`}
+                            className={`h-8 px-2.5 rounded-md border backdrop-blur-sm font-mono text-ludo-xs font-bold uppercase tracking-[0.12em] inline-flex items-center gap-1 tabular-nums transition-all ${
+                                canSkipVideo
+                                    ? 'border-accent/65 bg-surface-panel/85 text-accent hover:bg-accent/15 cursor-pointer active:scale-95'
+                                    : 'border-line-soft bg-surface-panel/60 text-ink-muted/80 cursor-default'
+                            }`}
+                        >
+                            <span>{canSkipVideo ? 'Skip' : `Skip ${skipCountdownSec}s`}</span>
+                            {canSkipVideo && (
+                                <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                    <polyline points="13 17 18 12 13 7" />
+                                    <polyline points="6 17 11 12 6 7" />
+                                </svg>
+                            )}
+                        </button>
+                    </div>
                 )}
 
                 {/* Phase 2 Video Edge-Flush Laser Filament */}

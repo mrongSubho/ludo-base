@@ -207,6 +207,10 @@ export function DesktopPlayCenter({
     const [dockTab, setDockTab] = useState<PlayDockTab>(() => (hasSquadRoom ? 'squad' : 'online'));
     const [showAllStakes, setShowAllStakes] = useState(false);
     const [boardBotFillBusy, setBoardBotFillBusy] = useState(false);
+    const [boardInteractionSeq, setBoardInteractionSeq] = useState(0);
+    const triggerBoardInteraction = useCallback(() => {
+        setBoardInteractionSeq((n) => n + 1);
+    }, []);
     const prevSquadRef = useRef(hasSquadRoom);
 
     // ── Unified Realtime Social State (Squad Room + Online Match Lock-In) ─────
@@ -988,7 +992,7 @@ export function DesktopPlayCenter({
                     )}
                 </div>
 
-                {/* Live Interactive Showpiece Board (Top-Down default + Interactive 3D Command Tabletop) */}
+                {/* Live Interactive Showpiece Board (3D Orbit default -> Top-Down on any interaction) */}
                 <DesktopArenaShowcase
                     gameMode={gameMode}
                     matchType={matchType}
@@ -1000,6 +1004,7 @@ export function DesktopPlayCenter({
                     social={socialFeed}
                     settingNotice={settingNotice}
                     overlaySlot={stageOverlays}
+                    interactionSignal={boardInteractionSeq}
                 />
 
                 {/* Quiet Bottom Links — Zero Borders, High Breathing Room */}
@@ -1025,7 +1030,21 @@ export function DesktopPlayCenter({
             </div>
 
             {/* ── RIGHT DOCK: Single Clean Obsidian Glass Play Card (420px) ── */}
-            <section className="desktop-card p-6 flex flex-col gap-5 desktop-play-dock">
+            <section
+                className="desktop-card p-6 flex flex-col gap-5 desktop-play-dock"
+                onClickCapture={(e) => {
+                    const target = e.target as HTMLElement | null;
+                    if (target?.closest('button, input, select, textarea, a, [role="tab"]')) {
+                        triggerBoardInteraction();
+                    }
+                }}
+                onChangeCapture={(e) => {
+                    const target = e.target as HTMLElement | null;
+                    if (target?.closest('input, select, textarea')) {
+                        triggerBoardInteraction();
+                    }
+                }}
+            >
                 {/* 1. Clean Underline Play Mode Tabs: Online | Squad | Practice */}
                 <div
                     role="tablist"

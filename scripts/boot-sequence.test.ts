@@ -10,6 +10,7 @@ import {
     BOOT_LOCKUP_MIN_MS,
     BOOT_MAX_TIMEOUT_MS,
     BOOT_POSTER_SRC,
+    BOOT_SKIP_UNLOCK_MS,
     BOOT_STALL_TIMEOUT_MS,
     BOOT_SUBSYSTEM_NODES,
     BOOT_TELEMETRY_CUES,
@@ -22,10 +23,11 @@ function readRepoFile(relPath: string): string {
     return fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf8');
 }
 
-test('bootTimeline: v4 trimmed 7s video & poster assets match expected byte size and safeguards', () => {
-    assert.equal(BOOT_VIDEO_SRC, '/boot/ludo-3077-boot-v4.mp4');
-    assert.equal(BOOT_POSTER_SRC, '/boot/ludo-3077-boot-v4-poster.jpg');
-    assert.equal(BOOT_DURATION_MS, 7000);
+test('bootTimeline: v5 mobile-only 10s video & poster assets match expected byte size and safeguards', () => {
+    assert.equal(BOOT_VIDEO_SRC, '/boot/ludo-3077-boot-v5.mp4');
+    assert.equal(BOOT_POSTER_SRC, '/boot/ludo-3077-boot-v5-poster.jpg');
+    assert.equal(BOOT_DURATION_MS, 10000);
+    assert.equal(BOOT_SKIP_UNLOCK_MS, 3000);
     assert.ok(BOOT_EXIT_CLOSE_MS >= 150 && BOOT_EXIT_OPEN_MS >= 350);
     assert.ok(BOOT_LOCKUP_MIN_MS >= 1500 && BOOT_FETCH_TIMEOUT_MS >= 8000);
     assert.ok(BOOT_STALL_TIMEOUT_MS >= 5000);
@@ -34,11 +36,11 @@ test('bootTimeline: v4 trimmed 7s video & poster assets match expected byte size
 
     const videoDiskPath = path.resolve(process.cwd(), 'apps/web/public', BOOT_VIDEO_SRC.replace(/^\//, ''));
     const posterDiskPath = path.resolve(process.cwd(), 'apps/web/public', BOOT_POSTER_SRC.replace(/^\//, ''));
-    assert.ok(fs.existsSync(videoDiskPath), 'boot MP4 v4 missing in public/boot/');
-    assert.ok(fs.existsSync(posterDiskPath), 'boot poster JPEG v4 missing in public/boot/');
+    assert.ok(fs.existsSync(videoDiskPath), 'boot MP4 v5 missing in public/boot/');
+    assert.ok(fs.existsSync(posterDiskPath), 'boot poster JPEG v5 missing in public/boot/');
     const videoSize = fs.statSync(videoDiskPath).size;
     assert.equal(videoSize, BOOT_VIDEO_BYTES);
-    assert.ok(videoSize > 500_000 && videoSize < 1_500_000, `expected trimmed v4 MP4 under 1.5MB, got ${videoSize}`);
+    assert.ok(videoSize > 500_000 && videoSize < 1_500_000, `expected mastered v5 MP4 under 1.5MB, got ${videoSize}`);
     assert.ok(fs.statSync(posterDiskPath).size > 1_000);
 });
 
@@ -50,7 +52,7 @@ test('bootTimeline: telemetry cues are sorted and getBootTelemetryForTime clamps
 
     assert.equal(getBootTelemetryForTime(-5), BOOT_TELEMETRY_CUES[0].telemetry);
     assert.equal(getBootTelemetryForTime(0), BOOT_TELEMETRY_CUES[0].telemetry);
-    assert.equal(getBootTelemetryForTime(4.5), 'LEDGER // CHIPS & VAULT');
+    assert.equal(getBootTelemetryForTime(6.8), 'LEDGER // CHIPS & VAULT');
     assert.equal(getBootTelemetryForTime(999), BOOT_TELEMETRY_CUES[BOOT_TELEMETRY_CUES.length - 1].telemetry);
 });
 
@@ -65,7 +67,7 @@ test('bootPhase1Audio: exports BootPhase1Synth with shutter reveal and REA-12 no
     assert.match(synthSrc, /\.disconnect\s*\(/);
 });
 
-test('BootSequence & page.tsx: syncs twin cyber-shutter transition into pre-mounted lobby', () => {
+test('BootSequence & page.tsx: mobile-only boot with Phase-2 3s skip unlock and zero desktop boot', () => {
     const headers = readRepoFile('apps/web/public/_headers');
     assert.match(headers, /\/boot\/\*/);
     assert.match(headers, /Cache-Control:\s*public,max-age=31536000,immutable/);
@@ -78,14 +80,18 @@ test('BootSequence & page.tsx: syncs twin cyber-shutter transition into pre-moun
     assert.match(bootSrc, /onRevealLobby/);
     assert.match(bootSrc, /playShutterReveal/);
     assert.match(bootSrc, /prefersReducedMotion/);
+    assert.match(bootSrc, /BOOT_SKIP_UNLOCK_MS/);
+    assert.match(bootSrc, /canSkipVideo/);
+    assert.match(bootSrc, /'Skip boot video'/);
     assert.doesNotMatch(bootSrc, /TAP FOR AUDIO/);
-    assert.doesNotMatch(bootSrc, /SKIP/);
 
     const pageSrc = readRepoFile('apps/web/app/page.tsx');
     assert.match(pageSrc, /handleRevealLobby/);
     assert.match(pageSrc, /lobbyRevealing/);
     assert.match(pageSrc, /handleBootComplete/);
     assert.match(pageSrc, /BootSequence/);
+    assert.match(pageSrc, /desktopReady\s*&&\s*!isDesktop\s*&&\s*showSplash/);
+    assert.match(pageSrc, /if\s*\(\s*desktopReady\s*&&\s*isDesktop\s*\)/);
     assert.match(readRepoFile('apps/web/app/components/SplashScreen.tsx'), /Ludo3077Emblem/);
 });
 

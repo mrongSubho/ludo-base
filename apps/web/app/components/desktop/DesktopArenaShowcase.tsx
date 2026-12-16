@@ -58,6 +58,8 @@ export interface DesktopArenaShowcaseProps {
     settingNotice?: TableSettingNotice | null;
     /** Optional desktop popover overlays (e.g. InvitePopupSheet) anchored to the stage. */
     overlaySlot?: React.ReactNode;
+    /** Monotonic counter incremented on external Play dock interactions to switch from 3D Orbit into Top-Down view. */
+    interactionSignal?: number;
 }
 
 const ALL_COLORS: readonly PlayerColor[] = ['green', 'yellow', 'blue', 'red'];
@@ -259,6 +261,7 @@ export function DesktopArenaShowcase({
     social,
     settingNotice,
     overlaySlot,
+    interactionSignal,
 }: DesktopArenaShowcaseProps) {
     const reduced = useReducedMotion();
     const stageRef = useRef<HTMLDivElement>(null);
@@ -268,19 +271,32 @@ export function DesktopArenaShowcase({
     const clearArcTimerRef = useRef<number | null>(null);
     const dragRef = useRef<{
         active: boolean;
+        moved: boolean;
+        startedFromAutoOrbit: boolean;
         startX: number;
         startY: number;
         startRx: number;
         startRz: number;
-    }>({ active: false, startX: 0, startY: 0, startRx: 46, startRz: -22 });
+    }>({
+        active: false,
+        moved: false,
+        startedFromAutoOrbit: false,
+        startX: 0,
+        startY: 0,
+        startRx: 46,
+        startRz: -22,
+    });
 
-    // Default all showpiece boards to Top-Down
-    const [viewMode, setViewMode] = useState<ShowcaseViewMode>('top');
+    const isInitiallyLive = Boolean(liveOnline?.active || liveSquad);
+    // Default idle showpiece boards to 3D Orbit; any user interaction or live room triggers Top-Down
+    const [viewMode, setViewMode] = useState<ShowcaseViewMode>(() =>
+        isInitiallyLive ? 'top' : '3d',
+    );
     const [cameraPreset, setCameraPreset] = useState<Showcase3DPreset>('iso');
     const [orbitRx, setOrbitRx] = useState<number>(46);
     const [orbitRz, setOrbitRz] = useState<number>(-22);
     const [zoom3D, setZoom3D] = useState<number>(0.96);
-    const [autoOrbit, setAutoOrbit] = useState<boolean>(false);
+    const [autoOrbit, setAutoOrbit] = useState<boolean>(() => !isInitiallyLive);
     const [isDraggingOrbit, setIsDraggingOrbit] = useState<boolean>(false);
     const [inspectEnabled, setInspectEnabled] = useState<boolean>(false);
     const [hoveredTileId, setHoveredTileId] = useState<string | null>(null);
@@ -290,6 +306,33 @@ export function DesktopArenaShowcase({
     const [lastRoll, setLastRoll] = useState<number>(6);
     const [boardSquarePx, setBoardSquarePx] = useState<number>(size === 'hero' ? 420 : 372);
     const [tiltOffset, setTiltOffset] = useState<{ rx: number; ry: number }>({ rx: 0, ry: 0 });
+
+    const prevInteractionSignalRef = useRef<number>(interactionSignal ?? 0);
+    const prevLiveTableRef = useRef<boolean>(isInitiallyLive);
+
+    const triggerTopDown = useCallback(() => {
+        setViewMode('top');
+        setAutoOrbit(false);
+        setTiltOffset({ rx: 0, ry: 0 });
+    }, []);
+
+    // Any external Play dock interaction switches the showpiece board cleanly into Top-Down view
+    useEffect(() => {
+        const nextSignal = interactionSignal ?? 0;
+        if (nextSignal !== prevInteractionSignalRef.current) {
+            prevInteractionSignalRef.current = nextSignal;
+            triggerTopDown();
+        }
+    }, [interactionSignal, triggerTopDown]);
+
+    // Entering an active Online queue/match or live Squad room transitions immediately to Top-Down
+    useEffect(() => {
+        const liveNow = Boolean(liveOnline?.active || liveSquad);
+        if (liveNow && !prevLiveTableRef.current) {
+            triggerTopDown();
+        }
+        prevLiveTableRef.current = liveNow;
+    }, [liveOnline?.active, liveSquad, triggerTopDown]);
 
     const effectiveMode = liveSquad?.lobbyState.gameMode ?? gameMode;
     const effectiveMatchType = liveSquad?.lobbyState.matchType ?? matchType;
@@ -406,11 +449,14 @@ export function DesktopArenaShowcase({
             if (viewMode !== '3d') return;
             const target = e.target as HTMLElement | null;
             if (target?.closest('button, input, a, [role="dialog"]')) return;
+            const wasAutoOrbit = autoOrbit;
             setAutoOrbit(false);
             setIsDraggingOrbit(true);
             setTiltOffset({ rx: 0, ry: 0 });
             dragRef.current = {
                 active: true,
+                moved: false,
+                startedFromAutoOrbit: wasAutoOrbit,
                 startX: e.clientX,
                 startY: e.clientY,
                 startRx: orbitRx,
@@ -422,7 +468,7 @@ export function DesktopArenaShowcase({
                 // Ignore synthetic events
             }
         },
-        [viewMode, orbitRx, orbitRz],
+        [viewMode, autoOrbit, orbitRx, orbitRz],
     );
 
     const handlePointerMove = useCallback(
@@ -431,6 +477,9 @@ export function DesktopArenaShowcase({
             if (dragRef.current.active) {
                 const dx = e.clientX - dragRef.current.startX;
                 const dy = e.clientY - dragRef.current.startY;
+                if (!dragRef.current.moved && Math.hypot(dx, dy) >= 6) {
+                    dragRef.current.moved = true;
+                }
                 const nextRx = Math.max(22, Math.min(64, dragRef.current.startRx - dy * 0.25));
                 const nextRz = dragRef.current.startRz + dx * 0.35;
                 setOrbitRx(nextRx);
@@ -449,19 +498,29 @@ export function DesktopArenaShowcase({
         [reduced, viewMode, autoOrbit],
     );
 
-    const endOrbitDrag = useCallback((e?: React.PointerEvent<HTMLDivElement>) => {
-        if (dragRef.current.active) {
-            dragRef.current.active = false;
-            setIsDraggingOrbit(false);
-            if (e) {
-                try {
-                    e.currentTarget.releasePointerCapture(e.pointerId);
-                } catch {
-                    // Ignore
+    const endOrbitDrag = useCallback(
+        (e?: React.PointerEvent<HTMLDivElement>) => {
+            if (dragRef.current.active) {
+                const shouldTriggerTopDown =
+                    dragRef.current.startedFromAutoOrbit && !dragRef.current.moved;
+                dragRef.current.active = false;
+                dragRef.current.moved = false;
+                dragRef.current.startedFromAutoOrbit = false;
+                setIsDraggingOrbit(false);
+                if (e) {
+                    try {
+                        e.currentTarget.releasePointerCapture(e.pointerId);
+                    } catch {
+                        // Ignore
+                    }
+                }
+                if (shouldTriggerTopDown) {
+                    triggerTopDown();
                 }
             }
-        }
-    }, []);
+        },
+        [triggerTopDown],
+    );
 
     const handlePointerLeave = useCallback(() => {
         if (!dragRef.current.active) {
@@ -471,6 +530,9 @@ export function DesktopArenaShowcase({
 
     const handleTestRoll = useCallback(() => {
         if (isRolling) return;
+        if (viewMode === '3d' && autoOrbit) {
+            triggerTopDown();
+        }
         getSoundEngine().play('ui_click');
         setIsRolling(true);
 
@@ -583,7 +645,7 @@ export function DesktopArenaShowcase({
                 setTrajectory(null);
             }, 1650);
         }, delay);
-    }, [isRolling, reduced, activeSeatColors, colorCorner]);
+    }, [isRolling, viewMode, autoOrbit, triggerTopDown, reduced, activeSeatColors, colorCorner]);
 
     const snakesTheme: SnakesVisualTheme =
         theme === 'light' || theme === 'daybreak'
