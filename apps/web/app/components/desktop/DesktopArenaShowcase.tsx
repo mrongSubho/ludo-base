@@ -688,6 +688,13 @@ export function DesktopArenaShowcase({
 
     return (
         <div className="relative w-full flex flex-col items-center gap-3">
+            {/* Dedicated Overhead Setting Telemetry Lane (cleanly above the board — zero top-rim overlap) */}
+            {(isLiveSquadActive || isLiveOnlineActive || Boolean(settingNotice)) && (
+                <div className="relative w-full min-h-[38px] flex items-center justify-center z-30 pointer-events-none">
+                    <TableSettingOverlay notice={settingNotice ?? null} />
+                </div>
+            )}
+
             <div
                 ref={stageRef}
                 onPointerDown={handlePointerDown}
@@ -852,9 +859,6 @@ export function DesktopArenaShowcase({
                         )}
                     </div>
                 </div>
-
-                {/* Live Tabletop Setting Telemetry Overlay (Host + All Guests) */}
-                <TableSettingOverlay notice={settingNotice ?? null} />
 
                 {/* Desktop Popover Slot (InvitePopupSheet) */}
                 {overlaySlot}

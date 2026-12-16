@@ -1125,6 +1125,10 @@ body.theme-daybreak .arena-3d-ambient-glow {
   padding-bottom: 1.5rem;
 }
 
+.arena-3d-stage[data-view-mode='top'] {
+  padding-bottom: 0.5rem;
+}
+
 .arena-3d-board-plane {
   position: relative;
   transform-style: preserve-3d;
@@ -1236,11 +1240,25 @@ body.theme-daybreak .arena-radar-sweep {
   );
 }
 
-/* Unified inline comms pill: prevent EmoteTray w-full collapse and harmonize trigger across Daybreak/3077/Retro */
+/* Unified inline comms pill: elevate stacking above 3D board stage, prevent EmoteTray width collapse, and anchor sheet cleanly */
+.desktop-table-comms-pill {
+  position: relative;
+  z-index: 40;
+}
+
 .desktop-table-comms-pill .emote-tray {
   width: auto !important;
   flex: 0 0 auto;
   position: relative;
+}
+
+.desktop-table-comms-pill .emote-sheet {
+  left: auto;
+  right: 0;
+  bottom: calc(100% + 10px);
+  width: 316px;
+  max-width: calc(100vw - 48px);
+  z-index: 90;
 }
 
 .desktop-table-comms-pill .emote-tray > .match-foot-pill {

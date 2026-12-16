@@ -64,7 +64,7 @@ export function LiveTableCommsBar({
 
     if (mode === 'online-matched') {
         return (
-            <div className="desktop-table-comms-pill flex flex-wrap items-center justify-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-panel/94 border border-line-strong backdrop-blur-md shadow-lg">
+            <div className="desktop-table-comms-pill relative z-40 flex flex-wrap items-center justify-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-panel/94 border border-line-strong backdrop-blur-md shadow-lg">
                 <button
                     type="button"
                     onClick={fireQuickGlhf}
@@ -126,7 +126,7 @@ export function LiveTableCommsBar({
 
     // ── Unified Inline Squad Message + Emotes Pill (Zero Floating Sheet) ──────
     return (
-        <div className="desktop-table-comms-pill w-full max-w-[520px] flex items-center gap-2 px-2.5 py-1.5 rounded-full bg-surface-panel/94 border border-line-strong backdrop-blur-md shadow-lg">
+        <div className="desktop-table-comms-pill relative z-40 w-full max-w-[520px] flex items-center gap-2 px-2.5 py-1.5 rounded-full bg-surface-panel/94 border border-line-strong backdrop-blur-md shadow-lg">
             {matchType === '2v2' && (
                 <button
                     type="button"

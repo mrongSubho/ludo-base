@@ -61,7 +61,7 @@ function NoticeIcon({ icon, tone }: { icon: TableSettingNotice['icon']; tone: Ta
 export function TableSettingOverlay({ notice }: TableSettingOverlayProps) {
     return (
         <div
-            className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 z-40 max-w-[92%]"
+            className="pointer-events-none relative flex items-center justify-center max-w-[94%]"
             role="status"
             aria-live="polite"
             aria-atomic="true"
@@ -70,19 +70,19 @@ export function TableSettingOverlay({ notice }: TableSettingOverlayProps) {
                 {notice && (
                     <motion.div
                         key={notice.id}
-                        initial={{ opacity: 0, y: -10, scale: 0.94 }}
+                        initial={{ opacity: 0, y: -8, scale: 0.95 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: -8, scale: 0.96 }}
+                        exit={{ opacity: 0, y: -6, scale: 0.96 }}
                         transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                        className={`px-3 py-1.5 rounded-full bg-surface-panel/96 backdrop-blur-xl border shadow-xl flex items-center gap-2 ${TONE_WRAP_CLASS[notice.tone]}`}
+                        className={`px-3 py-1.5 rounded-full bg-surface-panel/96 backdrop-blur-xl border shadow-xl flex items-center gap-2 max-w-full ${TONE_WRAP_CLASS[notice.tone]}`}
                     >
                         <NoticeIcon icon={notice.icon} tone={notice.tone} />
                         <span
-                            className={`px-2 py-0.5 rounded-full border text-ludo-xs font-mono font-extrabold uppercase tracking-wider shrink-0 ${TONE_BADGE_CLASS[notice.tone]}`}
+                            className={`px-2 py-0.5 rounded-full border text-ludo-xs font-mono font-extrabold uppercase tracking-wider whitespace-nowrap shrink-0 ${TONE_BADGE_CLASS[notice.tone]}`}
                         >
                             {notice.badge}
                         </span>
-                        <span className="text-ludo-xs font-semibold text-ink-strong truncate">
+                        <span className="text-ludo-xs font-semibold text-ink-strong truncate min-w-0">
                             {notice.detail}
                         </span>
                     </motion.div>
