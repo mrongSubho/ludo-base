@@ -1311,6 +1311,13 @@ body.theme-daybreak .arena-3d-ambient-glow {
   transition: none;
 }
 
+/* Continuous museum orbit writes a new angle every frame; a 280ms transform
+   transition would chase each frame (and spin backwards if the angle ever
+   wraps). Orbit updates must be applied directly. */
+.arena-3d-board-plane[data-auto-orbit='true'] {
+  transition: none;
+}
+
 /* Tactile physical tabletop realism for both Top-Down and 3D */
 .arena-showcase-realistic .board-grid {
   border-radius: 26px;

@@ -586,7 +586,7 @@ export function DesktopArenaShowcase({
         const step = (now: number) => {
             const dt = Math.min(48, now - lastTs);
             lastTs = now;
-            setOrbitRz((prev) => (prev + dt * 0.012) % 360);
+            setOrbitRz((prev) => prev + dt * 0.012);
             raf = window.requestAnimationFrame(step);
         };
         raf = window.requestAnimationFrame(step);
@@ -1205,6 +1205,7 @@ export function DesktopArenaShowcase({
                         data-view-mode={viewMode}
                         data-board-variant={boardVariant}
                         data-dragging={isDraggingOrbit ? 'true' : 'false'}
+                        data-auto-orbit={autoOrbit ? 'true' : 'false'}
                         style={{
                             width: `${boardSquarePx}px`,
                             height: `${boardSquarePx}px`,
