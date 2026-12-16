@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Button } from '../Button';
 import {
     CheckGlyphIcon,
@@ -109,67 +109,11 @@ export function DesktopSquadStage({
     const isHost = Boolean(launch?.isHost);
     const isQueueActive = Boolean(queue?.isQueueActive);
 
-    const prevPrivacyRef = useRef<{
-        joinPolicy?: string;
-        allowInspect: boolean;
-        allowBetting: boolean;
-        turnTimerSecs?: number;
-    } | null>(null);
-
     useEffect(() => {
         if (lobbyState?.roomCode) {
             setJoinCodeInput('');
         }
     }, [lobbyState?.roomCode]);
-
-    // Notify guests when the host changes room settings live
-    useEffect(() => {
-        if (!lobbyState) {
-            prevPrivacyRef.current = null;
-            return;
-        }
-        const next = {
-            joinPolicy: lobbyState.joinPolicy,
-            allowInspect: lobbyState.allowInspect !== false,
-            allowBetting: lobbyState.allowBetting !== false,
-            turnTimerSecs: lobbyState.turnTimerSecs,
-        };
-        const prev = prevPrivacyRef.current;
-        prevPrivacyRef.current = next;
-        if (!prev || isHost) return;
-        if (prev.joinPolicy !== next.joinPolicy) {
-            toast(
-                next.joinPolicy === 'open'
-                    ? 'Host set room to Public (visible in Live Arena).'
-                    : 'Host set room to Invite-Only.',
-                'info',
-            );
-        } else if (prev.allowInspect !== next.allowInspect) {
-            toast(
-                next.allowInspect
-                    ? 'Host enabled Spectator Inspect.'
-                    : 'Host disabled Spectator Inspect.',
-                'info',
-            );
-        } else if (prev.allowBetting !== next.allowBetting) {
-            toast(
-                next.allowBetting
-                    ? 'Host enabled Prediction Betting.'
-                    : 'Host disabled Prediction Betting.',
-                'info',
-            );
-        } else if (prev.turnTimerSecs !== next.turnTimerSecs && next.turnTimerSecs) {
-            toast(`Host set Turn Timer to ${next.turnTimerSecs}s.`, 'info');
-        }
-    }, [
-        lobbyState?.joinPolicy,
-        lobbyState?.allowInspect,
-        lobbyState?.allowBetting,
-        lobbyState?.turnTimerSecs,
-        lobbyState,
-        isHost,
-        toast,
-    ]);
 
     const triggerCreateSquad = () => {
         if (!launch || isQueueActive) return;
@@ -330,9 +274,7 @@ export function DesktopSquadStage({
             setFreeSettingBusy(true);
             try {
                 const ok = await updateFreeRoomSettings({ turnTimerSecs: secs });
-                if (ok) {
-                    toast(`Turn timer set to ${secs}s.`, 'info');
-                } else {
+                if (!ok) {
                     toast('Turn timer can only be changed on free entry rooms.', 'error');
                 }
             } finally {
@@ -356,9 +298,7 @@ export function DesktopSquadStage({
             setBotFillBusy(true);
             try {
                 const res = await fillEmptySeatsWithBots({ botDifficulty: activeBotDiff });
-                if (res.ok) {
-                    toast(`Filled open seats with ${activeBotDiff.toUpperCase()} AI bots.`, 'info');
-                } else {
+                if (!res.ok) {
                     toast(res.error || 'Could not fill open seats with bots.', 'error');
                 }
             } finally {
@@ -371,9 +311,7 @@ export function DesktopSquadStage({
             setBotFillBusy(true);
             try {
                 const res = await fillEmptySeatsWithBots({ clearBots: true });
-                if (res.ok) {
-                    toast('Cleared AI bots from squad seats.', 'info');
-                } else {
+                if (!res.ok) {
                     toast(res.error || 'Could not clear AI bots.', 'error');
                 }
             } finally {

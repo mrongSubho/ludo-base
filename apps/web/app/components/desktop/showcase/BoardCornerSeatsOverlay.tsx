@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { ColorCorner, Corner, LobbySlot, PlayerColor } from '@3077/engine/types';
 import { getProgression } from '@3077/engine/progression';
@@ -35,37 +35,49 @@ interface BoardCornerSeatsOverlayProps {
     chats?: Array<ChatEvent & { senderName?: string }>;
 }
 
-const CORNER_BOX_CLASS: Record<Corner, string> = {
-    TL: 'top-[2.5%] left-[2.5%]',
-    TR: 'top-[2.5%] right-[2.5%]',
-    BL: 'bottom-[2.5%] left-[2.5%]',
-    BR: 'bottom-[2.5%] right-[2.5%]',
-};
+const CHAT_BUBBLE_TTL_MS = 9_500;
 
-const BUBBLE_ANCHOR_CLASS: Record<Corner, string> = {
-    TL: 'top-1 left-1/2 -translate-x-1/2 -translate-y-full',
-    TR: 'top-1 left-1/2 -translate-x-1/2 -translate-y-full',
-    BL: 'bottom-1 left-1/2 -translate-x-1/2 translate-y-full',
-    BR: 'bottom-1 left-1/2 -translate-x-1/2 translate-y-full',
+// Tightly centered inside each 6x6 inner yard frame so cards never crowd track lanes or tokens
+const CORNER_BOX_CLASS: Record<Corner, string> = {
+    TL: 'top-[3.4%] left-[3.4%]',
+    TR: 'top-[3.4%] right-[3.4%]',
+    BL: 'bottom-[3.4%] left-[3.4%]',
+    BR: 'bottom-[3.4%] right-[3.4%]',
 };
 
 const COLOR_BORDER_CLASS: Record<PlayerColor, string> = {
-    green: 'border-positive/55',
-    blue: 'border-accent/55',
-    red: 'border-negative/55',
-    yellow: 'border-warn/55',
+    green: 'border-positive/60',
+    blue: 'border-accent/60',
+    red: 'border-negative/60',
+    yellow: 'border-warn/60',
+};
+
+const COLOR_STRIPE_CLASS: Record<PlayerColor, string> = {
+    green: 'bg-positive',
+    blue: 'bg-accent',
+    red: 'bg-negative',
+    yellow: 'bg-warn',
 };
 
 function SeatSocialFloat({
     corner,
+    color,
     emote,
-    chat,
+    messages,
+    fallbackName,
 }: {
     corner: Corner;
+    color: PlayerColor;
     emote?: EmoteEvent;
-    chat?: ChatEvent & { senderName?: string };
+    messages: Array<ChatEvent & { senderName?: string }>;
+    fallbackName: string;
 }) {
-    if (!emote && !chat) return null;
+    if (!emote && messages.length === 0) return null;
+
+    const isLeftSide = corner === 'TL' || corner === 'BL';
+    const sideClass = isLeftSide
+        ? 'arena-seat-speech-left right-full mr-3 items-end'
+        : 'arena-seat-speech-right left-full ml-3 items-start';
 
     const emotePhrase = emote
         ? emote.customText || emoteById(emote.emoteId)?.text || emote.emoteId
@@ -73,41 +85,74 @@ function SeatSocialFloat({
     const hasStickerAsset = Boolean(emote?.assetUrl && isSafeEmoteAssetUrl(emote.assetUrl));
 
     return (
-        <AnimatePresence>
-            <motion.div
-                key={emote ? `e-${emote.t}` : `c-${chat?.t}`}
-                initial={{ opacity: 0, scale: 0.88, y: corner === 'TL' || corner === 'TR' ? 6 : -6 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.9 }}
-                transition={{ duration: 0.18 }}
-                className={`pointer-events-none absolute z-40 ${BUBBLE_ANCHOR_CLASS[corner]} max-w-[170px]`}
-            >
-                <div className="px-2.5 py-1 rounded-xl bg-surface-panel/96 border border-line-strong shadow-xl backdrop-blur-md flex items-center gap-1.5">
-                    {hasStickerAsset && emote?.assetUrl ? (
-                        <img
-                            src={emote.assetUrl}
-                            alt={emotePhrase || 'Sticker'}
-                            width={28}
-                            height={28}
-                            className="w-7 h-7 object-contain shrink-0"
-                        />
-                    ) : null}
-                    {emote && !hasStickerAsset ? (
-                        <span className="text-ludo-xs font-extrabold text-ink-strong whitespace-nowrap">
-                            {emotePhrase}
-                        </span>
-                    ) : null}
-                    {!emote && chat ? (
-                        <span className="text-ludo-xs font-semibold text-ink-strong truncate">
-                            {chat.audience === 'team' && (
-                                <span className="mr-1 text-accent font-mono uppercase">[Team]</span>
-                            )}
-                            <ChatContent value={chat.text} />
-                        </span>
-                    ) : null}
-                </div>
-            </motion.div>
-        </AnimatePresence>
+        <div
+            className={`arena-seat-speech-stack pointer-events-none absolute top-1/2 -translate-y-1/2 z-40 flex flex-col gap-1.5 w-[204px] ${sideClass}`}
+        >
+            <AnimatePresence initial={false}>
+                {emote && (
+                    <motion.div
+                        key={`e-${emote.t}`}
+                        initial={{ opacity: 0, scale: 0.88, x: isLeftSide ? 8 : -8 }}
+                        animate={{ opacity: 1, scale: 1, x: 0 }}
+                        exit={{ opacity: 0, scale: 0.92 }}
+                        transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                        className={`arena-seat-speech-bubble relative px-2.5 py-1.5 rounded-2xl bg-surface-panel/96 border border-line-strong shadow-xl backdrop-blur-md flex items-center gap-2 max-w-full ${
+                            isLeftSide ? 'arena-speech-tail-right' : 'arena-speech-tail-left'
+                        }`}
+                    >
+                        <span className={`w-1 self-stretch rounded-full shrink-0 ${COLOR_STRIPE_CLASS[color]}`} />
+                        {hasStickerAsset && emote.assetUrl ? (
+                            <img
+                                src={emote.assetUrl}
+                                alt={emotePhrase || 'Sticker'}
+                                width={28}
+                                height={28}
+                                className="w-7 h-7 object-contain shrink-0"
+                            />
+                        ) : null}
+                        {(!hasStickerAsset || emotePhrase) && (
+                            <span className="text-ludo-xs font-extrabold text-ink-strong leading-snug break-words">
+                                {emotePhrase}
+                            </span>
+                        )}
+                    </motion.div>
+                )}
+
+                {messages.map((msg, idx) => (
+                    <motion.div
+                        key={`c-${msg.t}-${idx}`}
+                        initial={{ opacity: 0, scale: 0.92, x: isLeftSide ? 10 : -10 }}
+                        animate={{ opacity: 1, scale: 1, x: 0 }}
+                        exit={{ opacity: 0, scale: 0.94 }}
+                        transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                        className={`arena-seat-speech-bubble relative px-3 py-2 rounded-2xl bg-surface-panel/96 border border-line-strong shadow-xl backdrop-blur-md flex items-start gap-2 max-w-full ${
+                            idx === messages.length - 1
+                                ? isLeftSide
+                                    ? 'arena-speech-tail-right'
+                                    : 'arena-speech-tail-left'
+                                : ''
+                        }`}
+                    >
+                        <span className={`w-1 self-stretch rounded-full shrink-0 ${COLOR_STRIPE_CLASS[color]}`} />
+                        <div className="flex flex-col gap-0.5 min-w-0 text-left">
+                            <div className="flex items-center gap-1.5">
+                                <span className="text-ludo-xs font-mono font-extrabold uppercase tracking-wider text-ink-muted truncate">
+                                    {msg.senderName || fallbackName}
+                                </span>
+                                {msg.audience === 'team' && (
+                                    <span className="px-1 py-px rounded bg-accent-soft border border-accent/35 text-accent text-ludo-xs font-mono font-bold uppercase shrink-0">
+                                        Team
+                                    </span>
+                                )}
+                            </div>
+                            <span className="text-ludo-xs font-semibold text-ink-strong leading-snug break-words">
+                                <ChatContent value={msg.text} />
+                            </span>
+                        </div>
+                    </motion.div>
+                ))}
+            </AnimatePresence>
+        </div>
     );
 }
 
@@ -123,6 +168,24 @@ export function BoardCornerSeatsOverlay({
     chats = [],
 }: BoardCornerSeatsOverlayProps) {
     const [swapSourceIdx, setSwapSourceIdx] = useState<number | null>(null);
+    const [nowMs, setNowMs] = useState(() => Date.now());
+
+    // Automatically fade out side speech bubbles after CHAT_BUBBLE_TTL_MS
+    useEffect(() => {
+        if (chats.length === 0) return;
+        const latest = Math.max(...chats.map((c) => c.t));
+        const rem = latest + CHAT_BUBBLE_TTL_MS - Date.now();
+        if (rem <= 0) return;
+        setNowMs(Date.now());
+        const id = window.setInterval(() => {
+            const cur = Date.now();
+            setNowMs(cur);
+            if (cur >= latest + CHAT_BUBBLE_TTL_MS + 200) {
+                window.clearInterval(id);
+            }
+        }, 750);
+        return () => window.clearInterval(id);
+    }, [chats]);
 
     const latestEmoteByColor = useMemo(() => {
         const map: Partial<Record<PlayerColor, EmoteEvent>> = {};
@@ -132,16 +195,24 @@ export function BoardCornerSeatsOverlay({
         return map;
     }, [emotes]);
 
-    const latestChatByColor = useMemo(() => {
-        const map: Partial<Record<PlayerColor, ChatEvent & { senderName?: string }>> = {};
-        const now = Date.now();
+    const recentChatsByColor = useMemo(() => {
+        const map: Record<PlayerColor, Array<ChatEvent & { senderName?: string }>> = {
+            green: [],
+            blue: [],
+            red: [],
+            yellow: [],
+        };
         for (const msg of chats) {
-            if (now - msg.t < 7_000) {
-                map[msg.color] = msg;
+            if (nowMs - msg.t < CHAT_BUBBLE_TTL_MS) {
+                map[msg.color].push(msg);
             }
         }
+        // Keep the latest 2 readable bubbles per player
+        (['green', 'blue', 'red', 'yellow'] as const).forEach((c) => {
+            if (map[c].length > 2) map[c] = map[c].slice(-2);
+        });
         return map;
-    }, [chats]);
+    }, [chats, nowMs]);
 
     // ── Mode A: Live Squad Room Seated Directly on the Board ──────────────────
     if (liveSquad) {
@@ -196,17 +267,21 @@ export function BoardCornerSeatsOverlay({
                         slot.playerCoins < lobbyState.entryFee;
                     const isSwapSelected = swapSourceIdx === slot.slotIndex;
                     const canTargetSwap = isHost && swapSourceIdx !== null && swapSourceIdx !== slot.slotIndex;
+                    const seatLabel =
+                        slot.playerName || `Pilot ${slot.playerId?.slice(-4).toUpperCase() || slot.color}`;
 
                     return (
                         <div
                             key={`${slot.slotIndex}-${slot.color}`}
                             data-character-anchor={corner}
-                            className={`pointer-events-auto absolute w-[36.5%] h-[36.5%] ${CORNER_BOX_CLASS[corner]} flex items-center justify-center p-2`}
+                            className={`pointer-events-auto absolute w-[33%] h-[33%] ${CORNER_BOX_CLASS[corner]} flex items-center justify-center p-1`}
                         >
                             <SeatSocialFloat
                                 corner={corner}
+                                color={slot.color}
                                 emote={latestEmoteByColor[slot.color]}
-                                chat={latestChatByColor[slot.color]}
+                                messages={recentChatsByColor[slot.color]}
+                                fallbackName={seatLabel}
                             />
 
                             {occupied ? (
@@ -216,26 +291,26 @@ export function BoardCornerSeatsOverlay({
                                             handleCornerSwapClick(slot);
                                         }
                                     }}
-                                    className={`arena-board-seat-card relative w-full h-full rounded-2xl bg-surface-panel/92 backdrop-blur-md border-2 ${
+                                    className={`arena-board-seat-card relative w-full h-full rounded-2xl bg-surface-panel/95 backdrop-blur-md border-2 ${
                                         isSwapSelected
                                             ? 'border-accent ring-2 ring-accent/40'
                                             : canTargetSwap
                                               ? 'border-accent/65 border-dashed cursor-pointer'
                                               : COLOR_BORDER_CLASS[slot.color]
-                                    } shadow-lg flex flex-col items-center justify-center gap-1 p-2 text-center transition-all`}
+                                    } shadow-lg flex flex-col items-center justify-center gap-1 p-1.5 text-center transition-all`}
                                 >
                                     {/* Top micro-badges: Host / AI / Swap / Kick */}
-                                    <div className="absolute top-1.5 inset-x-1.5 flex items-center justify-between gap-1">
+                                    <div className="absolute top-1 inset-x-1 flex items-center justify-between gap-1">
                                         {slot.role === 'host' ? (
-                                            <span className="px-1.5 py-0.5 rounded-md bg-warn/20 border border-warn/45 text-warn text-ludo-xs font-mono font-extrabold uppercase tracking-wider">
+                                            <span className="px-1.5 py-px rounded-md bg-warn/20 border border-warn/45 text-warn text-ludo-xs font-mono font-extrabold uppercase tracking-wider">
                                                 HOST
                                             </span>
                                         ) : isBot ? (
-                                            <span className="px-1.5 py-0.5 rounded-md bg-accent-soft border border-accent/40 text-accent text-ludo-xs font-mono font-extrabold uppercase tracking-wider">
+                                            <span className="px-1.5 py-px rounded-md bg-accent-soft border border-accent/40 text-accent text-ludo-xs font-mono font-extrabold uppercase tracking-wider">
                                                 AI · {botTier}
                                             </span>
                                         ) : lobbyState.matchType === '2v2' ? (
-                                            <span className="px-1.5 py-0.5 rounded-md bg-surface-recessed border border-line-soft text-ink-faint text-ludo-xs font-mono uppercase">
+                                            <span className="px-1.5 py-px rounded-md bg-surface-recessed border border-line-soft text-ink-faint text-ludo-xs font-mono uppercase">
                                                 {slot.role === 'teammate' ? 'ALLY' : 'RIVAL'}
                                             </span>
                                         ) : (
@@ -297,12 +372,12 @@ export function BoardCornerSeatsOverlay({
                                             }
                                             if (!isBot && slot.playerId) onOpenProfile?.(slot.playerId);
                                         }}
-                                        className={`relative mt-2 w-11 h-11 rounded-full border-2 overflow-hidden bg-surface-recessed flex items-center justify-center shrink-0 ${
+                                        className={`relative mt-2.5 w-10 h-10 rounded-full border-2 overflow-hidden bg-surface-recessed flex items-center justify-center shrink-0 ${
                                             slot.ready ? 'border-positive' : 'border-line-strong'
                                         } ${isBot ? 'cursor-default' : 'cursor-pointer hover:scale-105 transition-transform'}`}
                                     >
                                         {isBot ? (
-                                            <SimBotIcon className="w-6 h-6 text-accent" active />
+                                            <SimBotIcon className="w-5 h-5 text-accent" active />
                                         ) : slot.playerAvatar ? (
                                             <PilotAvatar
                                                 avatarUrl={slot.playerAvatar}
@@ -311,13 +386,13 @@ export function BoardCornerSeatsOverlay({
                                                 className="!w-full !h-full !rounded-none !border-0 !ring-0"
                                             />
                                         ) : (
-                                            <PilotAvatarFallbackIcon className="w-6 h-6 text-accent" active />
+                                            <PilotAvatarFallbackIcon className="w-5 h-5 text-accent" active />
                                         )}
                                     </button>
 
                                     {/* Callsign */}
                                     <span className="max-w-full px-1 text-ludo-xs font-bold text-ink-strong truncate leading-tight">
-                                        {slot.playerName || `Pilot ${slot.playerId?.slice(-4).toUpperCase()}`}
+                                        {seatLabel}
                                     </span>
 
                                     {/* Ready badge / Guest toggle / Low-balance flag */}
@@ -329,7 +404,7 @@ export function BoardCornerSeatsOverlay({
                                                     e.stopPropagation();
                                                     onToggleReady(!slot.ready);
                                                 }}
-                                                className={`px-2 py-0.5 rounded-full text-ludo-xs font-mono font-bold uppercase tracking-wider border transition-colors cursor-pointer ${
+                                                className={`px-2 py-px rounded-full text-ludo-xs font-mono font-bold uppercase tracking-wider border transition-colors cursor-pointer ${
                                                     slot.ready
                                                         ? 'bg-positive/15 border-positive/45 text-positive'
                                                         : 'bg-accent-soft border-accent/45 text-accent hover:bg-accent hover:text-accent-ink'
@@ -338,12 +413,12 @@ export function BoardCornerSeatsOverlay({
                                                 {slot.ready ? 'Ready' : 'Tap Ready'}
                                             </button>
                                         ) : slot.ready ? (
-                                            <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-positive/15 border border-positive/35 text-positive text-ludo-xs font-mono font-bold uppercase tracking-wider">
+                                            <span className="inline-flex items-center gap-0.5 px-2 py-px rounded-full bg-positive/15 border border-positive/35 text-positive text-ludo-xs font-mono font-bold uppercase tracking-wider">
                                                 <CheckGlyphIcon className="w-3 h-3" />
                                                 <span>Ready</span>
                                             </span>
                                         ) : (
-                                            <span className="px-2 py-0.5 rounded-full bg-surface-recessed border border-line-soft text-ink-faint text-ludo-xs font-mono uppercase">
+                                            <span className="px-2 py-px rounded-full bg-surface-recessed border border-line-soft text-ink-faint text-ludo-xs font-mono uppercase">
                                                 Waiting
                                             </span>
                                         )}
@@ -359,21 +434,21 @@ export function BoardCornerSeatsOverlay({
                                     </div>
                                 </div>
                             ) : (
-                                /* Open Corner Drop-Zone: Dashed Radar + Invite Friend + Free-only Add Bot */
+                                /* Crisp Open Corner Drop-Zone: Dashed Radar + Invite Friend + Free-only Add Bot */
                                 <div
                                     onClick={() => {
                                         if (canTargetSwap) {
                                             handleCornerSwapClick(slot);
                                         }
                                     }}
-                                    className={`relative w-full h-full rounded-2xl bg-surface-panel/72 backdrop-blur-sm border-2 border-dashed ${
+                                    className={`relative w-full h-full rounded-2xl bg-surface-panel/92 border-2 border-dashed ${
                                         canTargetSwap
                                             ? 'border-accent cursor-pointer'
-                                            : 'border-line-strong/80'
-                                    } flex flex-col items-center justify-center gap-1.5 p-2 text-center transition-colors`}
+                                            : 'border-line-strong/85'
+                                    } shadow-sm flex flex-col items-center justify-center gap-1.5 p-1.5 text-center transition-colors`}
                                 >
-                                    <div className="pointer-events-none absolute inset-2 flex items-center justify-center opacity-55">
-                                        <div className="relative w-20 h-20">
+                                    <div className="pointer-events-none absolute inset-2 flex items-center justify-center opacity-50">
+                                        <div className="relative w-16 h-16">
                                             <DashedRadarRing
                                                 className={isHunting ? 'text-accent' : 'text-ink-faint/60'}
                                             />
@@ -396,7 +471,7 @@ export function BoardCornerSeatsOverlay({
                                                     }
                                                     onInviteSlot(slot);
                                                 }}
-                                                className="relative z-10 px-2.5 py-1 rounded-full bg-surface-panel/95 border border-line-strong hover:border-accent text-ink-strong hover:text-accent text-ludo-xs font-semibold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+                                                className="relative z-10 px-2.5 py-1 rounded-full bg-surface-panel border border-line-strong hover:border-accent text-ink-strong hover:text-accent text-ludo-xs font-semibold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
                                             >
                                                 {canTargetSwap ? 'Move Here' : '+ Invite Friend'}
                                             </button>
@@ -409,7 +484,7 @@ export function BoardCornerSeatsOverlay({
                                                         e.stopPropagation();
                                                         onFillSeatWithBot(slot.slotIndex, botTier);
                                                     }}
-                                                    className="relative z-10 px-2 py-0.5 rounded-full bg-surface-recessed/90 border border-line-soft hover:border-accent/50 text-ink-muted hover:text-accent text-ludo-xs font-mono font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                                                    className="relative z-10 px-2 py-0.5 rounded-full bg-surface-recessed border border-line-soft hover:border-accent/50 text-ink-muted hover:text-accent text-ludo-xs font-mono font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
                                                 >
                                                     <SimBotIcon className="w-3 h-3" />
                                                     <span>+ AI Bot</span>
@@ -450,13 +525,15 @@ export function BoardCornerSeatsOverlay({
                             <div
                                 key={color}
                                 data-character-anchor={corner}
-                                className={`pointer-events-none absolute w-[35%] h-[35%] ${CORNER_BOX_CLASS[corner]} flex items-center justify-center p-2`}
+                                className={`pointer-events-none absolute w-[33%] h-[33%] ${CORNER_BOX_CLASS[corner]} flex items-center justify-center p-1`}
                             >
-                                <div className="w-full h-full rounded-2xl border border-dashed border-accent/35 bg-surface-panel/45 backdrop-blur-xs flex flex-col items-center justify-center gap-1">
-                                    <div className="relative w-12 h-12">
-                                        <DashedRadarRing className="text-accent/60" />
+                                {/* Crisp non-blurry frosted radar target card */}
+                                <div className="w-full h-full rounded-2xl border-2 border-dashed border-accent/45 bg-surface-panel/92 shadow-sm flex flex-col items-center justify-center gap-1.5">
+                                    <div className="relative w-12 h-12 flex items-center justify-center">
+                                        <DashedRadarRing className="text-accent" />
+                                        <span className="w-2 h-2 rounded-full bg-accent/70 desktop-live-dot" />
                                     </div>
-                                    <span className="text-ludo-xs font-mono font-bold uppercase tracking-wider text-ink-faint">
+                                    <span className="text-ludo-xs font-mono font-extrabold uppercase tracking-wider text-ink-muted">
                                         Scanning
                                     </span>
                                 </div>
@@ -480,23 +557,25 @@ export function BoardCornerSeatsOverlay({
                         <div
                             key={color}
                             data-character-anchor={corner}
-                            className={`pointer-events-auto absolute w-[36%] h-[36%] ${CORNER_BOX_CLASS[corner]} flex items-center justify-center p-2`}
+                            className={`pointer-events-auto absolute w-[33%] h-[33%] ${CORNER_BOX_CLASS[corner]} flex items-center justify-center p-1`}
                         >
                             <SeatSocialFloat
                                 corner={corner}
+                                color={color}
                                 emote={latestEmoteByColor[color]}
-                                chat={latestChatByColor[color]}
+                                messages={recentChatsByColor[color]}
+                                fallbackName={displayName}
                             />
 
                             <motion.div
                                 initial={isMatched && !isSelfCorner ? { opacity: 0, scale: 0.84 } : false}
                                 animate={{ opacity: 1, scale: 1 }}
                                 transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-                                className={`arena-board-seat-card relative w-full h-full rounded-2xl bg-surface-panel/94 backdrop-blur-md border-2 ${
+                                className={`arena-board-seat-card relative w-full h-full rounded-2xl bg-surface-panel/95 backdrop-blur-md border-2 ${
                                     isMatched && seated?.connected
                                         ? COLOR_BORDER_CLASS[color]
                                         : 'border-line-strong'
-                                } shadow-xl flex flex-col items-center justify-center gap-1 p-2 text-center`}
+                                } shadow-xl flex flex-col items-center justify-center gap-1 p-1.5 text-center`}
                             >
                                 <button
                                     type="button"
@@ -506,7 +585,7 @@ export function BoardCornerSeatsOverlay({
                                             liveOnline.onOpenProfile?.(seated.address);
                                         }
                                     }}
-                                    className={`relative w-12 h-12 rounded-full border-2 overflow-hidden bg-surface-recessed flex items-center justify-center shrink-0 ${
+                                    className={`relative w-11 h-11 rounded-full border-2 overflow-hidden bg-surface-recessed flex items-center justify-center shrink-0 ${
                                         seated?.connected || isSelfCorner ? 'border-positive' : 'border-warn'
                                     } ${seated && !seated.isAi && !seated.isSelf ? 'cursor-pointer hover:scale-105 transition-transform' : 'cursor-default'}`}
                                 >
@@ -530,15 +609,15 @@ export function BoardCornerSeatsOverlay({
 
                                 <div className="flex items-center justify-center gap-1 flex-wrap">
                                     {isSelfCorner ? (
-                                        <span className="px-1.5 py-0.5 rounded-full bg-positive/15 border border-positive/35 text-positive text-ludo-xs font-mono font-bold uppercase tracking-wider">
+                                        <span className="px-1.5 py-px rounded-full bg-positive/15 border border-positive/35 text-positive text-ludo-xs font-mono font-bold uppercase tracking-wider">
                                             YOU · LV {prog ? prog.level : idleSelf?.level ?? 1}
                                         </span>
                                     ) : seated?.isAi ? (
-                                        <span className="px-1.5 py-0.5 rounded-full bg-accent-soft border border-accent/35 text-accent text-ludo-xs font-mono font-bold uppercase tracking-wider">
+                                        <span className="px-1.5 py-px rounded-full bg-accent-soft border border-accent/35 text-accent text-ludo-xs font-mono font-bold uppercase tracking-wider">
                                             PRO AI
                                         </span>
                                     ) : (
-                                        <span className="px-1.5 py-0.5 rounded-full bg-surface-recessed border border-line-soft text-ink-muted text-ludo-xs font-mono font-bold uppercase tabular-nums">
+                                        <span className="px-1.5 py-px rounded-full bg-surface-recessed border border-line-soft text-ink-muted text-ludo-xs font-mono font-bold uppercase tabular-nums">
                                             LV {prog?.level ?? 1}
                                             {winRate !== null ? ` · ${winRate}% WR` : ''}
                                         </span>
@@ -559,9 +638,9 @@ export function BoardCornerSeatsOverlay({
         return (
             <div className="pointer-events-none absolute inset-0 z-10">
                 <div
-                    className={`absolute ${CORNER_BOX_CLASS[corner]} w-[36%] p-1.5 flex items-end justify-start`}
+                    className={`absolute ${CORNER_BOX_CLASS[corner]} w-[33%] p-1.5 flex items-end justify-start`}
                 >
-                    <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-surface-panel/85 border border-line-soft backdrop-blur-md shadow-sm">
+                    <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-surface-panel/88 border border-line-soft backdrop-blur-md shadow-sm">
                         <span className="w-4 h-4 rounded-full overflow-hidden bg-surface-recessed flex items-center justify-center shrink-0">
                             {idleSelf.avatarUrl ? (
                                 <PilotAvatar

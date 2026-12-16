@@ -7,6 +7,14 @@ import type { MatchedSeatProfile } from '@/hooks/MatchQueueContext';
 export type ShowcaseViewMode = 'top' | '3d';
 export type Showcase3DPreset = 'iso' | 'hero' | 'seat';
 
+export interface TableSettingNotice {
+    id: string;
+    badge: string;
+    detail: string;
+    tone: 'accent' | 'positive' | 'warn' | 'muted';
+    icon: 'public' | 'inspect' | 'betting' | 'timer' | 'bots' | 'stake' | 'broadcast';
+}
+
 export interface ShowcaseTrajectoryArc {
     id: number;
     color: PlayerColor;
@@ -53,12 +61,9 @@ export interface ShowcaseSocialFeed {
     emotes: EmoteEvent[];
     chats: Array<ChatEvent & { senderName?: string }>;
     projectiles: ProjectileEvent[];
-    unreadChat: boolean;
-    commsOpen: boolean;
     teamChatOnly: boolean;
     onSendEmote: (event: EmoteEvent) => void;
     onSendQuickChat: (text: string) => void;
     onThrowProjectile: (projectileId: ProjectileId, toColor: PlayerColor) => void;
-    onToggleComms: () => void;
     onToggleTeamChat: () => void;
 }

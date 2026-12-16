@@ -58,6 +58,7 @@ const SHOWCASE_STAGE_FILES = [
     'apps/web/app/components/desktop/showcase/BoardCornerSeatsOverlay.tsx',
     'apps/web/app/components/desktop/showcase/Showcase3DInspectorLayer.tsx',
     'apps/web/app/components/desktop/showcase/LiveTableCommsBar.tsx',
+    'apps/web/app/components/desktop/showcase/TableSettingOverlay.tsx',
 ] as const;
 
 const LANDING_COMPONENTS = [
@@ -347,8 +348,15 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         assert.match(showcaseSrc, /<BoardRadarOverlay/);
         assert.match(showcaseSrc, /<BoardCornerSeatsOverlay/);
         assert.match(showcaseSrc, /<LiveTableCommsBar/);
+        assert.match(showcaseSrc, /<TableSettingOverlay/);
         assert.match(showcaseSrc, /<BoardProjectileLayer/);
         assert.match(showcaseSrc, /arena-3d-slab-extrusion/);
+
+        const seatsSrc = read('apps/web/app/components/desktop/showcase/BoardCornerSeatsOverlay.tsx');
+        assert.match(seatsSrc, /arena-seat-speech-bubble/);
+
+        const commsSrc = read('apps/web/app/components/desktop/showcase/LiveTableCommsBar.tsx');
+        assert.match(commsSrc, /desktop-table-comms-pill/);
 
         // Phase 2: Live Squad Board + Host Room Console + Free-Entry-Only Turn Timer & Bot Fill
         const squadSrc = read('apps/web/app/components/desktop/DesktopSquadStage.tsx');
@@ -379,7 +387,8 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         const playSrc = read('apps/web/app/components/desktop/DesktopPlayCenter.tsx');
         assert.match(playSrc, /useRoomAnnounce/);
         assert.match(playSrc, /<InvitePopupSheet/);
-        assert.match(playSrc, /<SquadCommsSheet/);
+        assert.doesNotMatch(playSrc, /<SquadCommsSheet/);
+        assert.match(playSrc, /settingNotice=\{settingNotice\}/);
         assert.match(playSrc, /Enter Now/);
     });
 });

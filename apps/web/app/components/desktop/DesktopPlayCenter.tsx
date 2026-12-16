@@ -29,8 +29,6 @@ import { clampChatText, parseChatPayload, type ChatEvent } from '@3077/client/ch
 import {
     EMOTE_TTL_MS,
     PROJECTILE_TTL_MS,
-    encodeChatDraft,
-    type ChatDraftEmote,
     type EmoteEvent,
     type ProjectileEvent,
     type ProjectileId,
@@ -51,6 +49,7 @@ import type {
     ShowcaseLiveOnlineConfig,
     ShowcaseLiveSquadConfig,
     ShowcaseSocialFeed,
+    TableSettingNotice,
 } from './showcase/showcaseTypes';
 
 const DesktopArenaShowcase = dynamic(() => import('./DesktopArenaShowcase'), {
@@ -64,9 +63,6 @@ const DesktopArenaShowcase = dynamic(() => import('./DesktopArenaShowcase'), {
 
 const InvitePopupSheet = dynamic(() =>
     import('../teamup/InvitePopupSheet').then((m) => m.InvitePopupSheet),
-);
-const SquadCommsSheet = dynamic(() =>
-    import('../teamup/SquadCommsSheet').then((m) => m.SquadCommsSheet),
 );
 
 export type PlayGameMode = 'classic' | 'power' | 'quicky' | 'snakes' | 'ctf';
@@ -217,13 +213,41 @@ export function DesktopPlayCenter({
     const [tableEmotes, setTableEmotes] = useState<EmoteEvent[]>([]);
     const [tableChats, setTableChats] = useState<Array<ChatEvent & { senderName?: string }>>([]);
     const [tableProjectiles, setTableProjectiles] = useState<ProjectileEvent[]>([]);
-    const [commsOpen, setCommsOpen] = useState(false);
-    const [hasUnreadChat, setHasUnreadChat] = useState(false);
     const [teamChatOnly, setTeamChatOnly] = useState(false);
-    const [chatDraft, setChatDraft] = useState('');
-    const [chatDraftEmotes, setChatDraftEmotes] = useState<ChatDraftEmote[]>([]);
-    const [chatEmojiOpen, setChatEmojiOpen] = useState(false);
-    const commsFeedRef = useRef<HTMLDivElement>(null);
+
+    // ── Live Tabletop Setting Telemetry Overlay (Host + Guests) ───────────────
+    const [settingNotice, setSettingNotice] = useState<TableSettingNotice | null>(null);
+    const settingTimerRef = useRef<number | null>(null);
+    const prevLobbySettingsRef = useRef<{
+        roomCode: string;
+        joinPolicy?: string;
+        allowInspect: boolean;
+        allowBetting: boolean;
+        turnTimerSecs?: number;
+        botDifficulty?: BotDifficulty;
+        botCount: number;
+        entryFee: number;
+    } | null>(null);
+    const prevAnnouncedRef = useRef(false);
+
+    const pushSettingNotice = useCallback(
+        (next: Omit<TableSettingNotice, 'id'>, playTick = false) => {
+            if (settingTimerRef.current) window.clearTimeout(settingTimerRef.current);
+            setSettingNotice({ ...next, id: `notice-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` });
+            if (playTick) getSoundEngine().play('ui_select');
+            settingTimerRef.current = window.setTimeout(() => {
+                setSettingNotice(null);
+                settingTimerRef.current = null;
+            }, 3_400);
+        },
+        [],
+    );
+
+    useEffect(() => {
+        return () => {
+            if (settingTimerRef.current) window.clearTimeout(settingTimerRef.current);
+        };
+    }, []);
 
     // ── Board-Anchored Invite Popup State (Squad Open Seats) ──────────────────
     const [invitePopup, setInvitePopup] = useState<{ role: 'teammate' | 'opponent'; seat: number } | null>(null);
@@ -247,6 +271,154 @@ export function DesktopPlayCenter({
         onToast: toast,
     });
 
+    // Live overlay whenever host broadcasts room to Live Arena
+    useEffect(() => {
+        if (roomAnnounce.announced && !prevAnnouncedRef.current && lobbyState?.roomCode) {
+            pushSettingNotice({
+                badge: `BROADCAST · #${lobbyState.roomCode}`,
+                detail: 'Room announced to Live Arena feed',
+                tone: 'positive',
+                icon: 'broadcast',
+            });
+        }
+        prevAnnouncedRef.current = roomAnnounce.announced;
+    }, [roomAnnounce.announced, lobbyState?.roomCode, pushSettingNotice]);
+
+    // Deterministic setting-diff overlay for BOTH Host and Guests across every host control
+    useEffect(() => {
+        if (!lobbyState) {
+            prevLobbySettingsRef.current = null;
+            setSettingNotice(null);
+            return;
+        }
+        const botCount = (lobbyState.slots || []).filter(
+            (s) => s.status === 'joined' && (s.isBot || s.playerId?.startsWith('bot:')),
+        ).length;
+        const cur = {
+            roomCode: lobbyState.roomCode,
+            joinPolicy: lobbyState.joinPolicy,
+            allowInspect: lobbyState.allowInspect !== false,
+            allowBetting: lobbyState.allowBetting !== false,
+            turnTimerSecs: lobbyState.turnTimerSecs,
+            botDifficulty: lobbyState.botDifficulty,
+            botCount,
+            entryFee: lobbyState.entryFee,
+        };
+        const prev = prevLobbySettingsRef.current;
+        prevLobbySettingsRef.current = cur;
+        if (!prev || prev.roomCode !== cur.roomCode) return;
+
+        const guestTick = !isHost;
+        if (prev.joinPolicy !== cur.joinPolicy) {
+            const isPub = cur.joinPolicy === 'open';
+            pushSettingNotice(
+                {
+                    badge: isPub ? 'PUBLIC · ON' : 'INVITE-ONLY',
+                    detail: isPub
+                        ? 'Visible & joinable in Live Arena'
+                        : 'Hidden from Live Arena directory',
+                    tone: isPub ? 'accent' : 'muted',
+                    icon: 'public',
+                },
+                guestTick,
+            );
+        } else if (prev.allowInspect !== cur.allowInspect) {
+            pushSettingNotice(
+                {
+                    badge: cur.allowInspect ? 'INSPECT · ON' : 'INSPECT · OFF',
+                    detail: cur.allowInspect
+                        ? 'Spectators can watch this match'
+                        : 'Spectator view disabled',
+                    tone: cur.allowInspect ? 'positive' : 'muted',
+                    icon: 'inspect',
+                },
+                guestTick,
+            );
+        } else if (prev.allowBetting !== cur.allowBetting) {
+            pushSettingNotice(
+                {
+                    badge: cur.allowBetting ? 'BETTING · ON' : 'BETTING · OFF',
+                    detail: cur.allowBetting
+                        ? 'Live spectator prediction windows enabled'
+                        : 'Spectator prediction betting disabled',
+                    tone: cur.allowBetting ? 'warn' : 'muted',
+                    icon: 'betting',
+                },
+                guestTick,
+            );
+        } else if (prev.turnTimerSecs !== cur.turnTimerSecs && cur.turnTimerSecs) {
+            const tempo =
+                cur.turnTimerSecs === 10
+                    ? 'Blitz 10s turn clock active'
+                    : cur.turnTimerSecs === 20
+                      ? 'Tactical 20s turn clock active'
+                      : 'Standard 15s turn clock active';
+            pushSettingNotice(
+                {
+                    badge: `TURN TIMER · ${cur.turnTimerSecs}S`,
+                    detail: tempo,
+                    tone: 'accent',
+                    icon: 'timer',
+                },
+                guestTick,
+            );
+        } else if (prev.botCount !== cur.botCount) {
+            const delta = cur.botCount - prev.botCount;
+            const tierLabel = (cur.botDifficulty || 'pro').toUpperCase();
+            if (cur.botCount === 0) {
+                pushSettingNotice(
+                    {
+                        badge: 'AI BOTS · CLEARED',
+                        detail: 'Open seats ready for friends',
+                        tone: 'muted',
+                        icon: 'bots',
+                    },
+                    guestTick,
+                );
+            } else if (delta > 0) {
+                pushSettingNotice(
+                    {
+                        badge: `AI BOTS · +${delta} SEATED`,
+                        detail: `Staffed by ${tierLabel} AI (${cur.botCount} active)`,
+                        tone: 'accent',
+                        icon: 'bots',
+                    },
+                    guestTick,
+                );
+            } else {
+                pushSettingNotice(
+                    {
+                        badge: 'AI BOT · REMOVED',
+                        detail: `${cur.botCount} AI seat${cur.botCount === 1 ? '' : 's'} remaining`,
+                        tone: 'muted',
+                        icon: 'bots',
+                    },
+                    guestTick,
+                );
+            }
+        } else if (prev.botDifficulty !== cur.botDifficulty && cur.botDifficulty) {
+            pushSettingNotice(
+                {
+                    badge: `AI TIER · ${cur.botDifficulty.toUpperCase()}`,
+                    detail: `Bot seats calibrated to ${cur.botDifficulty} difficulty`,
+                    tone: 'accent',
+                    icon: 'bots',
+                },
+                guestTick,
+            );
+        } else if (cur.entryFee < prev.entryFee) {
+            pushSettingNotice(
+                {
+                    badge: cur.entryFee === 0 ? 'STAKE · FREE' : `STAKE · ${formatCompactChips(cur.entryFee)}`,
+                    detail: 'Host lowered room entry stake',
+                    tone: 'warn',
+                    icon: 'stake',
+                },
+                guestTick,
+            );
+        }
+    }, [lobbyState, isHost, pushSettingNotice]);
+
     // Automatically focus Squad tab when room is created/joined, or Online tab when match found
     useEffect(() => {
         if (hasSquadRoom && !prevSquadRef.current) {
@@ -267,8 +439,6 @@ export function DesktopPlayCenter({
         setTableEmotes([]);
         setTableChats([]);
         setTableProjectiles([]);
-        setCommsOpen(false);
-        setHasUnreadChat(false);
         setInvitePopup(null);
     }, [socialContextKey]);
 
@@ -292,7 +462,6 @@ export function DesktopPlayCenter({
                     ? (detail as { senderName: string }).senderName
                     : undefined;
             setTableChats((prev) => [...prev.slice(-14), { ...parsed, senderName }]);
-            if (!commsOpen) setHasUnreadChat(true);
             getSoundEngine().play(parsed.audience === 'team' ? 'chat_team' : 'chat_all');
         };
 
@@ -318,7 +487,7 @@ export function DesktopPlayCenter({
             window.removeEventListener('ludo-chat', onChat);
             window.removeEventListener('ludo-projectile', onProjectile);
         };
-    }, [hasSquadRoom, isOnlineMatched, commsOpen]);
+    }, [hasSquadRoom, isOnlineMatched]);
 
     // Prune expired emote & projectile floats
     useEffect(() => {
@@ -340,13 +509,6 @@ export function DesktopPlayCenter({
         }, wait);
         return () => window.clearTimeout(id);
     }, [tableProjectiles]);
-
-    useEffect(() => {
-        if (commsOpen && commsFeedRef.current) {
-            commsFeedRef.current.scrollTop = commsFeedRef.current.scrollHeight;
-            setHasUnreadChat(false);
-        }
-    }, [tableChats.length, commsOpen]);
 
     // Load online presence list when board invite sheet opens
     const fetchOnlinePage = useCallback(
@@ -457,15 +619,6 @@ export function DesktopPlayCenter({
         [lobbyState?.matchType, matchType, myActiveColor, meLower, myLobbySlot?.playerName, profile?.username, teamChatOnly, broadcastSocial],
     );
 
-    const handleSendSheetChat = useCallback(() => {
-        const encoded = encodeChatDraft(chatDraft, chatDraftEmotes);
-        if (!encoded.trim()) return;
-        handleSendChatText(encoded);
-        setChatDraft('');
-        setChatDraftEmotes([]);
-        setChatEmojiOpen(false);
-    }, [chatDraft, chatDraftEmotes, handleSendChatText]);
-
     const handleThrowProjectile = useCallback(
         (projectileId: ProjectileId, toColor: PlayerColor) => {
             const ev: ProjectileEvent = {
@@ -492,27 +645,10 @@ export function DesktopPlayCenter({
         [myActiveColor, meLower, broadcastSocial],
     );
 
-    const resolveSenderName = useCallback(
-        (color: PlayerColor, actor?: string, senderName?: string) => {
-            if (senderName) return senderName;
-            const slot = (lobbyState?.slots || []).find(
-                (s) =>
-                    (actor && s.playerId?.toLowerCase() === actor.toLowerCase()) ||
-                    s.color === color,
-            );
-            if (slot?.playerName) return slot.playerName;
-            const mp = queue?.matchedPlayers.find((p) => p.color === color);
-            if (mp?.username) return mp.username;
-            return color.toUpperCase();
-        },
-        [lobbyState?.slots, queue?.matchedPlayers],
-    );
-
     const openInviteForSlot = useCallback((slot: LobbySlot) => {
         getSoundEngine().play('ui_select');
         const role: 'teammate' | 'opponent' =
             slot.role === 'teammate' ? 'teammate' : 'opponent';
-        setCommsOpen(false);
         setInvitePopup({ role, seat: slot.slotIndex });
     }, []);
 
@@ -691,13 +827,10 @@ export function DesktopPlayCenter({
             emotes: tableEmotes,
             chats: tableChats,
             projectiles: tableProjectiles,
-            unreadChat: hasUnreadChat,
-            commsOpen,
             teamChatOnly,
             onSendEmote: handleSendEmote,
             onSendQuickChat: handleSendChatText,
             onThrowProjectile: handleThrowProjectile,
-            onToggleComms: () => setCommsOpen((v) => !v),
             onToggleTeamChat: () => setTeamChatOnly((v) => !v),
         };
     }, [
@@ -707,8 +840,6 @@ export function DesktopPlayCenter({
         tableEmotes,
         tableChats,
         tableProjectiles,
-        hasUnreadChat,
-        commsOpen,
         teamChatOnly,
         handleSendEmote,
         handleSendChatText,
@@ -738,49 +869,26 @@ export function DesktopPlayCenter({
 
     const stageOverlays =
         hasSquadRoom && lobbyState ? (
-            <>
-                <InvitePopupSheet
-                    invitePopup={invitePopup}
-                    roomCodeValue={lobbyState.roomCode}
-                    copiedKey={copiedKey}
-                    ftab={ftab}
-                    friendsList={friendsList}
-                    isLoadingFriends={isLoadingFriends}
-                    globalOnline={globalOnline}
-                    loadingOnline={loadingOnline}
-                    onlineHasMore={onlineHasMore}
-                    onlinePage={onlinePage}
-                    inviteLinkFor={inviteLinkFor}
-                    rankOf={rankOf}
-                    inviteStateFor={inviteStateFor}
-                    onClose={() => setInvitePopup(null)}
-                    onCopyText={(text, key) => void handleCopyInviteText(text, key)}
-                    onPickTab={setFtab}
-                    onInvite={handleSendFriendInvite}
-                    onLoadMoreOnline={(page) => void fetchOnlinePage(page, true)}
-                />
-                <SquadCommsSheet
-                    open={commsOpen}
-                    matchType={lobbyState.matchType}
-                    teamChatOnly={teamChatOnly}
-                    lobbyChats={tableChats}
-                    chatDraft={chatDraft}
-                    chatDraftEmotes={chatDraftEmotes}
-                    chatEmojiOpen={chatEmojiOpen}
-                    commsFeedRef={commsFeedRef}
-                    resolveSenderName={resolveSenderName}
-                    onToggleTeamChat={() => setTeamChatOnly((v) => !v)}
-                    onClose={() => {
-                        setCommsOpen(false);
-                        setChatEmojiOpen(false);
-                    }}
-                    onChatDraftChange={setChatDraft}
-                    onChatDraftEmotesChange={setChatDraftEmotes}
-                    onToggleEmoji={() => setChatEmojiOpen((v) => !v)}
-                    onCloseEmoji={() => setChatEmojiOpen(false)}
-                    onSendChat={handleSendSheetChat}
-                />
-            </>
+            <InvitePopupSheet
+                invitePopup={invitePopup}
+                roomCodeValue={lobbyState.roomCode}
+                copiedKey={copiedKey}
+                ftab={ftab}
+                friendsList={friendsList}
+                isLoadingFriends={isLoadingFriends}
+                globalOnline={globalOnline}
+                loadingOnline={loadingOnline}
+                onlineHasMore={onlineHasMore}
+                onlinePage={onlinePage}
+                inviteLinkFor={inviteLinkFor}
+                rankOf={rankOf}
+                inviteStateFor={inviteStateFor}
+                onClose={() => setInvitePopup(null)}
+                onCopyText={(text, key) => void handleCopyInviteText(text, key)}
+                onPickTab={setFtab}
+                onInvite={handleSendFriendInvite}
+                onLoadMoreOnline={(page) => void fetchOnlinePage(page, true)}
+            />
         ) : null;
 
     const stakeSelectorNode = (
@@ -890,6 +998,7 @@ export function DesktopPlayCenter({
                     liveOnline={liveOnlineConfig}
                     liveSquad={liveSquadConfig}
                     social={socialFeed}
+                    settingNotice={settingNotice}
                     overlaySlot={stageOverlays}
                 />
 

@@ -25,6 +25,7 @@ import { BoardRadarOverlay } from './showcase/BoardRadarOverlay';
 import { BoardCornerSeatsOverlay } from './showcase/BoardCornerSeatsOverlay';
 import { Showcase3DInspectorLayer } from './showcase/Showcase3DInspectorLayer';
 import { LiveTableCommsBar } from './showcase/LiveTableCommsBar';
+import { TableSettingOverlay } from './showcase/TableSettingOverlay';
 import type {
     Showcase3DPreset,
     ShowcaseLiveOnlineConfig,
@@ -32,6 +33,7 @@ import type {
     ShowcaseSocialFeed,
     ShowcaseTrajectoryArc,
     ShowcaseViewMode,
+    TableSettingNotice,
 } from './showcase/showcaseTypes';
 
 export interface DesktopArenaShowcaseProps {
@@ -52,7 +54,9 @@ export interface DesktopArenaShowcaseProps {
     liveSquad?: ShowcaseLiveSquadConfig;
     /** Optional realtime social feed (emotes, chat bubbles, projectiles) for live Online / Squad boards. */
     social?: ShowcaseSocialFeed;
-    /** Optional desktop popover overlays (e.g. InvitePopupSheet / SquadCommsSheet) anchored to the stage. */
+    /** Optional live room setting change banner displayed over the board for host & guests. */
+    settingNotice?: TableSettingNotice | null;
+    /** Optional desktop popover overlays (e.g. InvitePopupSheet) anchored to the stage. */
     overlaySlot?: React.ReactNode;
 }
 
@@ -67,10 +71,10 @@ const CORNER_TO_POS: Record<Corner, Player['position']> = {
 };
 
 const SEAT_CAMERA_Z: Record<Corner, number> = {
-    BL: -22,
-    BR: 22,
-    TR: 158,
-    TL: -158,
+    BL: -18,
+    BR: 18,
+    TR: 162,
+    TL: -162,
 };
 
 function snakesTileToRC(tileNum: number): { r: number; c: number } {
@@ -253,6 +257,7 @@ export function DesktopArenaShowcase({
     liveOnline,
     liveSquad,
     social,
+    settingNotice,
     overlaySlot,
 }: DesktopArenaShowcaseProps) {
     const reduced = useReducedMotion();
@@ -388,9 +393,9 @@ export function DesktopArenaShowcase({
                 const myColor: PlayerColor =
                     social?.myColor ?? liveOnline?.mySeatColor ?? 'green';
                 const myCorner = colorCorner[myColor] ?? 'BL';
-                setOrbitRx(40);
+                setOrbitRx(38);
                 setOrbitRz(SEAT_CAMERA_Z[myCorner]);
-                setZoom3D(1.0);
+                setZoom3D(0.96);
             }
         },
         [boardVariant, social?.myColor, liveOnline?.mySeatColor, colorCorner],
@@ -786,7 +791,10 @@ export function DesktopArenaShowcase({
                     </div>
                 </div>
 
-                {/* Desktop Popover Slot (InvitePopupSheet / SquadCommsSheet) */}
+                {/* Live Tabletop Setting Telemetry Overlay (Host + All Guests) */}
+                <TableSettingOverlay notice={settingNotice ?? null} />
+
+                {/* Desktop Popover Slot (InvitePopupSheet) */}
                 {overlaySlot}
             </div>
 
