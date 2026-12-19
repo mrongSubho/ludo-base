@@ -146,6 +146,7 @@ export function DesktopAppShell({
                     onToggleCollapse={toggleRailCollapsed}
                     onSelectWorkspace={onSelectWorkspace}
                     onToggleDrawer={onToggleDrawer}
+                    onReturnToLanding={onReturnToLanding}
                     liveArenaCount={liveArenaCount}
                 />
 

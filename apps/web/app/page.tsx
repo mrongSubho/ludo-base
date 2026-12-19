@@ -310,6 +310,19 @@ function ArenaPageContent() {
 
   // Sync state to ref for back-button hardware popstate interceptor
   const stateRef = useRef({ activeTab, appState, showQuitWarning });
+  const desktopPopRef = useRef<{
+    isDesktop: boolean;
+    desktopDrawer: DesktopDrawerId;
+    desktopWorkspace: DesktopWorkspaceId;
+    closeDrawer: () => void;
+    goPlay: () => void;
+  }>({
+    isDesktop: false,
+    desktopDrawer: null,
+    desktopWorkspace: 'play',
+    closeDrawer: () => undefined,
+    goPlay: () => undefined,
+  });
   useEffect(() => {
     stateRef.current = { activeTab, appState, showQuitWarning };
   }, [activeTab, appState, showQuitWarning]);
@@ -323,6 +336,18 @@ function ArenaPageContent() {
       window.history.pushState({ ludoState: 'active' }, '', window.location.href);
 
       const current = stateRef.current;
+      const d = desktopPopRef.current;
+
+      if (d.isDesktop) {
+        if (d.desktopDrawer !== null) {
+          d.closeDrawer();
+          return;
+        }
+        if (current.appState === 'dashboard' && d.desktopWorkspace !== 'play') {
+          d.goPlay();
+          return;
+        }
+      }
 
       if (current.activeTab !== null) {
         // Drawer is open -> natively close it
@@ -835,7 +860,7 @@ function ArenaPageContent() {
       setLobbyRevealing(true);
     }
   }, [desktopReady, isDesktop]);
-  const [pendingQuitWorkspace, setPendingQuitWorkspace] = useState<DesktopWorkspaceId | null>(null);
+  const [pendingQuitWorkspace, setPendingQuitWorkspace] = useState<'landing' | DesktopWorkspaceId | null>(null);
   const [pendingLaunchAction, setPendingLaunchAction] = useState<{
     startBotMatch?: boolean;
     spectateRoomCode?: string;
@@ -1165,6 +1190,59 @@ function ArenaPageContent() {
     ],
   );
 
+  // Guarded Landing return from the desktop left rail Home icon (in-match opens QuitMatchDialog)
+  const handleDesktopReturnToLanding = useCallback(() => {
+    if (appState === 'spectating') {
+      setDesktopDrawer(null);
+      handleLeaveSpectating();
+      returnToLanding();
+      return;
+    }
+    if (appState === 'game') {
+      if (gameState?.winner || gameState?.abortReason || mySeatAlreadyPlacedTop2) {
+        setDesktopDrawer(null);
+        void handleBackToSubMenu();
+        returnToLanding();
+      } else {
+        setPendingQuitWorkspace('landing');
+        setShowQuitWarning(true);
+      }
+      return;
+    }
+    setDesktopDrawer(null);
+    returnToLanding();
+  }, [
+    appState,
+    gameState?.winner,
+    gameState?.abortReason,
+    mySeatAlreadyPlacedTop2,
+    handleLeaveSpectating,
+    handleBackToSubMenu,
+    returnToLanding,
+  ]);
+
+  // Auto-dismiss desktop drawers and transient modals when entering a live match or spectating
+  useEffect(() => {
+    if (!isDesktop) return;
+    if (appState === 'game' || appState === 'spectating') {
+      setDesktopDrawer(null);
+      setSelectedChatId(null);
+      setSelectedProfileAddress(null);
+      setDesktopSignInOpen(false);
+    }
+  }, [isDesktop, appState]);
+
+  // Keep popstate interceptor synced with desktop drawer/workspace state
+  useEffect(() => {
+    desktopPopRef.current = {
+      isDesktop,
+      desktopDrawer,
+      desktopWorkspace,
+      closeDrawer: closeDesktopDrawerWithAudio,
+      goPlay: () => setDesktopWorkspace('play'),
+    };
+  }, [isDesktop, desktopDrawer, desktopWorkspace, closeDesktopDrawerWithAudio]);
+
   // B6: one Escape precedence for desktop overlays (topmost layer first).
   // Capture phase so it runs before the CommandDeck hotkeys (which also listen
   // for Escape); only stopImmediatePropagation when we actually closed something,
@@ -1317,7 +1395,10 @@ function ArenaPageContent() {
             onStartGame={onStartGame}
             pendingRematchSearch={pendingRematchSearch}
             onConsumeRematchSearch={() => setPendingRematchSearch(null)}
-            onJoinDeadlineNear={() => setDesktopWorkspace('play')}
+            onJoinDeadlineNear={() => {
+              setDesktopDrawer(null);
+              setDesktopWorkspace('play');
+            }}
           >
             <DesktopAppShell
               appState={appState}
@@ -1327,7 +1408,7 @@ function ArenaPageContent() {
               onToggleDrawer={toggleDesktopDrawer}
               onOpenProfileWorkspace={handleOpenDesktopProfile}
               onOpenSignIn={() => setDesktopSignInOpen(true)}
-              onReturnToLanding={returnToLanding}
+              onReturnToLanding={handleDesktopReturnToLanding}
               isConnected={isConnected}
               isGuest={isGuest}
               finalAvatar={profile?.avatar_url || null}
@@ -1740,7 +1821,9 @@ function ArenaPageContent() {
                       setPendingQuitWorkspace(null);
                       setShowQuitWarning(false);
                       void handleBackToSubMenu();
-                      if (nextWs) {
+                      if (nextWs === 'landing') {
+                        returnToLanding();
+                      } else if (nextWs) {
                         setDesktopWorkspace(nextWs);
                       }
                     }}

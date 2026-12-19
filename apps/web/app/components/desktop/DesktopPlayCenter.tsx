@@ -19,8 +19,13 @@ import {
     QuickDeployIcon,
     SimBotIcon,
     SnakesLadderIcon,
+    SquadRoomIcon,
 } from '../icons';
-import { ENTRY_FEE_TIERS, formatDialTierLabel } from '@3077/engine/entryFeeDial';
+import {
+    ENTRY_FEE_TIERS,
+    formatDialTierLabel,
+    getEntryFeeTierName,
+} from '@3077/engine/entryFeeDial';
 import { getProgression } from '@3077/engine/progression';
 import { emoteSoundIdFor } from '@3077/engine/audio/boardAudioState';
 import { formatCompactChips } from '@3077/web3/chips';
@@ -144,15 +149,25 @@ const COMBAT_MODES: ReadonlyArray<{
 
 const FORMATIONS: ReadonlyArray<{
     id: PlayMatchShape;
+    shortLabel: string;
     label: string;
+    seatCount: number;
     deployTone: 'arena' | 'team';
 }> = [
-    { id: '1v1', label: '1v1 Duel', deployTone: 'arena' },
-    { id: '2v2', label: '2v2 Squad', deployTone: 'team' },
-    { id: '4P', label: '4P Arena', deployTone: 'arena' },
+    { id: '1v1', shortLabel: '1v1', label: '1v1 Duel', seatCount: 2, deployTone: 'arena' },
+    { id: '2v2', shortLabel: '2v2', label: '2v2 Squad', seatCount: 4, deployTone: 'team' },
+    { id: '4P', shortLabel: '4P', label: '4P Arena', seatCount: 4, deployTone: 'arena' },
 ];
 
-const VISIBLE_STAKE_TIERS = [0, 500, 1_000, 10_000, 100_000, 500_000, 1_000_000] as const;
+const AI_TIERS: ReadonlyArray<{
+    id: BotDifficulty;
+    label: string;
+    desc: string;
+}> = [
+    { id: 'rookie', label: 'Rookie', desc: 'Casual' },
+    { id: 'pro', label: 'Pro', desc: 'Balanced' },
+    { id: 'master', label: 'Master', desc: 'Tactical' },
+];
 
 function formatDuration(sec: number): string {
     const mins = Math.floor(sec / 60);
@@ -205,7 +220,6 @@ export function DesktopPlayCenter({
     );
 
     const [dockTab, setDockTab] = useState<PlayDockTab>(() => (hasSquadRoom ? 'squad' : 'online'));
-    const [showAllStakes, setShowAllStakes] = useState(false);
     const [boardBotFillBusy, setBoardBotFillBusy] = useState(false);
     const [boardInteractionSeq, setBoardInteractionSeq] = useState(0);
     const triggerBoardInteraction = useCallback(() => {
@@ -730,17 +744,61 @@ export function DesktopPlayCenter({
     const playableChips =
         isConnected && !isGuest ? walletChips + vaultChips : profile?.coins ?? 0;
 
-    const baseStakeTiers = showAllStakes ? [...ENTRY_FEE_TIERS] : [...VISIBLE_STAKE_TIERS];
-    const stakeTiers =
-        !showAllStakes && wager > 0 && !baseStakeTiers.some((tier) => tier === wager)
-            ? [...baseStakeTiers, wager].sort((a, b) => a - b)
-            : baseStakeTiers;
     const activeMode = COMBAT_MODES.find((m) => m.id === gameMode) ?? COMBAT_MODES[0];
+    const activeFormation = FORMATIONS.find((f) => f.id === matchType) ?? FORMATIONS[0];
+    const activeAiTier = AI_TIERS.find((t) => t.id === botDifficulty) ?? AI_TIERS[1];
     const configLocked = isQueueActive || hasSquadRoom;
     // B4: guests and unconnected visitors may browse and play free modes, but a
-    // staked tier is a wallet-only action (the GuestWall would intercept it
-    // anyway) — lock it here so the stake bar reads honestly.
+    // staked tier is a wallet-only action — lock paid stops honestly on the ruler.
     const identityRequired = !isConnected || isGuest;
+    const isPracticeTab = dockTab === 'practice';
+
+    const effectiveStake = isPracticeTab ? 0 : wager;
+    const estRewardChips = effectiveStake > 0 ? effectiveStake * activeFormation.seatCount : 0;
+
+    const activeTierIndex = useMemo(() => {
+        const idx = (ENTRY_FEE_TIERS as readonly number[]).indexOf(effectiveStake);
+        if (idx >= 0) return idx;
+        let closest = 0;
+        for (let i = 0; i < ENTRY_FEE_TIERS.length; i++) {
+            if (ENTRY_FEE_TIERS[i] <= effectiveStake) closest = i;
+        }
+        return closest;
+    }, [effectiveStake]);
+
+    const rulerFillRatio = activeTierIndex / Math.max(1, ENTRY_FEE_TIERS.length - 1);
+    const stakeShortfall =
+        !isPracticeTab &&
+        effectiveStake > 0 &&
+        isConnected &&
+        !isGuest &&
+        playableChips < effectiveStake;
+    const coverageRatio =
+        isPracticeTab || effectiveStake <= 0
+            ? 1
+            : Math.max(0.06, Math.min(1, playableChips / effectiveStake));
+
+    const handleRulerKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+        if (configLocked || isPracticeTab) return;
+        const maxIdx = identityRequired ? 0 : ENTRY_FEE_TIERS.length - 1;
+        let nextIdx = activeTierIndex;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+            nextIdx = Math.min(maxIdx, activeTierIndex + 1);
+        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+            nextIdx = Math.max(0, activeTierIndex - 1);
+        } else if (e.key === 'Home') {
+            nextIdx = 0;
+        } else if (e.key === 'End') {
+            nextIdx = maxIdx;
+        } else {
+            return;
+        }
+        e.preventDefault();
+        if (nextIdx !== activeTierIndex) {
+            getSoundEngine().play('ui_select');
+            setWager(ENTRY_FEE_TIERS[nextIdx]);
+        }
+    };
 
     useEffect(() => {
         if (identityRequired && wager > 0 && !isQueueActive && !hasSquadRoom) {
@@ -895,84 +953,26 @@ export function DesktopPlayCenter({
             />
         ) : null;
 
-    const stakeSelectorNode = (
-        <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between">
-                <span className="text-ludo-xs font-medium text-ink-muted">Entry Stake</span>
-                {isConnected && !isGuest && (
-                    <button
-                        type="button"
-                        onClick={() => onOpenDrawer('wallet')}
-                        className="text-ludo-xs font-mono text-ink-faint hover:text-accent transition-colors tabular-nums cursor-pointer"
-                    >
-                        {formatCompactChips(playableChips)} CHIPS available
-                    </button>
-                )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-                {stakeTiers.map((tier) => {
-                    const selected = wager === tier;
-                    const stakedLocked = tier > 0 && identityRequired;
-                    const disabled = stakedLocked || configLocked;
-                    const unaffordable =
-                        tier > 0 && isConnected && !isGuest && playableChips < tier;
-                    return (
-                        <button
-                            key={tier}
-                            type="button"
-                            onClick={() => setWager(tier)}
-                            disabled={disabled}
-                            aria-pressed={selected}
-                            title={
-                                configLocked
-                                    ? 'Cancel search or leave squad room to change stake'
-                                    : stakedLocked
-                                      ? 'Connect a wallet to play staked matches'
-                                      : undefined
-                            }
-                            data-selected={selected ? 'true' : 'false'}
-                            className={`desktop-choice-pill h-8 px-2.5 text-ludo-xs font-mono font-semibold tabular-nums ${
-                                disabled
-                                    ? 'opacity-45 cursor-not-allowed'
-                                    : unaffordable && !selected
-                                      ? 'opacity-45 hover:opacity-90 cursor-pointer'
-                                      : 'cursor-pointer'
-                            }`}
-                        >
-                            {formatDialTierLabel(tier)}
-                        </button>
-                    );
-                })}
-
-                <button
-                    type="button"
-                    onClick={() => setShowAllStakes((v) => !v)}
-                    disabled={configLocked}
-                    aria-expanded={showAllStakes}
-                    className={`desktop-choice-pill h-8 px-2.5 text-ludo-xs font-mono font-semibold text-ink-muted hover:text-ink-strong ${
-                        configLocked ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'
-                    }`}
-                >
-                    {showAllStakes ? 'Less' : 'More'}
-                </button>
-            </div>
-        </div>
-    );
-
     const matchedSelf = queue?.matchedPlayers.find((p) => p.isSelf);
     const matchedRival = queue?.matchedPlayers.find((p) => !p.isSelf);
-    const lockInPct =
+    const lockInScale =
         queue?.isLockInActive && queue.lockInSecondsLeft !== null
-            ? Math.max(0, Math.min(100, (queue.lockInSecondsLeft / TABLE_LOCK_IN_SECS) * 100))
-            : 100;
+            ? Math.max(0, Math.min(1, queue.lockInSecondsLeft / TABLE_LOCK_IN_SECS))
+            : 1;
+
+    const triggerCreateSquad = () => {
+        if (!launch || isQueueActive) return;
+        triggerBoardInteraction();
+        setDeployModeTheme('team', false);
+        launch.handleCreateAndHostTeamUp();
+    };
 
     return (
         <div className="desktop-play-grid">
             {/* ── LEFT STAGE: Live Interactive Top-Down / 3D Command Tabletop ── */}
-            <div className="flex flex-col justify-between gap-4 min-w-0 py-1">
+            <div className="flex flex-col justify-between gap-3 min-w-0 min-h-0 h-full py-1">
                 {/* Quiet Typography Header (condenses when live Squad/Online match is active) */}
-                <div className="flex flex-col gap-1.5 max-w-lg">
+                <div className="flex flex-col gap-1 max-w-lg shrink-0">
                     <span className="text-ludo-xs font-mono uppercase tracking-[0.18em] text-accent">
                         {hasSquadRoom && lobbyState
                             ? `LIVE SQUAD TABLE · ROOM #${lobbyState.roomCode}`
@@ -982,33 +982,35 @@ export function DesktopPlayCenter({
                                 ? 'TACTICAL RADAR · SCANNING LIVE POOL'
                                 : activeMode.eyebrow}
                     </span>
-                    <h1 className="text-ludo-3xl font-extrabold tracking-tight text-ink-strong">
+                    <h1 className="text-ludo-2xl xl:text-ludo-3xl font-extrabold tracking-tight text-ink-strong">
                         {activeMode.heroTitle}
                     </h1>
                     {!hasSquadRoom && !isOnlineQueue && (
-                        <p className="text-ludo-sm text-ink-muted leading-relaxed">
+                        <p className="text-ludo-sm text-ink-muted leading-relaxed line-clamp-2">
                             {activeMode.summary}
                         </p>
                     )}
                 </div>
 
-                {/* Live Interactive Showpiece Board (3D Orbit default -> Top-Down on any interaction) */}
-                <DesktopArenaShowcase
-                    gameMode={gameMode}
-                    matchType={matchType}
-                    theme={preferences.theme}
-                    tokenStyle={preferences.tokenStyle === 'chess' ? 'chess' : 'orb'}
-                    idleSelf={idleSelf}
-                    liveOnline={liveOnlineConfig}
-                    liveSquad={liveSquadConfig}
-                    social={socialFeed}
-                    settingNotice={settingNotice}
-                    overlaySlot={stageOverlays}
-                    interactionSignal={boardInteractionSeq}
-                />
+                {/* Live Interactive Showpiece Board (3D Orbit default -> Top-Down on launch actions) */}
+                <div className="flex-1 min-h-0 flex items-center justify-center">
+                    <DesktopArenaShowcase
+                        gameMode={gameMode}
+                        matchType={matchType}
+                        theme={preferences.theme}
+                        tokenStyle={preferences.tokenStyle === 'chess' ? 'chess' : 'orb'}
+                        idleSelf={idleSelf}
+                        liveOnline={liveOnlineConfig}
+                        liveSquad={liveSquadConfig}
+                        social={socialFeed}
+                        settingNotice={settingNotice}
+                        overlaySlot={stageOverlays}
+                        interactionSignal={boardInteractionSeq}
+                    />
+                </div>
 
                 {/* Quiet Bottom Links — Zero Borders, High Breathing Room */}
-                <div className="flex flex-wrap items-center gap-6 text-ludo-xs text-ink-muted">
+                <div className="flex flex-wrap items-center gap-6 text-ludo-xs text-ink-muted shrink-0">
                     <button
                         type="button"
                         onClick={() => onWatchMatch('ARENA-POWER-4P')}
@@ -1029,136 +1031,405 @@ export function DesktopPlayCenter({
                 </div>
             </div>
 
-            {/* ── RIGHT DOCK: Single Clean Obsidian Glass Play Card (420px) ── */}
-            <section className="desktop-card p-6 flex flex-col gap-5 desktop-play-dock">
-                {/* 1. Clean Underline Play Mode Tabs: Online | Squad | Practice */}
-                <div
-                    role="tablist"
-                    aria-label="Play mode"
-                    className="grid grid-cols-3 border-b border-line-soft"
-                >
-                    {(
-                        [
-                            { id: 'online', label: 'Online', dot: isOnlineQueue },
-                            { id: 'squad', label: 'Squad', dot: hasSquadRoom },
-                            { id: 'practice', label: 'Practice', dot: false },
-                        ] as const
-                    ).map((tab) => {
-                        const active = dockTab === tab.id;
-                        return (
-                            <button
-                                key={tab.id}
-                                type="button"
-                                role="tab"
-                                aria-selected={active}
-                                onClick={() => setDockTab(tab.id)}
-                                className={`h-10 -mb-px text-ludo-sm font-semibold inline-flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
-                                    active
-                                        ? 'border-accent text-ink-strong'
-                                        : 'border-transparent text-ink-muted hover:text-ink-strong'
-                                }`}
-                            >
-                                <span>{tab.label}</span>
-                                {tab.dot && (
-                                    <span className="w-1.5 h-1.5 rounded-full bg-positive desktop-live-dot" />
-                                )}
-                            </button>
-                        );
-                    })}
+            {/* ── RIGHT DOCK: Concept B + A + D Hybrid Non-Collapsing Play Card ── */}
+            <section
+                aria-label="Match configuration"
+                className="desktop-card desktop-play-dock"
+            >
+                {/* Header: Underlined Play Mode Tabs (Online | Squad | Practice) */}
+                <div className="desktop-play-dock-header">
+                    <div
+                        role="tablist"
+                        aria-label="Play mode"
+                        className="grid grid-cols-3"
+                    >
+                        {(
+                            [
+                                { id: 'online', label: 'Online', dot: isOnlineQueue },
+                                { id: 'squad', label: 'Squad', dot: hasSquadRoom },
+                                { id: 'practice', label: 'Practice', dot: false },
+                            ] as const
+                        ).map((tab) => {
+                            const active = dockTab === tab.id;
+                            return (
+                                <button
+                                    key={tab.id}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={active}
+                                    onClick={() => {
+                                        getSoundEngine().play('ui_select');
+                                        setDockTab(tab.id);
+                                    }}
+                                    className={`h-10 -mb-px text-ludo-sm font-semibold inline-flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
+                                        active
+                                            ? 'border-accent text-ink-strong'
+                                            : 'border-transparent text-ink-muted hover:text-ink-strong'
+                                    }`}
+                                >
+                                    <span>{tab.label}</span>
+                                    {tab.dot && (
+                                        <span
+                                            className="w-1.5 h-1.5 rounded-full bg-positive desktop-live-dot"
+                                            aria-hidden="true"
+                                        />
+                                    )}
+                                </button>
+                            );
+                        })}
+                    </div>
                 </div>
 
-                {/* 2. Clean Ruleset Selector (hidden while active Squad Host Console takes focus) */}
-                {!hasSquadRoom && (
-                    <div className="flex flex-col gap-2">
-                        <div className="flex items-center justify-between">
-                            <span className="text-ludo-xs font-medium text-ink-muted">Ruleset</span>
-                            {configLocked && (
-                                <span className="text-ludo-xs font-mono text-ink-faint">Locked</span>
-                            )}
-                        </div>
-                        <div className="grid grid-cols-5 gap-1.5">
-                            {COMBAT_MODES.map(({ id, label, Icon }) => {
-                                const selected = gameMode === id;
-                                return (
-                                    <button
-                                        key={id}
-                                        type="button"
-                                        disabled={configLocked}
-                                        onClick={() => setGameMode(id)}
-                                        aria-pressed={selected}
-                                        data-selected={selected ? 'true' : 'false'}
-                                        title={configLocked ? 'Cancel search or leave squad room to switch ruleset' : undefined}
-                                        className={`desktop-choice-pill py-2.5 px-1.5 flex flex-col items-center justify-center gap-1.5 ${
-                                            configLocked ? 'opacity-55 cursor-not-allowed' : 'cursor-pointer'
-                                        }`}
-                                    >
-                                        <Icon
-                                            className={`w-4 h-4 ${selected ? 'text-accent' : 'text-ink-muted'}`}
-                                            active={selected}
-                                        />
-                                        <span className="text-ludo-xs font-semibold tracking-wide">
-                                            {label}
+                {/* Active Squad Host Console vs Non-Collapsing 3-Tier Match Configurator */}
+                {hasSquadRoom && dockTab === 'squad' ? (
+                    <DesktopSquadStage
+                        section="squad"
+                        gameMode={gameMode}
+                        matchType={matchType}
+                        wager={wager}
+                        botDifficulty={botDifficulty}
+                        onChangeBotDifficulty={onChangeBotDifficulty}
+                        onStartPracticeBots={(diff) => {
+                            if (isQueueActive) return;
+                            triggerBoardInteraction();
+                            onStartGame(true, diff);
+                        }}
+                        onStartPassAndPlay={() => {
+                            if (isQueueActive) return;
+                            triggerBoardInteraction();
+                            onStartPassAndPlay();
+                        }}
+                        onOpenProfile={onOpenProfile}
+                        onOpenInviteSlot={openInviteForSlot}
+                        onLaunchAction={triggerBoardInteraction}
+                        roomAnnounce={roomAnnounce}
+                    />
+                ) : (
+                    <>
+                        {/* Scrollable Body (Tier 1 Recessed Setup + Tier 2 Elevated Economy) */}
+                        <div className="desktop-play-dock-body">
+                            {/* ── TIER 1 (Concept D Recessed + Concept B Horizontal Key-Value Rows) ── */}
+                            <div className="desktop-play-tier-setup">
+                                {/* Row 1: RULESET */}
+                                <div className="desktop-contract-row">
+                                    <div className="desktop-contract-key">
+                                        <span className="text-ludo-xs font-mono font-bold uppercase tracking-wider text-ink-muted">
+                                            Ruleset
                                         </span>
-                                    </button>
-                                );
-                            })}
+                                        {configLocked && (
+                                            <span className="text-ludo-xs font-mono text-ink-faint">
+                                                Locked
+                                            </span>
+                                        )}
+                                    </div>
+                                    <div className="grid grid-cols-5 gap-1" role="group" aria-label="Ruleset">
+                                        {COMBAT_MODES.map(({ id, label, Icon }) => {
+                                            const selected = gameMode === id;
+                                            return (
+                                                <button
+                                                    key={id}
+                                                    type="button"
+                                                    disabled={configLocked}
+                                                    onClick={() => {
+                                                        getSoundEngine().play('ui_select');
+                                                        setGameMode(id);
+                                                    }}
+                                                    aria-pressed={selected}
+                                                    data-selected={selected ? 'true' : 'false'}
+                                                    title={
+                                                        configLocked
+                                                            ? 'Cancel search or leave squad room to switch ruleset'
+                                                            : label
+                                                    }
+                                                    className={`desktop-choice-pill py-1.5 px-1 flex flex-col items-center justify-center gap-1 ${
+                                                        configLocked ? 'opacity-55 cursor-not-allowed' : 'cursor-pointer'
+                                                    }`}
+                                                >
+                                                    <Icon
+                                                        className={`w-3.5 h-3.5 ${selected ? 'text-accent' : 'text-ink-muted'}`}
+                                                        active={selected}
+                                                    />
+                                                    <span className="text-ludo-xs font-semibold tracking-tight leading-none">
+                                                        {label}
+                                                    </span>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+
+                                {/* Row 2: FORMATION */}
+                                <div className="desktop-contract-row">
+                                    <div className="desktop-contract-key">
+                                        <span className="text-ludo-xs font-mono font-bold uppercase tracking-wider text-ink-muted">
+                                            Formation
+                                        </span>
+                                    </div>
+                                    <div className="desktop-seg-track" role="group" aria-label="Formation">
+                                        {FORMATIONS.map((f) => {
+                                            const selected = matchType === f.id;
+                                            return (
+                                                <button
+                                                    key={f.id}
+                                                    type="button"
+                                                    disabled={configLocked}
+                                                    onClick={() => {
+                                                        getSoundEngine().play('ui_select');
+                                                        setMatchType(f.id);
+                                                    }}
+                                                    aria-label={f.label}
+                                                    aria-pressed={selected}
+                                                    data-selected={selected ? 'true' : 'false'}
+                                                    title={
+                                                        configLocked
+                                                            ? 'Cancel search or leave squad room to switch formation'
+                                                            : f.label
+                                                    }
+                                                    className={`desktop-seg-btn text-ludo-xs font-semibold ${
+                                                        configLocked ? 'opacity-55 cursor-not-allowed' : 'cursor-pointer'
+                                                    }`}
+                                                >
+                                                    <span>{f.shortLabel}</span>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+
+                                {/* Row 3: AI TIER (Always Visible — Zero Collapsing) */}
+                                <div className="desktop-contract-row">
+                                    <div className="desktop-contract-key">
+                                        <span className="text-ludo-xs font-mono font-bold uppercase tracking-wider text-ink-muted">
+                                            AI Tier
+                                        </span>
+                                    </div>
+                                    <div className="desktop-seg-track" role="group" aria-label="AI difficulty tier">
+                                        {AI_TIERS.map((t) => {
+                                            const selected = botDifficulty === t.id;
+                                            return (
+                                                <button
+                                                    key={t.id}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        getSoundEngine().play('ui_select');
+                                                        onChangeBotDifficulty(t.id);
+                                                    }}
+                                                    aria-label={`${t.label} AI (${t.desc})`}
+                                                    aria-pressed={selected}
+                                                    data-selected={selected ? 'true' : 'false'}
+                                                    title={`${t.label} — ${t.desc} AI`}
+                                                    className="desktop-seg-btn text-ludo-xs font-semibold cursor-pointer"
+                                                >
+                                                    {selected && (
+                                                        <span
+                                                            className="w-1.5 h-1.5 rounded-full bg-positive shrink-0"
+                                                            aria-hidden="true"
+                                                        />
+                                                    )}
+                                                    <span>{t.label}</span>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* ── TIER 2 (Concept D Elevated Economy + Concept A Entry Stake Detent Ruler Free..10M) ── */}
+                            <div className="desktop-play-tier-economy">
+                                <div className="flex items-start justify-between gap-2">
+                                    <div className="flex flex-col gap-0.5 min-w-0">
+                                        <div className="flex items-center gap-1.5">
+                                            <span className="text-ludo-xs font-mono font-bold uppercase tracking-wider text-ink-muted">
+                                                Entry Stake
+                                            </span>
+                                            <span className="px-1.5 py-0.5 rounded bg-surface-recessed border border-line-soft text-ludo-xs font-mono font-bold text-accent leading-none">
+                                                {isPracticeTab
+                                                    ? 'OFFLINE · FREE'
+                                                    : `${getEntryFeeTierName(effectiveStake)} · ${formatDialTierLabel(effectiveStake)}`}
+                                            </span>
+                                        </div>
+                                        <span className="text-ludo-xs font-mono text-positive font-semibold tabular-nums">
+                                            {estRewardChips > 0
+                                                ? `EST. REWARD ${formatCompactChips(estRewardChips)} CHIPS`
+                                                : isPracticeTab
+                                                  ? 'ZERO STAKE · LOCAL SIMULATION'
+                                                  : 'FREE ENTRY · ZERO RISK'}
+                                        </span>
+                                    </div>
+
+                                    {isConnected && !isGuest ? (
+                                        <button
+                                            type="button"
+                                            onClick={() => onOpenDrawer('wallet')}
+                                            title="Open Wallet and Match Vault"
+                                            className="px-2 py-1 rounded-lg bg-surface-recessed border border-line-soft hover:border-accent text-right flex flex-col items-end gap-0.5 transition-colors cursor-pointer shrink-0"
+                                        >
+                                            <span className="inline-flex items-center gap-1 text-ludo-xs font-mono font-bold text-ink-strong tabular-nums leading-none">
+                                                <ChipsHexIcon className="w-3 h-3 text-accent shrink-0" active />
+                                                <span>{formatCompactChips(playableChips)}</span>
+                                            </span>
+                                            <span className="text-ludo-xs font-mono text-ink-faint leading-none">
+                                                {stakeShortfall ? 'Top Up →' : 'WALLET'}
+                                            </span>
+                                        </button>
+                                    ) : (
+                                        <span className="px-2 py-1 rounded-lg bg-surface-recessed border border-line-soft text-ludo-xs font-mono text-ink-faint shrink-0">
+                                            Free Only
+                                        </span>
+                                    )}
+                                </div>
+
+                                {/* Concept A: Full 10-Stop Calibrated Horizontal Detent Ruler (FREE → 10M) */}
+                                <div
+                                    role="radiogroup"
+                                    aria-label="Entry stake tiers from Free to 10M CHIPS"
+                                    tabIndex={configLocked || isPracticeTab ? -1 : 0}
+                                    onKeyDown={handleRulerKeyDown}
+                                    className="desktop-stake-ruler focus:outline-none"
+                                >
+                                    <div className="desktop-stake-ruler-rail" aria-hidden="true">
+                                        <div
+                                            className="desktop-stake-ruler-fill"
+                                            style={{ transform: `scaleX(${rulerFillRatio})` }}
+                                        />
+                                    </div>
+
+                                    <div className="desktop-stake-ruler-stops">
+                                        {ENTRY_FEE_TIERS.map((tier, idx) => {
+                                            const selected = idx === activeTierIndex;
+                                            const passed = idx <= activeTierIndex;
+                                            const stakedLocked = tier > 0 && identityRequired;
+                                            const disabled = isPracticeTab || stakedLocked || configLocked;
+                                            const unaffordable =
+                                                !isPracticeTab &&
+                                                tier > 0 &&
+                                                isConnected &&
+                                                !isGuest &&
+                                                playableChips < tier;
+                                            const label = formatDialTierLabel(tier);
+                                            const tierName = getEntryFeeTierName(tier);
+
+                                            return (
+                                                <button
+                                                    key={tier}
+                                                    type="button"
+                                                    role="radio"
+                                                    aria-checked={selected}
+                                                    aria-label={`${tierName} ${label} CHIPS`}
+                                                    disabled={disabled}
+                                                    onClick={() => {
+                                                        getSoundEngine().play('ui_select');
+                                                        setWager(tier);
+                                                    }}
+                                                    data-selected={selected ? 'true' : 'false'}
+                                                    data-passed={passed ? 'true' : 'false'}
+                                                    title={
+                                                        isPracticeTab
+                                                            ? 'Practice matches are always free'
+                                                            : configLocked
+                                                              ? 'Cancel search or leave squad room to change stake'
+                                                              : stakedLocked
+                                                                ? 'Connect a wallet to play staked matches'
+                                                                : `${tierName} · ${tier === 0 ? 'Free' : `${formatCompactChips(tier)} CHIPS`}`
+                                                    }
+                                                    className={`desktop-stake-stop ${
+                                                        disabled
+                                                            ? 'opacity-40 cursor-not-allowed'
+                                                            : unaffordable && !selected
+                                                              ? 'opacity-45 hover:opacity-90 cursor-pointer'
+                                                              : 'cursor-pointer'
+                                                    }`}
+                                                >
+                                                    {selected && (
+                                                        <span className="desktop-stake-stop-caret" aria-hidden="true" />
+                                                    )}
+                                                    <span className="desktop-stake-stop-tick" aria-hidden="true" />
+                                                    <span className="text-ludo-xs font-mono font-bold tracking-tighter tabular-nums leading-none">
+                                                        {label}
+                                                    </span>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+
+                                {/* Slim Wallet Coverage Meter */}
+                                <div className="flex flex-col gap-1">
+                                    <div className="desktop-stake-coverage-bar" aria-hidden="true">
+                                        <div
+                                            className={`desktop-stake-coverage-fill ${
+                                                stakeShortfall ? 'bg-warn' : 'bg-accent'
+                                            }`}
+                                            style={{ transform: `scaleX(${coverageRatio})` }}
+                                        />
+                                    </div>
+                                    {stakeShortfall && (
+                                        <div className="flex items-center justify-between text-ludo-xs font-mono text-warn">
+                                            <span>Short {formatCompactChips(effectiveStake - playableChips)} CHIPS</span>
+                                            <button
+                                                type="button"
+                                                onClick={() => onOpenDrawer('wallet')}
+                                                className="underline hover:text-ink-strong cursor-pointer"
+                                            >
+                                                Fund Vault
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* Pre-room Squad Join-by-Code Input (kept visible in Squad tab) */}
+                                {dockTab === 'squad' && !hasSquadRoom && (
+                                    <div className="pt-2 border-t border-line-soft">
+                                        <DesktopSquadStage
+                                            section="squad"
+                                            gameMode={gameMode}
+                                            matchType={matchType}
+                                            wager={wager}
+                                            botDifficulty={botDifficulty}
+                                            onChangeBotDifficulty={onChangeBotDifficulty}
+                                            onStartPracticeBots={(diff) => {
+                                                if (isQueueActive) return;
+                                                triggerBoardInteraction();
+                                                onStartGame(true, diff);
+                                            }}
+                                            onStartPassAndPlay={() => {
+                                                if (isQueueActive) return;
+                                                triggerBoardInteraction();
+                                                onStartPassAndPlay();
+                                            }}
+                                            onOpenProfile={onOpenProfile}
+                                            onOpenInviteSlot={openInviteForSlot}
+                                            onLaunchAction={triggerBoardInteraction}
+                                            roomAnnounce={roomAnnounce}
+                                            externalPrimaryCta
+                                        />
+                                    </div>
+                                )}
+                            </div>
                         </div>
-                    </div>
-                )}
 
-                {/* 3. Clean Formation Selector (hidden while active Squad Host Console takes focus) */}
-                {!hasSquadRoom && (
-                    <div className="flex flex-col gap-2">
-                        <span className="text-ludo-xs font-medium text-ink-muted">Formation</span>
-                        <div className="grid grid-cols-3 gap-2">
-                            {FORMATIONS.map((f) => {
-                                const selected = matchType === f.id;
-                                return (
-                                    <button
-                                        key={f.id}
-                                        type="button"
-                                        disabled={configLocked}
-                                        onClick={() => setMatchType(f.id)}
-                                        aria-pressed={selected}
-                                        data-selected={selected ? 'true' : 'false'}
-                                        title={configLocked ? 'Cancel search or leave squad room to switch formation' : undefined}
-                                        className={`desktop-choice-pill h-9 px-3 text-ludo-xs font-semibold flex items-center justify-center ${
-                                            configLocked ? 'opacity-55 cursor-not-allowed' : 'cursor-pointer'
-                                        }`}
-                                    >
-                                        {f.label}
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </div>
-                )}
-
-                {/* 4. Focused Tab Content */}
-                <div className="desktop-play-dock-body">
-                    {dockTab === 'online' && (
-                        <div className="flex flex-col gap-5">
-                            {stakeSelectorNode}
-
+                        {/* ── TIER 3 (Concept D Illuminated Pinned CTA & Live Queue Footer — Never Scrolls Away) ── */}
+                        <div className="desktop-play-tier-footer">
                             {isQueueActive && queue ? (
-                                <div className="p-4 rounded-[12px] bg-surface-recessed border border-accent/45 flex flex-col gap-3">
+                                <div className="flex flex-col gap-2.5">
                                     <div className="flex items-center justify-between gap-2">
                                         <div className="flex items-center gap-2 min-w-0">
                                             <span
                                                 className={`w-2 h-2 rounded-full desktop-live-dot shrink-0 ${
                                                     isOnlineMatched ? 'bg-positive' : 'bg-accent'
                                                 }`}
+                                                aria-hidden="true"
                                             />
-                                            <span className="text-ludo-sm font-semibold text-ink-strong truncate">
+                                            <span className="text-ludo-xs font-mono font-bold uppercase tracking-wider text-ink-strong truncate">
                                                 {queue.isLockInActive && queue.lockInSecondsLeft !== null
                                                     ? `Table Locked — Entering (${queue.lockInSecondsLeft}s)`
                                                     : queue.mmStatus === 'matched'
                                                       ? queue.secondsToJoin !== null
-                                                          ? `Match found — linking (${queue.secondsToJoin}s)`
-                                                          : 'Match found — linking table'
+                                                          ? `Match Found — Linking (${queue.secondsToJoin}s)`
+                                                          : 'Match Found — Linking Table'
                                                       : queue.mmStatus === 'expanding'
-                                                        ? 'Widening match pool…'
-                                                        : 'Radar scanning for players'}
+                                                        ? 'Widening Match Pool…'
+                                                        : 'Radar Scanning Live Pool'}
                                             </span>
                                         </div>
                                         <span className="text-ludo-xs font-mono font-bold text-accent tabular-nums shrink-0">
@@ -1168,9 +1439,9 @@ export function DesktopPlayCenter({
 
                                     {/* Live VS Strip during Match Found / 5s Lock-In */}
                                     {isOnlineMatched && (
-                                        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface-panel border border-line-soft">
+                                        <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-surface-recessed border border-line-soft">
                                             <div className="flex items-center gap-2 min-w-0">
-                                                <span className="w-7 h-7 rounded-full overflow-hidden bg-surface-recessed border border-positive/50 flex items-center justify-center shrink-0">
+                                                <span className="w-6 h-6 rounded-full overflow-hidden bg-surface-panel border border-positive/50 flex items-center justify-center shrink-0">
                                                     {matchedSelf?.avatarUrl || idleSelf?.avatarUrl ? (
                                                         <PilotAvatar
                                                             avatarUrl={matchedSelf?.avatarUrl || idleSelf?.avatarUrl}
@@ -1179,7 +1450,7 @@ export function DesktopPlayCenter({
                                                             className="!w-full !h-full !rounded-none !border-0 !ring-0"
                                                         />
                                                     ) : (
-                                                        <PilotAvatarFallbackIcon className="w-4 h-4 text-accent" />
+                                                        <PilotAvatarFallbackIcon className="w-3.5 h-3.5 text-accent" />
                                                     )}
                                                 </span>
                                                 <span className="text-ludo-xs font-bold text-ink-strong truncate">
@@ -1195,9 +1466,9 @@ export function DesktopPlayCenter({
                                                 <span className="text-ludo-xs font-bold text-ink-strong truncate">
                                                     {matchedRival?.username || (matchType === '1v1' ? 'Linking…' : `${queue.matchedPlayers.length} Pilots`)}
                                                 </span>
-                                                <span className="w-7 h-7 rounded-full overflow-hidden bg-surface-recessed border border-accent/50 flex items-center justify-center shrink-0">
+                                                <span className="w-6 h-6 rounded-full overflow-hidden bg-surface-panel border border-accent/50 flex items-center justify-center shrink-0">
                                                     {matchedRival?.isAi ? (
-                                                        <SimBotIcon className="w-4 h-4 text-accent" active />
+                                                        <SimBotIcon className="w-3.5 h-3.5 text-accent" active />
                                                     ) : matchedRival?.avatarUrl ? (
                                                         <PilotAvatar
                                                             avatarUrl={matchedRival.avatarUrl}
@@ -1206,7 +1477,7 @@ export function DesktopPlayCenter({
                                                             className="!w-full !h-full !rounded-none !border-0 !ring-0"
                                                         />
                                                     ) : (
-                                                        <PilotAvatarFallbackIcon className="w-4 h-4 text-accent" />
+                                                        <PilotAvatarFallbackIcon className="w-3.5 h-3.5 text-accent" />
                                                     )}
                                                 </span>
                                             </div>
@@ -1214,10 +1485,10 @@ export function DesktopPlayCenter({
                                     )}
 
                                     {queue.isLockInActive ? (
-                                        <div className="h-1.5 w-full rounded-full bg-surface-panel overflow-hidden">
+                                        <div className="h-1.5 w-full rounded-full bg-surface-recessed overflow-hidden">
                                             <div
-                                                className="h-full bg-positive transition-all duration-200"
-                                                style={{ width: `${lockInPct}%` }}
+                                                className="h-full w-full bg-positive origin-left transition-transform duration-200"
+                                                style={{ transform: `scaleX(${lockInScale})` }}
                                             />
                                         </div>
                                     ) : (
@@ -1226,30 +1497,28 @@ export function DesktopPlayCenter({
 
                                     {/* Nearby Pool Expansion Pills while Searching */}
                                     {!isOnlineMatched && queue.nearbyPools.length > 0 && (
-                                        <div className="flex flex-col gap-1.5">
-                                            <span className="text-ludo-xs font-mono uppercase tracking-wider text-ink-faint">
-                                                Active Nearby Stakes
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                            <span className="text-ludo-xs font-mono uppercase tracking-wider text-ink-faint shrink-0">
+                                                Nearby:
                                             </span>
-                                            <div className="flex flex-wrap gap-1.5">
-                                                {queue.nearbyPools.slice(0, 3).map((pool) => (
-                                                    <button
-                                                        key={pool.wager}
-                                                        type="button"
-                                                        onClick={() => void queue.switchQueueWager(pool.wager)}
-                                                        className="px-2.5 py-1 rounded-lg bg-surface-panel border border-line-soft hover:border-accent text-ludo-xs font-mono font-semibold text-ink-strong cursor-pointer transition-colors"
-                                                    >
-                                                        {formatDialTierLabel(pool.wager)} · {pool.waiters} waiting
-                                                    </button>
-                                                ))}
-                                            </div>
+                                            {queue.nearbyPools.slice(0, 3).map((pool) => (
+                                                <button
+                                                    key={pool.wager}
+                                                    type="button"
+                                                    onClick={() => void queue.switchQueueWager(pool.wager)}
+                                                    className="px-2 py-0.5 rounded-md bg-surface-recessed border border-line-soft hover:border-accent text-ludo-xs font-mono font-semibold text-ink-strong cursor-pointer transition-colors"
+                                                >
+                                                    {formatDialTierLabel(pool.wager)} · {pool.waiters}
+                                                </button>
+                                            ))}
                                         </div>
                                     )}
 
                                     {queue.matchError && (
-                                        <p className="text-ludo-xs text-negative">{queue.matchError}</p>
+                                        <p role="alert" className="text-ludo-xs text-negative">{queue.matchError}</p>
                                     )}
 
-                                    <div className="flex items-center gap-2 pt-0.5">
+                                    <div className="flex items-center gap-2">
                                         {queue.isLockInActive ? (
                                             <Button
                                                 variant="primary"
@@ -1267,7 +1536,7 @@ export function DesktopPlayCenter({
                                                     queue.mmStatus !== 'matched' && (
                                                         <Button
                                                             variant="secondary"
-                                                            size="sm"
+                                                            size="md"
                                                             loading={queue.isBackfillingBots}
                                                             leftIcon={<SimBotIcon className="w-4 h-4 text-accent" />}
                                                             onClick={() => void queue.triggerBotBackfill()}
@@ -1278,12 +1547,12 @@ export function DesktopPlayCenter({
                                                     )}
                                                 {queue.mmStatus !== 'matched' && (
                                                     <Button
-                                                        variant="ghost"
-                                                        size="sm"
+                                                        variant="danger"
+                                                        size="md"
+                                                        fullWidth={!(queue.activeWager === 0 && queue.searchTime >= 10)}
                                                         onClick={queue.cancelActiveQueue}
-                                                        className="ml-auto text-ink-muted hover:text-negative"
                                                     >
-                                                        Cancel
+                                                        Cancel Search
                                                     </Button>
                                                 )}
                                             </>
@@ -1291,76 +1560,104 @@ export function DesktopPlayCenter({
                                     </div>
                                 </div>
                             ) : (
-                                <Button
-                                    variant="primary"
-                                    size="lg"
-                                    fullWidth
-                                    disabled={hasSquadRoom}
-                                    leftIcon={<ChipsHexIcon className="w-4 h-4" active />}
-                                    onClick={() => {
-                                        triggerBoardInteraction();
-                                        launch?.handleStartQuickMatch(gameMode, matchType, wager);
-                                    }}
-                                >
-                                    {hasSquadRoom
-                                        ? 'Leave Squad Room to Queue'
-                                        : wager > 0
-                                          ? `Find Match · ${formatCompactChips(wager)} CHIPS`
-                                          : 'Find Match'}
-                                </Button>
+                                <>
+                                    {/* Live Contract & Queue Telemetry Summary Strip */}
+                                    <div className="flex items-center justify-between gap-2 text-ludo-xs font-mono">
+                                        <span className="inline-flex items-center gap-1.5 text-ink-muted min-w-0 truncate">
+                                            <span
+                                                className="w-1.5 h-1.5 rounded-full bg-positive desktop-live-dot shrink-0"
+                                                aria-hidden="true"
+                                            />
+                                            <span className="text-ink-strong font-semibold truncate">
+                                                {activeFormation.shortLabel} {activeMode.label.toUpperCase()}
+                                            </span>
+                                            <span className="text-ink-faint" aria-hidden="true">·</span>
+                                            <span className="tabular-nums text-accent font-semibold shrink-0">
+                                                {isPracticeTab
+                                                    ? `${activeAiTier.label.toUpperCase()} AI`
+                                                    : effectiveStake > 0
+                                                      ? `${formatCompactChips(estRewardChips)} POT`
+                                                      : 'FREE POOL'}
+                                            </span>
+                                        </span>
+                                        <span className="text-ink-faint tabular-nums shrink-0">
+                                            GAS $0
+                                        </span>
+                                    </div>
+
+                                    {/* Tab-Specific Pinned Launch CTA */}
+                                    {dockTab === 'online' && (
+                                        <Button
+                                            variant="primary"
+                                            size="lg"
+                                            fullWidth
+                                            disabled={hasSquadRoom}
+                                            leftIcon={<ChipsHexIcon className="w-4 h-4" active />}
+                                            onClick={() => {
+                                                triggerBoardInteraction();
+                                                launch?.handleStartQuickMatch(gameMode, matchType, wager);
+                                            }}
+                                        >
+                                            {hasSquadRoom
+                                                ? 'Leave Squad Room to Queue'
+                                                : wager > 0
+                                                  ? `Find Match · ${formatCompactChips(wager)} CHIPS`
+                                                  : 'Find Match'}
+                                        </Button>
+                                    )}
+
+                                    {dockTab === 'squad' && (
+                                        <Button
+                                            variant="primary"
+                                            size="lg"
+                                            fullWidth
+                                            loading={Boolean(launch?.isCreatingRoom)}
+                                            disabled={Boolean(launch?.isCreatingRoom)}
+                                            leftIcon={<SquadRoomIcon className="w-4 h-4" active />}
+                                            onClick={triggerCreateSquad}
+                                        >
+                                            {wager > 0
+                                                ? `Create Squad · ${formatCompactChips(wager)} CHIPS`
+                                                : 'Create Squad Room'}
+                                        </Button>
+                                    )}
+
+                                    {dockTab === 'practice' && (
+                                        <div className="grid grid-cols-3 gap-2">
+                                            <Button
+                                                variant="primary"
+                                                size="lg"
+                                                fullWidth
+                                                leftIcon={<SimBotIcon className="w-4 h-4" active />}
+                                                onClick={() => {
+                                                    setDeployModeTheme('offline', false);
+                                                    triggerBoardInteraction();
+                                                    onStartGame(true, botDifficulty);
+                                                }}
+                                                className="col-span-2"
+                                            >
+                                                Play vs {activeAiTier.label} AI
+                                            </Button>
+                                            <Button
+                                                variant="secondary"
+                                                size="lg"
+                                                fullWidth
+                                                onClick={() => {
+                                                    setDeployModeTheme('offline', false);
+                                                    triggerBoardInteraction();
+                                                    onStartPassAndPlay();
+                                                }}
+                                                title="Local hot-seat Pass & Play"
+                                            >
+                                                Pass &amp; Play
+                                            </Button>
+                                        </div>
+                                    )}
+                                </>
                             )}
                         </div>
-                    )}
-
-                    {dockTab === 'squad' && (
-                        <DesktopSquadStage
-                            section="squad"
-                            gameMode={gameMode}
-                            matchType={matchType}
-                            wager={wager}
-                            stakeSelector={stakeSelectorNode}
-                            botDifficulty={botDifficulty}
-                            onChangeBotDifficulty={onChangeBotDifficulty}
-                            onStartPracticeBots={(diff) => {
-                                if (isQueueActive) return;
-                                triggerBoardInteraction();
-                                onStartGame(true, diff);
-                            }}
-                            onStartPassAndPlay={() => {
-                                if (isQueueActive) return;
-                                triggerBoardInteraction();
-                                onStartPassAndPlay();
-                            }}
-                            onOpenProfile={onOpenProfile}
-                            onOpenInviteSlot={openInviteForSlot}
-                            onLaunchAction={triggerBoardInteraction}
-                            roomAnnounce={roomAnnounce}
-                        />
-                    )}
-
-                    {dockTab === 'practice' && (
-                        <DesktopSquadStage
-                            section="practice"
-                            gameMode={gameMode}
-                            matchType={matchType}
-                            wager={wager}
-                            botDifficulty={botDifficulty}
-                            onChangeBotDifficulty={onChangeBotDifficulty}
-                            onStartPracticeBots={(diff) => {
-                                if (isQueueActive) return;
-                                triggerBoardInteraction();
-                                onStartGame(true, diff);
-                            }}
-                            onStartPassAndPlay={() => {
-                                if (isQueueActive) return;
-                                triggerBoardInteraction();
-                                onStartPassAndPlay();
-                            }}
-                            onOpenProfile={onOpenProfile}
-                            onLaunchAction={triggerBoardInteraction}
-                        />
-                    )}
-                </div>
+                    </>
+                )}
             </section>
 
             {/* Paid Match Compliance Gate */}

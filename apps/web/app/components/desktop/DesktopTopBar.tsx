@@ -85,7 +85,7 @@ export function DesktopTopBar({
     onToggleDrawer,
     onOpenProfileWorkspace,
     onOpenSignIn,
-    onReturnToLanding,
+    onReturnToLanding: _onReturnToLanding,
     isConnected,
     isGuest,
     finalAvatar,
@@ -174,19 +174,14 @@ export function DesktopTopBar({
                     type="button"
                     onClick={() => {
                         if (inMatch || inSpectate) return;
-                        if (activeWorkspace === 'play' && onReturnToLanding) {
-                            onReturnToLanding();
-                        } else {
-                            onSelectWorkspace('play');
-                        }
+                        onSelectWorkspace('play');
                     }}
-                    title={
+                    aria-label={
                         !inMatch && !inSpectate
-                            ? activeWorkspace === 'play'
-                                ? 'Back to Landing Page'
-                                : 'Go to Play'
-                            : undefined
+                            ? 'Ludo 3077 — Go to Play Command Center'
+                            : 'Ludo 3077'
                     }
+                    title={!inMatch && !inSpectate ? 'Go to Play Command Center' : undefined}
                     className={`flex items-center gap-2.5 shrink-0 ${
                         !inMatch && !inSpectate ? 'cursor-pointer hover:opacity-90' : 'cursor-default'
                     }`}
@@ -197,7 +192,7 @@ export function DesktopTopBar({
                     </span>
                 </button>
 
-                <span className="h-4 w-px bg-line-soft shrink-0" aria-hidden="true" />
+                <span className="desktop-topbar-divider h-4 w-px bg-line-soft shrink-0" aria-hidden="true" />
 
                 {inMatch || inSpectate ? (
                     <div className="flex items-center gap-2 min-w-0">
@@ -209,7 +204,7 @@ export function DesktopTopBar({
                         </span>
                     </div>
                 ) : (
-                    <span className="text-ludo-xs font-mono font-bold uppercase tracking-[0.16em] text-ink-muted truncate">
+                    <span className="desktop-topbar-workspace-label text-ludo-xs font-mono font-bold uppercase tracking-[0.16em] text-ink-muted truncate">
                         {WORKSPACE_TITLES[activeWorkspace]}
                     </span>
                 )}

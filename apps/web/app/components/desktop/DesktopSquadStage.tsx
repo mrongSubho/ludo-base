@@ -51,6 +51,8 @@ interface DesktopSquadStageProps {
     onOpenInviteSlot?: (slot: LobbySlot) => void;
     onLaunchAction?: () => void;
     roomAnnounce?: RoomAnnounceController;
+    /** When true, pre-room Squad renders only the compact join-by-code band while parent owns Tier 3 Create CTA. */
+    externalPrimaryCta?: boolean;
 }
 
 const BOT_TIERS: ReadonlyArray<{ id: BotDifficulty; label: string; desc: string }> = [
@@ -90,6 +92,7 @@ export function DesktopSquadStage({
     onOpenInviteSlot,
     onLaunchAction,
     roomAnnounce,
+    externalPrimaryCta = false,
 }: DesktopSquadStageProps) {
     const queue = useMatchQueue();
     const {
@@ -152,7 +155,7 @@ export function DesktopSquadStage({
 
     if (section === 'practice') {
         return (
-            <div className="flex flex-col gap-5">
+            <div className="flex flex-col gap-3">
                 <div className="flex flex-col gap-2">
                     <div className="flex items-center justify-between">
                         <span className="text-ludo-xs font-medium text-ink-muted">
@@ -176,7 +179,7 @@ export function DesktopSquadStage({
                                         onChangeBotDifficulty(tier.id);
                                     }}
                                     data-selected={active ? 'true' : 'false'}
-                                    className="desktop-choice-pill py-2.5 px-3 text-center flex flex-col items-center gap-0.5 cursor-pointer"
+                                    className="desktop-choice-pill py-2 px-3 text-center flex flex-col items-center gap-0.5 cursor-pointer"
                                 >
                                     <span className="text-ludo-sm font-semibold text-ink-strong">
                                         {tier.label}
@@ -190,40 +193,42 @@ export function DesktopSquadStage({
                     </div>
                 </div>
 
-                <div className="flex flex-col gap-2 pt-1">
-                    <Button
-                        variant="primary"
-                        size="lg"
-                        fullWidth
-                        disabled={isQueueActive}
-                        leftIcon={<SimBotIcon className="w-4 h-4" active />}
-                        onClick={() => {
-                            setDeployModeTheme('offline', false);
-                            onStartPracticeBots(botDifficulty);
-                        }}
-                    >
-                        {isQueueActive ? 'Cancel Online Queue First' : 'Play vs Bots'}
-                    </Button>
+                {!externalPrimaryCta && (
+                    <div className="flex flex-col gap-2 pt-1">
+                        <Button
+                            variant="primary"
+                            size="lg"
+                            fullWidth
+                            disabled={isQueueActive}
+                            leftIcon={<SimBotIcon className="w-4 h-4" active />}
+                            onClick={() => {
+                                setDeployModeTheme('offline', false);
+                                onStartPracticeBots(botDifficulty);
+                            }}
+                        >
+                            {isQueueActive ? 'Cancel Online Queue First' : 'Play vs Bots'}
+                        </Button>
 
-                    <Button
-                        variant="ghost"
-                        size="md"
-                        fullWidth
-                        disabled={isQueueActive}
-                        onClick={() => {
-                            setDeployModeTheme('offline', false);
-                            onStartPassAndPlay();
-                        }}
-                        className="border border-line-soft"
-                    >
-                        Pass &amp; Play (Local Hot-Seat)
-                    </Button>
-                </div>
+                        <Button
+                            variant="ghost"
+                            size="md"
+                            fullWidth
+                            disabled={isQueueActive}
+                            onClick={() => {
+                                setDeployModeTheme('offline', false);
+                                onStartPassAndPlay();
+                            }}
+                            className="border border-line-soft"
+                        >
+                            Pass &amp; Play (Local Hot-Seat)
+                        </Button>
+                    </div>
+                )}
             </div>
         );
     }
 
-    // ── Active Squad Room: Clean Host Command Console (Seats Live on Board) ───
+    // ── Active Squad Room: Scrollable Host Console + Pinned Tier 3 Launch Footer ───
     if (lobbyState) {
         const slots = lobbyState.slots || [];
         const joinedCount = slots.filter((s) => s.status === 'joined').length;
@@ -337,359 +342,370 @@ export function DesktopSquadStage({
         };
 
         return (
-            <div className="flex flex-col gap-3.5 pt-1 border-t border-line-soft">
-                {/* Room Identity & Copy Link */}
-                <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                        <span className="w-2 h-2 rounded-full bg-positive desktop-live-dot shrink-0" />
-                        <span className="text-ludo-sm font-bold text-ink-strong font-mono truncate">
-                            Room #{lobbyState.roomCode}
-                        </span>
-                        <span className="px-1.5 py-0.5 rounded bg-surface-recessed border border-line-soft text-ludo-xs font-mono uppercase text-ink-muted shrink-0">
-                            {lobbyState.matchType} · {lobbyState.gameMode}
-                        </span>
-                    </div>
-
-                    <button
-                        type="button"
-                        onClick={() => void copyInviteLink(lobbyState.roomCode)}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-surface-recessed border border-line-soft hover:border-accent text-ludo-xs font-semibold text-ink-muted hover:text-accent transition-colors cursor-pointer shrink-0"
-                    >
-                        <CopyClipboardIcon className="w-3 h-3" />
-                        <span>Copy Link</span>
-                    </button>
-                </div>
-
-                {/* Live Board Seating Summary Banner + Lower Stake Chip */}
-                <div className="px-3 py-2 rounded-[10px] bg-surface-recessed border border-line-soft flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                        <SquadLinkIcon className="w-3.5 h-3.5 text-accent shrink-0" active />
-                        <span className="text-ludo-xs font-semibold text-ink-strong truncate">
-                            {joinedCount}/{totalSeats} Seated on Live Board
-                        </span>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="text-ludo-xs font-mono font-bold text-ink-muted tabular-nums">
-                            {lobbyState.entryFee > 0
-                                ? `${formatCompactChips(lobbyState.entryFee)} CHIPS`
-                                : 'Free'}
-                        </span>
-                        {isHost && lobbyState.entryFee > 0 && launch && (
-                            <button
-                                type="button"
-                                onClick={launch.handleLowerTeamUpFee}
-                                title="Step entry fee down one preset"
-                                className="px-1.5 py-0.5 rounded bg-surface-panel border border-line-soft hover:border-warn text-ludo-xs font-mono font-semibold text-warn cursor-pointer transition-colors"
-                            >
-                                Lower
-                            </button>
-                        )}
-                    </div>
-                </div>
-
-                {/* Embedded Pool Autofill Banner */}
-                {launch?.embeddedHunt && (
-                    <div className="px-3 py-2 rounded-lg bg-accent-soft/50 border border-accent/40 flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                            <span className="w-2 h-2 rounded-full bg-accent desktop-live-dot shrink-0" />
-                            <span className="text-ludo-xs font-mono font-bold text-accent truncate">
-                                {launch.huntExpired
-                                    ? 'Pool timed out — staying private'
-                                    : 'Filling open seats from online pool…'}
-                            </span>
-                        </div>
-                        <button
-                            type="button"
-                            onClick={launch.handleCancelQuickMatch}
-                            className="shrink-0 text-ludo-xs font-bold uppercase text-ink-muted hover:text-negative transition-colors cursor-pointer"
-                        >
-                            Cancel
-                        </button>
-                    </div>
-                )}
-
-                {/* Host Room Controls (or Read-Only Summary for Guests) */}
-                <div className="flex flex-col gap-2">
-                    <div className="flex items-center justify-between">
-                        <span className="text-ludo-xs font-medium text-ink-muted">
-                            {isHost ? 'Host Settings' : 'Room Settings'}
-                        </span>
-                        <span className="text-ludo-xs font-mono text-ink-faint">
-                            {isPublicRoom ? 'Live Arena' : 'Invite-Only'}
-                        </span>
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Room visibility and spectator settings">
-                        {(
-                            [
-                                {
-                                    key: 'public' as const,
-                                    label: 'Public',
-                                    active: isPublicRoom,
-                                    dotClass: isPublicRoom ? 'bg-accent' : 'bg-ink-faint/50',
-                                    activeClass: 'bg-accent-soft border-accent/45 text-accent',
-                                },
-                                {
-                                    key: 'inspect' as const,
-                                    label: 'Inspect',
-                                    active: allowInspect,
-                                    dotClass: allowInspect ? 'bg-positive' : 'bg-ink-faint/50',
-                                    activeClass: 'bg-positive/12 border-positive/40 text-positive',
-                                },
-                                {
-                                    key: 'betting' as const,
-                                    label: 'Betting',
-                                    active: allowBetting,
-                                    dotClass: allowBetting ? 'bg-warn' : 'bg-ink-faint/50',
-                                    activeClass: 'bg-warn/12 border-warn/40 text-warn',
-                                },
-                            ]
-                        ).map((item) => (
-                            <button
-                                key={item.key}
-                                type="button"
-                                disabled={!isHost || privacyBusy !== null || Boolean(launch?.embeddedHunt)}
-                                aria-pressed={item.active}
-                                onClick={() => void handleTogglePrivacy(item.key)}
-                                className={`h-8 px-2 rounded-lg border text-ludo-xs font-mono font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors ${
-                                    item.active
-                                        ? item.activeClass
-                                        : 'bg-surface-recessed border-line-soft text-ink-faint'
-                                } ${
-                                    isHost && !launch?.embeddedHunt
-                                        ? 'cursor-pointer hover:border-line-strong'
-                                        : 'cursor-default opacity-80'
-                                }`}
-                            >
-                                <span className={`w-1.5 h-1.5 rounded-full ${item.dotClass}`} />
-                                <span>{item.label}</span>
-                            </button>
-                        ))}
-                    </div>
-                </div>
-
-                {/* Free-Entry-Only Host Controls: Turn Timer (10s/15s/20s) + AI Bot Fill */}
-                {isFreeRoom && (
-                    <div className="p-3 rounded-[10px] bg-surface-recessed/70 border border-line-soft flex flex-col gap-2.5">
+            <div className="flex flex-col flex-1 min-h-0">
+                <div className="desktop-play-dock-body">
+                    <div className="desktop-play-tier-setup gap-3">
+                        {/* Room Identity & Copy Link */}
                         <div className="flex items-center justify-between gap-2">
-                            <span className="text-ludo-xs font-medium text-ink-muted">
-                                Turn Timer
-                            </span>
-                            <span className="text-ludo-xs font-mono text-ink-faint">
-                                Free Mode
-                            </span>
+                            <div className="flex items-center gap-2 min-w-0">
+                                <span className="w-2 h-2 rounded-full bg-positive desktop-live-dot shrink-0" />
+                                <span className="text-ludo-sm font-bold text-ink-strong font-mono truncate">
+                                    Room #{lobbyState.roomCode}
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded bg-surface-panel border border-line-soft text-ludo-xs font-mono uppercase text-ink-muted shrink-0">
+                                    {lobbyState.matchType} · {lobbyState.gameMode}
+                                </span>
+                            </div>
+
+                            <button
+                                type="button"
+                                onClick={() => void copyInviteLink(lobbyState.roomCode)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-surface-panel border border-line-soft hover:border-accent text-ludo-xs font-semibold text-ink-muted hover:text-accent transition-colors cursor-pointer shrink-0"
+                            >
+                                <CopyClipboardIcon className="w-3 h-3" />
+                                <span>Copy Link</span>
+                            </button>
                         </div>
-                        <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Turn timer speed">
-                            {FREE_TURN_TIMERS.map((secs) => {
-                                const selected = activeTurnTimer === secs;
-                                return (
+
+                        {/* Live Board Seating Summary Banner + Lower Stake Chip */}
+                        <div className="px-3 py-2 rounded-[10px] bg-surface-panel border border-line-soft flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                                <SquadLinkIcon className="w-3.5 h-3.5 text-accent shrink-0" active />
+                                <span className="text-ludo-xs font-semibold text-ink-strong truncate">
+                                    {joinedCount}/{totalSeats} Seated on Live Board
+                                </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                                <span className="text-ludo-xs font-mono font-bold text-ink-muted tabular-nums">
+                                    {lobbyState.entryFee > 0
+                                        ? `${formatCompactChips(lobbyState.entryFee)} CHIPS`
+                                        : 'Free'}
+                                </span>
+                                {isHost && lobbyState.entryFee > 0 && launch && (
                                     <button
-                                        key={secs}
                                         type="button"
-                                        disabled={!isHost || freeSettingBusy}
-                                        aria-pressed={selected}
-                                        data-selected={selected ? 'true' : 'false'}
-                                        onClick={() => void handlePickTurnTimer(secs)}
-                                        className={`desktop-choice-pill h-8 text-ludo-xs font-mono font-bold tabular-nums ${
-                                            isHost ? 'cursor-pointer' : 'cursor-default opacity-80'
+                                        onClick={launch.handleLowerTeamUpFee}
+                                        title="Step entry fee down one preset"
+                                        className="px-1.5 py-0.5 rounded bg-surface-recessed border border-line-soft hover:border-warn text-ludo-xs font-mono font-semibold text-warn cursor-pointer transition-colors"
+                                    >
+                                        Lower
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+
+                        {/* Embedded Pool Autofill Banner */}
+                        {launch?.embeddedHunt && (
+                            <div className="px-3 py-2 rounded-lg bg-accent-soft/50 border border-accent/40 flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                    <span className="w-2 h-2 rounded-full bg-accent desktop-live-dot shrink-0" />
+                                    <span className="text-ludo-xs font-mono font-bold text-accent truncate">
+                                        {launch.huntExpired
+                                            ? 'Pool timed out — staying private'
+                                            : 'Filling open seats from online pool…'}
+                                    </span>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={launch.handleCancelQuickMatch}
+                                    className="shrink-0 text-ludo-xs font-bold uppercase text-ink-muted hover:text-negative transition-colors cursor-pointer"
+                                >
+                                    Cancel
+                                </button>
+                            </div>
+                        )}
+
+                        {/* Host Room Controls (or Read-Only Summary for Guests) */}
+                        <div className="flex flex-col gap-2">
+                            <div className="flex items-center justify-between">
+                                <span className="text-ludo-xs font-mono uppercase tracking-wider text-ink-muted">
+                                    {isHost ? 'Host Settings' : 'Room Settings'}
+                                </span>
+                                <span className="text-ludo-xs font-mono text-ink-faint">
+                                    {isPublicRoom ? 'Live Arena' : 'Invite-Only'}
+                                </span>
+                            </div>
+
+                            <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Room visibility and spectator settings">
+                                {(
+                                    [
+                                        {
+                                            key: 'public' as const,
+                                            label: 'Public',
+                                            active: isPublicRoom,
+                                            dotClass: isPublicRoom ? 'bg-accent' : 'bg-ink-faint/50',
+                                            activeClass: 'bg-accent-soft border-accent/45 text-accent',
+                                        },
+                                        {
+                                            key: 'inspect' as const,
+                                            label: 'Inspect',
+                                            active: allowInspect,
+                                            dotClass: allowInspect ? 'bg-positive' : 'bg-ink-faint/50',
+                                            activeClass: 'bg-positive/12 border-positive/40 text-positive',
+                                        },
+                                        {
+                                            key: 'betting' as const,
+                                            label: 'Betting',
+                                            active: allowBetting,
+                                            dotClass: allowBetting ? 'bg-warn' : 'bg-ink-faint/50',
+                                            activeClass: 'bg-warn/12 border-warn/40 text-warn',
+                                        },
+                                    ]
+                                ).map((item) => (
+                                    <button
+                                        key={item.key}
+                                        type="button"
+                                        disabled={!isHost || privacyBusy !== null || Boolean(launch?.embeddedHunt)}
+                                        aria-pressed={item.active}
+                                        onClick={() => void handleTogglePrivacy(item.key)}
+                                        className={`h-8 px-2 rounded-lg border text-ludo-xs font-mono font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors ${
+                                            item.active
+                                                ? item.activeClass
+                                                : 'bg-surface-panel border-line-soft text-ink-faint'
+                                        } ${
+                                            isHost && !launch?.embeddedHunt
+                                                ? 'cursor-pointer hover:border-line-strong'
+                                                : 'cursor-default opacity-80'
                                         }`}
                                     >
-                                        {secs}s
+                                        <span className={`w-1.5 h-1.5 rounded-full ${item.dotClass}`} />
+                                        <span>{item.label}</span>
                                     </button>
-                                );
-                            })}
+                                ))}
+                            </div>
                         </div>
+                    </div>
 
-                        {isHost && (
-                            <div className="flex flex-col gap-2 pt-1.5 border-t border-line-soft">
+                    {/* Tier 2 Elevated Host Utilities */}
+                    <div className="desktop-play-tier-economy">
+                        {/* Free-Entry-Only Host Controls: Turn Timer (10s/15s/20s) + AI Bot Fill */}
+                        {isFreeRoom && (
+                            <div className="flex flex-col gap-2.5">
                                 <div className="flex items-center justify-between gap-2">
-                                    <span className="text-ludo-xs font-medium text-ink-muted">
-                                        AI Bot Fill
+                                    <span className="text-ludo-xs font-mono uppercase tracking-wider text-ink-muted">
+                                        Turn Timer
                                     </span>
-                                    <div className="inline-flex items-center gap-1">
-                                        {BOT_TIERS.map((t) => (
-                                            <button
-                                                key={t.id}
-                                                type="button"
-                                                disabled={freeSettingBusy}
-                                                onClick={() => void handlePickBotDiff(t.id)}
-                                                className={`px-1.5 py-0.5 rounded text-ludo-xs font-mono font-semibold transition-colors cursor-pointer ${
-                                                    activeBotDiff === t.id
-                                                        ? 'bg-accent-soft text-accent border border-accent/40'
-                                                        : 'text-ink-faint hover:text-ink-strong'
-                                                }`}
-                                            >
-                                                {t.label}
-                                            </button>
-                                        ))}
+                                    <div className="desktop-seg-track w-44" role="group" aria-label="Turn timer speed">
+                                        {FREE_TURN_TIMERS.map((secs) => {
+                                            const selected = activeTurnTimer === secs;
+                                            return (
+                                                <button
+                                                    key={secs}
+                                                    type="button"
+                                                    disabled={!isHost || freeSettingBusy}
+                                                    aria-pressed={selected}
+                                                    data-selected={selected ? 'true' : 'false'}
+                                                    onClick={() => void handlePickTurnTimer(secs)}
+                                                    className={`desktop-seg-btn !h-7 text-ludo-xs font-mono font-bold tabular-nums ${
+                                                        isHost ? 'cursor-pointer' : 'cursor-default opacity-80'
+                                                    }`}
+                                                >
+                                                    {secs}s
+                                                </button>
+                                            );
+                                        })}
                                     </div>
                                 </div>
 
-                                <div className="flex items-center gap-1.5">
-                                    {hasEmptySeats && (
-                                        <Button
-                                            variant="secondary"
-                                            size="sm"
-                                            fullWidth
-                                            loading={botFillBusy}
-                                            disabled={Boolean(launch?.embeddedHunt)}
-                                            leftIcon={<SimBotIcon className="w-3.5 h-3.5 text-accent" />}
-                                            onClick={() => void handleFillAllBots()}
-                                        >
-                                            Fill Open Seats with Bots
-                                        </Button>
-                                    )}
-                                    {hasBotSeats && (
-                                        <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            disabled={botFillBusy}
-                                            onClick={() => void handleClearBots()}
-                                            className="border border-line-soft text-ink-muted hover:text-negative shrink-0"
-                                        >
-                                            Clear Bots
-                                        </Button>
-                                    )}
-                                </div>
+                                {isHost && (
+                                    <div className="flex flex-col gap-2 pt-2 border-t border-line-soft">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="text-ludo-xs font-mono uppercase tracking-wider text-ink-muted">
+                                                AI Bot Fill
+                                            </span>
+                                            <div className="inline-flex items-center gap-1">
+                                                {BOT_TIERS.map((t) => (
+                                                    <button
+                                                        key={t.id}
+                                                        type="button"
+                                                        disabled={freeSettingBusy}
+                                                        onClick={() => void handlePickBotDiff(t.id)}
+                                                        className={`px-1.5 py-0.5 rounded text-ludo-xs font-mono font-semibold transition-colors cursor-pointer ${
+                                                            activeBotDiff === t.id
+                                                                ? 'bg-accent-soft text-accent border border-accent/40'
+                                                                : 'text-ink-faint hover:text-ink-strong'
+                                                        }`}
+                                                    >
+                                                        {t.label}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
+
+                                        <div className="flex items-center gap-1.5">
+                                            {hasEmptySeats && (
+                                                <Button
+                                                    variant="secondary"
+                                                    size="sm"
+                                                    fullWidth
+                                                    loading={botFillBusy}
+                                                    disabled={Boolean(launch?.embeddedHunt)}
+                                                    leftIcon={<SimBotIcon className="w-3.5 h-3.5 text-accent" />}
+                                                    onClick={() => void handleFillAllBots()}
+                                                >
+                                                    Fill Open Seats with Bots
+                                                </Button>
+                                            )}
+                                            {hasBotSeats && (
+                                                <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    disabled={botFillBusy}
+                                                    onClick={() => void handleClearBots()}
+                                                    className="border border-line-soft text-ink-muted hover:text-negative shrink-0"
+                                                >
+                                                    Clear Bots
+                                                </Button>
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
                             </div>
                         )}
-                    </div>
-                )}
 
-                {/* Broadcast to Live Arena + Autofill Pool (Host Only when Seats Open) */}
-                {isHost && hasEmptySeats && launch && (
-                    <div className="grid grid-cols-2 gap-2">
-                        {roomAnnounce && (
+                        {/* Broadcast to Live Arena + Autofill Pool (Host Only when Seats Open) */}
+                        {isHost && hasEmptySeats && launch && (
+                            <div className="grid grid-cols-2 gap-2">
+                                {roomAnnounce && (
+                                    <Button
+                                        variant="secondary"
+                                        size="sm"
+                                        fullWidth
+                                        loading={roomAnnounce.isBroadcasting}
+                                        disabled={roomAnnounce.announced || Boolean(launch.embeddedHunt)}
+                                        leftIcon={
+                                            roomAnnounce.announced ? (
+                                                <CheckGlyphIcon className="w-3.5 h-3.5 text-positive" />
+                                            ) : (
+                                                <LiveRadarIcon className="w-3.5 h-3.5 text-warn" active />
+                                            )
+                                        }
+                                        title={
+                                            roomAnnounce.canAnnounceRoom
+                                                ? 'Announce this room in Live Arena broadcast feed'
+                                                : 'Switches room to Public and broadcasts in Live Arena'
+                                        }
+                                        onClick={() =>
+                                            void roomAnnounce.announceRoom({ makePublicIfPrivate: true })
+                                        }
+                                    >
+                                        {roomAnnounce.announced
+                                            ? `Live (${roomAnnounce.announceCd}s)`
+                                            : roomAnnounce.canAnnounceRoom
+                                              ? 'Broadcast Arena'
+                                              : 'Public & Broadcast'}
+                                    </Button>
+                                )}
+
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    fullWidth
+                                    disabled={launch.embeddedHunt}
+                                    leftIcon={<QuickDeployIcon className="w-3.5 h-3.5 text-accent" />}
+                                    onClick={launch.handleFillWithQuickMatch}
+                                >
+                                    {launch.embeddedHunt ? 'Searching Pool…' : 'Autofill Pool'}
+                                </Button>
+                            </div>
+                        )}
+
+                        {/* Quick Invite Friend Trigger for First Open Seat */}
+                        {hasEmptySeats && firstEmptySlot && onOpenInviteSlot && (
                             <Button
-                                variant="secondary"
+                                variant="ghost"
                                 size="sm"
                                 fullWidth
-                                loading={roomAnnounce.isBroadcasting}
-                                disabled={roomAnnounce.announced || Boolean(launch.embeddedHunt)}
-                                leftIcon={
-                                    roomAnnounce.announced ? (
-                                        <CheckGlyphIcon className="w-3.5 h-3.5 text-positive" />
-                                    ) : (
-                                        <LiveRadarIcon className="w-3.5 h-3.5 text-warn" active />
-                                    )
-                                }
-                                title={
-                                    roomAnnounce.canAnnounceRoom
-                                        ? 'Announce this room in Live Arena broadcast feed'
-                                        : 'Switches room to Public and broadcasts in Live Arena'
-                                }
-                                onClick={() =>
-                                    void roomAnnounce.announceRoom({ makePublicIfPrivate: true })
-                                }
+                                leftIcon={<EyeSpectateIcon className="w-3.5 h-3.5 text-accent" />}
+                                onClick={() => onOpenInviteSlot(firstEmptySlot)}
+                                className="border border-line-soft text-ink-muted hover:text-ink-strong"
                             >
-                                {roomAnnounce.announced
-                                    ? `Live (${roomAnnounce.announceCd}s)`
-                                    : roomAnnounce.canAnnounceRoom
-                                      ? 'Broadcast Arena'
-                                      : 'Public & Broadcast'}
+                                Invite Online Friends
                             </Button>
                         )}
 
-                        <Button
-                            variant="secondary"
-                            size="sm"
-                            fullWidth
-                            disabled={launch.embeddedHunt}
-                            leftIcon={<QuickDeployIcon className="w-3.5 h-3.5 text-accent" />}
-                            onClick={launch.handleFillWithQuickMatch}
-                        >
-                            {launch.embeddedHunt ? 'Searching Pool…' : 'Autofill Pool'}
-                        </Button>
+                        {isHost && lowBalanceCount > 0 && (
+                            <div className="px-2.5 py-1.5 rounded-lg bg-warn/12 border border-warn/35 flex items-center gap-2 text-ludo-xs text-warn">
+                                <WarningHexIcon className="w-3.5 h-3.5 shrink-0" />
+                                <span>
+                                    {lowBalanceCount === 1 ? '1 player is' : `${lowBalanceCount} players are`} short on CHIPS. Lower the stake or wait.
+                                </span>
+                            </div>
+                        )}
                     </div>
-                )}
-
-                {/* Quick Invite Friend Trigger for First Open Seat */}
-                {hasEmptySeats && firstEmptySlot && onOpenInviteSlot && (
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        fullWidth
-                        leftIcon={<EyeSpectateIcon className="w-3.5 h-3.5 text-accent" />}
-                        onClick={() => onOpenInviteSlot(firstEmptySlot)}
-                        className="border border-line-soft text-ink-muted hover:text-ink-strong"
-                    >
-                        Invite Online Friends
-                    </Button>
-                )}
-
-                {isHost && lowBalanceCount > 0 && (
-                    <div className="px-2.5 py-1.5 rounded-lg bg-warn/12 border border-warn/35 flex items-center gap-2 text-ludo-xs text-warn">
-                        <WarningHexIcon className="w-3.5 h-3.5 shrink-0" />
-                        <span>
-                            {lowBalanceCount === 1 ? '1 player is' : `${lowBalanceCount} players are`} short on CHIPS. Lower the stake or wait.
-                        </span>
-                    </div>
-                )}
-
-                {/* Primary Launch / Guest Ready CTA */}
-                <div className="flex items-center gap-2">
-                    {isHost && launch ? (
-                        <Button
-                            variant="primary"
-                            size="lg"
-                            fullWidth
-                            disabled={!canStartMatch(lobbyState)}
-                            onClick={handleStartMatch}
-                        >
-                            Start Squad Match
-                        </Button>
-                    ) : (
-                        <Button
-                            variant={mySlot?.ready ? 'secondary' : 'primary'}
-                            size="lg"
-                            fullWidth
-                            leftIcon={mySlot?.ready ? <CheckGlyphIcon className="w-4 h-4 text-positive" /> : undefined}
-                            onClick={() => void toggleLobbyReady(!mySlot?.ready)}
-                        >
-                            {mySlot?.ready ? 'Ready — Waiting for Host' : 'Ready Up'}
-                        </Button>
-                    )}
                 </div>
 
-                {isHost && !canStartMatch(lobbyState) && (
-                    <p className="text-center text-ludo-xs text-ink-faint">
-                        Invite friends on the board or fill open seats to launch.
-                    </p>
-                )}
+                {/* Tier 3 Pinned Squad Launch Footer — Never Scrolls Out of View */}
+                <div className="desktop-play-tier-footer">
+                    <div className="flex items-center gap-2">
+                        {isHost && launch ? (
+                            <Button
+                                variant="primary"
+                                size="lg"
+                                fullWidth
+                                disabled={!canStartMatch(lobbyState)}
+                                onClick={handleStartMatch}
+                            >
+                                Start Squad Match
+                            </Button>
+                        ) : (
+                            <Button
+                                variant={mySlot?.ready ? 'secondary' : 'primary'}
+                                size="lg"
+                                fullWidth
+                                leftIcon={mySlot?.ready ? <CheckGlyphIcon className="w-4 h-4 text-positive" /> : undefined}
+                                onClick={() => void toggleLobbyReady(!mySlot?.ready)}
+                            >
+                                {mySlot?.ready ? 'Ready — Waiting for Host' : 'Ready Up'}
+                            </Button>
+                        )}
+                    </div>
 
-                <button
-                    type="button"
-                    onClick={handleLeaveOrClose}
-                    className="self-center text-ludo-xs text-ink-faint hover:text-negative transition-colors cursor-pointer"
-                >
-                    {isHost ? 'Close squad room' : 'Leave squad room'}
-                </button>
+                    <div className="flex items-center justify-between gap-2 text-ludo-xs">
+                        <span className="text-ink-faint truncate">
+                            {isHost && !canStartMatch(lobbyState)
+                                ? 'Invite friends or fill open seats to launch.'
+                                : `Room #${lobbyState.roomCode} · ${joinedCount}/${totalSeats} ready`}
+                        </span>
+                        <button
+                            type="button"
+                            onClick={handleLeaveOrClose}
+                            className="shrink-0 font-medium text-ink-muted hover:text-negative transition-colors cursor-pointer"
+                        >
+                            {isHost ? 'Close room' : 'Leave room'}
+                        </button>
+                    </div>
+                </div>
             </div>
         );
     }
 
-    // ── Pre-Creation Squad Dock ───────────────────────────────────────────────
+    // ── Pre-Creation Squad Dock (Join by Code Row + optional Create CTA) ──────
     return (
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-2.5">
             {stakeSelector}
 
-            <Button
-                variant="primary"
-                size="lg"
-                fullWidth
-                loading={Boolean(launch?.isCreatingRoom)}
-                disabled={isQueueActive || Boolean(launch?.isCreatingRoom)}
-                leftIcon={<SquadRoomIcon className="w-4 h-4" active />}
-                onClick={triggerCreateSquad}
-            >
-                {isQueueActive ? 'Cancel Online Queue First' : 'Create Squad Room'}
-            </Button>
+            {!externalPrimaryCta && (
+                <>
+                    <Button
+                        variant="primary"
+                        size="lg"
+                        fullWidth
+                        loading={Boolean(launch?.isCreatingRoom)}
+                        disabled={isQueueActive || Boolean(launch?.isCreatingRoom)}
+                        leftIcon={<SquadRoomIcon className="w-4 h-4" active />}
+                        onClick={triggerCreateSquad}
+                    >
+                        {isQueueActive ? 'Cancel Online Queue First' : 'Create Squad Room'}
+                    </Button>
 
-            <div className="flex items-center gap-3">
-                <span className="flex-1 h-px bg-line-soft" aria-hidden="true" />
-                <span className="text-ludo-xs text-ink-faint">or join with code</span>
-                <span className="flex-1 h-px bg-line-soft" aria-hidden="true" />
-            </div>
+                    <div className="flex items-center gap-3">
+                        <span className="flex-1 h-px bg-line-soft" aria-hidden="true" />
+                        <span className="text-ludo-xs text-ink-faint">or join with code</span>
+                        <span className="flex-1 h-px bg-line-soft" aria-hidden="true" />
+                    </div>
+                </>
+            )}
 
             <form onSubmit={handleJoinSubmit} className="flex items-center gap-2">
                 <input
@@ -697,19 +713,20 @@ export function DesktopSquadStage({
                     value={joinCodeInput}
                     onChange={(e) => setJoinCodeInput(e.target.value)}
                     aria-label="Room code or invite link"
-                    placeholder="Enter room code or link"
+                    placeholder="Join with room code or invite link"
                     autoComplete="off"
                     autoCorrect="off"
                     autoCapitalize="none"
                     spellCheck={false}
-                    className="flex-1 h-10 px-3.5 rounded-[10px] bg-surface-recessed border border-line-soft focus:border-accent focus:outline-none text-ludo-sm font-mono text-ink-strong placeholder:text-ink-faint"
+                    className="flex-1 h-9 px-3 rounded-[10px] bg-surface-recessed border border-line-soft focus:border-accent focus:outline-none text-ludo-xs font-mono text-ink-strong placeholder:text-ink-faint"
                 />
                 <Button
                     type="submit"
                     variant="secondary"
-                    size="md"
+                    size="sm"
                     loading={Boolean(launch?.pendingJoin)}
                     disabled={isQueueActive || Boolean(launch?.pendingJoin) || !joinCodeInput.trim()}
+                    className="!h-9 px-3.5"
                 >
                     Join
                 </Button>

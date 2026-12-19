@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 import type { ActiveMatchSummary } from '@/app/api/matches/active/route';
 import { AFK_MAX_TRIGGERS, getKickReasonMessage } from '@3077/engine/afkPolicy';
@@ -30,9 +31,16 @@ export function RejoinMatchModal({
     onExitMatch,
     onDismissKicked,
 }: RejoinMatchModalProps) {
+    const [mounted, setMounted] = useState(false);
     const [skewMs] = useState(() => activeMatch.serverNow - Date.now());
     const [nowMs, setNowMs] = useState(() => Date.now() + skewMs);
     const [busy, setBusy] = useState(false);
+    const dialogRef = useRef<HTMLDivElement | null>(null);
+    const titleId = useId();
+
+    useEffect(() => {
+        setMounted(true);
+    }, []);
 
     useEffect(() => {
         if (activeMatch.seatStatus !== 'tier1_afk') return;
@@ -51,36 +59,62 @@ export function RejoinMatchModal({
     const progress = deadlineAt != null ? Math.min(1, Math.max(0, remainingMs / windowMs)) : 1;
     const reduced = prefersReducedMotion();
 
-    return (
+    useEffect(() => {
+        if (!mounted) return;
+        const prev = document.activeElement as HTMLElement | null;
+        dialogRef.current?.focus();
+
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape' && (isKicked || expiredLocally)) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                onDismissKicked(activeMatch);
+            }
+        };
+        window.addEventListener('keydown', onKeyDown, true);
+        return () => {
+            window.removeEventListener('keydown', onKeyDown, true);
+            if (prev && prev.isConnected) prev.focus?.();
+        };
+    }, [mounted, isKicked, expiredLocally, onDismissKicked, activeMatch]);
+
+    if (!mounted) return null;
+
+    return createPortal(
         <div
             data-testid="rejoin-match-modal"
-            className="fixed inset-0 z-[95] flex items-center justify-center bg-black/75 backdrop-blur-md p-4"
+            className="fixed inset-0 z-[1150] flex items-center justify-center bg-surface-page/80 backdrop-blur-md p-4"
         >
             <motion.div
+                ref={dialogRef}
+                tabIndex={-1}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby={titleId}
                 initial={reduced ? false : { scale: 0.94, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 transition={{ duration: reduced ? 0.01 : 0.2, ease: [0.22, 1, 0.36, 1] }}
-                className={`panel-shell-3077 relative overflow-hidden w-full max-w-sm rounded-2xl border bg-surface-panel/95 p-6 text-center flex flex-col items-center gap-4 ${
+                className={`panel-shell-3077 relative overflow-hidden w-full max-w-sm rounded-2xl border bg-surface-panel p-6 text-center flex flex-col items-center gap-4 shadow-2xl focus:outline-none ${
                     isKicked || expiredLocally
-                        ? 'border-red-500/60 shadow-[0_0_40px_rgba(239,68,68,0.28)]'
+                        ? 'border-negative/60'
                         : isTier1
-                          ? 'border-amber-400/60 shadow-[0_0_36px_rgba(251,191,36,0.22)]'
-                          : 'border-accent/60 shadow-[0_0_36px_color-mix(in_srgb,var(--accent)_25%,transparent)]'
+                          ? 'border-warn/60'
+                          : 'border-accent/60'
                 }`}
             >
                 <HudCornerTicks />
 
                 {isKicked || expiredLocally ? (
                     <>
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-500/20 border border-red-400/50 text-ludo-xs font-mono font-black uppercase tracking-[0.18em] text-red-300">
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-negative/15 border border-negative/45 text-ludo-xs font-mono font-bold label-chrome uppercase tracking-[0.18em] text-negative">
                             <WarningHexIcon className="w-3.5 h-3.5" />
                             Removed for AFK
                         </span>
                         <div className="space-y-1.5">
-                            <h2 className="text-lg font-extrabold text-white tracking-tight">
+                            <h2 id={titleId} className="text-ludo-lg font-extrabold text-ink-strong tracking-tight">
                                 Permanent Bot Takeover
                             </h2>
-                            <p className="text-sm text-red-200 font-medium">
+                            <p className="text-ludo-sm text-negative font-medium">
                                 {getKickReasonMessage(activeMatch.kickReason ?? 'afk_timeout')}
                             </p>
                             <p className="text-ludo-xs font-mono uppercase tracking-wider text-ink-muted">
@@ -88,11 +122,11 @@ export function RejoinMatchModal({
                             </p>
                         </div>
                         <Button
-                            variant="primary"
+                            variant="danger"
                             size="lg"
                             fullWidth
                             onClick={() => onDismissKicked(activeMatch)}
-                            className="uppercase tracking-[0.14em] bg-red-600 hover:bg-red-500 text-white"
+                            className="uppercase tracking-[0.14em]"
                         >
                             Close
                         </Button>
@@ -100,9 +134,9 @@ export function RejoinMatchModal({
                 ) : (
                     <>
                         <span
-                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-ludo-xs font-mono font-black uppercase tracking-[0.18em] ${
+                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-ludo-xs font-mono font-bold label-chrome uppercase tracking-[0.18em] ${
                                 isTier1
-                                    ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                                    ? 'bg-warn/15 border-warn/45 text-warn'
                                     : 'bg-accent/15 border-accent/45 text-accent'
                             }`}
                         >
@@ -111,17 +145,17 @@ export function RejoinMatchModal({
                         </span>
 
                         <div className="space-y-1.5 w-full">
-                            <h2 className="text-lg font-extrabold text-white tracking-tight">
+                            <h2 id={titleId} className="text-ludo-lg font-extrabold text-ink-strong tracking-tight">
                                 Live Match Found
                             </h2>
-                            <p className="text-sm font-mono font-bold text-ink-strong uppercase tracking-wider">
+                            <p className="text-ludo-sm font-mono font-bold text-ink-strong uppercase tracking-wider tabular-nums">
                                 {activeMatch.gameMode} · {activeMatch.playerCount}
                                 {isTier1 && deadlineAt != null ? ` · ${formatRemaining(remainingMs)}` : ''}
                             </p>
                             {isTier1 && deadlineAt != null && (
-                                <div className="mt-2 h-1.5 w-full rounded-full bg-black/45 overflow-hidden">
+                                <div className="mt-2 h-1.5 w-full rounded-full bg-surface-recessed border border-line-soft overflow-hidden">
                                     <div
-                                        className="h-full origin-left bg-amber-400"
+                                        className="h-full origin-left bg-warn"
                                         style={{ transform: `scaleX(${progress})` }}
                                     />
                                 </div>
@@ -140,7 +174,7 @@ export function RejoinMatchModal({
                                 Rejoin Match
                             </Button>
                             <Button
-                                variant="secondary"
+                                variant="danger"
                                 size="lg"
                                 fullWidth
                                 disabled={busy}
@@ -152,7 +186,7 @@ export function RejoinMatchModal({
                                         setBusy(false);
                                     }
                                 }}
-                                className="uppercase tracking-[0.14em] border-red-400/40 text-red-200 hover:bg-red-500/15"
+                                className="uppercase tracking-[0.14em]"
                             >
                                 {busy ? 'Exiting…' : 'Exit Match'}
                             </Button>
@@ -160,6 +194,7 @@ export function RejoinMatchModal({
                     </>
                 )}
             </motion.div>
-        </div>
+        </div>,
+        document.body,
     );
 }

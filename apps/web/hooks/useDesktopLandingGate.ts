@@ -53,6 +53,35 @@ function shouldShowDesktopLanding(): boolean {
   return true;
 }
 
+function syncLandingUrl(mode: 'landing' | 'client') {
+  if (typeof window === 'undefined') return;
+  try {
+    const url = new URL(window.location.href);
+    if (mode === 'landing') {
+      url.searchParams.delete('play');
+      url.searchParams.delete('tab');
+      url.searchParams.delete('landing');
+      url.searchParams.set('view', 'landing');
+    } else {
+      url.searchParams.delete('landing');
+      if (url.searchParams.get('view') === 'landing') {
+        url.searchParams.delete('view');
+      }
+      if (
+        !url.searchParams.has('room') &&
+        !url.searchParams.has('spectate') &&
+        !url.searchParams.has('tab') &&
+        url.searchParams.get('view') !== 'overview'
+      ) {
+        url.searchParams.set('play', '1');
+      }
+    }
+    window.history.replaceState({ ludoState: mode === 'landing' ? 'landing' : 'active' }, '', url.toString());
+  } catch {
+    /* ignore restricted history environments */
+  }
+}
+
 /**
  * useDesktopLandingGate — Desktop entry router.
  *
@@ -60,7 +89,8 @@ function shouldShowDesktopLanding(): boolean {
  * (`showLanding = true`), while deep-links (`?room=`, `?spectate=`, `?play=1`)
  * jump straight into the playable Desktop Client. Once the player clicks
  * "Play in Browser" / "Launch Client", `enterArena` transitions into the
- * playable DesktopAppShell for the session; `returnToLanding` returns anytime.
+ * playable DesktopAppShell for the session; `returnToLanding` returns anytime
+ * and keeps URL parameters predictable across reloads.
  */
 export function useDesktopLandingGate({ appState, onApplyLaunchConfig }: DesktopLandingGateOptions) {
   const [showLanding, setShowLanding] = useState<boolean>(() =>
@@ -84,6 +114,7 @@ export function useDesktopLandingGate({ appState, onApplyLaunchConfig }: Desktop
       } catch {
         /* ignore */
       }
+      syncLandingUrl('client');
       if (config && onApplyLaunchConfig) {
         onApplyLaunchConfig(config);
       }
@@ -98,6 +129,7 @@ export function useDesktopLandingGate({ appState, onApplyLaunchConfig }: Desktop
     } catch {
       /* ignore */
     }
+    syncLandingUrl('landing');
     setShowLanding(true);
   }, []);
 

@@ -528,4 +528,58 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         assert.match(cssSrc, /\.desktop-dm-split/);
         assert.match(cssSrc, /\.desktop-friends-split/);
     });
+
+    it('Desktop UX Review Hardening: verifies Home icon above Play, active-queue confirm, rail A11y, RejoinMatchModal z-1150, overlay rail, and Hybrid B+A+D Play Card', () => {
+        // NB 1 + P1: HomeBaseIcon above Play + explicit accessible names + active queue/squad confirmation
+        const iconsSrc = read('apps/web/app/components/icons.tsx');
+        assert.match(iconsSrc, /export const HomeBaseIcon/);
+
+        const railSrc = read('apps/web/app/components/desktop/DesktopNavRail.tsx');
+        assert.match(railSrc, /<HomeBaseIcon/);
+        assert.match(railSrc, /aria-label="Home — Return to Landing Page"/);
+        assert.match(railSrc, /aria-label="Overview and Rules"/);
+        assert.match(railSrc, /aria-label="Friends and Squads"/);
+        assert.match(railSrc, /aria-label="Settings"/);
+        assert.match(railSrc, /aria-current=\{isOverviewActive \? 'page' : undefined\}/);
+        assert.match(railSrc, /home-leave-queue-dialog/);
+        assert.match(railSrc, /Cancel & Go Home/);
+        assert.ok(
+            railSrc.indexOf('<HomeBaseIcon') < railSrc.indexOf('PRIMARY_ITEMS.map'),
+            'Home icon must render directly above Play in DesktopNavRail',
+        );
+
+        // P0: RejoinMatchModal portal + z-[1150] + dialog semantics + zero DARK_FIRST utilities
+        const rejoinSrc = read('apps/web/app/components/RejoinMatchModal.tsx');
+        assert.match(rejoinSrc, /createPortal/);
+        assert.match(rejoinSrc, /z-\[1150\]/);
+        assert.match(rejoinSrc, /role="dialog"/);
+        assert.match(rejoinSrc, /aria-modal="true"/);
+        assert.doesNotMatch(rejoinSrc, DARK_FIRST_RE, 'RejoinMatchModal must use semantic tokens');
+
+        // P0 + P1: page.tsx auto-closes drawers on match entry & routes Home in-match via QuitMatchDialog
+        const pageSrc = read('apps/web/app/page.tsx');
+        assert.match(pageSrc, /handleDesktopReturnToLanding/);
+        assert.match(pageSrc, /setPendingQuitWorkspace\('landing'\)/);
+        assert.match(pageSrc, /if \(appState === 'game' \|\| appState === 'spectating'\)/);
+
+        // NB 2 + P2 + P3: Concept B+A+D Hybrid Play Card (no collapsing, Free..10M detent ruler, 3-tier luminance + pinned CTA footer)
+        const playSrc = read('apps/web/app/components/desktop/DesktopPlayCenter.tsx');
+        assert.match(playSrc, /desktop-play-tier-setup/);
+        assert.match(playSrc, /desktop-play-tier-economy/);
+        assert.match(playSrc, /desktop-play-tier-footer/);
+        assert.match(playSrc, /desktop-contract-row/);
+        assert.match(playSrc, /desktop-stake-ruler/);
+        assert.match(playSrc, /ENTRY_FEE_TIERS\.map/);
+        assert.match(playSrc, /EST\. REWARD/);
+        assert.match(playSrc, /AI Tier/);
+
+        // P2: compact overlay rail + container-relative dock CSS
+        const cssSrc = read('apps/web/app/styles/desktop.css');
+        assert.match(cssSrc, /\.desktop-rail-overlay-backdrop/);
+        assert.match(cssSrc, /\.desktop-play-tier-setup/);
+        assert.match(cssSrc, /\.desktop-play-tier-economy/);
+        assert.match(cssSrc, /\.desktop-play-tier-footer/);
+        assert.match(cssSrc, /\.desktop-stake-ruler-stops/);
+        assert.doesNotMatch(cssSrc, /will-change\s*:/);
+    });
 });

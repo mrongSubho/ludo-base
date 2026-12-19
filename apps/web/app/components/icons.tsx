@@ -364,6 +364,17 @@ export const TokenOrbIcon = ({ className = 'w-4 h-4' }: IconProps) => (
 
 // ── Desktop Client v2 Navigation & Cockpit Icons ─────────────────────────────
 
+export const HomeBaseIcon = ({ className = 'w-5 h-5', active }: IconProps) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+        <path
+            d="M3.5 10.5L12 3.5L20.5 10.5V19.5L19 21H5L3.5 19.5V10.5Z"
+            fill="currentColor"
+            fillOpacity={fillOp(active)}
+        />
+        <path d="M9.5 21V14.5L12 13L14.5 14.5V21" />
+    </svg>
+);
+
 export const PlayArenaIcon = ({ className = 'w-5 h-5', active }: IconProps) => (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
         <polygon
