@@ -562,7 +562,7 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         assert.match(pageSrc, /setPendingQuitWorkspace\('landing'\)/);
         assert.match(pageSrc, /if \(appState === 'game' \|\| appState === 'spectating'\)/);
 
-        // NB 2 + P2 + P3: Concept B+A+D Hybrid Play Card (stable height, Free..1M detent ruler + 3M/5M/10M expander, Practice-only AI Tier)
+        // NB 2 + P2 + P3 + Option 1: Stacked Play Card (stable height, Free..1M detent ruler + 3M/5M/10M expander, Live Net Payout Ticket after 5% house + 2% burn, Practice-only AI Tier)
         const playSrc = read('apps/web/app/components/desktop/DesktopPlayCenter.tsx');
         assert.match(playSrc, /desktop-play-tier-setup/);
         assert.match(playSrc, /desktop-play-tier-economy/);
@@ -571,11 +571,17 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         assert.match(playSrc, /desktop-stake-ruler/);
         assert.match(playSrc, /standardStakeTiers\.map/);
         assert.match(playSrc, /desktop-high-stakes-tray/);
-        assert.match(playSrc, /\{isPracticeTab && \(\s*<div className="desktop-contract-row">/);
-        assert.match(playSrc, /EST\. REWARD/);
+        assert.match(playSrc, /desktop-payout-ticket/);
+        assert.match(playSrc, /MATCH_HOUSE_FEE_BPS = 500/);
+        assert.match(playSrc, /MATCH_BURN_FEE_BPS = 200/);
+        assert.match(playSrc, /export function computeNetMatchPayout/);
+        assert.match(playSrc, /House \(5%\)/);
+        assert.match(playSrc, /Burn \(2%\)/);
+        assert.match(playSrc, /YOU WIN/);
         assert.match(playSrc, /AI Tier/);
+        assert.match(playSrc, /isPracticeTab \? \(/);
 
-        // P2: compact overlay rail + consistent fixed dock height + 7-stop ruler CSS
+        // P2: compact overlay rail + consistent fixed dock height + 7-stop ruler + Option 1 payout ticket CSS
         const cssSrc = read('apps/web/app/styles/desktop.css');
         assert.match(cssSrc, /\.desktop-rail-overlay-backdrop/);
         assert.match(cssSrc, /\.desktop-play-tier-setup/);
@@ -585,6 +591,7 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         assert.match(cssSrc, /\.desktop-stake-ruler-stops/);
         assert.match(cssSrc, /grid-template-columns:\s*repeat\(7,\s*minmax\(0,\s*1fr\)\)/);
         assert.match(cssSrc, /\.desktop-high-stakes-tray/);
+        assert.match(cssSrc, /\.desktop-payout-ticket/);
         assert.doesNotMatch(cssSrc, /will-change\s*:/);
     });
 

@@ -151,12 +151,34 @@ const FORMATIONS: ReadonlyArray<{
     id: PlayMatchShape;
     shortLabel: string;
     label: string;
+    payoutHint: string;
     seatCount: number;
     deployTone: 'arena' | 'team';
 }> = [
-    { id: '1v1', shortLabel: '1v1', label: '1v1 Duel', seatCount: 2, deployTone: 'arena' },
-    { id: '2v2', shortLabel: '2v2', label: '2v2 Squad', seatCount: 4, deployTone: 'team' },
-    { id: '4P', shortLabel: '4P', label: '4P Arena', seatCount: 4, deployTone: 'arena' },
+    {
+        id: '1v1',
+        shortLabel: '1v1',
+        label: '1v1 Duel',
+        payoutHint: 'Winner Takes All',
+        seatCount: 2,
+        deployTone: 'arena',
+    },
+    {
+        id: '2v2',
+        shortLabel: '2v2',
+        label: '2v2 Squad',
+        payoutHint: '50 / 50 Team Split',
+        seatCount: 4,
+        deployTone: 'team',
+    },
+    {
+        id: '4P',
+        shortLabel: '4P',
+        label: '4P Arena',
+        payoutHint: '75 / 25 Podium',
+        seatCount: 4,
+        deployTone: 'arena',
+    },
 ];
 
 const AI_TIERS: ReadonlyArray<{
@@ -168,6 +190,94 @@ const AI_TIERS: ReadonlyArray<{
     { id: 'pro', label: 'Pro', desc: 'Balanced' },
     { id: 'master', label: 'Master', desc: 'Tactical' },
 ];
+
+export const MATCH_HOUSE_FEE_BPS = 500; // 5% house / protocol cut
+export const MATCH_BURN_FEE_BPS = 200; // 2% CHIPS burn
+const MATCH_FEE_BPS_DENOM = 10_000;
+
+export interface MatchPayoutEstimate {
+    grossPot: number;
+    houseCut: number;
+    burnCut: number;
+    netPool: number;
+    /** Per-player net win (sole winner in 1v1, each teammate in 2v2, 1st place in 4P). */
+    playerWin: number;
+    /** 2nd-place podium payout in 4P Arena (25% of net pool); 0 for 1v1 and 2v2. */
+    runnerUpWin: number;
+    /** Per-player net profit above entry stake. */
+    netProfit: number;
+}
+
+/**
+ * Computes per-player net CHIPS payout after 5% house cut + 2% burn (93% net pool),
+ * matching MatchPool / payoutPlan.ts splits (1v1 100%, 2v2 50/50, 4P 75/25 podium).
+ */
+export function computeNetMatchPayout(
+    stake: number,
+    shape: PlayMatchShape,
+): MatchPayoutEstimate {
+    if (!Number.isFinite(stake) || stake <= 0) {
+        return {
+            grossPot: 0,
+            houseCut: 0,
+            burnCut: 0,
+            netPool: 0,
+            playerWin: 0,
+            runnerUpWin: 0,
+            netProfit: 0,
+        };
+    }
+    const seatCount = shape === '1v1' ? 2 : 4;
+    const grossPot = Math.floor(stake * seatCount);
+    const houseCut = Math.floor((grossPot * MATCH_HOUSE_FEE_BPS) / MATCH_FEE_BPS_DENOM);
+    const burnCut = Math.floor((grossPot * MATCH_BURN_FEE_BPS) / MATCH_FEE_BPS_DENOM);
+    const netPool = Math.max(0, grossPot - houseCut - burnCut);
+
+    if (shape === '1v1') {
+        return {
+            grossPot,
+            houseCut,
+            burnCut,
+            netPool,
+            playerWin: netPool,
+            runnerUpWin: 0,
+            netProfit: Math.max(0, netPool - stake),
+        };
+    }
+
+    if (shape === '2v2') {
+        const playerWin = Math.floor(netPool / 2);
+        return {
+            grossPot,
+            houseCut,
+            burnCut,
+            netPool,
+            playerWin,
+            runnerUpWin: 0,
+            netProfit: Math.max(0, playerWin - stake),
+        };
+    }
+
+    // 4P Arena top-2 podium: 1st 75%, 2nd 25% (exact remainder to 1st)
+    const runnerUpWin = Math.floor((netPool * 25) / 100);
+    const playerWin = netPool - runnerUpWin;
+    return {
+        grossPot,
+        houseCut,
+        burnCut,
+        netPool,
+        playerWin,
+        runnerUpWin,
+        netProfit: Math.max(0, playerWin - stake),
+    };
+}
+
+function formatTicketChips(amount: number): string {
+    if (!Number.isFinite(amount) || amount <= 0) return '0';
+    const whole = Math.floor(amount);
+    if (whole < 100_000) return whole.toLocaleString('en-US');
+    return formatCompactChips(whole).toUpperCase();
+}
 
 function formatDuration(sec: number): string {
     const mins = Math.floor(sec / 60);
@@ -754,7 +864,10 @@ export function DesktopPlayCenter({
     const isPracticeTab = dockTab === 'practice';
 
     const effectiveStake = isPracticeTab ? 0 : wager;
-    const estRewardChips = effectiveStake > 0 ? effectiveStake * activeFormation.seatCount : 0;
+    const payoutEstimate = useMemo(
+        () => computeNetMatchPayout(effectiveStake, matchType),
+        [effectiveStake, matchType],
+    );
 
     const standardStakeTiers = useMemo(
         () => (ENTRY_FEE_TIERS as readonly number[]).filter((t) => t <= 1_000_000),
@@ -1134,21 +1247,26 @@ export function DesktopPlayCenter({
                     <>
                         {/* Scrollable Body (Tier 1 Recessed Setup + Tier 2 Elevated Economy) */}
                         <div className="desktop-play-dock-body">
-                            {/* ── TIER 1 (Concept D Recessed + Concept B Horizontal Key-Value Rows) ── */}
+                            {/* ── TIER 1 (Option 1: Full-Width Stacked RULESET & FORMATION Rows — 0px shift across all 3 tabs) ── */}
                             <div className="desktop-play-tier-setup">
                                 {/* Row 1: RULESET */}
                                 <div className="desktop-contract-row">
                                     <div className="desktop-contract-key">
-                                        <span className="text-ludo-xs font-mono font-bold uppercase tracking-wider text-ink-muted">
-                                            Ruleset
-                                        </span>
-                                        {configLocked && (
-                                            <span className="text-ludo-xs font-mono text-ink-faint">
-                                                Locked
+                                        <span className="inline-flex items-center gap-1.5 min-w-0">
+                                            <span className="text-ludo-xs font-mono font-bold uppercase tracking-wider text-ink-muted">
+                                                Ruleset
                                             </span>
-                                        )}
+                                            {configLocked && (
+                                                <span className="px-1.5 py-0.5 rounded bg-surface-panel border border-line-soft text-ludo-xs font-mono text-ink-faint leading-none">
+                                                    Locked
+                                                </span>
+                                            )}
+                                        </span>
+                                        <span className="text-ludo-xs font-mono uppercase tracking-wider text-ink-faint truncate">
+                                            {activeMode.eyebrow}
+                                        </span>
                                     </div>
-                                    <div className="grid grid-cols-5 gap-1" role="group" aria-label="Ruleset">
+                                    <div className="grid grid-cols-5 gap-1.5" role="group" aria-label="Ruleset">
                                         {COMBAT_MODES.map(({ id, label, Icon }) => {
                                             const selected = gameMode === id;
                                             return (
@@ -1167,12 +1285,12 @@ export function DesktopPlayCenter({
                                                             ? 'Cancel search or leave squad room to switch ruleset'
                                                             : label
                                                     }
-                                                    className={`desktop-choice-pill py-1.5 px-1 flex flex-col items-center justify-center gap-1 ${
+                                                    className={`desktop-choice-pill py-2 px-1 flex flex-col items-center justify-center gap-1.5 ${
                                                         configLocked ? 'opacity-55 cursor-not-allowed' : 'cursor-pointer'
                                                     }`}
                                                 >
                                                     <Icon
-                                                        className={`w-3.5 h-3.5 ${selected ? 'text-accent' : 'text-ink-muted'}`}
+                                                        className={`w-4 h-4 ${selected ? 'text-accent' : 'text-ink-muted'}`}
                                                         active={selected}
                                                     />
                                                     <span className="text-ludo-xs font-semibold tracking-tight leading-none">
@@ -1189,6 +1307,9 @@ export function DesktopPlayCenter({
                                     <div className="desktop-contract-key">
                                         <span className="text-ludo-xs font-mono font-bold uppercase tracking-wider text-ink-muted">
                                             Formation
+                                        </span>
+                                        <span className="text-ludo-xs font-mono uppercase tracking-wider text-ink-faint truncate">
+                                            {activeFormation.payoutHint}
                                         </span>
                                     </div>
                                     <div className="desktop-seg-track" role="group" aria-label="Formation">
@@ -1209,213 +1330,186 @@ export function DesktopPlayCenter({
                                                     title={
                                                         configLocked
                                                             ? 'Cancel search or leave squad room to switch formation'
-                                                            : f.label
+                                                            : `${f.label} — ${f.payoutHint}`
                                                     }
                                                     className={`desktop-seg-btn text-ludo-xs font-semibold ${
                                                         configLocked ? 'opacity-55 cursor-not-allowed' : 'cursor-pointer'
                                                     }`}
                                                 >
-                                                    <span>{f.shortLabel}</span>
+                                                    <span>{f.label}</span>
                                                 </button>
                                             );
                                         })}
                                     </div>
                                 </div>
+                            </div>
 
-                                {/* Row 3: AI TIER (Practice mode only — Online & Squad use live/room matchmaking) */}
-                                {isPracticeTab && (
-                                    <div className="desktop-contract-row">
-                                        <div className="desktop-contract-key">
-                                            <span className="text-ludo-xs font-mono font-bold uppercase tracking-wider text-ink-muted">
-                                                AI Tier
-                                            </span>
+                            {/* ── TIER 2 (Option 1: Practice AI Tier + Simulation Ticket OR Entry Stake Ruler + Live Net Payout Ticket) ── */}
+                            <div className="desktop-play-tier-economy">
+                                {isPracticeTab ? (
+                                    <>
+                                        {/* Practice-only AI Difficulty Tier */}
+                                        <div className="desktop-contract-row">
+                                            <div className="desktop-contract-key">
+                                                <span className="text-ludo-xs font-mono font-bold uppercase tracking-wider text-ink-muted">
+                                                    AI Tier
+                                                </span>
+                                                <span className="text-ludo-xs font-mono uppercase tracking-wider text-ink-faint">
+                                                    Bot Difficulty
+                                                </span>
+                                            </div>
+                                            <div
+                                                className="grid grid-cols-3 gap-1.5"
+                                                role="group"
+                                                aria-label="AI difficulty tier"
+                                            >
+                                                {AI_TIERS.map((t) => {
+                                                    const selected = botDifficulty === t.id;
+                                                    return (
+                                                        <button
+                                                            key={t.id}
+                                                            type="button"
+                                                            onClick={() => {
+                                                                getSoundEngine().play('ui_select');
+                                                                onChangeBotDifficulty(t.id);
+                                                            }}
+                                                            aria-label={`${t.label} AI (${t.desc})`}
+                                                            aria-pressed={selected}
+                                                            data-selected={selected ? 'true' : 'false'}
+                                                            title={`${t.label} — ${t.desc} AI`}
+                                                            className="desktop-choice-pill py-2.5 px-2 flex flex-col items-center justify-center gap-0.5 cursor-pointer"
+                                                        >
+                                                            <span className="inline-flex items-center gap-1.5 text-ludo-xs font-semibold text-ink-strong leading-none">
+                                                                {selected && (
+                                                                    <span
+                                                                        className="w-1.5 h-1.5 rounded-full bg-positive shrink-0"
+                                                                        aria-hidden="true"
+                                                                    />
+                                                                )}
+                                                                <span>{t.label}</span>
+                                                            </span>
+                                                            <span className="text-ludo-xs font-mono text-ink-faint leading-none">
+                                                                {t.desc}
+                                                            </span>
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
                                         </div>
-                                        <div className="desktop-seg-track" role="group" aria-label="AI difficulty tier">
-                                            {AI_TIERS.map((t) => {
-                                                const selected = botDifficulty === t.id;
-                                                return (
+
+                                        {/* Practice Offline Simulation Ticket */}
+                                        <div className="desktop-payout-ticket">
+                                            <div className="desktop-payout-ticket-head">
+                                                <span className="text-ludo-xs font-mono font-bold uppercase tracking-wider text-ink-muted">
+                                                    Local Simulation
+                                                </span>
+                                                <span className="text-ludo-sm font-mono font-bold text-positive tabular-nums">
+                                                    OFFLINE · FREE
+                                                </span>
+                                            </div>
+                                            <div className="desktop-payout-ticket-meta text-ludo-xs font-mono">
+                                                <span className="text-ink-faint">
+                                                    AI{' '}
+                                                    <strong className="text-ink-strong font-semibold">
+                                                        {activeAiTier.label}
+                                                    </strong>
+                                                </span>
+                                                <span className="text-ink-faint">
+                                                    Seats{' '}
+                                                    <strong className="text-ink-strong font-semibold tabular-nums">
+                                                        {activeFormation.shortLabel}
+                                                    </strong>
+                                                </span>
+                                                <span className="text-ink-faint">
+                                                    Stake{' '}
+                                                    <strong className="text-ink-strong font-semibold tabular-nums">
+                                                        0 CHIPS
+                                                    </strong>
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </>
+                                ) : (
+                                    <>
+                                        {/* Entry Stake Header + High-Roller (+3M+) Expander + Wallet Balance */}
+                                        <div className="flex items-center justify-between gap-2">
+                                            <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                                                <span className="text-ludo-xs font-mono font-bold uppercase tracking-wider text-ink-muted">
+                                                    Entry Stake
+                                                </span>
+                                                <span className="px-1.5 py-0.5 rounded bg-surface-recessed border border-line-soft text-ludo-xs font-mono font-bold text-accent leading-none">
+                                                    {`${getEntryFeeTierName(effectiveStake)} · ${formatDialTierLabel(effectiveStake)}`}
+                                                </span>
+                                                {highRollerTiers.length > 0 && (
                                                     <button
-                                                        key={t.id}
                                                         type="button"
                                                         onClick={() => {
                                                             getSoundEngine().play('ui_select');
-                                                            onChangeBotDifficulty(t.id);
+                                                            setHighStakesOpen((prev) => !prev);
                                                         }}
-                                                        aria-label={`${t.label} AI (${t.desc})`}
-                                                        aria-pressed={selected}
-                                                        data-selected={selected ? 'true' : 'false'}
-                                                        title={`${t.label} — ${t.desc} AI`}
-                                                        className="desktop-seg-btn text-ludo-xs font-semibold cursor-pointer"
+                                                        aria-expanded={showHighStakes}
+                                                        aria-controls="desktop-high-stakes-tray"
+                                                        title="Toggle high-roller stakes (3M, 5M, 10M CHIPS)"
+                                                        className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-ludo-xs font-mono font-bold leading-none transition-colors cursor-pointer ${
+                                                            isHighRollerSelected || showHighStakes
+                                                                ? 'border-warn/55 bg-warn/15 text-warn'
+                                                                : 'border-line-soft bg-surface-recessed text-ink-muted hover:text-ink-strong hover:border-line-strong'
+                                                        }`}
                                                     >
-                                                        {selected && (
-                                                            <span
-                                                                className="w-1.5 h-1.5 rounded-full bg-positive shrink-0"
-                                                                aria-hidden="true"
-                                                            />
-                                                        )}
-                                                        <span>{t.label}</span>
+                                                        <span>{showHighStakes ? '−' : '+'}</span>
+                                                        <span>3M+</span>
                                                     </button>
-                                                );
-                                            })}
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
+                                                )}
+                                            </div>
 
-                            {/* ── TIER 2 (Concept D Elevated Economy + Concept A Entry Stake Detent Ruler Free..1M + 3M/5M/10M Expander) ── */}
-                            <div className="desktop-play-tier-economy">
-                                <div className="flex items-start justify-between gap-2">
-                                    <div className="flex flex-col gap-0.5 min-w-0">
-                                        <div className="flex items-center gap-1.5 flex-wrap">
-                                            <span className="text-ludo-xs font-mono font-bold uppercase tracking-wider text-ink-muted">
-                                                Entry Stake
-                                            </span>
-                                            <span className="px-1.5 py-0.5 rounded bg-surface-recessed border border-line-soft text-ludo-xs font-mono font-bold text-accent leading-none">
-                                                {isPracticeTab
-                                                    ? 'OFFLINE · FREE'
-                                                    : `${getEntryFeeTierName(effectiveStake)} · ${formatDialTierLabel(effectiveStake)}`}
-                                            </span>
-                                            {!isPracticeTab && highRollerTiers.length > 0 && (
+                                            {isConnected && !isGuest ? (
                                                 <button
                                                     type="button"
-                                                    onClick={() => {
-                                                        getSoundEngine().play('ui_select');
-                                                        setHighStakesOpen((prev) => !prev);
-                                                    }}
-                                                    aria-expanded={showHighStakes}
-                                                    aria-controls="desktop-high-stakes-tray"
-                                                    title="Toggle high-roller stakes (3M, 5M, 10M CHIPS)"
-                                                    className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-ludo-xs font-mono font-bold leading-none transition-colors cursor-pointer ${
-                                                        isHighRollerSelected || showHighStakes
-                                                            ? 'border-warn/55 bg-warn/15 text-warn'
-                                                            : 'border-line-soft bg-surface-recessed text-ink-muted hover:text-ink-strong hover:border-line-strong'
-                                                    }`}
+                                                    onClick={() => onOpenDrawer('wallet')}
+                                                    title="Open Wallet and Match Vault"
+                                                    className="px-2 py-1 rounded-lg bg-surface-recessed border border-line-soft hover:border-accent text-right flex flex-col items-end gap-0.5 transition-colors cursor-pointer shrink-0"
                                                 >
-                                                    <span>{showHighStakes ? '−' : '+'}</span>
-                                                    <span>3M+</span>
-                                                </button>
-                                            )}
-                                        </div>
-                                        <span className="text-ludo-xs font-mono text-positive font-semibold tabular-nums">
-                                            {estRewardChips > 0
-                                                ? `EST. REWARD ${formatCompactChips(estRewardChips)} CHIPS`
-                                                : isPracticeTab
-                                                  ? 'ZERO STAKE · LOCAL SIMULATION'
-                                                  : 'FREE ENTRY · ZERO RISK'}
-                                        </span>
-                                    </div>
-
-                                    {isConnected && !isGuest ? (
-                                        <button
-                                            type="button"
-                                            onClick={() => onOpenDrawer('wallet')}
-                                            title="Open Wallet and Match Vault"
-                                            className="px-2 py-1 rounded-lg bg-surface-recessed border border-line-soft hover:border-accent text-right flex flex-col items-end gap-0.5 transition-colors cursor-pointer shrink-0"
-                                        >
-                                            <span className="inline-flex items-center gap-1 text-ludo-xs font-mono font-bold text-ink-strong tabular-nums leading-none">
-                                                <ChipsHexIcon className="w-3 h-3 text-accent shrink-0" active />
-                                                <span>{formatCompactChips(playableChips)}</span>
-                                            </span>
-                                            <span className="text-ludo-xs font-mono text-ink-faint leading-none">
-                                                {stakeShortfall ? 'Top Up →' : 'WALLET'}
-                                            </span>
-                                        </button>
-                                    ) : (
-                                        <span className="px-2 py-1 rounded-lg bg-surface-recessed border border-line-soft text-ludo-xs font-mono text-ink-faint shrink-0">
-                                            Free Only
-                                        </span>
-                                    )}
-                                </div>
-
-                                {/* Concept A: Clean 7-Stop Calibrated Horizontal Detent Ruler (FREE → 1M) */}
-                                <div
-                                    role="radiogroup"
-                                    aria-label="Entry stake tiers from Free to 10M CHIPS"
-                                    tabIndex={configLocked || isPracticeTab ? -1 : 0}
-                                    onKeyDown={handleRulerKeyDown}
-                                    className="desktop-stake-ruler focus:outline-none"
-                                >
-                                    <div className="desktop-stake-ruler-rail" aria-hidden="true">
-                                        <div
-                                            className="desktop-stake-ruler-fill"
-                                            style={{ transform: `scaleX(${rulerFillRatio})` }}
-                                        />
-                                    </div>
-
-                                    <div className="desktop-stake-ruler-stops">
-                                        {standardStakeTiers.map((tier, idx) => {
-                                            const selected = !isHighRollerSelected && idx === activeStandardIndex;
-                                            const passed = isHighRollerSelected || idx <= activeStandardIndex;
-                                            const stakedLocked = tier > 0 && identityRequired;
-                                            const disabled = isPracticeTab || stakedLocked || configLocked;
-                                            const unaffordable =
-                                                !isPracticeTab &&
-                                                tier > 0 &&
-                                                isConnected &&
-                                                !isGuest &&
-                                                playableChips < tier;
-                                            const label = formatDialTierLabel(tier);
-                                            const tierName = getEntryFeeTierName(tier);
-
-                                            return (
-                                                <button
-                                                    key={tier}
-                                                    type="button"
-                                                    role="radio"
-                                                    aria-checked={selected}
-                                                    aria-label={`${tierName} ${label} CHIPS`}
-                                                    disabled={disabled}
-                                                    onClick={() => {
-                                                        getSoundEngine().play('ui_select');
-                                                        setWager(tier);
-                                                    }}
-                                                    data-selected={selected ? 'true' : 'false'}
-                                                    data-passed={passed ? 'true' : 'false'}
-                                                    title={
-                                                        isPracticeTab
-                                                            ? 'Practice matches are always free'
-                                                            : configLocked
-                                                              ? 'Cancel search or leave squad room to change stake'
-                                                              : stakedLocked
-                                                                ? 'Connect a wallet to play staked matches'
-                                                                : `${tierName} · ${tier === 0 ? 'Free' : `${formatCompactChips(tier)} CHIPS`}`
-                                                    }
-                                                    className={`desktop-stake-stop ${
-                                                        disabled
-                                                            ? 'opacity-40 cursor-not-allowed'
-                                                            : unaffordable && !selected
-                                                              ? 'opacity-45 hover:opacity-90 cursor-pointer'
-                                                              : 'cursor-pointer'
-                                                    }`}
-                                                >
-                                                    {selected && (
-                                                        <span className="desktop-stake-stop-caret" aria-hidden="true" />
-                                                    )}
-                                                    <span className="desktop-stake-stop-tick" aria-hidden="true" />
-                                                    <span className="text-ludo-xs font-mono font-bold tracking-tight tabular-nums leading-none">
-                                                        {label}
+                                                    <span className="inline-flex items-center gap-1 text-ludo-xs font-mono font-bold text-ink-strong tabular-nums leading-none">
+                                                        <ChipsHexIcon className="w-3 h-3 text-accent shrink-0" active />
+                                                        <span>{formatCompactChips(playableChips)}</span>
+                                                    </span>
+                                                    <span className="text-ludo-xs font-mono text-ink-faint leading-none">
+                                                        {stakeShortfall ? 'Top Up →' : 'WALLET'}
                                                     </span>
                                                 </button>
-                                            );
-                                        })}
-                                    </div>
+                                            ) : (
+                                                <span className="px-2 py-1 rounded-lg bg-surface-recessed border border-line-soft text-ludo-xs font-mono text-ink-faint shrink-0">
+                                                    Free Only
+                                                </span>
+                                            )}
+                                        </div>
 
-                                    {/* Tiny High-Roller Expander Tray (3M | 5M | 10M) */}
-                                    {showHighStakes && highRollerTiers.length > 0 && (
+                                        {/* Concept A: Clean 7-Stop Calibrated Horizontal Detent Ruler (FREE → 1M) */}
                                         <div
-                                            id="desktop-high-stakes-tray"
-                                            className="desktop-high-stakes-tray"
+                                            role="radiogroup"
+                                            aria-label="Entry stake tiers from Free to 10M CHIPS"
+                                            tabIndex={configLocked ? -1 : 0}
+                                            onKeyDown={handleRulerKeyDown}
+                                            className="desktop-stake-ruler focus:outline-none"
                                         >
-                                            <span className="text-ludo-xs font-mono font-bold uppercase tracking-wider text-warn shrink-0">
-                                                High
-                                            </span>
-                                            <div className="grid grid-cols-3 gap-1 flex-1 min-w-0">
-                                                {highRollerTiers.map((tier) => {
-                                                    const selected = effectiveStake === tier;
-                                                    const stakedLocked = identityRequired;
-                                                    const disabled = isPracticeTab || stakedLocked || configLocked;
+                                            <div className="desktop-stake-ruler-rail" aria-hidden="true">
+                                                <div
+                                                    className="desktop-stake-ruler-fill"
+                                                    style={{ transform: `scaleX(${rulerFillRatio})` }}
+                                                />
+                                            </div>
+
+                                            <div className="desktop-stake-ruler-stops">
+                                                {standardStakeTiers.map((tier, idx) => {
+                                                    const selected = !isHighRollerSelected && idx === activeStandardIndex;
+                                                    const passed = isHighRollerSelected || idx <= activeStandardIndex;
+                                                    const stakedLocked = tier > 0 && identityRequired;
+                                                    const disabled = stakedLocked || configLocked;
                                                     const unaffordable =
-                                                        isConnected && !isGuest && playableChips < tier;
+                                                        tier > 0 &&
+                                                        isConnected &&
+                                                        !isGuest &&
+                                                        playableChips < tier;
                                                     const label = formatDialTierLabel(tier);
                                                     const tierName = getEntryFeeTierName(tier);
 
@@ -1432,81 +1526,227 @@ export function DesktopPlayCenter({
                                                                 setWager(tier);
                                                             }}
                                                             data-selected={selected ? 'true' : 'false'}
+                                                            data-passed={passed ? 'true' : 'false'}
                                                             title={
                                                                 configLocked
                                                                     ? 'Cancel search or leave squad room to change stake'
                                                                     : stakedLocked
                                                                       ? 'Connect a wallet to play staked matches'
-                                                                      : `${tierName} · ${formatCompactChips(tier)} CHIPS`
+                                                                      : `${tierName} · ${tier === 0 ? 'Free' : `${formatCompactChips(tier)} CHIPS`}`
                                                             }
-                                                            className={`desktop-high-stake-pill ${
+                                                            className={`desktop-stake-stop ${
                                                                 disabled
                                                                     ? 'opacity-40 cursor-not-allowed'
                                                                     : unaffordable && !selected
-                                                                      ? 'opacity-50 hover:opacity-95 cursor-pointer'
+                                                                      ? 'opacity-45 hover:opacity-90 cursor-pointer'
                                                                       : 'cursor-pointer'
                                                             }`}
                                                         >
-                                                            {label}
+                                                            {selected && (
+                                                                <span className="desktop-stake-stop-caret" aria-hidden="true" />
+                                                            )}
+                                                            <span className="desktop-stake-stop-tick" aria-hidden="true" />
+                                                            <span className="text-ludo-xs font-mono font-bold tracking-tight tabular-nums leading-none">
+                                                                {label}
+                                                            </span>
                                                         </button>
                                                     );
                                                 })}
                                             </div>
-                                        </div>
-                                    )}
-                                </div>
 
-                                {/* Slim Wallet Coverage Meter */}
-                                <div className="flex flex-col gap-1">
-                                    <div className="desktop-stake-coverage-bar" aria-hidden="true">
+                                            {/* Tiny High-Roller Expander Tray (3M | 5M | 10M) */}
+                                            {showHighStakes && highRollerTiers.length > 0 && (
+                                                <div
+                                                    id="desktop-high-stakes-tray"
+                                                    className="desktop-high-stakes-tray"
+                                                >
+                                                    <span className="text-ludo-xs font-mono font-bold uppercase tracking-wider text-warn shrink-0">
+                                                        High
+                                                    </span>
+                                                    <div className="grid grid-cols-3 gap-1 flex-1 min-w-0">
+                                                        {highRollerTiers.map((tier) => {
+                                                            const selected = effectiveStake === tier;
+                                                            const stakedLocked = identityRequired;
+                                                            const disabled = stakedLocked || configLocked;
+                                                            const unaffordable =
+                                                                isConnected && !isGuest && playableChips < tier;
+                                                            const label = formatDialTierLabel(tier);
+                                                            const tierName = getEntryFeeTierName(tier);
+
+                                                            return (
+                                                                <button
+                                                                    key={tier}
+                                                                    type="button"
+                                                                    role="radio"
+                                                                    aria-checked={selected}
+                                                                    aria-label={`${tierName} ${label} CHIPS`}
+                                                                    disabled={disabled}
+                                                                    onClick={() => {
+                                                                        getSoundEngine().play('ui_select');
+                                                                        setWager(tier);
+                                                                    }}
+                                                                    data-selected={selected ? 'true' : 'false'}
+                                                                    title={
+                                                                        configLocked
+                                                                            ? 'Cancel search or leave squad room to change stake'
+                                                                            : stakedLocked
+                                                                              ? 'Connect a wallet to play staked matches'
+                                                                              : `${tierName} · ${formatCompactChips(tier)} CHIPS`
+                                                                    }
+                                                                    className={`desktop-high-stake-pill ${
+                                                                        disabled
+                                                                            ? 'opacity-40 cursor-not-allowed'
+                                                                            : unaffordable && !selected
+                                                                              ? 'opacity-50 hover:opacity-95 cursor-pointer'
+                                                                              : 'cursor-pointer'
+                                                                    }`}
+                                                                >
+                                                                    {label}
+                                                                </button>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        {/* Slim Wallet Coverage Meter */}
+                                        <div className="flex flex-col gap-1">
+                                            <div className="desktop-stake-coverage-bar" aria-hidden="true">
+                                                <div
+                                                    className={`desktop-stake-coverage-fill ${
+                                                        stakeShortfall ? 'bg-warn' : 'bg-accent'
+                                                    }`}
+                                                    style={{ transform: `scaleX(${coverageRatio})` }}
+                                                />
+                                            </div>
+                                            {stakeShortfall && (
+                                                <div className="flex items-center justify-between text-ludo-xs font-mono text-warn">
+                                                    <span>Short {formatCompactChips(effectiveStake - playableChips)} CHIPS</span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => onOpenDrawer('wallet')}
+                                                        className="underline hover:text-ink-strong cursor-pointer"
+                                                    >
+                                                        Fund Vault
+                                                    </button>
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        {/* Option 1: Live Net Match Payout Receipt Ticket (after 5% House Cut + 2% Burn) */}
                                         <div
-                                            className={`desktop-stake-coverage-fill ${
-                                                stakeShortfall ? 'bg-warn' : 'bg-accent'
+                                            className={`desktop-payout-ticket ${
+                                                dockTab === 'squad' ? 'desktop-payout-ticket--compact' : ''
                                             }`}
-                                            style={{ transform: `scaleX(${coverageRatio})` }}
-                                        />
-                                    </div>
-                                    {stakeShortfall && (
-                                        <div className="flex items-center justify-between text-ludo-xs font-mono text-warn">
-                                            <span>Short {formatCompactChips(effectiveStake - playableChips)} CHIPS</span>
-                                            <button
-                                                type="button"
-                                                onClick={() => onOpenDrawer('wallet')}
-                                                className="underline hover:text-ink-strong cursor-pointer"
-                                            >
-                                                Fund Vault
-                                            </button>
+                                            aria-label="Estimated net match payout"
+                                        >
+                                            {effectiveStake > 0 ? (
+                                                <>
+                                                    <div className="desktop-payout-ticket-head">
+                                                        <div className="flex items-center gap-1.5 min-w-0">
+                                                            <span className="text-ludo-xs font-mono font-bold uppercase tracking-wider text-ink-muted shrink-0">
+                                                                {matchType === '4P' ? 'YOU WIN · 1ST' : 'YOU WIN'}
+                                                            </span>
+                                                            {matchType === '2v2' && (
+                                                                <span className="text-ludo-xs font-mono text-ink-faint truncate tabular-nums">
+                                                                    EACH · TEAM {formatTicketChips(payoutEstimate.netPool)}
+                                                                </span>
+                                                            )}
+                                                            {matchType === '4P' && payoutEstimate.runnerUpWin > 0 && (
+                                                                <span className="text-ludo-xs font-mono text-ink-faint truncate tabular-nums">
+                                                                    2ND {formatTicketChips(payoutEstimate.runnerUpWin)}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        <span className="text-ludo-sm font-mono font-bold text-positive tabular-nums shrink-0">
+                                                            {formatTicketChips(payoutEstimate.playerWin)} CHIPS
+                                                        </span>
+                                                    </div>
+                                                    <div className="desktop-payout-ticket-meta text-ludo-xs font-mono tabular-nums">
+                                                        <span className="text-ink-faint">
+                                                            Gross Pot{' '}
+                                                            <strong className="text-ink-strong font-semibold">
+                                                                {formatTicketChips(payoutEstimate.grossPot)}
+                                                            </strong>
+                                                        </span>
+                                                        <span className="text-ink-faint">
+                                                            House (5%){' '}
+                                                            <strong className="text-ink-muted font-semibold">
+                                                                −{formatTicketChips(payoutEstimate.houseCut)}
+                                                            </strong>
+                                                        </span>
+                                                        <span className="text-ink-faint">
+                                                            Burn (2%){' '}
+                                                            <strong className="text-ink-muted font-semibold">
+                                                                −{formatTicketChips(payoutEstimate.burnCut)}
+                                                            </strong>
+                                                        </span>
+                                                    </div>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <div className="desktop-payout-ticket-head">
+                                                        <span className="text-ludo-xs font-mono font-bold uppercase tracking-wider text-ink-muted">
+                                                            Free Arena
+                                                        </span>
+                                                        <span className="text-ludo-sm font-mono font-bold text-positive tabular-nums">
+                                                            ZERO RISK
+                                                        </span>
+                                                    </div>
+                                                    <div className="desktop-payout-ticket-meta text-ludo-xs font-mono tabular-nums">
+                                                        <span className="text-ink-faint">
+                                                            Entry{' '}
+                                                            <strong className="text-ink-strong font-semibold">
+                                                                0 CHIPS
+                                                            </strong>
+                                                        </span>
+                                                        <span className="text-ink-faint">
+                                                            House{' '}
+                                                            <strong className="text-ink-muted font-semibold">
+                                                                0%
+                                                            </strong>
+                                                        </span>
+                                                        <span className="text-ink-faint">
+                                                            Burn{' '}
+                                                            <strong className="text-ink-muted font-semibold">
+                                                                0%
+                                                            </strong>
+                                                        </span>
+                                                    </div>
+                                                </>
+                                            )}
                                         </div>
-                                    )}
-                                </div>
 
-                                {/* Pre-room Squad Join-by-Code Input (kept visible in Squad tab) */}
-                                {dockTab === 'squad' && !hasSquadRoom && (
-                                    <div className="pt-2 border-t border-line-soft">
-                                        <DesktopSquadStage
-                                            section="squad"
-                                            gameMode={gameMode}
-                                            matchType={matchType}
-                                            wager={wager}
-                                            botDifficulty={botDifficulty}
-                                            onChangeBotDifficulty={onChangeBotDifficulty}
-                                            onStartPracticeBots={(diff) => {
-                                                if (isQueueActive) return;
-                                                triggerBoardInteraction();
-                                                onStartGame(true, diff);
-                                            }}
-                                            onStartPassAndPlay={() => {
-                                                if (isQueueActive) return;
-                                                triggerBoardInteraction();
-                                                onStartPassAndPlay();
-                                            }}
-                                            onOpenProfile={onOpenProfile}
-                                            onOpenInviteSlot={openInviteForSlot}
-                                            onLaunchAction={triggerBoardInteraction}
-                                            roomAnnounce={roomAnnounce}
-                                            externalPrimaryCta
-                                        />
-                                    </div>
+                                        {/* Pre-room Squad Join-by-Code Input (kept visible in Squad tab) */}
+                                        {dockTab === 'squad' && !hasSquadRoom && (
+                                            <div className="pt-2 border-t border-line-soft">
+                                                <DesktopSquadStage
+                                                    section="squad"
+                                                    gameMode={gameMode}
+                                                    matchType={matchType}
+                                                    wager={wager}
+                                                    botDifficulty={botDifficulty}
+                                                    onChangeBotDifficulty={onChangeBotDifficulty}
+                                                    onStartPracticeBots={(diff) => {
+                                                        if (isQueueActive) return;
+                                                        triggerBoardInteraction();
+                                                        onStartGame(true, diff);
+                                                    }}
+                                                    onStartPassAndPlay={() => {
+                                                        if (isQueueActive) return;
+                                                        triggerBoardInteraction();
+                                                        onStartPassAndPlay();
+                                                    }}
+                                                    onOpenProfile={onOpenProfile}
+                                                    onOpenInviteSlot={openInviteForSlot}
+                                                    onLaunchAction={triggerBoardInteraction}
+                                                    roomAnnounce={roomAnnounce}
+                                                    externalPrimaryCta
+                                                />
+                                            </div>
+                                        )}
+                                    </>
                                 )}
                             </div>
                         </div>
@@ -1675,11 +1915,19 @@ export function DesktopPlayCenter({
                                                 {activeFormation.shortLabel} {activeMode.label.toUpperCase()}
                                             </span>
                                             <span className="text-ink-faint" aria-hidden="true">·</span>
-                                            <span className="tabular-nums text-accent font-semibold shrink-0">
+                                            <span
+                                                className={`tabular-nums font-semibold shrink-0 ${
+                                                    !isPracticeTab && effectiveStake > 0
+                                                        ? 'text-positive'
+                                                        : 'text-accent'
+                                                }`}
+                                            >
                                                 {isPracticeTab
                                                     ? `${activeAiTier.label.toUpperCase()} AI`
                                                     : effectiveStake > 0
-                                                      ? `${formatCompactChips(estRewardChips)} POT`
+                                                      ? matchType === '4P'
+                                                          ? `${formatTicketChips(payoutEstimate.playerWin)} 1ST`
+                                                          : `${formatTicketChips(payoutEstimate.playerWin)} WIN`
                                                       : 'FREE POOL'}
                                             </span>
                                         </span>
