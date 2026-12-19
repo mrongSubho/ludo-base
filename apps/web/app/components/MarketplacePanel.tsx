@@ -42,15 +42,23 @@ import {
     INITIAL_MARKET_ITEMS,
     RARITY_RANK,
     TAB_META,
+    computeMarketTelemetry,
     formatBalanceShort,
+    getItemLastSale,
+    normalizeTokenStandard,
     type MarketActivity,
+    type MarketCategoryFilter,
     type MarketItem,
     type MarketTab,
+    type MarketViewMode,
     type Mode,
     type Rarity,
     type SortKey,
     type StatusFilter,
+    type TokenStandardFilter,
 } from './marketplace/marketplaceTypes';
+
+const MARKET_VIEW_STORAGE_KEY = 'ludo-market-view-mode';
 
 const MarketplaceInspectView = dynamic(() =>
     import('./marketplace/MarketplaceInspectView').then(m => m.MarketplaceInspectView),
@@ -85,10 +93,13 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
     // ─── Catalog (real gear: themes/dices/tokens equip, items are collectibles) ───
     const [marketData, setMarketData] = useState<MarketItem[]>(INITIAL_MARKET_ITEMS);
 
-    // ─── Mode + navigation state ───
+    // ─── Mode + navigation state (Default Category Tab: All) ───
     const [mode, setMode] = useState<Mode>('market');
-    const [activeTab, setActiveTab] = useState<MarketTab>('themes');
+    const [activeTab, setActiveTab] = useState<MarketCategoryFilter>('all');
     const [currency, setCurrency] = useState<MarketCurrency>('CHIPS');
+    const [viewMode, setViewMode] = useState<MarketViewMode>('cards');
+    const [inspectorOpen, setInspectorOpen] = useState(true);
+    const [filtersSidebarOpen, setFiltersSidebarOpen] = useState(true);
     const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
     const [confirmItem, setConfirmItem] = useState<MarketItem | null>(null);
     const [isSelling, setIsSelling] = useState(false);
@@ -96,16 +107,41 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
     const [sellCurrency, setSellCurrency] = useState<MarketCurrency>('CHIPS');
     const [listingDuration, setListingDuration] = useState<'7d' | '30d' | 'indefinite'>('7d');
 
+    // Hydrate persisted Cards / List view preference after mount
+    useEffect(() => {
+        try {
+            const saved = window.localStorage.getItem(MARKET_VIEW_STORAGE_KEY);
+            if (saved === 'cards' || saved === 'list') setViewMode(saved);
+        } catch {
+            /* ignore storage errors in restricted webviews */
+        }
+    }, []);
+
+    const handleViewModeChange = (next: MarketViewMode) => {
+        setViewMode(next);
+        try {
+            window.localStorage.setItem(MARKET_VIEW_STORAGE_KEY, next);
+        } catch {
+            /* ignore storage errors */
+        }
+    };
+
+    // Auto-collapse left facet sidebar below 1280px so 1024-1279px keeps generous 4-col breathing room
+    useEffect(() => {
+        if (!isXlDesktop) setFiltersSidebarOpen(false);
+    }, [isXlDesktop]);
+
     const selectedItem = useMemo(
         () => (selectedItemId ? marketData.find(i => i.id === selectedItemId) ?? null : null),
         [selectedItemId, marketData],
     );
 
-    // ─── Toolbar state ───
+    // ─── Toolbar & Facet Filter state ───
     const [search, setSearch] = useState('');
     const [sort, setSort] = useState<SortKey>('featured');
     const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
     const [rarityFilter, setRarityFilter] = useState<'all' | Rarity>('all');
+    const [standardFilter, setStandardFilter] = useState<TokenStandardFilter>('all');
     const [density, setDensity] = useState<'comfort' | 'compact'>('compact');
     const [filterOpen, setFilterOpen] = useState(false);
 
@@ -380,7 +416,7 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
         if (selectedItem) await buyItem(selectedItem);
     };
 
-    // ─── Complete-the-set: buy every missing piece of the active tab at once ───
+    // ─── Complete-the-set: buy every missing piece of the active scope at once ───
     const handleCompleteSet = async (missing: MarketItem[], total: number) => {
         if (isProcessing) return;
         if (!guard('market-buy')) return;
@@ -449,8 +485,10 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
         setErrorNote('');
     };
 
+    const showPinnedInspector = isDesktop && isXlDesktop && inspectorOpen;
+
     useEffect(() => {
-        if (!isDesktop || isXlDesktop || !selectedItem) return;
+        if (!isDesktop || showPinnedInspector || !selectedItem) return;
         const onKeyDown = (e: KeyboardEvent) => {
             if (e.key === 'Escape' && !isProcessing && !confirmItem) {
                 setSelectedItemId(null);
@@ -462,9 +500,9 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [isDesktop, isXlDesktop, selectedItem, isProcessing, confirmItem]);
+    }, [isDesktop, showPinnedInspector, selectedItem, isProcessing, confirmItem]);
 
-    // ─── Derived: counts, filtering, sorting, set progress ───
+    // ─── Derived: counts, filtering, sorting, telemetry, set progress ───
     const counts = useMemo(() => {
         const c = {} as Record<MarketTab, { total: number; owned: number }>;
         for (const t of TAB_META) {
@@ -476,38 +514,62 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
 
     const totalOwned = TAB_META.reduce((n, t) => n + counts[t.id].owned, 0);
 
+    const tabItems = useMemo(
+        () => (activeTab === 'all' ? marketData : marketData.filter(i => i.type === activeTab)),
+        [marketData, activeTab],
+    );
+
+    const facetBaseItems = useMemo(
+        () => (mode === 'loadout' ? tabItems.filter(i => ownedIds.includes(i.id)) : tabItems),
+        [tabItems, mode, ownedIds],
+    );
+
     const visibleItems = useMemo(() => {
         const q = search.trim().toLowerCase();
-        let items = marketData.filter(i => i.type === activeTab);
-        if (mode === 'loadout') items = items.filter(i => ownedIds.includes(i.id));
-        else if (statusFilter === 'sale') items = items.filter(i => !ownedIds.includes(i.id));
-        else if (statusFilter === 'owned') items = items.filter(i => ownedIds.includes(i.id));
+        let items = [...facetBaseItems];
+        if (mode === 'market') {
+            if (statusFilter === 'sale') items = items.filter(i => !ownedIds.includes(i.id));
+            else if (statusFilter === 'owned') items = items.filter(i => ownedIds.includes(i.id));
+        }
         if (rarityFilter !== 'all') items = items.filter(i => i.rarity === rarityFilter);
+        if (standardFilter !== 'all') {
+            items = items.filter(i => normalizeTokenStandard(i.chainInfo.standard) === standardFilter);
+        }
         if (q) {
             items = items.filter(item =>
                 item.name.toLowerCase().includes(q) ||
                 item.collection.toLowerCase().includes(q) ||
+                normalizeTokenStandard(item.chainInfo.standard).toLowerCase().includes(q) ||
                 item.traits.some(t => t.value.toLowerCase().includes(q) || t.trait_type.toLowerCase().includes(q)),
             );
         }
         const sorted = [...items];
         if (sort === 'price-asc') sorted.sort((a, b) => a.price - b.price);
         else if (sort === 'price-desc') sorted.sort((a, b) => b.price - a.price);
-        else if (sort === 'rarity') sorted.sort((a, b) => RARITY_RANK[b.rarity] - RARITY_RANK[a.rarity]);
+        else if (sort === 'rarity') sorted.sort((a, b) => RARITY_RANK[b.rarity] - RARITY_RANK[a.rarity] || b.price - a.price);
         return sorted;
-    }, [marketData, ownedIds, activeTab, mode, statusFilter, rarityFilter, search, sort]);
+    }, [facetBaseItems, ownedIds, mode, statusFilter, rarityFilter, standardFilter, search, sort]);
 
-    const tabItems = useMemo(() => marketData.filter(i => i.type === activeTab), [marketData, activeTab]);
+    const telemetry = useMemo(
+        () => computeMarketTelemetry(tabItems, ownedIds),
+        [tabItems, ownedIds],
+    );
+
     const missing = useMemo(() => tabItems.filter(i => !ownedIds.includes(i.id)), [tabItems, ownedIds]);
     const missingTotal = missing.reduce((n, i) => n + i.price, 0);
     const cheapestMissing = missing.length ? [...missing].sort((a, b) => a.price - b.price)[0] : null;
 
-    const lastSale = (item: MarketItem) => {
-        const s = item.activity.find(a => a.event === 'Sale' && typeof a.price === 'number');
-        return s?.price;
-    };
+    const activeFilterCount =
+        (mode === 'market' && statusFilter !== 'all' ? 1 : 0) +
+        (rarityFilter !== 'all' ? 1 : 0) +
+        (standardFilter !== 'all' ? 1 : 0);
 
-    const activeFilterCount = (mode === 'market' && statusFilter !== 'all' ? 1 : 0) + (rarityFilter !== 'all' ? 1 : 0);
+    const clearAllFilters = () => {
+        setSearch('');
+        setStatusFilter('all');
+        setRarityFilter('all');
+        setStandardFilter('all');
+    };
 
     // Active loadout slots (loadout mode header strip)
     const loadoutSlots = useMemo(() => {
@@ -525,6 +587,7 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
         setSearch('');
         setStatusFilter('all');
         setRarityFilter('all');
+        setStandardFilter('all');
     };
 
     const openSell = (item: MarketItem) => {
@@ -603,17 +666,26 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
                     const browsePane = (
                         <MarketplaceBrowseView
                             isDesktop={isDesktop}
+                            isXlDesktop={isXlDesktop}
                             isProcessing={isProcessing}
                             selectedItemId={selectedItem?.id ?? null}
                             mode={mode}
                             activeTab={activeTab}
+                            viewMode={viewMode}
                             currency={currency}
                             marketData={marketData}
+                            facetBaseItems={facetBaseItems}
                             totalOwned={totalOwned}
                             counts={counts}
+                            telemetry={telemetry}
                             search={search}
                             sort={sort}
+                            statusFilter={statusFilter}
+                            rarityFilter={rarityFilter}
+                            standardFilter={standardFilter}
                             activeFilterCount={activeFilterCount}
+                            filtersSidebarOpen={filtersSidebarOpen}
+                            inspectorOpen={showPinnedInspector}
                             density={density}
                             visibleItems={visibleItems}
                             tabItems={tabItems}
@@ -630,12 +702,18 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
                             shortfallText={shortfallText}
                             onSwitchMode={switchMode}
                             onSelectTab={setActiveTab}
+                            onViewModeChange={handleViewModeChange}
                             onSelectCurrency={setCurrency}
                             onSearchChange={setSearch}
                             onSortChange={setSort}
+                            onStatusFilterChange={setStatusFilter}
+                            onRarityFilterChange={setRarityFilter}
+                            onStandardFilterChange={setStandardFilter}
+                            onToggleFiltersSidebar={() => setFiltersSidebarOpen(v => !v)}
+                            onToggleInspector={() => setInspectorOpen(v => !v)}
                             onOpenFilter={() => setFilterOpen(true)}
                             onDensityChange={setDensity}
-                            onClearFilters={() => { setSearch(''); setStatusFilter('all'); setRarityFilter('all'); }}
+                            onClearFilters={clearAllFilters}
                             onBuyItem={buyItem}
                             onOpenSell={openSell}
                             onSelectItem={selectItem}
@@ -647,6 +725,8 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
                     const detailPane = selectedItem ? (
                         !isSelling ? (
                             <MarketplaceInspectView
+                                isDesktop={isDesktop}
+                                inspectorPinned={showPinnedInspector}
                                 selectedItem={selectedItem}
                                 marketData={marketData}
                                 mode={mode}
@@ -659,7 +739,7 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
                                 preferencesTheme={preferences.theme}
                                 preferencesDice={preferences.diceStyle}
                                 preferencesTokens={preferences.tokenStyle}
-                                salePrice={lastSale(selectedItem)}
+                                salePrice={getItemLastSale(selectedItem)}
                                 canAfford={hasEnoughFor(selectedItem.price)}
                                 isProcessing={isProcessing}
                                 wallet={wallet}
@@ -667,6 +747,7 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
                                 errorNote={errorNote}
                                 shortfallText={shortfallText(selectedItem.price)}
                                 onCloseDetail={handleCloseDetail}
+                                onTogglePinInspector={isXlDesktop ? () => setInspectorOpen(v => !v) : undefined}
                                 onSelectCurrency={setCurrency}
                                 onOpenSell={openSell}
                                 onBuy={handleBuy}
@@ -693,30 +774,48 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
                                 ? preferences.theme
                                 : '3077';
                         return (
-                            <div className="flex-1 min-h-0 flex flex-row overflow-hidden max-w-[1480px] mx-auto w-full">
+                            <div className="flex-1 min-h-0 flex flex-row overflow-hidden max-w-[1720px] mx-auto w-full">
                                 <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
                                     {browsePane}
                                 </div>
-                                {isXlDesktop && (
-                                    <aside className="flex w-[388px] shrink-0 min-h-0 flex-col border-l border-line-soft bg-surface-panel/50 overflow-y-auto no-scrollbar">
+                                {showPinnedInspector && (
+                                    <aside
+                                        aria-label="NFT Asset and 3D Loadout Inspector"
+                                        className="desktop-market-inspector"
+                                    >
                                         {detailPane ?? (
-                                            <div className="flex-1 p-5 flex flex-col justify-between gap-5">
-                                                <div className="space-y-4">
-                                                    <div className="flex items-center justify-between gap-2 pb-3 border-b border-line-soft">
-                                                        <span className="text-ludo-xs font-mono font-bold uppercase tracking-[0.16em] text-ink-muted">
-                                                            Active Loadout Preview
+                                            <div className="flex-1 p-4 flex flex-col justify-between gap-4 overflow-y-auto no-scrollbar">
+                                                <div className="space-y-3.5">
+                                                    <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-line-soft">
+                                                        <span className="text-ludo-xs font-mono font-bold uppercase tracking-[0.14em] text-ink-muted truncate">
+                                                            3D Loadout Preview
                                                         </span>
-                                                        <span
-                                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface-recessed border border-line-soft text-ludo-xs font-mono font-extrabold text-ink-strong tabular-nums"
-                                                            title={`Available ${currency} balance on Base Sepolia`}
-                                                        >
-                                                            {currency === 'CHIPS' && (
-                                                                <ChipsHexIcon className="w-3 h-3 text-accent shrink-0" active />
-                                                            )}
-                                                            <span>
-                                                                {formatBalanceShort(activeBalanceWei, currency)} {currency}
+                                                        <div className="flex items-center gap-1.5 shrink-0">
+                                                            <span
+                                                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface-recessed border border-line-soft text-ludo-xs font-mono font-extrabold text-ink-strong tabular-nums"
+                                                                title={`Available ${currency} balance on Base Sepolia`}
+                                                            >
+                                                                {currency === 'CHIPS' && (
+                                                                    <ChipsHexIcon className="w-3 h-3 text-accent shrink-0" active />
+                                                                )}
+                                                                <span>
+                                                                    {formatBalanceShort(activeBalanceWei, currency)} {currency}
+                                                                </span>
                                                             </span>
-                                                        </span>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setInspectorOpen(false)}
+                                                                aria-label="Collapse inspector panel"
+                                                                title="Collapse inspector (unlocks 6-col grid)"
+                                                                className="w-7 h-7 rounded-lg border border-line-soft bg-surface-recessed hover:border-accent/55 hover:text-accent text-ink-muted inline-flex items-center justify-center transition-colors cursor-pointer"
+                                                            >
+                                                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5">
+                                                                    <rect x="3" y="4" width="18" height="16" rx="2" />
+                                                                    <line x1="15" y1="4" x2="15" y2="20" />
+                                                                    <polyline points="9 9 12 12 9 15" />
+                                                                </svg>
+                                                            </button>
+                                                        </div>
                                                     </div>
 
                                                     {/* Live 3D Isometric Try-On Stage */}
@@ -731,7 +830,7 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
                                                         <span className="block text-ludo-xs font-mono font-bold uppercase tracking-[0.14em] text-ink-faint">
                                                             Equipped Gear
                                                         </span>
-                                                        <div className="grid grid-cols-3 gap-2.5">
+                                                        <div className="grid grid-cols-3 gap-2">
                                                             {loadoutSlots.map((slot) => (
                                                                 <button
                                                                     key={slot.label}
@@ -740,13 +839,13 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
                                                                         setActiveTab(slot.tab);
                                                                         if (slot.item) selectItem(slot.item);
                                                                     }}
-                                                                    className="p-2.5 rounded-xl bg-surface-recessed/75 border border-line-soft hover:border-accent/50 hover:bg-surface-hover flex flex-col items-center text-center gap-2 transition-colors cursor-pointer"
+                                                                    className="p-2 rounded-xl bg-surface-recessed/75 border border-line-soft hover:border-accent/50 hover:bg-surface-hover flex flex-col items-center text-center gap-1.5 transition-colors cursor-pointer"
                                                                 >
-                                                                    <div className="w-12 h-12 rounded-lg bg-surface-panel border border-line-soft flex items-center justify-center">
+                                                                    <div className="w-11 h-11 rounded-lg bg-surface-panel border border-line-soft flex items-center justify-center">
                                                                         {slot.item ? (
-                                                                            renderMarketItemPreview(slot.item, 36)
+                                                                            renderMarketItemPreview(slot.item, 32)
                                                                         ) : (
-                                                                            <ArmoryCrateIcon className="w-5 h-5 text-ink-faint" />
+                                                                            <ArmoryCrateIcon className="w-4 h-4 text-ink-faint" />
                                                                         )}
                                                                     </div>
                                                                     <div className="w-full min-w-0">
@@ -763,14 +862,14 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
                                                     </div>
                                                 </div>
 
-                                                <div className="p-3.5 rounded-xl bg-surface-recessed/65 border border-line-soft text-ludo-xs text-ink-muted leading-relaxed">
-                                                    Select any board theme, dice skin, token style, or collectible on the left to inspect traits, preview live, or equip.
+                                                <div className="p-3 rounded-xl bg-surface-recessed/65 border border-line-soft text-ludo-xs text-ink-muted leading-relaxed">
+                                                    Select any NFT in Cards or List view to inspect onchain provenance, preview in 3D, buy, or equip.
                                                 </div>
                                             </div>
                                         )}
                                     </aside>
                                 )}
-                                {!isXlDesktop && selectedItem && (
+                                {!showPinnedInspector && selectedItem && (
                                     <>
                                         <div
                                             onClick={handleCloseDetail}
@@ -781,7 +880,7 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
                                             role="dialog"
                                             aria-modal="true"
                                             aria-label={selectedItem.name}
-                                            className="absolute inset-y-0 right-0 w-[388px] max-w-full z-30 bg-surface-panel border-l border-line-strong flex flex-col overflow-hidden shadow-2xl"
+                                            className="absolute inset-y-0 right-0 w-[356px] max-w-full z-30 bg-surface-panel border-l border-line-strong flex flex-col overflow-hidden shadow-2xl"
                                         >
                                             {detailPane}
                                         </div>
@@ -808,10 +907,16 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
                     mode={mode}
                     statusFilter={statusFilter}
                     rarityFilter={rarityFilter}
+                    standardFilter={standardFilter}
                     visibleCount={visibleItems.length}
                     onStatusChange={setStatusFilter}
                     onRarityChange={setRarityFilter}
-                    onClearAll={() => { setStatusFilter('all'); setRarityFilter('all'); }}
+                    onStandardChange={setStandardFilter}
+                    onClearAll={() => {
+                        setStatusFilter('all');
+                        setRarityFilter('all');
+                        setStandardFilter('all');
+                    }}
                     onClose={() => setFilterOpen(false)}
                 />
 

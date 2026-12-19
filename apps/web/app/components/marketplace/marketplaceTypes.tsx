@@ -9,10 +9,27 @@ import {
 } from '@3077/web3/marketplacePrices';
 
 export type MarketTab = 'themes' | 'dices' | 'tokens' | 'items';
+export type MarketCategoryFilter = 'all' | MarketTab;
+export type MarketViewMode = 'cards' | 'list';
+export type TokenStandardFilter = 'all' | 'ERC-721' | 'ERC-1155' | 'SBT';
 export type Rarity = 'common' | 'rare' | 'legendary';
 export type Mode = 'market' | 'loadout';
 export type SortKey = 'featured' | 'price-asc' | 'price-desc' | 'rarity';
 export type StatusFilter = 'all' | 'sale' | 'owned';
+
+export const TOKEN_STANDARD_OPTIONS: ReadonlyArray<{ id: TokenStandardFilter; label: string }> = [
+    { id: 'all', label: 'All Standards' },
+    { id: 'ERC-721', label: 'ERC-721' },
+    { id: 'ERC-1155', label: 'ERC-1155' },
+    { id: 'SBT', label: 'SBT' },
+];
+
+export function normalizeTokenStandard(raw: string): Exclude<TokenStandardFilter, 'all'> {
+    const upper = (raw || '').trim().toUpperCase();
+    if (upper === 'ERC-721' || upper === 'ERC721') return 'ERC-721';
+    if (upper === 'SBT') return 'SBT';
+    return 'ERC-1155';
+}
 
 export interface MarketActivity {
     event: 'Created' | 'Sale' | 'Transfer' | 'List';
@@ -61,6 +78,55 @@ export interface MarketItem {
     previewColor: string;
 }
 
+export function getItemLastSale(item: MarketItem): number | undefined {
+    const sale = item.activity.find((a) => a.event === 'Sale' && typeof a.price === 'number');
+    return sale?.price;
+}
+
+export interface MarketTelemetry {
+    floorChips: number;
+    volumeChips: number;
+    ownersCount: number;
+    ownedCount: number;
+    totalCount: number;
+}
+
+export function computeMarketTelemetry(
+    items: MarketItem[],
+    ownedIds: string[],
+): MarketTelemetry {
+    const ownedSet = new Set(ownedIds);
+    let minFloor = Number.POSITIVE_INFINITY;
+    const volByCollection = new Map<string, number>();
+    let maxOwners = 0;
+    let ownedCount = 0;
+
+    for (const item of items) {
+        if (ownedSet.has(item.id)) ownedCount++;
+        if (item.price > 0 && item.price < minFloor) {
+            minFloor = item.price;
+        }
+        const prevVol = volByCollection.get(item.collection) ?? 0;
+        if (item.collectionStats.volume > prevVol) {
+            volByCollection.set(item.collection, item.collectionStats.volume);
+        }
+        if (item.collectionStats.owners > maxOwners) {
+            maxOwners = item.collectionStats.owners;
+        }
+    }
+
+    let volumeChips = 0;
+    for (const v of volByCollection.values()) volumeChips += v;
+
+    return {
+        floorChips: Number.isFinite(minFloor) ? minFloor : 0,
+        volumeChips,
+        ownersCount: maxOwners,
+        ownedCount,
+        totalCount: items.length,
+    };
+}
+
 export function formatBalanceShort(rawWei: bigint, currency: MarketCurrency): string {
     const decimals = marketCurrencyDecimals(currency);
     const num = Number(formatUnits(rawWei, decimals));
@@ -71,6 +137,10 @@ export function formatBalanceShort(rawWei: bigint, currency: MarketCurrency): st
 }
 
 export function formatCompact(n: number): string {
+    if (n >= 1_000_000) {
+        const v = n / 1_000_000;
+        return `${Number.isInteger(v) ? v : v.toFixed(1)}M`;
+    }
     if (n >= 1000) {
         const v = n / 1000;
         return `${Number.isInteger(v) ? v : v.toFixed(1)}K`;
@@ -79,6 +149,7 @@ export function formatCompact(n: number): string {
 }
 
 export function formatCurrencyCompact(wholeChips: number, currency: MarketCurrency): string {
+    if (wholeChips <= 0) return 'FREE';
     if (currency === 'CHIPS') return `${formatCompact(wholeChips)} CHIPS`;
     return formatMarketAmount(wholeChips, currency);
 }
@@ -89,6 +160,16 @@ export function sanitizeDecimalInput(raw: string): string {
     if (parts.length <= 1) return cleaned;
     return `${parts[0]}.${parts.slice(1).join('').slice(0, 6)}`;
 }
+
+export const ALL_TAB_ICON: React.ReactNode = (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4">
+        <rect x="3" y="3" width="6" height="6" rx="1.2" />
+        <rect x="15" y="3" width="6" height="6" rx="1.2" />
+        <rect x="3" y="15" width="6" height="6" rx="1.2" />
+        <rect x="15" y="15" width="6" height="6" rx="1.2" />
+        <rect x="9" y="9" width="6" height="6" rx="1.2" />
+    </svg>
+);
 
 export const TAB_META: { id: MarketTab; label: string; icon: React.ReactNode }[] = [
     {
@@ -128,7 +209,7 @@ export const TAB_META: { id: MarketTab; label: string; icon: React.ReactNode }[]
     },
     {
         id: 'items',
-        label: 'Items',
+        label: 'Relics',
         icon: (
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" className="w-4 h-4">
                 <path d="M12 2l8 4.5v9L12 20l-8-4.5v-9L12 2z" />

@@ -756,6 +756,18 @@ export function DesktopPlayCenter({
     const effectiveStake = isPracticeTab ? 0 : wager;
     const estRewardChips = effectiveStake > 0 ? effectiveStake * activeFormation.seatCount : 0;
 
+    const standardStakeTiers = useMemo(
+        () => (ENTRY_FEE_TIERS as readonly number[]).filter((t) => t <= 1_000_000),
+        [],
+    );
+    const highRollerTiers = useMemo(
+        () => (ENTRY_FEE_TIERS as readonly number[]).filter((t) => t > 1_000_000),
+        [],
+    );
+    const [highStakesOpen, setHighStakesOpen] = useState(() => wager > 1_000_000);
+    const isHighRollerSelected = !isPracticeTab && effectiveStake > 1_000_000;
+    const showHighStakes = !isPracticeTab && (highStakesOpen || isHighRollerSelected);
+
     const activeTierIndex = useMemo(() => {
         const idx = (ENTRY_FEE_TIERS as readonly number[]).indexOf(effectiveStake);
         if (idx >= 0) return idx;
@@ -766,7 +778,19 @@ export function DesktopPlayCenter({
         return closest;
     }, [effectiveStake]);
 
-    const rulerFillRatio = activeTierIndex / Math.max(1, ENTRY_FEE_TIERS.length - 1);
+    const activeStandardIndex = useMemo(() => {
+        if (effectiveStake > 1_000_000) return standardStakeTiers.length - 1;
+        const idx = standardStakeTiers.indexOf(effectiveStake);
+        if (idx >= 0) return idx;
+        let closest = 0;
+        for (let i = 0; i < standardStakeTiers.length; i++) {
+            if (standardStakeTiers[i] <= effectiveStake) closest = i;
+        }
+        return closest;
+    }, [effectiveStake, standardStakeTiers]);
+
+    const rulerFillRatio =
+        activeStandardIndex / Math.max(1, standardStakeTiers.length - 1);
     const stakeShortfall =
         !isPracticeTab &&
         effectiveStake > 0 &&
@@ -795,8 +819,10 @@ export function DesktopPlayCenter({
         }
         e.preventDefault();
         if (nextIdx !== activeTierIndex) {
+            const nextTier = ENTRY_FEE_TIERS[nextIdx];
             getSoundEngine().play('ui_select');
-            setWager(ENTRY_FEE_TIERS[nextIdx]);
+            if (nextTier > 1_000_000) setHighStakesOpen(true);
+            setWager(nextTier);
         }
     };
 
@@ -1196,49 +1222,51 @@ export function DesktopPlayCenter({
                                     </div>
                                 </div>
 
-                                {/* Row 3: AI TIER (Always Visible — Zero Collapsing) */}
-                                <div className="desktop-contract-row">
-                                    <div className="desktop-contract-key">
-                                        <span className="text-ludo-xs font-mono font-bold uppercase tracking-wider text-ink-muted">
-                                            AI Tier
-                                        </span>
+                                {/* Row 3: AI TIER (Practice mode only — Online & Squad use live/room matchmaking) */}
+                                {isPracticeTab && (
+                                    <div className="desktop-contract-row">
+                                        <div className="desktop-contract-key">
+                                            <span className="text-ludo-xs font-mono font-bold uppercase tracking-wider text-ink-muted">
+                                                AI Tier
+                                            </span>
+                                        </div>
+                                        <div className="desktop-seg-track" role="group" aria-label="AI difficulty tier">
+                                            {AI_TIERS.map((t) => {
+                                                const selected = botDifficulty === t.id;
+                                                return (
+                                                    <button
+                                                        key={t.id}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            getSoundEngine().play('ui_select');
+                                                            onChangeBotDifficulty(t.id);
+                                                        }}
+                                                        aria-label={`${t.label} AI (${t.desc})`}
+                                                        aria-pressed={selected}
+                                                        data-selected={selected ? 'true' : 'false'}
+                                                        title={`${t.label} — ${t.desc} AI`}
+                                                        className="desktop-seg-btn text-ludo-xs font-semibold cursor-pointer"
+                                                    >
+                                                        {selected && (
+                                                            <span
+                                                                className="w-1.5 h-1.5 rounded-full bg-positive shrink-0"
+                                                                aria-hidden="true"
+                                                            />
+                                                        )}
+                                                        <span>{t.label}</span>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
                                     </div>
-                                    <div className="desktop-seg-track" role="group" aria-label="AI difficulty tier">
-                                        {AI_TIERS.map((t) => {
-                                            const selected = botDifficulty === t.id;
-                                            return (
-                                                <button
-                                                    key={t.id}
-                                                    type="button"
-                                                    onClick={() => {
-                                                        getSoundEngine().play('ui_select');
-                                                        onChangeBotDifficulty(t.id);
-                                                    }}
-                                                    aria-label={`${t.label} AI (${t.desc})`}
-                                                    aria-pressed={selected}
-                                                    data-selected={selected ? 'true' : 'false'}
-                                                    title={`${t.label} — ${t.desc} AI`}
-                                                    className="desktop-seg-btn text-ludo-xs font-semibold cursor-pointer"
-                                                >
-                                                    {selected && (
-                                                        <span
-                                                            className="w-1.5 h-1.5 rounded-full bg-positive shrink-0"
-                                                            aria-hidden="true"
-                                                        />
-                                                    )}
-                                                    <span>{t.label}</span>
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
+                                )}
                             </div>
 
-                            {/* ── TIER 2 (Concept D Elevated Economy + Concept A Entry Stake Detent Ruler Free..10M) ── */}
+                            {/* ── TIER 2 (Concept D Elevated Economy + Concept A Entry Stake Detent Ruler Free..1M + 3M/5M/10M Expander) ── */}
                             <div className="desktop-play-tier-economy">
                                 <div className="flex items-start justify-between gap-2">
                                     <div className="flex flex-col gap-0.5 min-w-0">
-                                        <div className="flex items-center gap-1.5">
+                                        <div className="flex items-center gap-1.5 flex-wrap">
                                             <span className="text-ludo-xs font-mono font-bold uppercase tracking-wider text-ink-muted">
                                                 Entry Stake
                                             </span>
@@ -1247,6 +1275,26 @@ export function DesktopPlayCenter({
                                                     ? 'OFFLINE · FREE'
                                                     : `${getEntryFeeTierName(effectiveStake)} · ${formatDialTierLabel(effectiveStake)}`}
                                             </span>
+                                            {!isPracticeTab && highRollerTiers.length > 0 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        getSoundEngine().play('ui_select');
+                                                        setHighStakesOpen((prev) => !prev);
+                                                    }}
+                                                    aria-expanded={showHighStakes}
+                                                    aria-controls="desktop-high-stakes-tray"
+                                                    title="Toggle high-roller stakes (3M, 5M, 10M CHIPS)"
+                                                    className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-ludo-xs font-mono font-bold leading-none transition-colors cursor-pointer ${
+                                                        isHighRollerSelected || showHighStakes
+                                                            ? 'border-warn/55 bg-warn/15 text-warn'
+                                                            : 'border-line-soft bg-surface-recessed text-ink-muted hover:text-ink-strong hover:border-line-strong'
+                                                    }`}
+                                                >
+                                                    <span>{showHighStakes ? '−' : '+'}</span>
+                                                    <span>3M+</span>
+                                                </button>
+                                            )}
                                         </div>
                                         <span className="text-ludo-xs font-mono text-positive font-semibold tabular-nums">
                                             {estRewardChips > 0
@@ -1279,7 +1327,7 @@ export function DesktopPlayCenter({
                                     )}
                                 </div>
 
-                                {/* Concept A: Full 10-Stop Calibrated Horizontal Detent Ruler (FREE → 10M) */}
+                                {/* Concept A: Clean 7-Stop Calibrated Horizontal Detent Ruler (FREE → 1M) */}
                                 <div
                                     role="radiogroup"
                                     aria-label="Entry stake tiers from Free to 10M CHIPS"
@@ -1295,9 +1343,9 @@ export function DesktopPlayCenter({
                                     </div>
 
                                     <div className="desktop-stake-ruler-stops">
-                                        {ENTRY_FEE_TIERS.map((tier, idx) => {
-                                            const selected = idx === activeTierIndex;
-                                            const passed = idx <= activeTierIndex;
+                                        {standardStakeTiers.map((tier, idx) => {
+                                            const selected = !isHighRollerSelected && idx === activeStandardIndex;
+                                            const passed = isHighRollerSelected || idx <= activeStandardIndex;
                                             const stakedLocked = tier > 0 && identityRequired;
                                             const disabled = isPracticeTab || stakedLocked || configLocked;
                                             const unaffordable =
@@ -1344,13 +1392,68 @@ export function DesktopPlayCenter({
                                                         <span className="desktop-stake-stop-caret" aria-hidden="true" />
                                                     )}
                                                     <span className="desktop-stake-stop-tick" aria-hidden="true" />
-                                                    <span className="text-ludo-xs font-mono font-bold tracking-tighter tabular-nums leading-none">
+                                                    <span className="text-ludo-xs font-mono font-bold tracking-tight tabular-nums leading-none">
                                                         {label}
                                                     </span>
                                                 </button>
                                             );
                                         })}
                                     </div>
+
+                                    {/* Tiny High-Roller Expander Tray (3M | 5M | 10M) */}
+                                    {showHighStakes && highRollerTiers.length > 0 && (
+                                        <div
+                                            id="desktop-high-stakes-tray"
+                                            className="desktop-high-stakes-tray"
+                                        >
+                                            <span className="text-ludo-xs font-mono font-bold uppercase tracking-wider text-warn shrink-0">
+                                                High
+                                            </span>
+                                            <div className="grid grid-cols-3 gap-1 flex-1 min-w-0">
+                                                {highRollerTiers.map((tier) => {
+                                                    const selected = effectiveStake === tier;
+                                                    const stakedLocked = identityRequired;
+                                                    const disabled = isPracticeTab || stakedLocked || configLocked;
+                                                    const unaffordable =
+                                                        isConnected && !isGuest && playableChips < tier;
+                                                    const label = formatDialTierLabel(tier);
+                                                    const tierName = getEntryFeeTierName(tier);
+
+                                                    return (
+                                                        <button
+                                                            key={tier}
+                                                            type="button"
+                                                            role="radio"
+                                                            aria-checked={selected}
+                                                            aria-label={`${tierName} ${label} CHIPS`}
+                                                            disabled={disabled}
+                                                            onClick={() => {
+                                                                getSoundEngine().play('ui_select');
+                                                                setWager(tier);
+                                                            }}
+                                                            data-selected={selected ? 'true' : 'false'}
+                                                            title={
+                                                                configLocked
+                                                                    ? 'Cancel search or leave squad room to change stake'
+                                                                    : stakedLocked
+                                                                      ? 'Connect a wallet to play staked matches'
+                                                                      : `${tierName} · ${formatCompactChips(tier)} CHIPS`
+                                                            }
+                                                            className={`desktop-high-stake-pill ${
+                                                                disabled
+                                                                    ? 'opacity-40 cursor-not-allowed'
+                                                                    : unaffordable && !selected
+                                                                      ? 'opacity-50 hover:opacity-95 cursor-pointer'
+                                                                      : 'cursor-pointer'
+                                                            }`}
+                                                        >
+                                                            {label}
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+                                    )}
                                 </div>
 
                                 {/* Slim Wallet Coverage Meter */}

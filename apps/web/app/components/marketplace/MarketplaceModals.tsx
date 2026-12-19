@@ -6,11 +6,13 @@ import { Chip } from '../Chip';
 import { renderMarketItemPreview } from './ItemPreviews';
 import {
     TAB_SINGULAR,
+    TOKEN_STANDARD_OPTIONS,
     type MarketItem,
     type MarketTab,
     type Mode,
     type Rarity,
     type StatusFilter,
+    type TokenStandardFilter,
 } from './marketplaceTypes';
 
 interface ActivationConfirmDrawerProps {
@@ -108,9 +110,11 @@ interface MarketFilterDrawerProps {
     mode: Mode;
     statusFilter: StatusFilter;
     rarityFilter: 'all' | Rarity;
+    standardFilter?: TokenStandardFilter;
     visibleCount: number;
     onStatusChange: (s: StatusFilter) => void;
     onRarityChange: (r: 'all' | Rarity) => void;
+    onStandardChange?: (std: TokenStandardFilter) => void;
     onClearAll: () => void;
     onClose: () => void;
 }
@@ -120,9 +124,11 @@ export function MarketFilterDrawer({
     mode,
     statusFilter,
     rarityFilter,
+    standardFilter = 'all',
     visibleCount,
     onStatusChange,
     onRarityChange,
+    onStandardChange,
     onClearAll,
     onClose,
 }: MarketFilterDrawerProps) {
@@ -158,7 +164,7 @@ export function MarketFilterDrawer({
                         </div>
                     </div>
                 )}
-                <div className="mb-5">
+                <div className="mb-4">
                     <div className="text-ludo-xs font-extrabold uppercase tracking-widest text-ink-faint mb-2">Rarity</div>
                     <div className="flex gap-2">
                         {([['all', 'All'], ['common', 'Common'], ['rare', 'Rare'], ['legendary', 'Legendary']] as ['all' | Rarity, string][]).map(([v, label]) => (
@@ -175,6 +181,25 @@ export function MarketFilterDrawer({
                         ))}
                     </div>
                 </div>
+                {onStandardChange && (
+                    <div className="mb-5">
+                        <div className="text-ludo-xs font-extrabold uppercase tracking-widest text-ink-faint mb-2">Token Standard</div>
+                        <div className="flex gap-2">
+                            {TOKEN_STANDARD_OPTIONS.map((opt) => (
+                                <Chip
+                                    key={opt.id}
+                                    type="filter"
+                                    size="sm"
+                                    active={standardFilter === opt.id}
+                                    onClick={() => onStandardChange(opt.id)}
+                                    className="flex-1 justify-center rounded-xl py-2.5 text-xs"
+                                >
+                                    {opt.id === 'all' ? 'All' : opt.label}
+                                </Chip>
+                            ))}
+                        </div>
+                    </div>
+                )}
                 <Button variant="primary" size="lg" fullWidth onClick={onClose} className="uppercase tracking-wide">
                     Show {visibleCount} {visibleCount === 1 ? 'piece' : 'pieces'}
                 </Button>

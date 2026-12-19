@@ -562,24 +562,65 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         assert.match(pageSrc, /setPendingQuitWorkspace\('landing'\)/);
         assert.match(pageSrc, /if \(appState === 'game' \|\| appState === 'spectating'\)/);
 
-        // NB 2 + P2 + P3: Concept B+A+D Hybrid Play Card (no collapsing, Free..10M detent ruler, 3-tier luminance + pinned CTA footer)
+        // NB 2 + P2 + P3: Concept B+A+D Hybrid Play Card (stable height, Free..1M detent ruler + 3M/5M/10M expander, Practice-only AI Tier)
         const playSrc = read('apps/web/app/components/desktop/DesktopPlayCenter.tsx');
         assert.match(playSrc, /desktop-play-tier-setup/);
         assert.match(playSrc, /desktop-play-tier-economy/);
         assert.match(playSrc, /desktop-play-tier-footer/);
         assert.match(playSrc, /desktop-contract-row/);
         assert.match(playSrc, /desktop-stake-ruler/);
-        assert.match(playSrc, /ENTRY_FEE_TIERS\.map/);
+        assert.match(playSrc, /standardStakeTiers\.map/);
+        assert.match(playSrc, /desktop-high-stakes-tray/);
+        assert.match(playSrc, /\{isPracticeTab && \(\s*<div className="desktop-contract-row">/);
         assert.match(playSrc, /EST\. REWARD/);
         assert.match(playSrc, /AI Tier/);
 
-        // P2: compact overlay rail + container-relative dock CSS
+        // P2: compact overlay rail + consistent fixed dock height + 7-stop ruler CSS
         const cssSrc = read('apps/web/app/styles/desktop.css');
         assert.match(cssSrc, /\.desktop-rail-overlay-backdrop/);
         assert.match(cssSrc, /\.desktop-play-tier-setup/);
         assert.match(cssSrc, /\.desktop-play-tier-economy/);
         assert.match(cssSrc, /\.desktop-play-tier-footer/);
+        assert.match(cssSrc, /height:\s*min\(560px,\s*100%\)/);
         assert.match(cssSrc, /\.desktop-stake-ruler-stops/);
+        assert.match(cssSrc, /grid-template-columns:\s*repeat\(7,\s*minmax\(0,\s*1fr\)\)/);
+        assert.match(cssSrc, /\.desktop-high-stakes-tray/);
         assert.doesNotMatch(cssSrc, /will-change\s*:/);
+    });
+
+    it('Hybrid NFT Marketplace (Concept A): verifies All default tab, 5/6-col Cards + List Orderbook views, Left Facet Sidebar, KPI Strip, and collapsible pinned 3D Inspector', () => {
+        const panelSrc = read('apps/web/app/components/MarketplacePanel.tsx');
+        assert.match(panelSrc, /useState<MarketCategoryFilter>\('all'\)/);
+        assert.match(panelSrc, /useState<MarketViewMode>\('cards'\)/);
+        assert.match(panelSrc, /const \[inspectorOpen, setInspectorOpen\] = useState\(true\)/);
+        assert.match(panelSrc, /desktop-market-inspector/);
+        assert.match(panelSrc, /Collapse inspector panel/);
+        assert.match(panelSrc, /computeMarketTelemetry/);
+
+        const browseSrc = read('apps/web/app/components/marketplace/MarketplaceBrowseView.tsx');
+        assert.match(browseSrc, /desktop-market-sidebar/);
+        assert.match(browseSrc, /desktop-market-kpi-strip/);
+        assert.match(browseSrc, /desktop-market-grid/);
+        assert.match(browseSrc, /desktop-market-table/);
+        assert.match(browseSrc, /aria-label="Cards view"/);
+        assert.match(browseSrc, /aria-label="List view"/);
+        assert.match(browseSrc, /Token Standard/);
+        assert.doesNotMatch(browseSrc, DARK_FIRST_RE, 'MarketplaceBrowseView must use semantic tokens');
+        assert.doesNotMatch(browseSrc, /text-\[\d+px\]/, 'MarketplaceBrowseView must not use text-[Npx]');
+
+        const inspectSrc = read('apps/web/app/components/marketplace/MarketplaceInspectView.tsx');
+        assert.match(inspectSrc, /3D Try-On/);
+        assert.match(inspectSrc, /normalizeTokenStandard/);
+        assert.doesNotMatch(inspectSrc, DARK_FIRST_RE, 'MarketplaceInspectView must use semantic tokens');
+        assert.doesNotMatch(inspectSrc, /text-\[\d+px\]/, 'MarketplaceInspectView must not use text-[Npx]');
+
+        const cssSrc = read('apps/web/app/styles/desktop.css');
+        assert.match(cssSrc, /\.desktop-market-sidebar/);
+        assert.match(cssSrc, /\.desktop-market-inspector/);
+        assert.match(cssSrc, /\.desktop-market-kpi-strip/);
+        assert.match(cssSrc, /\.desktop-market-grid/);
+        assert.match(cssSrc, /repeat\(5,\s*minmax\(0,\s*1fr\)\)/);
+        assert.match(cssSrc, /repeat\(6,\s*minmax\(0,\s*1fr\)\)/);
+        assert.match(cssSrc, /\.desktop-market-table/);
     });
 });
