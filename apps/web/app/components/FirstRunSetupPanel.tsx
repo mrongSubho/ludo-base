@@ -80,8 +80,8 @@ export const FirstRunSetupPanel = ({ onDone }: { onDone: () => void }) => {
                                 onPick={(v) => updatePreference('ludo-theme', v)}
                                 options={[
                                     { value: '3077', label: '3077', icon: <Theme3077Icon className="w-4 h-4" /> },
-                                    { value: 'retro', label: 'Retro', icon: <ThemeRetroIcon className="w-4 h-4" /> },
                                     { value: 'light', label: 'Daybreak', icon: <ThemeDaybreakIcon className="w-4 h-4" /> },
+                                    { value: 'retro', label: 'Retro', icon: <ThemeRetroIcon className="w-4 h-4" /> },
                                 ]}
                             />
                         </div>

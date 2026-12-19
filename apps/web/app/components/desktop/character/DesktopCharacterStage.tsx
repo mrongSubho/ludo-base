@@ -470,6 +470,9 @@ export function DesktopCharacterStage({
                     targetingType={targetingType}
                     onUsePower={onUsePower}
                     readOnly={spectatorMode}
+                    isMyTurn={Boolean(ownColor && activeColor === ownColor)}
+                    gamePhase={localGameState.gamePhase}
+                    powerSpentThisTurn={Boolean(localGameState.powerSpentThisTurn)}
                 />
             )}
 

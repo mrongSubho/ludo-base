@@ -493,8 +493,8 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
 
         const friendsSrc = read('apps/web/app/components/FriendsPanel.tsx');
         assert.match(friendsSrc, /useIsDesktop/);
-        assert.match(friendsSrc, /desktopMode="modal"/);
-        assert.match(friendsSrc, /maxWidthPx=\{920\}/);
+        assert.doesNotMatch(friendsSrc, /desktopMode="modal"/);
+        assert.doesNotMatch(friendsSrc, /maxWidthPx=\{920\}/);
         assert.match(friendsSrc, /desktop-friends-split/);
         assert.match(friendsSrc, /desktop-friends-rail/);
         assert.match(friendsSrc, /Discover Pilots/);
@@ -503,11 +503,15 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         const messagesSrc = read('apps/web/app/components/MessagesPanel.tsx');
         assert.match(messagesSrc, /useIsDesktop/);
         assert.match(messagesSrc, /desktopMode="drawer"/);
-        assert.match(messagesSrc, /drawerWidthPx=\{780\}/);
+        assert.match(messagesSrc, /drawerWidthPx=\{isDualPaneOpen \? 780 : 380\}/);
         assert.match(messagesSrc, /desktop-dm-split/);
         assert.match(messagesSrc, /desktop-dm-left/);
         assert.match(messagesSrc, /desktop-dm-right/);
-        assert.match(messagesSrc, /Encrypted Direct Comms/);
+        assert.match(messagesSrc, /useState<'messages' \| 'notifications'>\('messages'\)/);
+        assert.ok(
+            messagesSrc.indexOf("value: 'messages'") < messagesSrc.indexOf("value: 'notifications'"),
+            'Messages tab must appear 1st before Notifications',
+        );
 
         const pubProfileSrc = read('apps/web/app/components/PublicProfileModal.tsx');
         assert.match(pubProfileSrc, /useIsDesktop/);
@@ -521,6 +525,8 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         const pageSrc = read('apps/web/app/page.tsx');
         assert.match(pageSrc, /key="desktop-friends"/);
         assert.match(pageSrc, /key="desktop-messages"/);
+        assert.match(pageSrc, /desktopWorkspace === 'friends'/);
+        assert.match(pageSrc, /desktopWorkspace === 'settings'/);
         assert.doesNotMatch(pageSrc, /DesktopSocialHub/);
 
         const cssSrc = read('apps/web/app/styles/desktop.css');
@@ -629,5 +635,67 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         assert.match(cssSrc, /repeat\(5,\s*minmax\(0,\s*1fr\)\)/);
         assert.match(cssSrc, /repeat\(6,\s*minmax\(0,\s*1fr\)\)/);
         assert.match(cssSrc, /\.desktop-market-table/);
+    });
+
+    it('Desktop UX Batch 2: verifies instant Overview & jargon-free copy, full-wide Settings/Friends, compact-to-dual DM, icon-only PowerArmory inspect + full-tile safe power icon, and 3077->Daybreak->Retro theme order', () => {
+        // 1. Overview static import (instant open) + zero internal/security jargon in player-facing copy
+        const pageSrc = read('apps/web/app/page.tsx');
+        assert.match(pageSrc, /import DesktopOverviewWorkspace from '\.\/components\/desktop\/DesktopOverviewWorkspace'/);
+        for (const rel of [
+            'apps/web/app/components/desktop/DesktopOverviewWorkspace.tsx',
+            'apps/web/app/components/landing/LandingSecurityMatrix.tsx',
+            'apps/web/app/components/landing/LandingRulesSandbox.tsx',
+            'apps/web/app/components/landing/LandingHero.tsx',
+            'apps/web/app/components/landing/LandingTelemetryStrip.tsx',
+        ]) {
+            const src = read(rel);
+            assert.doesNotMatch(src, /Durable Object/i, `${rel} must not expose Durable Object`);
+            assert.doesNotMatch(src, /txSimulator/i, `${rel} must not expose txSimulator`);
+            assert.doesNotMatch(src, /@3077\/web3\/txSimulator/, `${rel} must not expose internal web3 path`);
+            assert.doesNotMatch(src, /<code[^>]*>@3077\/engine\/core<\/code>/, `${rel} must not expose @3077/engine/core in UI copy`);
+            assert.doesNotMatch(src, />@3077\/engine\/core</, `${rel} must not render @3077/engine/core in UI copy`);
+        }
+
+        // 2. Full-wide Settings & Friends workspaces in dashboard
+        assert.match(pageSrc, /desktopWorkspace === 'friends'/);
+        assert.match(pageSrc, /desktopWorkspace === 'settings'/);
+        const settingsSrc = read('apps/web/app/components/SettingsPanel.tsx');
+        assert.doesNotMatch(settingsSrc, /max-w-\[580px\]/);
+
+        // 3. Icon-only PowerArmory with hover tooltip + click-to-inspect dossier + full-tile safe power icon
+        const armorySrc = read('apps/web/app/components/desktop/PowerArmory.tsx');
+        assert.match(armorySrc, /power-armory-tooltip/);
+        assert.match(armorySrc, /resolvePowerOrbTapAction/);
+        assert.match(armorySrc, /<PowerTrackSimulator/);
+        assert.doesNotMatch(armorySrc, /shortLabel/);
+        const gridSrc = read('apps/web/app/components/BoardGrid.tsx');
+        assert.match(gridSrc, /isSafe && !occupiedCells\.has\(`\$\{row\}-\$\{col\}`\) && !mysteryPower/);
+        const boardCss = read('apps/web/app/styles/board.css');
+        assert.match(boardCss, /\.mystery-upright\s*\{[\s\S]*?position:\s*absolute;/);
+
+        // 4. Canonical theme order: 3077 -> Daybreak ('light') -> Retro ('retro')
+        for (const rel of [
+            'apps/web/app/components/SettingsPanel.tsx',
+            'apps/web/app/components/FirstRunSetupPanel.tsx',
+        ]) {
+            const src = read(rel);
+            const i3077 = src.indexOf("value: '3077'");
+            const iLight = src.indexOf("value: 'light'");
+            const iRetro = src.indexOf("value: 'retro'");
+            assert.ok(i3077 >= 0 && iLight > i3077 && iRetro > iLight, `${rel} theme order must be 3077 -> Daybreak -> Retro`);
+        }
+        const nudgeSrc = read('apps/web/app/components/ThemeNudge.tsx');
+        assert.ok(
+            nudgeSrc.indexOf('pick("3077")') < nudgeSrc.indexOf('pick("light")') &&
+                nudgeSrc.indexOf('pick("light")') < nudgeSrc.indexOf('pick("retro")'),
+            'ThemeNudge order must be 3077 -> Daybreak -> Retro',
+        );
+        for (const rel of [
+            'apps/web/app/components/desktop/DesktopTopBar.tsx',
+            'apps/web/app/components/landing/LandingNavbar.tsx',
+        ]) {
+            const src = read(rel);
+            assert.match(src, /preferences\.theme === '3077'\s*\?\s*'light'\s*:\s*preferences\.theme === 'light'\s*\?\s*'retro'\s*:\s*'3077'/);
+        }
     });
 });

@@ -28,6 +28,8 @@ export type DesktopWorkspaceId =
     | 'mission'
     | 'marketplace'
     | 'overview'
+    | 'friends'
+    | 'settings'
     | 'profile';
 
 export type DesktopDrawerId =
@@ -206,8 +208,10 @@ export function DesktopNavRail({
     };
 
     const isOverviewActive = !inMatchOrSpectating && activeWorkspace === 'overview';
-    const isFriendsOpen = activeDrawer === 'friends';
-    const isSettingsOpen = activeDrawer === 'settings';
+    const isFriendsOpen =
+        (!inMatchOrSpectating && activeWorkspace === 'friends') || activeDrawer === 'friends';
+    const isSettingsOpen =
+        (!inMatchOrSpectating && activeWorkspace === 'settings') || activeDrawer === 'settings';
 
     const confirmTitle =
         isQueueActive && hasSquadRoom
@@ -359,11 +363,16 @@ export function DesktopNavRail({
 
                         <button
                             type="button"
-                            onClick={() => handleDrawerClick('friends')}
+                            onClick={() =>
+                                inMatchOrSpectating
+                                    ? handleDrawerClick('friends')
+                                    : handleNavClick('friends')
+                            }
                             data-active={isFriendsOpen ? 'true' : 'false'}
                             aria-label="Friends and Squads"
-                            aria-haspopup="dialog"
-                            aria-expanded={isFriendsOpen}
+                            aria-current={!inMatchOrSpectating && isFriendsOpen ? 'page' : undefined}
+                            aria-haspopup={inMatchOrSpectating ? 'dialog' : undefined}
+                            aria-expanded={inMatchOrSpectating ? isFriendsOpen : undefined}
                             title={effectiveCollapsed ? 'Friends & Squads' : undefined}
                             data-tooltip={effectiveCollapsed ? 'Friends & Squads' : undefined}
                             className="desktop-nav-item"
@@ -381,11 +390,16 @@ export function DesktopNavRail({
 
                         <button
                             type="button"
-                            onClick={() => handleDrawerClick('settings')}
+                            onClick={() =>
+                                inMatchOrSpectating
+                                    ? handleDrawerClick('settings')
+                                    : handleNavClick('settings')
+                            }
                             data-active={isSettingsOpen ? 'true' : 'false'}
                             aria-label="Settings"
-                            aria-haspopup="dialog"
-                            aria-expanded={isSettingsOpen}
+                            aria-current={!inMatchOrSpectating && isSettingsOpen ? 'page' : undefined}
+                            aria-haspopup={inMatchOrSpectating ? 'dialog' : undefined}
+                            aria-expanded={inMatchOrSpectating ? isSettingsOpen : undefined}
                             title={effectiveCollapsed ? 'Settings' : undefined}
                             data-tooltip={effectiveCollapsed ? 'Settings' : undefined}
                             className="desktop-nav-item"

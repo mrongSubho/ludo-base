@@ -66,6 +66,8 @@ const WORKSPACE_TITLES: Record<DesktopWorkspaceId, string> = {
     mission: 'Directives',
     marketplace: 'Armory Market',
     overview: 'Arena Overview',
+    friends: 'Friends & Squads',
+    settings: 'Settings',
     profile: 'Pilot Dossier',
 };
 
@@ -122,9 +124,9 @@ export function DesktopTopBar({
     const cycleTheme = () => {
         const nextTheme =
             preferences.theme === '3077'
-                ? 'retro'
-                : preferences.theme === 'retro'
-                  ? 'light'
+                ? 'light'
+                : preferences.theme === 'light'
+                  ? 'retro'
                   : '3077';
         updatePreference('ludo-theme', nextTheme);
     };
@@ -405,8 +407,16 @@ export function DesktopTopBar({
                                 }
                             }}
                             onOpenWallet={() => onToggleDrawer('wallet')}
-                            onOpenFriends={() => onToggleDrawer('friends')}
-                            onOpenSettings={() => onToggleDrawer('settings')}
+                            onOpenFriends={() =>
+                                inMatch || inSpectate
+                                    ? onToggleDrawer('friends')
+                                    : onSelectWorkspace('friends')
+                            }
+                            onOpenSettings={() =>
+                                inMatch || inSpectate
+                                    ? onToggleDrawer('settings')
+                                    : onSelectWorkspace('settings')
+                            }
                             onOpenOverview={() => onSelectWorkspace('overview')}
                         />
                     </div>

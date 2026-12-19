@@ -140,9 +140,7 @@ export default function MessagesPanel({
     const [emojiOpen, setEmojiOpen] = useState(false);
     const [cooldownTime, setCooldownTime] = useState(0);
     const [searchQuery, setSearchQuery] = useState('');
-    const [notifTab, setNotifTab] = useState<'notifications' | 'messages'>(() =>
-        initialChatId || isDesktop ? 'messages' : 'notifications',
-    );
+    const [notifTab, setNotifTab] = useState<'messages' | 'notifications'>('messages');
     const sendingRef = useRef(false);
 
     interface InboxCongrats {
@@ -648,22 +646,22 @@ export default function MessagesPanel({
                     onPick={setNotifTab}
                     options={[
                         {
-                            value: 'notifications',
-                            label: 'Notifications',
-                            badge:
-                                notifCount > 0 ? (
-                                    <TabCount active={notifTab === 'notifications'}>
-                                        {notifCount}
-                                    </TabCount>
-                                ) : undefined,
-                        },
-                        {
                             value: 'messages',
                             label: 'Messages',
                             badge:
                                 unreadCount > 0 ? (
                                     <TabCount active={notifTab === 'messages'}>
                                         {unreadCount}
+                                    </TabCount>
+                                ) : undefined,
+                        },
+                        {
+                            value: 'notifications',
+                            label: 'Notifications',
+                            badge:
+                                notifCount > 0 ? (
+                                    <TabCount active={notifTab === 'notifications'}>
+                                        {notifCount}
                                     </TabCount>
                                 ) : undefined,
                         },
@@ -1070,11 +1068,13 @@ export default function MessagesPanel({
     );
 
     if (isDesktop) {
+        const isDualPaneOpen = Boolean(selectedChatId && activeChat);
+
         return (
             <GamePanelShell
                 scopeClass="ludo-messages-scope"
                 desktopMode="drawer"
-                drawerWidthPx={780}
+                drawerWidthPx={isDualPaneOpen ? 780 : 380}
                 kicker="// ENCRYPTED COMMS"
                 title={
                     <>
@@ -1111,101 +1111,85 @@ export default function MessagesPanel({
                 bodyScroll={false}
                 hideOrbs
             >
-                <div className="desktop-dm-split">
-                    <div className="desktop-dm-left">{listContent}</div>
+                {isDualPaneOpen && selectedChatId && activeChat ? (
+                    <div className="desktop-dm-split">
+                        <div className="desktop-dm-left">{listContent}</div>
 
-                    <div className="desktop-dm-right">
-                        {selectedChatId && activeChat ? (
-                            <>
-                                <div className="px-4 py-3 border-b border-line-soft bg-surface-panel/60 flex items-center justify-between gap-3 shrink-0">
-                                    <div className="flex items-center gap-2.5 min-w-0">
-                                        <button
-                                            type="button"
-                                            onClick={() => onOpenProfile?.(selectedChatId)}
-                                            aria-label={`Open ${threadName || 'User'} profile`}
-                                            className="shrink-0 rounded-full hover:scale-105 transition-transform cursor-pointer"
-                                        >
-                                            <AvatarWithDot
-                                                url={threadAvatar}
-                                                name={threadName || 'User'}
-                                                size="sm"
-                                                dot={activeChat.status}
-                                            />
-                                        </button>
-                                        <div className="min-w-0">
-                                            <div className="text-ludo-md font-extrabold text-ink-strong truncate leading-tight">
-                                                {threadName}
-                                            </div>
-                                            <div className="flex items-center gap-1.5 mt-0.5">
-                                                {peerTyping ? (
-                                                    <span className="inline-flex items-center gap-1.5">
-                                                        <ThinkingOrb state="composing" size={20} />
-                                                        <span className="text-ludo-xs font-mono font-bold uppercase tracking-widest text-accent">
-                                                            typing…
-                                                        </span>
+                        <div className="desktop-dm-right">
+                            <div className="px-4 py-3 border-b border-line-soft bg-surface-panel/60 flex items-center justify-between gap-3 shrink-0">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                    <button
+                                        type="button"
+                                        onClick={() => onOpenProfile?.(selectedChatId)}
+                                        aria-label={`Open ${threadName || 'User'} profile`}
+                                        className="shrink-0 rounded-full hover:scale-105 transition-transform cursor-pointer"
+                                    >
+                                        <AvatarWithDot
+                                            url={threadAvatar}
+                                            name={threadName || 'User'}
+                                            size="sm"
+                                            dot={activeChat.status}
+                                        />
+                                    </button>
+                                    <div className="min-w-0">
+                                        <div className="text-ludo-md font-extrabold text-ink-strong truncate leading-tight">
+                                            {threadName}
+                                        </div>
+                                        <div className="flex items-center gap-1.5 mt-0.5">
+                                            {peerTyping ? (
+                                                <span className="inline-flex items-center gap-1.5">
+                                                    <ThinkingOrb state="composing" size={20} />
+                                                    <span className="text-ludo-xs font-mono font-bold uppercase tracking-widest text-accent">
+                                                        typing…
                                                     </span>
-                                                ) : (
-                                                    <span
-                                                        className={`text-ludo-xs font-mono font-bold uppercase tracking-widest ${
-                                                            activeChat.status === 'Online'
-                                                                ? 'text-positive'
-                                                                : activeChat.status === 'In Match'
-                                                                  ? 'text-warn'
-                                                                  : 'text-ink-faint'
-                                                        }`}
-                                                    >
-                                                        {activeChat.status}
-                                                    </span>
-                                                )}
-                                            </div>
+                                                </span>
+                                            ) : (
+                                                <span
+                                                    className={`text-ludo-xs font-mono font-bold uppercase tracking-widest ${
+                                                        activeChat.status === 'Online'
+                                                            ? 'text-positive'
+                                                            : activeChat.status === 'In Match'
+                                                              ? 'text-warn'
+                                                              : 'text-ink-faint'
+                                                    }`}
+                                                >
+                                                    {activeChat.status}
+                                                </span>
+                                            )}
                                         </div>
                                     </div>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
                                     <Button
                                         variant="secondary"
                                         size="sm"
                                         onClick={() => onOpenProfile?.(selectedChatId)}
-                                        className="shrink-0"
                                     >
                                         Profile
                                     </Button>
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        onClick={() => {
+                                            setSelectedChatId(null);
+                                            onSelectChat?.(null);
+                                        }}
+                                        aria-label="Close conversation pane"
+                                        title="Collapse to compact inbox"
+                                        className="bg-surface-recessed border border-line-soft !w-8 !h-8"
+                                    >
+                                        <CloseReticleIcon className="w-3.5 h-3.5" />
+                                    </Button>
                                 </div>
-                                {threadContent}
-                            </>
-                        ) : (
-                            <div className="flex-1 min-h-0 flex flex-col items-center justify-center text-center px-8 py-10 gap-3">
-                                <div className="w-12 h-12 rounded-2xl bg-accent-soft border border-accent/35 text-accent flex items-center justify-center">
-                                    <ChatIcon className="w-5 h-5" active />
-                                </div>
-                                <div className="max-w-[300px]">
-                                    <h3 className="text-ludo-md font-extrabold text-ink-strong">
-                                        Encrypted Direct Comms
-                                    </h3>
-                                    <p className="mt-1 text-ludo-xs text-ink-muted leading-relaxed">
-                                        Select any conversation on the left to open a live end-to-end encrypted thread.
-                                    </p>
-                                </div>
-                                {conversations.length > 0 && (
-                                    <div className="mt-2 flex flex-wrap items-center justify-center gap-2 max-w-[360px]">
-                                        {conversations.slice(0, 4).map((c) => (
-                                            <button
-                                                key={c.id}
-                                                type="button"
-                                                onClick={() => {
-                                                    setSelectedChatId(c.id);
-                                                    onSelectChat?.(c.id);
-                                                }}
-                                                className="px-3 py-1.5 rounded-full bg-surface-recessed border border-line-soft hover:border-accent/50 text-ludo-xs font-bold text-ink-strong inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                                            >
-                                                <span className="truncate max-w-[120px]">{c.name}</span>
-                                                {c.unread && <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" />}
-                                            </button>
-                                        ))}
-                                    </div>
-                                )}
                             </div>
-                        )}
+                            {threadContent}
+                        </div>
                     </div>
-                </div>
+                ) : (
+                    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                        {listContent}
+                    </div>
+                )}
             </GamePanelShell>
         );
     }

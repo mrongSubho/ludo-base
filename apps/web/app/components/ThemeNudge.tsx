@@ -50,11 +50,11 @@ export default function ThemeNudge() {
                 <Chip type="filter" active={preferences.theme === "3077"} onClick={() => pick("3077")}>
                     3077
                 </Chip>
-                <Chip type="filter" active={preferences.theme === "retro"} onClick={() => pick("retro")}>
-                    Retro
-                </Chip>
                 <Chip type="filter" active={preferences.theme === "light"} onClick={() => pick("light")}>
                     Daybreak
+                </Chip>
+                <Chip type="filter" active={preferences.theme === "retro"} onClick={() => pick("retro")}>
+                    Retro
                 </Chip>
                 <Button variant="ghost" size="sm" onClick={dismiss} aria-label="Dismiss theme hint">
                     Later

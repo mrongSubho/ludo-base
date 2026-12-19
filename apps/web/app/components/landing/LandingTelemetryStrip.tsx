@@ -51,23 +51,23 @@ export default function LandingTelemetryStrip() {
   const stats = [
     {
       label: 'Live Arena Presence',
-      value: onlineCount !== null ? `${onlineCount} Active Operators` : 'Realtime Synced',
+      value: onlineCount !== null ? `${onlineCount} Active Players` : 'Realtime Synced',
       sub: openQueueCount !== null && openQueueCount > 0 ? `${openQueueCount} queued now` : '24/7 matchmaking',
     },
     {
-      label: 'Deterministic Modes',
-      value: '5 Rule Engines',
+      label: 'Game Modes',
+      value: '5 Arena Modes',
       sub: 'Power · Classic · Quicky · Snakes · CTF',
     },
     {
-      label: 'Match Authority',
-      value: 'Durable Object Rooms',
-      sub: 'Server-authoritative CSPRNG dice',
+      label: 'Fair Play',
+      value: 'Verified Live Rooms',
+      sub: 'Tamper-proof clocks & certified random dice',
     },
     {
-      label: 'Onchain Escrow',
-      value: 'Zero-Gas Vaults',
-      sub: 'Non-custodial CHIPS pools on Base',
+      label: 'Prize Vaults',
+      value: 'Gasless Match Entry',
+      sub: 'Player-owned CHIPS pools on Base',
     },
   ] as const;
 

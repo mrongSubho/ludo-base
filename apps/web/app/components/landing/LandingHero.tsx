@@ -61,7 +61,7 @@ export default function LandingHero({
             <span className="text-accent">onchain competition.</span>
           </h1>
           <p className="text-base sm:text-lg text-ink-muted max-w-xl leading-relaxed">
-            Five deterministic game engines powered by Cloudflare Durable Object rooms, zero-gas passkey sessions, and non-custodial CHIPS escrow pools.
+            Five fast-paced Ludo modes with fair real-time match rooms, one-tap passkey sign-in, and secure CHIPS prize pools.
           </p>
         </div>
 

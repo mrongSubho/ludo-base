@@ -1285,13 +1285,13 @@ export default function FriendsPanel({
                 <div className="flex flex-col gap-5 pb-2">
                     <div className="flex flex-col gap-2.5">
                         <HudSectionLabel>Live Now · {liveGroup.length}</HudSectionLabel>
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="grid grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
                             {liveGroup.map(renderDesktopFriendCard)}
                         </div>
                     </div>
                     <div className="flex flex-col gap-2.5">
                         <HudSectionLabel>Offline · {offlineGroup.length}</HudSectionLabel>
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="grid grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
                             {offlineGroup.map(renderDesktopFriendCard)}
                         </div>
                     </div>
@@ -1300,7 +1300,7 @@ export default function FriendsPanel({
         }
 
         return (
-            <div className="grid grid-cols-2 gap-3 pb-2">
+            <div className="grid grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3 pb-2">
                 {friends.map(renderDesktopFriendCard)}
             </div>
         );
@@ -1330,7 +1330,7 @@ export default function FriendsPanel({
         ]);
 
         return (
-            <div className="grid grid-cols-2 gap-3 pb-2">
+            <div className="grid grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3 pb-2">
                 {players.map((p) => {
                     const low = p.wallet_address.toLowerCase();
                     const incomingId = incomingByWallet.get(low);
@@ -1421,7 +1421,7 @@ export default function FriendsPanel({
         }
 
         return (
-            <div className="grid grid-cols-2 gap-3 pb-2">
+            <div className="grid grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3 pb-2">
                 {requests.map((req) => (
                     <div
                         key={req.id}
@@ -1513,8 +1513,6 @@ export default function FriendsPanel({
         return (
             <GamePanelShell
                 scopeClass="ludo-friends-scope"
-                desktopMode="modal"
-                maxWidthPx={920}
                 kicker="// SQUAD LINK"
                 hideOrbs
                 bodyScroll={false}

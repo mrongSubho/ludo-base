@@ -456,7 +456,7 @@ export function PowerEmblem({
 }
 
 /** Original 5-cell Ludo 3077 live track simulator showing exact mechanics with compositor-only motion. */
-function PowerTrackSimulator({ type, reduced }: { type: PowerType; reduced: boolean }) {
+export function PowerTrackSimulator({ type, reduced }: { type: PowerType; reduced: boolean }) {
     const cellXs = [22, 68, 114, 160, 206];
     const animCls = reduced ? 'is-static' : 'is-animated';
 

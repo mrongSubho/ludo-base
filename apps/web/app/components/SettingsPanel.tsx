@@ -613,8 +613,8 @@ export function SettingsPanel({
                         }}
                         options={[
                             { value: '3077', label: '3077', icon: <Theme3077Icon className="w-4 h-4" /> },
-                            { value: 'retro', label: 'Retro', icon: <ThemeRetroIcon className="w-4 h-4" /> },
                             { value: 'light', label: 'Daybreak', icon: <ThemeDaybreakIcon className="w-4 h-4" /> },
+                            { value: 'retro', label: 'Retro', icon: <ThemeRetroIcon className="w-4 h-4" /> },
                         ]}
                     />
                 </div>
@@ -1073,13 +1073,13 @@ export function SettingsPanel({
                         </div>
                     </nav>
 
-                    {/* Right Spacious Category Content Pane */}
+                    {/* Right Full-Wide Category Content Pane */}
                     <div
                         role="tabpanel"
-                        className="flex-1 min-w-0 min-h-0 overflow-y-auto no-scrollbar px-7 py-6 flex flex-col gap-5"
+                        className="flex-1 min-w-0 min-h-0 overflow-y-auto no-scrollbar px-8 py-6 flex flex-col gap-5"
                     >
                         {activeDesktopSection === 'audio' && (
-                            <div className="max-w-[580px] flex flex-col gap-4">
+                            <div className="w-full max-w-4xl flex flex-col gap-4">
                                 <div>
                                     <h3 className="text-ludo-lg font-extrabold text-ink-strong">
                                         Audio &amp; Haptics
@@ -1093,7 +1093,7 @@ export function SettingsPanel({
                         )}
 
                         {activeDesktopSection === 'appearance' && (
-                            <div className="max-w-[580px] flex flex-col gap-4">
+                            <div className="w-full max-w-4xl flex flex-col gap-4">
                                 <div>
                                     <h3 className="text-ludo-lg font-extrabold text-ink-strong">
                                         Appearance &amp; Motion
@@ -1107,7 +1107,7 @@ export function SettingsPanel({
                         )}
 
                         {activeDesktopSection === 'security' && securitySection && (
-                            <div className="max-w-[580px] flex flex-col gap-4">
+                            <div className="w-full max-w-4xl flex flex-col gap-4">
                                 <div>
                                     <h3 className="text-ludo-lg font-extrabold text-ink-strong">
                                         Wallet &amp; Security

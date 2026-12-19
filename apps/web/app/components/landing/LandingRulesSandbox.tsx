@@ -23,7 +23,7 @@ const RULES_TABS = [
         id: 'synergy',
         title: '2v2 Teammate Synergy',
         subtitle: 'Diagonal co-op & trap truce',
-        code: 'TEAM_PAIRINGS',
+        code: '2v2 Co-op',
         explanation:
             'Teammates sit diagonally opposite (Green + Blue vs Red + Yellow). Landing on an ally forms a tactical blockade rather than a capture, and once one partner finishes all tokens, their rolls continue driving their teammate home.',
         points: [
@@ -36,20 +36,20 @@ const RULES_TABS = [
         id: 'gate',
         title: 'Exact Home Entry',
         subtitle: 'Home lane overshoot protection',
-        code: 'calculateNextPosition()',
+        code: 'Exact Finish',
         explanation:
             'Tokens entering the final home stretch (cells 52–57) must land on cell 57 by exact count. Any roll that overshoots the finish cell holds position cleanly.',
         points: [
             'Smooth perimeter-to-home lane transition',
             'Exact face required to enter cell 57',
-            'Overshoot moves are deterministically refused',
+            'Overshoot moves are cleanly held in place',
         ],
     },
     {
         id: 'threesixes',
         title: 'Triple-Six Guard',
         subtitle: 'Streak cap & turn rotation',
-        code: 'handleThreeSixes()',
+        code: '3× Six Rule',
         explanation:
             'Rolling a 6 awards a bonus roll, up to two times in a row. A third consecutive 6 forfeits that roll and passes turn control to the next seat.',
         points: [
@@ -62,7 +62,7 @@ const RULES_TABS = [
         id: 'captures',
         title: 'Star Sanctuaries & Captures',
         subtitle: '8 safe zones + capture bonus roll',
-        code: 'getStarIndices()',
+        code: 'Safe Zones',
         explanation:
             'Eight star cells around the 52-tile track act as non-combat sanctuaries. On any other shared cell, landing on an opponent sends their token back to base and grants an immediate bonus roll.',
         points: [
@@ -110,21 +110,20 @@ export default function LandingRulesSandbox({
         <section id="sandbox" className="w-full max-w-7xl mx-auto px-6 lg:px-8 py-20 lg:py-24 border-t border-line-soft">
             <div className="flex flex-col gap-2 max-w-xl mb-10">
                 <span className="text-ludo-xs font-mono uppercase tracking-[0.18em] text-accent">
-                    Deterministic Engine
+                    Interactive Rulebook
                 </span>
                 <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-ink-strong">
-                    Verify every rule live in the browser.
+                    Try every rule live right here.
                 </h2>
                 <p className="text-sm sm:text-base text-ink-muted leading-relaxed">
-                    Client previews and Cloudflare Durable Object rooms share the exact same{' '}
-                    <code className="font-mono text-accent">@3077/engine/core</code> functions.
+                    Test how teams, exact finishes, triple-six streaks, and star safe zones work using the exact same rules as live matches.
                 </p>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
                 {/* Left 5 Cols: Clean Rule Selector */}
                 <div className="lg:col-span-5 flex flex-col justify-between gap-2.5">
-                    <div role="tablist" aria-label="Engine rules" className="flex flex-col gap-2">
+                    <div role="tablist" aria-label="Game rules" className="flex flex-col gap-2">
                         {RULES_TABS.map((tab) => {
                             const isActive = tab.id === activeTabId;
                             return (
@@ -173,7 +172,7 @@ export default function LandingRulesSandbox({
                     </div>
                 </div>
 
-                {/* Right 7 Cols: Interactive Engine Evaluator */}
+                {/* Right 7 Cols: Interactive Rule Tester */}
                 <div className="lg:col-span-7 landing-card p-7 flex flex-col justify-between gap-6">
                     <div className="flex flex-col gap-4">
                         <div className="flex items-center justify-between border-b border-line-soft pb-4">
@@ -196,11 +195,11 @@ export default function LandingRulesSandbox({
                             ))}
                         </div>
 
-                        {/* Interactive Terminal Box */}
+                        {/* Interactive Rule Tester Box */}
                         <div className="p-4 rounded-[12px] border border-line-strong bg-surface-page/75 font-mono text-ludo-xs flex flex-col gap-3">
                             <div className="flex items-center justify-between text-ink-faint">
-                                <span>Interactive Evaluator</span>
-                                <span className="text-positive">@3077/engine/core</span>
+                                <span>Live Rule Tester</span>
+                                <span className="text-positive">Official Match Rules</span>
                             </div>
 
                             {activeTabId === 'synergy' && (
@@ -340,7 +339,7 @@ export default function LandingRulesSandbox({
                     </div>
 
                     <div className="pt-3 border-t border-line-soft flex items-center justify-between text-ludo-xs">
-                        <span className="font-mono text-ink-faint">100% shared client/worker logic</span>
+                        <span className="font-mono text-ink-faint">Matches live arena rules 1:1</span>
                         <button
                             type="button"
                             onClick={() => onEnterArena()}

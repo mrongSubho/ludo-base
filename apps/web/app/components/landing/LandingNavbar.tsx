@@ -43,9 +43,9 @@ export default function LandingNavbar({ onEnterArena, onOpenQrModal }: LandingNa
   const cycleTheme = () => {
     const nextTheme =
       preferences.theme === '3077'
-        ? 'retro'
-        : preferences.theme === 'retro'
-          ? 'light'
+        ? 'light'
+        : preferences.theme === 'light'
+          ? 'retro'
           : '3077';
     updatePreference('ludo-theme', nextTheme);
   };

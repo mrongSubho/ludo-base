@@ -23,16 +23,16 @@ export function DesktopOverviewWorkspace({
             <section className="w-full max-w-7xl mx-auto px-6 lg:px-8 pt-8 pb-4">
                 <div className="desktop-card p-7 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
                     <div className="flex items-start sm:items-center gap-5 max-w-2xl">
-                        <Ludo3077Emblem size="md" showReticle />
+                        <Ludo3077Emblem size="md" showReticle={false} animatePips={false} />
                         <div className="flex flex-col gap-1.5">
                             <span className="text-ludo-xs font-mono uppercase tracking-[0.18em] text-accent">
-                                Protocol Overview &amp; Engine Guide
+                                Game Guide &amp; Fair Play
                             </span>
                             <h1 className="text-ludo-2xl font-extrabold text-ink-strong">
                                 Competitive Onchain Ludo on Base
                             </h1>
                             <p className="text-ludo-sm text-ink-muted leading-relaxed">
-                                Authoritative Cloudflare Durable Object rooms, zero-gas Match Vault stakes, live spectator prediction pools, and deterministic rule verification.
+                                Real-time hosted match rooms, gasless Match Vault entry, live spectator predictions, and verified fair-play rules.
                             </p>
                         </div>
                     </div>

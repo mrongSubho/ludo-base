@@ -4302,13 +4302,14 @@ body.theme-daybreak .board-cell-power {
 }
 
 /* .mystery-upright counter-rotates against board rotation so the cache
-   always sits upright (rotation-proof) no matter the viewer corner. */
+   always sits upright (rotation-proof) and fills the full tile cleanly even
+   when spawning on a safe/star or entry-arrow cell. */
 .mystery-upright {
-  position: relative;
-  width: 84%;
-  height: 84%;
-  max-width: 34px;
-  max-height: 34px;
+  position: absolute;
+  inset: 4%;
+  width: 92%;
+  height: 92%;
+  margin: auto;
   display: flex;
   align-items: center;
   justify-content: center;

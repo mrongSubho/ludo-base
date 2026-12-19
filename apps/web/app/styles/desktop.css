@@ -2688,3 +2688,60 @@ body.theme-daybreak .desktop-profile-hero {
   border-color: rgba(var(--accent-rgb), 0.35);
   color: var(--ink-strong);
 }
+
+/* ── Icon-Only Desktop Power Armory Tooltip, Expiry Ring & Inspect Portal ── */
+.power-armory-slot {
+  overflow: visible;
+}
+
+.power-armory-ring {
+  position: absolute;
+  inset: 2px;
+  width: calc(100% - 4px);
+  height: calc(100% - 4px);
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+
+.power-armory-tooltip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 9px);
+  transform: translateX(-50%) translateY(4px);
+  opacity: 0;
+  pointer-events: none;
+  white-space: nowrap;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
+  border: 1px solid var(--line-strong);
+  color: var(--ink-strong);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.36);
+  z-index: 60;
+  transition: opacity 130ms ease, transform 130ms ease;
+}
+
+.power-armory-slot:hover .power-armory-tooltip,
+.power-armory-slot:focus-visible .power-armory-tooltip {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.power-armory-popover-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1080;
+  background: rgba(4, 7, 12, 0.28);
+}
+
+.power-armory-popover-wrap {
+  position: fixed;
+  z-index: 1085;
+  transform: translate(-50%, -100%);
+  width: min(328px, calc(100vw - 24px));
+  pointer-events: auto;
+}

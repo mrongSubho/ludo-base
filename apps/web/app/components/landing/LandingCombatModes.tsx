@@ -23,7 +23,7 @@ const MODES = [
         eyebrow: '15×15 Board · 6 Power Tiles',
         desc: 'Six respawning power tiles turn the perimeter track into a tactical battlefield. Chain +6 Overdrive Boosts, Aegis Shields, Quantum Teleports, and Blast Nukes with instant keyboard casting.',
         features: [
-            'Server-authoritative hidden power pickups',
+            'Hidden power pickups revealed on contact',
             'Live expiry countdown rings per held item',
             'Instant Q / W / E / R tactical hotkeys',
         ],
@@ -198,7 +198,7 @@ export default function LandingCombatModes({ onEnterArena }: LandingCombatModesP
                         Game Modes
                     </span>
                     <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-ink-strong">
-                        Five distinct engines. One shared arena.
+                        Five distinct modes. One shared arena.
                     </h2>
                 </div>
 

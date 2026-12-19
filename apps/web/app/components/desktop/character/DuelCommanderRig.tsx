@@ -342,6 +342,9 @@ export function DuelCommanderRig({
                     targetingType={targetingType}
                     onUsePower={onUsePower}
                     readOnly={spectatorMode}
+                    isMyTurn={isMe && isActive}
+                    gamePhase={localGameState.gamePhase}
+                    powerSpentThisTurn={Boolean(localGameState.powerSpentThisTurn)}
                 />
             )}
 

@@ -339,7 +339,7 @@ export function BoardGrid({
                                 aria-hidden="true"
                             />
                         )}
-                        {isSafe && !occupiedCells.has(`${row}-${col}`) && <StarMarker color={hasFoldedChassis && chassisTheme !== 'daybreak' ? '#cbd5e1' : (safeZoneColor || '#eab308')} counterRotationDeg={counterRotationDeg} forceReticle={hasFoldedChassis && chassisTheme !== 'daybreak'} />}
+                        {isSafe && !occupiedCells.has(`${row}-${col}`) && !mysteryPower && <StarMarker color={hasFoldedChassis && chassisTheme !== 'daybreak' ? '#cbd5e1' : (safeZoneColor || '#eab308')} counterRotationDeg={counterRotationDeg} forceReticle={hasFoldedChassis && chassisTheme !== 'daybreak'} />}
                         {hasGroundFlag && (
                             <span
                                 className="ctf-flag-beacon"

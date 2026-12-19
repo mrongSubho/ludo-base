@@ -99,7 +99,7 @@ function snapshot(): Preferences {
 
     // Legacy 'dark'/'ui' cookies migrate to Retro-Futurism;
     // legacy 'porcelain' cookies migrate to Daybreak.
-    // Valid themes: 3077 (flagship cyber-tactical, default) | retro (cosmic dark) | light (daybreak).
+    // Valid themes (canonical cycle order): 3077 (flagship cyber-tactical, default) | light (daybreak) | retro (cosmic dark).
     const parts = raw.split('|');
     const themeRaw = parts[0] ?? '3077';
     let theme = '3077';

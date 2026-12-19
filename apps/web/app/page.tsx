@@ -67,10 +67,7 @@ import DesktopAppShell from './components/desktop/DesktopAppShell';
 import DesktopPlayCenter from './components/desktop/DesktopPlayCenter';
 import DesktopSignInModal from './components/desktop/DesktopSignInModal';
 import type { DesktopDrawerId, DesktopWorkspaceId } from './components/desktop/DesktopNavRail';
-const DesktopOverviewWorkspace = dynamic(
-    () => import('./components/desktop/DesktopOverviewWorkspace'),
-    { ssr: false },
-);
+import DesktopOverviewWorkspace from './components/desktop/DesktopOverviewWorkspace';
 const DesktopLandingPage = dynamic(
     () => import('./components/landing/DesktopLandingPage'),
     { ssr: false },
@@ -883,6 +880,8 @@ function ArenaPageContent() {
       tabParam === 'mission' ||
       tabParam === 'marketplace' ||
       tabParam === 'overview' ||
+      tabParam === 'friends' ||
+      tabParam === 'settings' ||
       tabParam === 'profile'
     ) {
       setDesktopWorkspace(tabParam);
@@ -1163,6 +1162,7 @@ function ArenaPageContent() {
 
   const handleDesktopSelectWorkspace = useCallback(
     (target: DesktopWorkspaceId) => {
+      setDesktopDrawer(null);
       if (appState === 'spectating') {
         handleLeaveSpectating();
         setDesktopWorkspace(target);
@@ -1290,19 +1290,24 @@ function ArenaPageContent() {
         tab === 'mission' ||
         tab === 'marketplace'
       ) {
+        setDesktopDrawer(null);
         setDesktopWorkspace(tab);
         return;
       }
-      if (
-        tab === 'wallet' ||
-        tab === 'friends' ||
-        tab === 'messages' ||
-        tab === 'settings'
-      ) {
+      if (tab === 'friends' || tab === 'settings') {
+        if (appState === 'dashboard') {
+          setDesktopDrawer(null);
+          setDesktopWorkspace(tab);
+        } else {
+          setDesktopDrawer(tab);
+        }
+        return;
+      }
+      if (tab === 'wallet' || tab === 'messages') {
         setDesktopDrawer(tab);
       }
     },
-    [handleOpenDesktopProfile],
+    [appState, handleOpenDesktopProfile],
   );
 
   const liveOpenRoomCount = broadcastData.rooms.filter((r) => r.open).length;
@@ -1696,6 +1701,41 @@ function ArenaPageContent() {
                     />
                   )}
 
+                  {desktopWorkspace === 'friends' && (
+                    <PanelErrorBoundary
+                      name="friends"
+                      onClose={() => setDesktopWorkspace('play')}
+                    >
+                      <FriendsPanel
+                        key="desktop-friends-workspace"
+                        onClose={() => setDesktopWorkspace('play')}
+                        onDM={(friendId: string) => {
+                          setSelectedChatId(friendId);
+                          setDesktopDrawer('messages');
+                        }}
+                        onOpenMessages={() => setDesktopDrawer('messages')}
+                        onSpectate={(code: string) => {
+                          void handleWatchMatch(code);
+                        }}
+                        onOpenProfile={(uid: string) => setSelectedProfileAddress(uid)}
+                      />
+                    </PanelErrorBoundary>
+                  )}
+
+                  {desktopWorkspace === 'settings' && (
+                    <PanelErrorBoundary
+                      name="settings"
+                      onClose={() => setDesktopWorkspace('play')}
+                    >
+                      <SettingsPanel
+                        key="desktop-settings-workspace"
+                        onClose={() => setDesktopWorkspace('play')}
+                        onOpenWallet={() => setDesktopDrawer('wallet')}
+                        onOpenSignIn={() => setDesktopSignInOpen(true)}
+                      />
+                    </PanelErrorBoundary>
+                  )}
+
                   {desktopWorkspace === 'profile' && (
                     <PanelErrorBoundary
                       name="profile"
@@ -1707,7 +1747,7 @@ function ArenaPageContent() {
                         onClose={() => setDesktopWorkspace('play')}
                         onOpenMarketplace={() => setDesktopWorkspace('marketplace')}
                         onOpenWallet={() => setDesktopDrawer('wallet')}
-                        onOpenSettings={() => setDesktopDrawer('settings')}
+                        onOpenSettings={() => setDesktopWorkspace('settings')}
                         onOpenProfile={(uid) => setSelectedProfileAddress(uid)}
                         onOpenSignIn={() => setDesktopSignInOpen(true)}
                       />
