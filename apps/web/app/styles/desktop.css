@@ -2745,3 +2745,43 @@ body.theme-daybreak .desktop-profile-hero {
   width: min(328px, calc(100vw - 24px));
   pointer-events: auto;
 }
+
+.power-armory-popover-wrap[data-placement='below'] {
+  transform: translate(-50%, 0);
+}
+
+/* Caret tracks the triggering slot horizontally. */
+.power-armory-popover-wrap::after {
+  content: '';
+  position: absolute;
+  left: var(--caret-x, 50%);
+  width: 10px;
+  height: 10px;
+  background-color: var(--surface-panel);
+  border: 1px solid var(--line-strong);
+  transform: translateX(-50%) rotate(45deg);
+  pointer-events: none;
+}
+
+.power-armory-popover-wrap[data-placement='above']::after {
+  bottom: -6px;
+  border-top: 0;
+  border-left: 0;
+}
+
+.power-armory-popover-wrap[data-placement='below']::after {
+  top: -6px;
+  border-bottom: 0;
+  border-right: 0;
+}
+
+/* The dossier is the mobile bottom-sheet layout and carries
+   margin-left: calc(var(--power-popover-w) / -2). Inside the portaled desktop
+   wrapper that negative margin pushed it off the left edge of the viewport. */
+.power-armory-popover-wrap .power-dossier {
+  width: 100%;
+  margin-left: 0;
+  max-height: inherit;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}

@@ -50,7 +50,13 @@ export function PowerArmory({
 }: PowerArmoryProps) {
     const [now, setNow] = useState(() => Date.now());
     const [inspected, setInspected] = useState<PowerType | null>(null);
-    const [anchorPos, setAnchorPos] = useState<{ x: number; y: number } | null>(null);
+    const [anchorPos, setAnchorPos] = useState<{
+        x: number;
+        y: number;
+        below: boolean;
+        caretX: number;
+        maxHeight: number;
+    } | null>(null);
     const [mounted, setMounted] = useState(false);
     const btnRefs = useRef<Partial<Record<PowerType, HTMLButtonElement | null>>>({});
 
@@ -89,13 +95,31 @@ export function PowerArmory({
         const el = btnRefs.current[type];
         if (el && typeof window !== 'undefined') {
             const rect = el.getBoundingClientRect();
-            const popoverHalfW = 164;
-            const clampedX = Math.max(
-                popoverHalfW + 12,
-                Math.min(window.innerWidth - popoverHalfW - 12, rect.left + rect.width / 2),
+            // Match the real rendered width so clamping is exact at every size.
+            const width = Math.min(328, window.innerWidth - 24);
+            const half = width / 2;
+            const centerX = rect.left + rect.width / 2;
+            const x = Math.max(
+                half + 12,
+                Math.min(window.innerWidth - half - 12, centerX),
             );
-            const clampedY = Math.max(260, rect.top - 12);
-            setAnchorPos({ x: clampedX, y: clampedY });
+
+            // Flip below the slot when there is more room beneath it, and cap
+            // the dossier to the available space so it can never leave the
+            // viewport (the old code always grew upward from a fixed y).
+            const spaceAbove = rect.top - 12;
+            const spaceBelow = window.innerHeight - rect.bottom - 12;
+            const below = spaceAbove < 340 && spaceBelow > spaceAbove;
+            const y = below ? rect.bottom + 12 : rect.top - 12;
+            const maxHeight = Math.max(240, below ? spaceBelow : spaceAbove);
+
+            setAnchorPos({
+                x,
+                y,
+                below,
+                caretX: Math.max(18, Math.min(width - 18, centerX - (x - half))),
+                maxHeight,
+            });
         }
         setInspected(type);
     };
@@ -151,12 +175,15 @@ export function PowerArmory({
                       />
                       <div
                           className="power-armory-popover-wrap"
+                          data-placement={anchorPos?.below ? 'below' : 'above'}
                           style={
                               anchorPos
-                                  ? {
+                                  ? ({
                                         left: `${anchorPos.x}px`,
                                         top: `${anchorPos.y}px`,
-                                    }
+                                        maxHeight: `${anchorPos.maxHeight}px`,
+                                        '--caret-x': `${anchorPos.caretX}px`,
+                                    } as React.CSSProperties)
                                   : undefined
                           }
                       >

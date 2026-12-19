@@ -32,15 +32,11 @@ import {
 } from '../hooks/useAppSession';
 import { useActiveMatchRejoin } from '@/hooks/useActiveMatchRejoin';
 import { useSpectatorController } from '@/hooks/useSpectatorController';
+import { EmblemLoader } from './components/EmblemLoader';
 
 // ─── Phase 3 loading diet: heavy/below-fold surfaces split into lazy chunks.
 // First paint ships lobby + chrome only; board and panels load on demand. ──
-const BoardLoader = () => (
-    <div className="flex-1 flex flex-col items-center justify-center gap-3 py-16">
-        <div className="w-10 h-10 border-[3px] border-accent/20 border-t-accent rounded-full animate-spin" />
-        <span className="text-ludo-xs font-bold label-chrome text-ink-faint uppercase tracking-[0.3em]">Entering arena</span>
-    </div>
-);
+const BoardLoader = () => <EmblemLoader label="Entering Arena" />;
 const Board = dynamic(() => import('./components/Board'), {
     loading: () => <BoardLoader />,
 });
