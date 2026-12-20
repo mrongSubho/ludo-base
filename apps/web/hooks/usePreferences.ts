@@ -4,6 +4,7 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { getPreferenceCookie, setPreferenceCookie, PreferenceKey } from '@/lib/preferencesUtils';
 
 export type MotionPreference = 'system' | 'full' | 'reduced';
+export type Avatars3dMode = 'auto' | 'high' | 'off';
 
 export interface Preferences {
     theme: string;
@@ -16,6 +17,7 @@ export interface Preferences {
     tokenStyle: string;
     diceStyle: string;
     motion: MotionPreference;
+    avatars3d: Avatars3dMode;
 }
 
 const DEFAULTS: Preferences = {
@@ -29,6 +31,7 @@ const DEFAULTS: Preferences = {
     tokenStyle: 'orb',
     diceStyle: 'classic',
     motion: 'system',
+    avatars3d: 'auto',
 };
 
 function parseVolume(raw: string | undefined, fallback: number): number {
@@ -94,6 +97,7 @@ function snapshot(): Preferences {
         getVal('ludo-music-vol', '70'),
         getVal('ludo-motion', 'system'),
         getVal('ludo-press-haptic', 'on'),
+        getVal('ludo-avatars-3d', 'auto'),
     ].join('|');
     if (cachedSnapshot && cachedRaw === raw) return cachedSnapshot;
 
@@ -122,9 +126,14 @@ function snapshot(): Preferences {
     const motion: MotionPreference =
         motionRaw === 'full' || motionRaw === 'reduced' ? motionRaw : 'system';
     const pressHaptics = (parts[9] ?? 'on') === 'on';
+    const avatars3dRaw = parts[10] ?? 'auto';
+    const avatars3d: Avatars3dMode =
+        avatars3dRaw === 'high' || avatars3dRaw === 'off' ? avatars3dRaw : 'auto';
 
     cachedRaw = raw;
-    cachedSnapshot = { theme, sfx, music, sfxVolume, musicVolume, haptics, pressHaptics, tokenStyle, diceStyle, motion };
+    cachedSnapshot = {
+        theme, sfx, music, sfxVolume, musicVolume, haptics, pressHaptics, tokenStyle, diceStyle, motion, avatars3d,
+    };
     return cachedSnapshot;
 }
 

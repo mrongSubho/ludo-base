@@ -28,6 +28,21 @@ export type AvatarUnlock =
     | { type: 'wins'; count: number }
     | { type: 'level'; level: number };
 
+export interface Avatar3DModelDef {
+    /** `r2:avatars/3d/<pilotId>/v<n>/bust.glb` or same-origin `/avatars/3d/...` path */
+    glbRef: string;
+    version: number;
+    /** Optional framing overrides per sculpt */
+    cameraDistance?: number;
+    cameraOffsetY?: number;
+    /** Optional material names to tint with active seat faction color */
+    emissiveMaterials?: readonly string[];
+    /** True when the model carries Apple ARKit 52 blendshapes */
+    supportsArkit?: boolean;
+    /** License / source attribution note */
+    license?: string;
+}
+
 export interface AvatarDef {
     id: string;
     label: string;
@@ -40,12 +55,28 @@ export interface AvatarDef {
     src?: string;
     /** tailwind gradient classes for monogram tiles */
     bg?: string;
+    /** Optional real-time 3D bust manifest (Desktop Command Deck; falls back to 2D PNG if absent/unavailable). */
+    model3d?: Avatar3DModelDef;
 }
 
 const PILOT_DEFS: readonly AvatarDef[] = [
     { id: 'pilot-kairo', label: 'Kairo', tagline: 'Street Runner', kind: 'image', series: 'pilots', unlock: { type: 'default' }, src: '/avatars/pilots/kairo.png' },
     { id: 'pilot-valkyrie', label: 'Valkyrie', tagline: 'Orbital Ace', kind: 'image', series: 'pilots', unlock: { type: 'default' }, src: '/avatars/pilots/valkyrie.png' },
-    { id: 'pilot-aria', label: 'Aria-7', tagline: 'Synth Tactician', kind: 'image', series: 'pilots', unlock: { type: 'default' }, src: '/avatars/pilots/aria.png' },
+    {
+        id: 'pilot-aria',
+        label: 'Aria-7',
+        tagline: 'Synth Tactician',
+        kind: 'image',
+        series: 'pilots',
+        unlock: { type: 'default' },
+        src: '/avatars/pilots/aria.png',
+        model3d: {
+            glbRef: 'r2:avatars/3d/pilot-aria/v1/bust.glb',
+            version: 1,
+            supportsArkit: true,
+            license: 'MIT (Rocketbox Female_Adult_01)',
+        },
+    },
     { id: 'pilot-blaze', label: 'Blaze', tagline: 'Solar Striker', kind: 'image', series: 'pilots', unlock: { type: 'default' }, src: '/avatars/pilots/blaze.png' },
     { id: 'pilot-spark', label: 'Spark', tagline: 'Tech Prodigy', kind: 'image', series: 'pilots', unlock: { type: 'default' }, src: '/avatars/pilots/spark.png' },
     { id: 'pilot-mika', label: 'Mika', tagline: 'Arcade Ace', kind: 'image', series: 'pilots', unlock: { type: 'default' }, src: '/avatars/pilots/mika.png' },
@@ -59,7 +90,21 @@ const PILOT_DEFS: readonly AvatarDef[] = [
     { id: 'pilot-elena', label: 'Elena', tagline: 'Tactical Vet', kind: 'image', series: 'pilots', unlock: { type: 'default' }, src: '/avatars/pilots/elena.png' },
     { id: 'pilot-vance', label: 'Vance', tagline: 'Commander', kind: 'image', series: 'pilots', unlock: { type: 'default' }, src: '/avatars/pilots/vance.png' },
     { id: 'pilot-stark', label: 'Stark', tagline: 'Nano Architect', kind: 'image', series: 'pilots', unlock: { type: 'default' }, src: '/avatars/pilots/stark.png' },
-    { id: 'pilot-aegis', label: 'Aegis', tagline: 'Titan Android', kind: 'image', series: 'pilots', unlock: { type: 'default' }, src: '/avatars/pilots/aegis.png' },
+    {
+        id: 'pilot-aegis',
+        label: 'Aegis',
+        tagline: 'Titan Android',
+        kind: 'image',
+        series: 'pilots',
+        unlock: { type: 'default' },
+        src: '/avatars/pilots/aegis.png',
+        model3d: {
+            glbRef: 'r2:avatars/3d/pilot-aegis/v1/bust.glb',
+            version: 1,
+            supportsArkit: true,
+            license: 'MIT (Rocketbox Male_Adult_01)',
+        },
+    },
     { id: 'pilot-kestrel', label: 'Kestrel', tagline: 'Bounty Legend', kind: 'image', series: 'pilots', unlock: { type: 'default' }, src: '/avatars/pilots/kestrel.png' },
 ];
 
@@ -186,6 +231,23 @@ export function resolveAvatarImageUrl(
     if (!ref || ref.startsWith('avatar:')) return null;
     if (ref.startsWith('r2:')) return resolveR2AssetUrl(ref, assetsBaseUrl);
     if (/^https?:\/\//.test(ref) || ref.startsWith('/')) return ref;
+    return null;
+}
+
+/**
+ * Resolve an avatar's optional 3D GLB reference (`r2:avatars/3d/...` or same-origin `/...`).
+ * External untrusted URLs are deliberately rejected to honor `connect-src 'self'` CSP.
+ */
+export function resolveAvatar3DModelUrl(
+    def: AvatarDef | null | undefined,
+    assetsBaseUrl?: string,
+): string | null {
+    const ref = def?.model3d?.glbRef;
+    if (!ref) return null;
+    if (ref.startsWith('r2:')) return resolveR2AssetUrl(ref, assetsBaseUrl);
+    if (ref.startsWith('/') && !ref.startsWith('//') && !ref.includes('..') && ref.toLowerCase().endsWith('.glb')) {
+        return ref;
+    }
     return null;
 }
 

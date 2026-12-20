@@ -634,6 +634,32 @@ export function SettingsPanel({
                     />
                 </div>
                 <div className="p-3.5">
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <span className="text-ludo-xs font-extrabold uppercase tracking-widest text-ink-faint">
+                            3D Avatars (Desktop)
+                        </span>
+                        <span className="text-ludo-xs font-mono font-bold uppercase tracking-wider text-ink-faint">
+                            Command Deck
+                        </span>
+                    </div>
+                    <PanelTabs
+                        cols={3}
+                        value={preferences.avatars3d}
+                        onPick={(v) => {
+                            updatePreference('ludo-avatars-3d', v);
+                            getSoundEngine().play('pref_cosmetic_swap');
+                        }}
+                        options={[
+                            { value: 'auto', label: 'Auto' },
+                            { value: 'high', label: 'High' },
+                            { value: 'off', label: 'Off' },
+                        ]}
+                    />
+                    <p className="mt-1.5 text-ludo-xs text-ink-faint leading-snug">
+                        Auto steps down or falls back to 2D portraits on reduced motion or constrained GPUs.
+                    </p>
+                </div>
+                <div className="p-3.5">
                     <div className="flex items-center justify-between gap-2 mb-2">
                         <span className="text-ludo-xs font-extrabold uppercase tracking-widest text-ink-faint">
                             Reduced Motion

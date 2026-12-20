@@ -8,6 +8,7 @@ import type { PlayerColor } from '@3077/engine/types';
 import { CtfFlagBeaconIcon } from '../../icons';
 import { SEAT_VARS, type ResolvedCharacterVisual } from './characterVisuals';
 import type { CharacterReactionSignal } from './useCharacterReactionEngine';
+import { useAvatar3DStage } from './three/Avatar3DStageContext';
 
 export interface CharacterActorRigProps {
     color: PlayerColor;
@@ -15,6 +16,8 @@ export interface CharacterActorRigProps {
     isActive: boolean;
     isWinner: boolean;
     isDefeated: boolean;
+    /** Optional flag prioritizing the local player's seat under Milestone 1 single-seat cap. */
+    isLocal?: boolean;
     side: 'left' | 'right';
     /** True on right-side flanks so the cutout portrait image faces inward toward the board (NEVER mirrors crests or badges). */
     mirrorCutout?: boolean;
@@ -36,6 +39,7 @@ export function CharacterActorRig({
     isActive,
     isWinner,
     isDefeated,
+    isLocal = false,
     side,
     mirrorCutout = false,
     size,
@@ -48,6 +52,8 @@ export function CharacterActorRig({
     parallax,
 }: CharacterActorRigProps) {
     const reduced = useReducedMotion();
+    const avatar3d = useAvatar3DStage();
+    const slotRef = useRef<HTMLDivElement>(null);
     const actorRef = useRef<HTMLDivElement>(null);
     const flashRef = useRef<HTMLDivElement>(null);
     const shockwaveRef = useRef<HTMLDivElement>(null);
@@ -55,14 +61,70 @@ export function CharacterActorRig({
     const activeTimelineRef = useRef<gsap.core.Timeline | null>(null);
     const [calloutText, setCalloutText] = useState<string | null>(null);
     const seat = SEAT_VARS[color];
+    const model3dUrl = visual.model3dUrl ?? null;
+    const is3DLive = Boolean(avatar3d.enabled && model3dUrl && avatar3d.liveColors.has(color));
 
-    // Kill any in-flight GSAP timeline cleanly when page hides or unmounts
+    // Register non-transformed slot anchor with the shared Desktop Command Deck WebGL engine.
     useEffect(() => {
-        if (pageHidden && activeTimelineRef.current) {
+        const el = slotRef.current;
+        if (!avatar3d.enabled || !model3dUrl || !el || reduced || prefersReducedMotion()) return;
+        avatar3d.registerSeat(color, el, {
+            color,
+            url: model3dUrl,
+            side,
+            isActive,
+            isWinner,
+            isDefeated,
+            isLocal,
+            breathePhaseIndex,
+            reaction,
+            emissiveMaterials: visual.model3d?.emissiveMaterials,
+            cameraDistance: visual.model3d?.cameraDistance,
+            cameraOffsetY: visual.model3d?.cameraOffsetY,
+        });
+        return () => {
+            avatar3d.unregisterSeat(color);
+        };
+    }, [avatar3d.enabled, avatar3d.registerSeat, avatar3d.unregisterSeat, color, model3dUrl, side, reduced]);
+
+    useEffect(() => {
+        if (!avatar3d.enabled || !model3dUrl) return;
+        avatar3d.updateSeat(color, {
+            color,
+            url: model3dUrl,
+            side,
+            isActive,
+            isWinner,
+            isDefeated,
+            isLocal,
+            breathePhaseIndex,
+            reaction,
+            emissiveMaterials: visual.model3d?.emissiveMaterials,
+            cameraDistance: visual.model3d?.cameraDistance,
+            cameraOffsetY: visual.model3d?.cameraOffsetY,
+        });
+    }, [
+        avatar3d.enabled,
+        avatar3d.updateSeat,
+        color,
+        model3dUrl,
+        side,
+        isActive,
+        isWinner,
+        isDefeated,
+        isLocal,
+        breathePhaseIndex,
+        reaction,
+        visual.model3d,
+    ]);
+
+    // Kill any in-flight GSAP timeline cleanly when page hides, switches to 3D, or unmounts
+    useEffect(() => {
+        if ((pageHidden || is3DLive) && activeTimelineRef.current) {
             activeTimelineRef.current.kill();
             activeTimelineRef.current = null;
         }
-    }, [pageHidden]);
+    }, [pageHidden, is3DLive]);
 
     useEffect(() => {
         return () => {
@@ -71,10 +133,10 @@ export function CharacterActorRig({
         };
     }, []);
 
-    // Subtle pointer parallax via gsap.quickTo (strictly transform, zero React re-renders)
+    // Subtle pointer parallax via gsap (2D path only; when 3D is live, parallax runs inside Three.js rigRoot)
     useEffect(() => {
         const el = actorRef.current;
-        if (!el || reduced || prefersReducedMotion() || pageHidden || !parallax) return;
+        if (!el || is3DLive || reduced || prefersReducedMotion() || pageHidden || !parallax) return;
         gsap.to(el, {
             x: parallax.x * 3.5,
             y: parallax.y * 2.5,
@@ -83,7 +145,14 @@ export function CharacterActorRig({
             ease: 'power2.out',
             overwrite: 'auto',
         });
-    }, [parallax, reduced, pageHidden]);
+    }, [parallax, reduced, pageHidden, is3DLive]);
+
+    // Reset any residual actorRef transform once 3D takes over so overlays stay locked to the slot
+    useEffect(() => {
+        if (is3DLive && actorRef.current) {
+            gsap.set(actorRef.current, { x: 0, y: 0, scale: 1, scaleY: 1, rotation: 0, rotationY: 0 });
+        }
+    }, [is3DLive]);
 
     // Transient combat reaction choreography (GSAP reserved strictly for 280ms–640ms bursts; compositor-only!)
     useEffect(() => {
@@ -133,86 +202,108 @@ export function CharacterActorRig({
             );
         };
 
+        // When 3D is live, run ONLY non-positional overlay cues (sheen/shockwave/flash);
+        // breathing, lunge, recoil, and shake happen directly inside Three.js rigRoot.
         switch (reaction.kind) {
             case 'turn_start':
                 playSheen();
-                tl.fromTo(
-                    actor,
-                    { scale: 0.96, x: 0 },
-                    { scale: 1.05, x: dir * 6, duration: 0.22, ease: 'back.out(1.7)' },
-                ).to(actor, { scale: 1, x: 0, duration: 0.26, ease: 'power2.out' });
+                if (!is3DLive) {
+                    tl.fromTo(
+                        actor,
+                        { scale: 0.96, x: 0 },
+                        { scale: 1.05, x: dir * 6, duration: 0.22, ease: 'back.out(1.7)' },
+                    ).to(actor, { scale: 1, x: 0, duration: 0.26, ease: 'power2.out' });
+                }
                 break;
 
             case 'rolling':
-                tl.to(actor, { scaleY: 0.96, y: 3, duration: 0.11, ease: 'power2.in' })
-                    .to(actor, { scaleY: 1.03, y: -6, rotation: dir * 2, duration: 0.14, ease: 'power2.out' })
-                    .to(actor, { scaleY: 1, y: 0, rotation: 0, duration: 0.18, ease: 'power2.out' });
+                if (!is3DLive) {
+                    tl.to(actor, { scaleY: 0.96, y: 3, duration: 0.11, ease: 'power2.in' })
+                        .to(actor, { scaleY: 1.03, y: -6, rotation: dir * 2, duration: 0.14, ease: 'power2.out' })
+                        .to(actor, { scaleY: 1, y: 0, rotation: 0, duration: 0.18, ease: 'power2.out' });
+                }
                 break;
 
             case 'rolled_six':
                 playShockwave();
                 playSheen();
-                tl.to(actor, { scale: 1.11, y: -10, duration: 0.18, ease: 'back.out(2.2)' })
-                    .to(actor, { scale: 1, y: 0, duration: 0.32, ease: 'elastic.out(1, 0.55)' });
+                if (!is3DLive) {
+                    tl.to(actor, { scale: 1.11, y: -10, duration: 0.18, ease: 'back.out(2.2)' })
+                        .to(actor, { scale: 1, y: 0, duration: 0.32, ease: 'elastic.out(1, 0.55)' });
+                }
                 break;
 
             case 'bust':
                 playHitFlash();
-                tl.to(actor, { y: 7, rotation: -dir * 4, duration: 0.14, ease: 'power2.in' })
-                    .to(actor, { x: -4, duration: 0.06 })
-                    .to(actor, { x: 4, duration: 0.06 })
-                    .to(actor, { x: 0, y: 0, rotation: 0, duration: 0.2, ease: 'power2.out' });
+                if (!is3DLive) {
+                    tl.to(actor, { y: 7, rotation: -dir * 4, duration: 0.14, ease: 'power2.in' })
+                        .to(actor, { x: -4, duration: 0.06 })
+                        .to(actor, { x: 4, duration: 0.06 })
+                        .to(actor, { x: 0, y: 0, rotation: 0, duration: 0.2, ease: 'power2.out' });
+                }
                 break;
 
             case 'capture_attacker':
             case 'ctf_steal':
                 playShockwave();
                 playSheen();
-                tl.to(actor, { x: dir * 20, scale: 1.1, rotation: dir * 4, duration: 0.13, ease: 'power3.out' })
-                    .to(actor, { x: 0, scale: 1, rotation: 0, duration: 0.36, ease: 'elastic.out(1, 0.5)' });
+                if (!is3DLive) {
+                    tl.to(actor, { x: dir * 20, scale: 1.1, rotation: dir * 4, duration: 0.13, ease: 'power3.out' })
+                        .to(actor, { x: 0, scale: 1, rotation: 0, duration: 0.36, ease: 'elastic.out(1, 0.5)' });
+                }
                 break;
 
             case 'capture_victim':
             case 'nuke_hit': {
                 playHitFlash();
-                const amp = reaction.kind === 'nuke_hit' ? 16 : 12;
-                tl.to(actor, { x: -dir * amp, rotation: -dir * 5, duration: 0.1, ease: 'power3.out' })
-                    .to(actor, { x: dir * 5, rotation: dir * 2.5, duration: 0.07 })
-                    .to(actor, { x: -dir * 5, rotation: -dir * 2, duration: 0.07 })
-                    .to(actor, { x: 0, rotation: 0, duration: 0.24, ease: 'power2.out' });
+                if (!is3DLive) {
+                    const amp = reaction.kind === 'nuke_hit' ? 16 : 12;
+                    tl.to(actor, { x: -dir * amp, rotation: -dir * 5, duration: 0.1, ease: 'power3.out' })
+                        .to(actor, { x: dir * 5, rotation: dir * 2.5, duration: 0.07 })
+                        .to(actor, { x: -dir * 5, rotation: -dir * 2, duration: 0.07 })
+                        .to(actor, { x: 0, rotation: 0, duration: 0.24, ease: 'power2.out' });
+                }
                 break;
             }
 
             case 'snakes_ladder':
             case 'finish':
                 playShockwave();
-                tl.to(actor, { y: -13, scale: 1.09, duration: 0.2, ease: 'power2.out' })
-                    .to(actor, { y: 0, scale: 1, duration: 0.28, ease: 'bounce.out' });
+                if (!is3DLive) {
+                    tl.to(actor, { y: -13, scale: 1.09, duration: 0.2, ease: 'power2.out' })
+                        .to(actor, { y: 0, scale: 1, duration: 0.28, ease: 'bounce.out' });
+                }
                 break;
 
             case 'snakes_bite':
                 playHitFlash();
-                tl.to(actor, { y: 9, rotation: -dir * 4, duration: 0.16, ease: 'power2.in' })
-                    .to(actor, { y: 0, rotation: 0, duration: 0.28, ease: 'power2.out' });
+                if (!is3DLive) {
+                    tl.to(actor, { y: 9, rotation: -dir * 4, duration: 0.16, ease: 'power2.in' })
+                        .to(actor, { y: 0, rotation: 0, duration: 0.28, ease: 'power2.out' });
+                }
                 break;
 
             case 'projectile_hit':
                 playHitFlash();
-                tl.to(actor, { x: -dir * 9, rotation: -dir * 3.5, scale: 0.96, duration: 0.1, ease: 'power2.out' })
-                    .to(actor, { x: 0, rotation: 0, scale: 1, duration: 0.24, ease: 'elastic.out(1, 0.6)' });
+                if (!is3DLive) {
+                    tl.to(actor, { x: -dir * 9, rotation: -dir * 3.5, scale: 0.96, duration: 0.1, ease: 'power2.out' })
+                        .to(actor, { x: 0, rotation: 0, scale: 1, duration: 0.24, ease: 'elastic.out(1, 0.6)' });
+                }
                 break;
 
             case 'victory':
                 playShockwave();
                 playSheen();
-                tl.to(actor, { y: -8, scale: 1.08, duration: 0.3, ease: 'back.out(1.8)' });
+                if (!is3DLive) {
+                    tl.to(actor, { y: -8, scale: 1.08, duration: 0.3, ease: 'back.out(1.8)' });
+                }
                 break;
         }
 
         return () => {
             tl.kill();
         };
-    }, [reaction, side, reduced, pageHidden]);
+    }, [reaction, side, reduced, pageHidden, is3DLive]);
 
     const imgDimension = size === 'commander' ? 256 : size === 'podium' ? 156 : 136;
     const isCutout = visual.kind === 'pilot-cutout';
@@ -223,6 +314,7 @@ export function CharacterActorRig({
             data-page-hidden={pageHidden ? 'true' : 'false'}
             data-active={isActive ? 'true' : 'false'}
             data-defeated={isDefeated ? 'true' : 'false'}
+            data-live-3d={is3DLive ? 'true' : 'false'}
             style={
                 {
                     '--seat-color': seat.colorVar,
@@ -244,6 +336,16 @@ export function CharacterActorRig({
                 aria-hidden="true"
             />
 
+            {/* Deliberately NON-TRANSFORMED viewport anchor for shared Three.js scissor rendering (zero GSAP/CSS drift) */}
+            {model3dUrl && (
+                <div
+                    ref={slotRef}
+                    data-avatar-3d-slot={color}
+                    aria-hidden="true"
+                    className="character-3d-slot"
+                />
+            )}
+
             {/* Layer 2: CSS Breathing Idle Wrapper + GSAP Transient Reaction Actor */}
             <div
                 ref={actorRef}
@@ -259,7 +361,9 @@ export function CharacterActorRig({
                             width={imgDimension}
                             height={imgDimension}
                             draggable={false}
-                            className={`character-cutout-img select-none ${
+                            className={`character-cutout-img character-cutout-fade select-none ${
+                                is3DLive ? 'opacity-0' : 'opacity-100'
+                            } ${
                                 isCutout
                                     ? 'w-full h-full object-contain object-bottom'
                                     : 'w-[82%] h-[82%] rounded-full object-cover mb-2 border border-line-strong'

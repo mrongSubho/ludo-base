@@ -12,6 +12,7 @@ import { BoardProjectileLayer } from '../../BoardProjectileLayer';
 import { PowerArmory } from '../PowerArmory';
 import {
     resolveCharacterStageVariant,
+    resolveCharacterVisualTheme,
     resolveMatchCharacterVisuals,
     type DesktopStageFeed,
 } from './characterVisuals';
@@ -20,6 +21,7 @@ import { CharacterHoloPodium, type FlankSeatCardProps } from './CharacterHoloPod
 import { CharacterFlankTotem } from './CharacterFlankTotem';
 import { DuelCommanderRig } from './DuelCommanderRig';
 import { DuelVsTetherSvg } from './DuelVsTetherSvg';
+import { Avatar3DStageProvider } from './three/Avatar3DStageContext';
 
 export interface DesktopCharacterStageProps {
     children: React.ReactNode;
@@ -282,6 +284,10 @@ export function DesktopCharacterStage({
 
     const SeatCardComponent =
         variant === 'plan-a-holo-hex' ? CharacterHoloPodium : CharacterFlankTotem;
+    const hasAny3dSeat = Object.values(visualsByColor).some((v) => Boolean(v?.model3dUrl));
+    const avatar3dEnabled = hasAny3dSeat && preferences.avatars3d !== 'off' && !reduced;
+    const avatar3dQuality: 'auto' | 'high' = preferences.avatars3d === 'high' ? 'high' : 'auto';
+    const visualTheme = resolveCharacterVisualTheme(preferences.theme);
 
     return (
         <div
@@ -292,6 +298,16 @@ export function DesktopCharacterStage({
             data-page-hidden={pageHidden ? 'true' : 'false'}
             className="command-deck-stage relative"
         >
+            <Avatar3DStageProvider
+                stageRef={stageCanvasRef}
+                enabled={avatar3dEnabled}
+                qualityMode={avatar3dQuality}
+                maxActiveSeats={1}
+                theme={visualTheme}
+                pageHidden={pageHidden}
+                isRolling={Boolean(localGameState.isRolling)}
+                parallax={parallax}
+            >
             {/* Main 3-Column Arena Canvas: [Left Flank] — [Square Board] — [Right Flank] */}
             <div
                 className={`character-stage-row ${is1v1 ? 'is-duel' : 'is-quad'}`}
@@ -486,6 +502,7 @@ export function DesktopCharacterStage({
                 counterRotationDeg={0}
                 anchorRootRef={stageCanvasRef}
             />
+            </Avatar3DStageProvider>
         </div>
     );
 }

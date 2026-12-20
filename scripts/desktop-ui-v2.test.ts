@@ -698,4 +698,60 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
             assert.match(src, /preferences\.theme === '3077'\s*\?\s*'light'\s*:\s*preferences\.theme === 'light'\s*\?\s*'retro'\s*:\s*'3077'/);
         }
     });
+
+    it('Pipeline 2 Milestone 1: single-seat desktop 3D runtime contracts, non-drifting slot anchor, Rocketbox pilot metadata, and zero motion violations', () => {
+        const avatarsSrc = read('packages/protocol/src/avatars.ts');
+        assert.match(avatarsSrc, /export interface Avatar3DModelDef/);
+        assert.match(avatarsSrc, /export function resolveAvatar3DModelUrl/);
+        assert.match(avatarsSrc, /Rocketbox Male_Adult_01/);
+        assert.match(avatarsSrc, /Rocketbox Female_Adult_01/);
+        assert.match(avatarsSrc, /r2:avatars\/3d\/pilot-aegis\/v1\/bust\.glb/);
+        assert.match(avatarsSrc, /r2:avatars\/3d\/pilot-aria\/v1\/bust\.glb/);
+
+        const prefsUtils = read('apps/web/lib/preferencesUtils.ts');
+        assert.match(prefsUtils, /'ludo-avatars-3d'/);
+        const prefsHook = read('apps/web/hooks/usePreferences.ts');
+        assert.match(prefsHook, /export type Avatars3dMode = 'auto' \| 'high' \| 'off'/);
+        assert.match(prefsHook, /avatars3d:\s*'auto'/);
+        const settingsSrc = read('apps/web/app/components/SettingsPanel.tsx');
+        assert.match(settingsSrc, /3D Avatars \(Desktop\)/);
+        assert.match(settingsSrc, /ludo-avatars-3d/);
+
+        // Milestone 1 single-seat cap & lazy desktop-only mount
+        const stageSrc = read('apps/web/app/components/desktop/character/DesktopCharacterStage.tsx');
+        assert.match(stageSrc, /<Avatar3DStageProvider/);
+        assert.match(stageSrc, /maxActiveSeats=\{1\}/);
+        assert.match(stageSrc, /preferences\.avatars3d !== 'off' && !reduced/);
+
+        // Shared renderer correctness invariants (autoClear=false, scissor test, clearDepth, context loss)
+        const engineSrc = read('apps/web/app/components/desktop/character/three/Avatar3DStageEngine.ts');
+        assert.match(engineSrc, /renderer\.autoClear = false/);
+        assert.match(engineSrc, /setScissorTest\(false\)/);
+        assert.match(engineSrc, /setScissorTest\(true\)/);
+        assert.match(engineSrc, /clearDepth\(\)/);
+        assert.match(engineSrc, /webglcontextlost/);
+        assert.match(engineSrc, /webglcontextrestored/);
+        assert.match(engineSrc, /setSize\(this\.stageWidth, this\.stageHeight, false\)/);
+
+        // Non-transformed slot anchor MUST be a sibling outside actorRef & character-idle-breathe
+        const rigSrc = read('apps/web/app/components/desktop/character/CharacterActorRig.tsx');
+        const slotIdx = rigSrc.indexOf('data-avatar-3d-slot={color}');
+        const actorIdx = rigSrc.indexOf('ref={actorRef}');
+        assert.ok(slotIdx > 0 && actorIdx > slotIdx, 'data-avatar-3d-slot must live outside actorRef to avoid GSAP/CSS transform drift');
+        assert.match(rigSrc, /if \(!is3DLive\)/);
+
+        // Self-hosted decoders only + defense-in-depth client GLB validation
+        const loaderSrc = read('apps/web/app/components/desktop/character/three/Avatar3DAssetLoader.ts');
+        assert.match(loaderSrc, /validateGlbBuffer/);
+        assert.match(loaderSrc, /setDecoderPath\('\/3d\/draco\/'\)/);
+        assert.match(loaderSrc, /setTranscoderPath\('\/3d\/basis\/'\)/);
+
+        // Compositor-only CSS & reduced-motion guards (zero will-change)
+        const cssSrc = read('apps/web/app/styles/desktop.css');
+        assert.match(cssSrc, /\.character-3d-canvas/);
+        assert.match(cssSrc, /\.character-3d-slot/);
+        assert.match(cssSrc, /\.character-cutout-fade/);
+        assert.match(cssSrc, /\[data-live-3d='true'\] \.character-idle-breathe/);
+        assert.doesNotMatch(cssSrc, /will-change:/);
+    });
 });

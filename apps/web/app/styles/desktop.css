@@ -1099,6 +1099,31 @@
     transform: scaleX(-1);
   }
 
+  /* Pipeline 2 · Milestone 1: Shared transparent WebGL overlay canvas + non-transformed seat slot */
+  .character-3d-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 12;
+  }
+
+  .character-3d-slot {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 11;
+  }
+
+  .character-cutout-fade {
+    transition: opacity 150ms ease-out;
+  }
+
+  [data-live-3d='true'] .character-idle-breathe {
+    animation-play-state: paused !important;
+  }
+
   /* Pre-blurred rim glow — animated purely via opacity & scale (zero animated filter!) */
   .character-rim-aura {
     position: absolute;
@@ -1968,6 +1993,7 @@
     body:not(.motion-force-full) .desktop-market-row-cta,
     body:not(.motion-force-full) .desktop-sweep-track::after,
     body:not(.motion-force-full) .character-idle-breathe,
+    body:not(.motion-force-full) .character-cutout-fade,
     body:not(.motion-force-full) .character-boost-streaks span,
     body:not(.motion-force-full) .character-rim-aura,
     body:not(.motion-force-full) .plan-a-overhead-halo,
@@ -1995,6 +2021,7 @@
   body.motion-force-reduced .desktop-market-row-cta,
   body.motion-force-reduced .desktop-sweep-track::after,
   body.motion-force-reduced .character-idle-breathe,
+  body.motion-force-reduced .character-cutout-fade,
   body.motion-force-reduced .character-boost-streaks span,
   body.motion-force-reduced .character-rim-aura,
   body.motion-force-reduced .plan-a-overhead-halo,

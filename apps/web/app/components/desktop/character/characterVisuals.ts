@@ -6,8 +6,10 @@ import type { TurnRollEntry } from '@3077/tokens/diceVisuals';
 import type { ChatEvent } from '@3077/client/chat';
 import {
     isDirectImage,
+    resolveAvatar3DModelUrl,
     resolveAvatarDef,
     resolveAvatarImageUrl,
+    type Avatar3DModelDef,
     type AvatarDef,
 } from '@3077/protocol/avatars';
 import type { Player } from '@/hooks/useGameEngine';
@@ -165,6 +167,9 @@ export interface ResolvedCharacterVisual {
     /** Crisp non-mirrored AI brand PNG inside --ai-crest-bg corner medallion (if AI seat). */
     aiBrandSrc: string | null;
     aiBrandLabel: string | null;
+    /** Optional Pipeline 2 real-time 3D model metadata & validated URL (Desktop Command Deck only). */
+    model3d?: Avatar3DModelDef | null;
+    model3dUrl?: string | null;
     monogramBg?: string;
     initial: string;
 }
@@ -208,6 +213,8 @@ export function resolveMatchCharacterVisuals(
                 pilotId: def.id,
                 aiBrandSrc: null,
                 aiBrandLabel: null,
+                model3d: def.model3d ?? null,
+                model3dUrl: resolveAvatar3DModelUrl(def),
                 initial,
             };
             continue;
@@ -243,6 +250,8 @@ export function resolveMatchCharacterVisuals(
                 pilotId: chosenPilotId,
                 aiBrandSrc: directBrandSrc,
                 aiBrandLabel: legionDef?.label ?? p.name,
+                model3d: pilotDef?.model3d ?? null,
+                model3dUrl: resolveAvatar3DModelUrl(pilotDef),
                 initial,
             };
             continue;
@@ -258,6 +267,8 @@ export function resolveMatchCharacterVisuals(
                 pilotId: null,
                 aiBrandSrc: null,
                 aiBrandLabel: null,
+                model3d: null,
+                model3dUrl: null,
                 initial,
             };
             continue;
@@ -271,6 +282,8 @@ export function resolveMatchCharacterVisuals(
             pilotId: null,
             aiBrandSrc: null,
             aiBrandLabel: null,
+            model3d: null,
+            model3dUrl: null,
             monogramBg: def?.bg,
             initial,
         };

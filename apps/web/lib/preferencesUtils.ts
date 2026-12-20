@@ -15,7 +15,8 @@ export type PreferenceKey =
     | 'ludo-press-haptic'
     | 'token-style'
     | 'dice-style'
-    | 'ludo-motion';
+    | 'ludo-motion'
+    | 'ludo-avatars-3d';
 
 export function setPreferenceCookie(key: PreferenceKey, value: string) {
     // Set cookie for 1 year
