@@ -131,7 +131,7 @@ export function CharacterFlankTotem({
                     <div
                         className={`plan-b-portrait-breakout absolute inset-x-0 bottom-0 ${
                             isActive || isWinner ? '-top-5 scale-[1.07]' : '-top-2'
-                        } transition-transform duration-200 z-10`}
+                        } transition-transform duration-200`}
                     >
                         <CharacterActorRig
                             color={color}

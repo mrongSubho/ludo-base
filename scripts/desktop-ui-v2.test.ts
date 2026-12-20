@@ -784,7 +784,9 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
 
         // Compositor-only CSS & reduced-motion guards (zero will-change)
         const cssSrc = read('apps/web/app/styles/desktop.css');
-        assert.match(cssSrc, /\.character-3d-canvas/);
+        assert.match(cssSrc, /\.character-3d-canvas[\s\S]*?z-index:\s*15;/);
+        assert.doesNotMatch(cssSrc, /\.character-flank\s*\{[^}]*z-index:/);
+        assert.match(engineSrc, /HemisphereLight/);
         assert.match(cssSrc, /\.character-3d-slot/);
         assert.match(cssSrc, /\.character-cutout-fade/);
         assert.match(cssSrc, /\.character-cam-pill/);

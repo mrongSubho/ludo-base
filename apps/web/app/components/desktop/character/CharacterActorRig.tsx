@@ -360,7 +360,7 @@ export function CharacterActorRig({
             {/* Layer 2: CSS Breathing Idle Wrapper + GSAP Transient Reaction Actor */}
             <div
                 ref={actorRef}
-                className={`character-actor-stage relative w-full h-full flex items-end justify-center ${
+                className={`character-actor-stage relative z-10 w-full h-full flex items-end justify-center ${
                     isDefeated ? 'opacity-55' : ''
                 }`}
             >

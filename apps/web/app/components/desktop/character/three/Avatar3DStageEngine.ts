@@ -313,6 +313,9 @@ export class Avatar3DStageEngine {
         fillLight.position.set(config.side === 'left' ? -1.8 : 1.8, 0.4, 1.6);
         scene.add(fillLight);
 
+        const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x334155, this.theme === 'daybreak' ? 1.15 : 0.9);
+        scene.add(hemiLight);
+
         const rimColor = resolveSeatHex(slotEl, color);
         const rimLight = new THREE.DirectionalLight(rimColor, config.isActive || config.isWinner ? 3.2 : 1.3);
         rimLight.position.set(config.side === 'left' ? -1.2 : 1.2, 1.1, -2.0);

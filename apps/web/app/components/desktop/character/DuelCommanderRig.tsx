@@ -185,7 +185,7 @@ export function DuelCommanderRig({
                 />
 
                 {/* Break-Out Character Actor (head rises cleanly above top chamfer rim; lower clips cleanly at bottom) */}
-                <div className="plan-c-bust-slot absolute -top-7 inset-x-2 bottom-2.5 z-10">
+                <div className="plan-c-bust-slot absolute -top-7 inset-x-2 bottom-2.5">
                     <CharacterActorRig
                         color={color}
                         visual={visual}

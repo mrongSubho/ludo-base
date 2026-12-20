@@ -160,7 +160,7 @@ export function CharacterHoloPodium({
                 <CharacterHexPodiumSvg isActive={isActive || isWinner} isUrgent={isUrgent} />
 
                 {/* 2.5D Break-Out Character Container: lower body clips inside hex, head rises freely above top rim */}
-                <div className="plan-a-hex-breakout absolute -top-4 inset-x-1 bottom-2 z-10">
+                <div className="plan-a-hex-breakout absolute -top-4 inset-x-1 bottom-2">
                     <CharacterActorRig
                         color={color}
                         visual={visual}
