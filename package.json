@@ -14,7 +14,6 @@
     "sync:3d-decoders": "node scripts/sync-3d-decoders.mjs",
     "verify:3d-decoders": "node scripts/sync-3d-decoders.mjs --verify-only",
     "optimize:avatar-glb": "node scripts/optimize-avatar-glb.mjs",
-    "produce:pilot-archetypes": "blender -b --python scripts/produce-pilot-archetypes.py -- --root $PWD",
     "sync:mediapipe": "node scripts/sync-mediapipe-assets.mjs",
     "verify:mediapipe": "node scripts/sync-mediapipe-assets.mjs --verify-only",
     "build": "node scripts/check-build-env.mjs && turbo run build",

@@ -43,7 +43,6 @@ apps/web/tests/visual/diffs/
 # production
 /build
 **/dist/
-/raw/
 
 # misc
 .DS_Store
