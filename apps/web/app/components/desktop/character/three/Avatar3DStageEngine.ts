@@ -42,6 +42,8 @@ export interface Avatar3DTelemetry {
         decodedGeomMB: number;
         estVramMB: number;
         hasKtx2: boolean;
+        texturedMaterials: number;
+        totalMaterials: number;
     }>;
 }
 
@@ -60,6 +62,7 @@ interface SeatInstance {
     camera: THREE.PerspectiveCamera;
     keyLight: THREE.DirectionalLight;
     fillLight: THREE.DirectionalLight;
+    hemiLight: THREE.HemisphereLight;
     rimLight: THREE.DirectionalLight;
     baseRimHex: number;
     baseYaw: number;
@@ -71,11 +74,14 @@ interface SeatInstance {
 }
 
 const THEME_LIGHTING: Readonly<
-    Record<CharacterVisualTheme, { key: number; keyInt: number; fill: number; fillInt: number }>
+    Record<
+        CharacterVisualTheme,
+        { key: number; keyInt: number; fill: number; fillInt: number; hemiInt: number; rimActive: number; rimIdle: number }
+    >
 > = {
-    '3077': { key: 0xd8f7ff, keyInt: 2.2, fill: 0x2a4a66, fillInt: 0.72 },
-    daybreak: { key: 0xfff7ec, keyInt: 2.4, fill: 0xe8eef5, fillInt: 1.2 },
-    retro: { key: 0xccf6ff, keyInt: 2.1, fill: 0xd966ff, fillInt: 0.85 },
+    '3077': { key: 0xd8f7ff, keyInt: 1.45, fill: 0x3b5f80, fillInt: 0.45, hemiInt: 0.42, rimActive: 1.9, rimIdle: 0.9 },
+    daybreak: { key: 0xfff7ec, keyInt: 1.55, fill: 0xe8eef5, fillInt: 0.65, hemiInt: 0.55, rimActive: 1.4, rimIdle: 0.7 },
+    retro: { key: 0xccf6ff, keyInt: 1.4, fill: 0xd966ff, fillInt: 0.55, hemiInt: 0.42, rimActive: 1.8, rimIdle: 0.85 },
 };
 
 const FALLBACK_SEAT_HEX: Readonly<Record<PlayerColor, number>> = {
@@ -180,7 +186,7 @@ export class Avatar3DStageEngine {
         this.renderer.setClearColor(0x000000, 0);
         this.renderer.outputColorSpace = THREE.SRGBColorSpace;
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        this.renderer.toneMappingExposure = 1.05;
+        this.renderer.toneMappingExposure = 0.92;
 
         this.softwareRenderer = detectSoftwareRenderer(this.renderer.getContext());
         if (this.softwareRenderer && this.qualityMode === 'auto') {
@@ -241,6 +247,8 @@ export class Avatar3DStageEngine {
             seat.keyLight.intensity = preset.keyInt;
             seat.fillLight.color.setHex(preset.fill);
             seat.fillLight.intensity = preset.fillInt;
+            seat.hemiLight.intensity = preset.hemiInt;
+            seat.rimLight.intensity = seat.config.isActive || seat.config.isWinner ? preset.rimActive : preset.rimIdle;
         }
     }
 
@@ -301,6 +309,7 @@ export class Avatar3DStageEngine {
 
         const scene = new THREE.Scene();
         scene.environment = this.envRT.texture;
+        scene.environmentIntensity = 0.45;
         const camera = new THREE.PerspectiveCamera(28, 1, 0.05, 12);
         camera.position.set(0, 0, 1.0);
 
@@ -313,11 +322,14 @@ export class Avatar3DStageEngine {
         fillLight.position.set(config.side === 'left' ? -1.8 : 1.8, 0.4, 1.6);
         scene.add(fillLight);
 
-        const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x334155, this.theme === 'daybreak' ? 1.15 : 0.9);
+        const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x334155, lighting.hemiInt);
         scene.add(hemiLight);
 
         const rimColor = resolveSeatHex(slotEl, color);
-        const rimLight = new THREE.DirectionalLight(rimColor, config.isActive || config.isWinner ? 3.2 : 1.3);
+        const rimLight = new THREE.DirectionalLight(
+            rimColor,
+            config.isActive || config.isWinner ? lighting.rimActive : lighting.rimIdle,
+        );
         rimLight.position.set(config.side === 'left' ? -1.2 : 1.2, 1.1, -2.0);
         scene.add(rimLight);
 
@@ -329,6 +341,7 @@ export class Avatar3DStageEngine {
             camera,
             keyLight,
             fillLight,
+            hemiLight,
             rimLight,
             baseRimHex: rimColor,
             baseYaw: config.side === 'left' ? 0.24 : -0.24, // +14° / -14° inward facing (no scaleX flip!)
@@ -369,9 +382,10 @@ export class Avatar3DStageEngine {
     }
 
     private syncSeatState(seat: SeatInstance): void {
+        const lighting = THEME_LIGHTING[this.theme];
         seat.baseRimHex = resolveSeatHex(seat.slotEl, seat.config.color);
         seat.rimLight.color.setHex(seat.baseRimHex);
-        seat.rimLight.intensity = seat.config.isActive || seat.config.isWinner ? 3.2 : 1.3;
+        seat.rimLight.intensity = seat.config.isActive || seat.config.isWinner ? lighting.rimActive : lighting.rimIdle;
         seat.solver.setInputs({
             isWinner: seat.config.isWinner,
             isDefeated: seat.config.isDefeated,
@@ -618,13 +632,14 @@ export class Avatar3DStageEngine {
 
         // Faction emissive tint + projectile FX (restore base rim cleanly every frame so FX never stick)
         const fx = pose.projectileFx;
-        const baseRimIntensity = seat.config.isActive || seat.config.isWinner ? 3.2 : 1.3;
+        const lighting = THEME_LIGHTING[this.theme];
+        const baseRimIntensity = seat.config.isActive || seat.config.isWinner ? lighting.rimActive : lighting.rimIdle;
         seat.rimLight.color.setHex(seat.baseRimHex);
         seat.rimLight.intensity = baseRimIntensity;
 
         if (fx.kind === 'cryo-balloon' && fx.intensity > 0) {
             seat.rimLight.color.setHex(0x67e8f9);
-            seat.rimLight.intensity = 3.8 * fx.intensity + 1.2;
+            seat.rimLight.intensity = 2.6 * fx.intensity + lighting.rimIdle;
         } else if (fx.kind === 'holo-ghost' && fx.intensity > 0) {
             seat.rimLight.color.setHex(0xa78bfa);
         }
@@ -679,6 +694,8 @@ export class Avatar3DStageEngine {
                 decodedGeomMB: Number((seat.rig.decodedGeomBytes / (1024 * 1024)).toFixed(2)),
                 estVramMB: Number((seat.rig.estVramBytes / (1024 * 1024)).toFixed(2)),
                 hasKtx2: seat.rig.hasKtx2,
+                texturedMaterials: seat.rig.texturedMaterials,
+                totalMaterials: seat.rig.totalMaterials,
             });
         }
         (window as unknown as { __LUDO_AVATAR_3D_TELEMETRY__?: Avatar3DTelemetry }).__LUDO_AVATAR_3D_TELEMETRY__ = {

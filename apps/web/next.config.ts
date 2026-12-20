@@ -124,7 +124,8 @@ const nextConfig: NextConfig = {
               "font-src 'self' data:",
               "media-src 'self' data: blob:",
               "worker-src 'self' blob:",
-              "connect-src 'self' https://*.supabase.co wss://*.supabase.co wss://play.ludobase.live https://sepolia.base.org https://base-sepolia-rpc.publicnode.com https://mainnet.base.org https://base-rpc.publicnode.com https://*.coinbase.com https://*.cdp.coinbase.com https://*.walletconnect.com https://*.walletconnect.org wss://*.walletconnect.com wss://*.walletconnect.org https://*.reown.com wss://*.reown.com https://*.ingest.us.sentry.io",
+              // Allow blob: in connect-src so Three.js GLTFLoader/ImageBitmapLoader can decode embedded GLB textures locally (same-origin memory only).
+              "connect-src 'self' blob: https://*.supabase.co wss://*.supabase.co wss://play.ludobase.live https://sepolia.base.org https://base-sepolia-rpc.publicnode.com https://mainnet.base.org https://base-rpc.publicnode.com https://*.coinbase.com https://*.cdp.coinbase.com https://*.walletconnect.com https://*.walletconnect.org wss://*.walletconnect.com wss://*.walletconnect.org https://*.reown.com wss://*.reown.com https://*.ingest.us.sentry.io",
               "frame-src 'self' https://keys.coinbase.com https://*.coinbase.com https://verify.walletconnect.com https://verify.walletconnect.org https://secure.walletconnect.org",
               "frame-ancestors 'self' https://warpcast.com https://*.warpcast.com https://farcaster.xyz https://*.farcaster.xyz https://*.coinbase.com https://base.org https://*.base.org",
               "object-src 'none'",

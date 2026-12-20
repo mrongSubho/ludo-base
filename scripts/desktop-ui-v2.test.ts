@@ -787,6 +787,10 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         assert.match(cssSrc, /\.character-3d-canvas[\s\S]*?z-index:\s*15;/);
         assert.doesNotMatch(cssSrc, /\.character-flank\s*\{[^}]*z-index:/);
         assert.match(engineSrc, /HemisphereLight/);
+        assert.match(engineSrc, /environmentIntensity/);
+        assert.match(loaderSrc, /texturedMaterials/);
+        const nextCfgSrc = read('apps/web/next.config.ts');
+        assert.match(nextCfgSrc, /connect-src\s+'self'\s+blob:/, 'CSP connect-src must allow blob: for GLTFLoader embedded GLB texture decoding');
         assert.match(cssSrc, /\.character-3d-slot/);
         assert.match(cssSrc, /\.character-cutout-fade/);
         assert.match(cssSrc, /\.character-cam-pill/);

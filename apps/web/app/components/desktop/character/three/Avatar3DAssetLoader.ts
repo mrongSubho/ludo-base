@@ -35,6 +35,8 @@ export interface LoadedAvatarRig {
     triangles: number;
     drawCalls: number;
     matchedArkitCount: number;
+    texturedMaterials: number;
+    totalMaterials: number;
 }
 
 const cachedBuffers = new Map<string, Promise<ArrayBuffer>>();
@@ -134,14 +136,19 @@ function measureDecodedBudget(root: THREE.Object3D): {
     hasKtx2: boolean;
     triangles: number;
     drawCalls: number;
+    texturedMaterials: number;
+    totalMaterials: number;
 } {
     const seenGeoms = new Set<string>();
+    const seenMats = new Set<string>();
     const seenTextures = new Set<string>();
     let decodedGeomBytes = 0;
     let estVramBytes = 0;
     let hasKtx2 = false;
     let triangles = 0;
     let drawCalls = 0;
+    let texturedMaterials = 0;
+    let totalMaterials = 0;
 
     root.traverse((obj) => {
         if (!(obj instanceof THREE.Mesh)) return;
@@ -168,6 +175,11 @@ function measureDecodedBudget(root: THREE.Object3D): {
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const mat of mats) {
             if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
+            if (!seenMats.has(mat.uuid)) {
+                seenMats.add(mat.uuid);
+                totalMaterials++;
+                if (mat.map) texturedMaterials++;
+            }
             const slots = [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.aoMap, mat.emissiveMap];
             for (const tex of slots) {
                 if (!tex || seenTextures.has(tex.uuid)) continue;
@@ -187,7 +199,7 @@ function measureDecodedBudget(root: THREE.Object3D): {
         }
     });
 
-    return { decodedGeomBytes, estVramBytes, hasKtx2, triangles, drawCalls };
+    return { decodedGeomBytes, estVramBytes, hasKtx2, triangles, drawCalls, texturedMaterials, totalMaterials };
 }
 
 function findBone(root: THREE.Object3D, candidates: readonly string[]): THREE.Object3D | null {
@@ -279,6 +291,11 @@ export async function loadAvatar3DRig(
 
     const emissiveMaterials = enhanceAvatarMaterials(scene, opts?.emissiveMaterials);
     const budget = measureDecodedBudget(scene);
+    if (budget.totalMaterials > 0 && budget.texturedMaterials === 0) {
+        console.warn(
+            `[Avatar3D] ${url} loaded ${budget.totalMaterials} standard materials with 0 base-color textures (check CSP connect-src blob: for GLTFLoader/ImageBitmapLoader decoding).`,
+        );
+    }
 
     return {
         scene,

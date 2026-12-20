@@ -20,11 +20,14 @@ export interface Avatar3DInspectorCanvasProps {
 }
 
 const THEME_LIGHTING: Readonly<
-    Record<CharacterVisualTheme, { key: number; keyInt: number; fill: number; fillInt: number; rim: number }>
+    Record<
+        CharacterVisualTheme,
+        { key: number; keyInt: number; fill: number; fillInt: number; hemiInt: number; rim: number; rimInt: number }
+    >
 > = {
-    '3077': { key: 0xd8f7ff, keyInt: 2.2, fill: 0x2a4a66, fillInt: 0.72, rim: 0x00e5ff },
-    daybreak: { key: 0xfff7ec, keyInt: 2.4, fill: 0xe8eef5, fillInt: 1.2, rim: 0x0d6d87 },
-    retro: { key: 0xccf6ff, keyInt: 2.1, fill: 0xd966ff, fillInt: 0.85, rim: 0x5ce1ff },
+    '3077': { key: 0xd8f7ff, keyInt: 1.45, fill: 0x3b5f80, fillInt: 0.45, hemiInt: 0.42, rim: 0x00e5ff, rimInt: 1.6 },
+    daybreak: { key: 0xfff7ec, keyInt: 1.55, fill: 0xe8eef5, fillInt: 0.65, hemiInt: 0.55, rim: 0x0d6d87, rimInt: 1.3 },
+    retro: { key: 0xccf6ff, keyInt: 1.4, fill: 0xd966ff, fillInt: 0.55, hemiInt: 0.42, rim: 0x5ce1ff, rimInt: 1.55 },
 };
 
 const TEST_EXPRESSIONS: ReadonlyArray<{ id: 'idle' | CharacterReactionKind; label: string }> = [
@@ -61,6 +64,7 @@ export function Avatar3DInspectorCanvas({
     const lightsRef = useRef<{
         key: THREE.DirectionalLight;
         fill: THREE.DirectionalLight;
+        hemi: THREE.HemisphereLight;
         rim: THREE.DirectionalLight;
     } | null>(null);
     const seqRef = useRef(0);
@@ -89,12 +93,13 @@ export function Avatar3DInspectorCanvas({
         renderer.setClearColor(0x000000, 0);
         renderer.outputColorSpace = THREE.SRGBColorSpace;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.05;
+        renderer.toneMappingExposure = 0.92;
 
         const scene = new THREE.Scene();
         const pmrem = new THREE.PMREMGenerator(renderer);
         const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
         scene.environment = envRT.texture;
+        scene.environmentIntensity = 0.45;
 
         const preset = THEME_LIGHTING[theme];
         const key = new THREE.DirectionalLight(preset.key, preset.keyInt);
@@ -105,10 +110,13 @@ export function Avatar3DInspectorCanvas({
         fill.position.set(-1.8, 0.5, 1.6);
         scene.add(fill);
 
-        const rim = new THREE.DirectionalLight(preset.rim, 2.6);
+        const hemi = new THREE.HemisphereLight(0xf8fafc, 0x334155, preset.hemiInt);
+        scene.add(hemi);
+
+        const rim = new THREE.DirectionalLight(preset.rim, preset.rimInt);
         rim.position.set(-1.0, 1.2, -2.0);
         scene.add(rim);
-        lightsRef.current = { key, fill, rim };
+        lightsRef.current = { key, fill, hemi, rim };
 
         const camera = new THREE.PerspectiveCamera(28, 1, 0.05, 12);
         const controls = new OrbitControls(camera, canvas);
@@ -236,7 +244,9 @@ export function Avatar3DInspectorCanvas({
         l.key.intensity = p.keyInt;
         l.fill.color.setHex(p.fill);
         l.fill.intensity = p.fillInt;
+        l.hemi.intensity = p.hemiInt;
         l.rim.color.setHex(p.rim);
+        l.rim.intensity = p.rimInt;
     }, [theme]);
 
     // Toggle wireframe rig inspection mode
