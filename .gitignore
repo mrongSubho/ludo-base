@@ -43,6 +43,7 @@ apps/web/tests/visual/diffs/
 # production
 /build
 **/dist/
+/raw/metahuman/
 
 # misc
 .DS_Store

@@ -14,6 +14,8 @@
     "sync:3d-decoders": "node scripts/sync-3d-decoders.mjs",
     "verify:3d-decoders": "node scripts/sync-3d-decoders.mjs --verify-only",
     "optimize:avatar-glb": "node scripts/optimize-avatar-glb.mjs",
+    "crop:metahuman-busts": "blender -b --python scripts/crop-metahuman-bust.py -- --root $PWD",
+    "preview:metahuman-busts": "blender -b --python scripts/render-metahuman-bust-previews.py -- --root $PWD",
     "sync:mediapipe": "node scripts/sync-mediapipe-assets.mjs",
     "verify:mediapipe": "node scripts/sync-mediapipe-assets.mjs --verify-only",
     "build": "node scripts/check-build-env.mjs && turbo run build",
