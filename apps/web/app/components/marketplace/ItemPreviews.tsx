@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { resolveAvatarDef } from '@3077/protocol/avatars';
 import { ChipsHexIcon } from '../icons';
 import { RARITY_HALO, type MarketItem, type Rarity } from './marketplaceTypes';
 
@@ -195,6 +196,22 @@ export function renderMarketItemPreview(item: MarketItem, px = 44): React.ReactN
         );
     }
     if (item.type === 'themes') return <ThemeSwatch mode={item.equipValue as '3077' | 'retro' | 'light'} size={px} />;
+    if (item.type === 'avatars') {
+        const def = resolveAvatarDef(item.equipValue);
+        if (def?.src) {
+            return (
+                <img
+                    loading="lazy"
+                    decoding="async"
+                    src={def.src}
+                    alt={item.name}
+                    width={px}
+                    height={px}
+                    style={{ width: px, height: px, objectFit: 'contain', objectPosition: 'bottom center' }}
+                />
+            );
+        }
+    }
     if (item.kind === 'item') return <ItemRelic px={px} tint={item.previewColor} />;
     return null;
 }

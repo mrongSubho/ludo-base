@@ -9,6 +9,7 @@ import { CtfFlagBeaconIcon } from '../../icons';
 import { SEAT_VARS, type ResolvedCharacterVisual } from './characterVisuals';
 import type { CharacterReactionSignal } from './useCharacterReactionEngine';
 import { useAvatar3DStage } from './three/Avatar3DStageContext';
+import { useWebcamFaceTracker } from './three/useWebcamFaceTracker';
 
 export interface CharacterActorRigProps {
     color: PlayerColor;
@@ -53,6 +54,7 @@ export function CharacterActorRig({
 }: CharacterActorRigProps) {
     const reduced = useReducedMotion();
     const avatar3d = useAvatar3DStage();
+    const webcam = useWebcamFaceTracker(pageHidden);
     const slotRef = useRef<HTMLDivElement>(null);
     const actorRef = useRef<HTMLDivElement>(null);
     const flashRef = useRef<HTMLDivElement>(null);
@@ -63,6 +65,15 @@ export function CharacterActorRig({
     const seat = SEAT_VARS[color];
     const model3dUrl = visual.model3dUrl ?? null;
     const is3DLive = Boolean(avatar3d.enabled && model3dUrl && avatar3d.liveColors.has(color));
+
+    // Register local webcam sample reader only while user explicitly enabled live cam.
+    useEffect(() => {
+        if (!isLocal || !is3DLive || webcam.status !== 'active') return;
+        avatar3d.setWebcamSampleProvider(() => webcam.sampleRef.current);
+        return () => {
+            avatar3d.setWebcamSampleProvider(null);
+        };
+    }, [isLocal, is3DLive, webcam.status, webcam.sampleRef, avatar3d.setWebcamSampleProvider]);
 
     // Register non-transformed slot anchor with the shared Desktop Command Deck WebGL engine.
     useEffect(() => {
@@ -436,6 +447,45 @@ export function CharacterActorRig({
                     aria-live="polite"
                 >
                     {calloutText}
+                </div>
+            )}
+
+            {/* Opt-In Local Webcam Mirror Pill (strictly explicit user gesture; zero auto-start, zero upload) */}
+            {isLocal && is3DLive && (
+                <div
+                    className={`absolute bottom-1.5 ${
+                        side === 'left' ? 'left-1.5 items-start' : 'right-1.5 items-end'
+                    } z-30 flex flex-col gap-1`}
+                >
+                    <button
+                        type="button"
+                        onClick={() => {
+                            if (webcam.status === 'active' || webcam.status === 'starting') webcam.stop();
+                            else void webcam.start();
+                        }}
+                        data-live={webcam.status === 'active' ? 'true' : 'false'}
+                        aria-pressed={webcam.status === 'active'}
+                        aria-label={webcam.status === 'active' ? 'Stop local webcam face mirroring' : 'Start local webcam face mirroring'}
+                        title={webcam.error ?? (webcam.status === 'active' ? 'Local-only webcam mirror active (click to stop)' : 'Mirror your expressions locally (never uploaded)')}
+                        className="character-cam-pill text-ludo-xs font-mono font-bold uppercase tracking-wider"
+                    >
+                        <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                                webcam.status === 'active'
+                                    ? 'bg-positive'
+                                    : webcam.status === 'starting'
+                                      ? 'bg-warn'
+                                      : 'bg-ink-faint'
+                            }`}
+                            aria-hidden="true"
+                        />
+                        {webcam.status === 'active' ? 'LIVE CAM' : webcam.status === 'starting' ? 'CAM…' : 'CAM'}
+                    </button>
+                    {webcam.status === 'error' && webcam.error && (
+                        <span className="px-1.5 py-0.5 rounded bg-surface-panel/95 border border-line-soft text-ludo-xs font-mono text-warn max-w-[148px] truncate">
+                            {webcam.error}
+                        </span>
+                    )}
                 </div>
             )}
 

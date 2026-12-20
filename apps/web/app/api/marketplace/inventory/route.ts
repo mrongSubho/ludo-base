@@ -7,6 +7,8 @@ const BASE_OWNED_SKUS = [
     'dice-classic',
     'tokens-orb',
     'tokens-pawn',
+    'avatar-pilot-aegis',
+    'avatar-pilot-aria',
 ] as const;
 
 export async function GET(request: Request) {

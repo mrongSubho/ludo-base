@@ -717,11 +717,20 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         assert.match(settingsSrc, /3D Avatars \(Desktop\)/);
         assert.match(settingsSrc, /ludo-avatars-3d/);
 
-        // Milestone 1 single-seat cap & lazy desktop-only mount
+        // Milestone 2 4-seat shared renderer & lazy desktop-only mount
         const stageSrc = read('apps/web/app/components/desktop/character/DesktopCharacterStage.tsx');
         assert.match(stageSrc, /<Avatar3DStageProvider/);
-        assert.match(stageSrc, /maxActiveSeats=\{1\}/);
+        assert.match(stageSrc, /maxActiveSeats=\{4\}/);
         assert.match(stageSrc, /preferences\.avatars3d !== 'off' && !reduced/);
+
+        // Local seat prioritization passed cleanly through all 3 desktop stage rigs
+        for (const rel of [
+            'apps/web/app/components/desktop/character/CharacterHoloPodium.tsx',
+            'apps/web/app/components/desktop/character/CharacterFlankTotem.tsx',
+            'apps/web/app/components/desktop/character/DuelCommanderRig.tsx',
+        ]) {
+            assert.match(read(rel), /isLocal=\{isMe\}/, `${rel} must pass isLocal={isMe} into CharacterActorRig`);
+        }
 
         // Shared renderer correctness invariants (autoClear=false, scissor test, clearDepth, context loss)
         const engineSrc = read('apps/web/app/components/desktop/character/three/Avatar3DStageEngine.ts');
@@ -746,11 +755,39 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         assert.match(loaderSrc, /setDecoderPath\('\/3d\/draco\/'\)/);
         assert.match(loaderSrc, /setTranscoderPath\('\/3d\/basis\/'\)/);
 
+        // Milestone 3 rollout single source of truth
+        assert.match(avatarsSrc, /export const PILOT_3D_READY_IDS/);
+
+        // Milestone 4 Marketplace Avatars tab + lazy 3D Orbit Inspector + profile equip API
+        const mktTypes = read('apps/web/app/components/marketplace/marketplaceTypes.tsx');
+        assert.match(mktTypes, /'avatars'/);
+        assert.match(mktTypes, /avatar-pilot-aegis/);
+        assert.match(mktTypes, /avatar-pilot-aria/);
+        const mktInspect = read('apps/web/app/components/marketplace/MarketplaceInspectView.tsx');
+        assert.match(mktInspect, /LazyAvatar3DInspectorCanvas/);
+        assert.match(mktInspect, /3D Orbit Rig/);
+        assert.doesNotMatch(mktInspect, DARK_FIRST_RE, 'MarketplaceInspectView must stay semantic-token only');
+        const profileApi = read('apps/web/app/api/profile/route.ts');
+        assert.match(profileApi, /resolveAvatarDef/);
+        const invClient = read('packages/client/src/inventory.ts');
+        assert.match(invClient, /'avatar-pilot-aegis'/);
+        assert.match(invClient, /'avatar-pilot-aria'/);
+
+        // Milestone 5 Webcam mirroring privacy hard gate (explicit click only, zero CDN fetches)
+        const camSrc = read('apps/web/app/components/desktop/character/three/useWebcamFaceTracker.ts');
+        assert.match(camSrc, /\/3d\/mediapipe\/wasm/);
+        assert.match(camSrc, /\/3d\/mediapipe\/face_landmarker\.task/);
+        assert.doesNotMatch(camSrc, /jsdelivr|gstatic|unpkg/i, 'MediaPipe assets must be self-hosted (CSP connect-src self)');
+        const firstEffectIdx = camSrc.indexOf('useEffect(');
+        const gumIdx = camSrc.indexOf('getUserMedia');
+        assert.ok(gumIdx > 0 && (firstEffectIdx < 0 || gumIdx < firstEffectIdx), 'getUserMedia must live strictly inside start() user gesture, never in useEffect');
+
         // Compositor-only CSS & reduced-motion guards (zero will-change)
         const cssSrc = read('apps/web/app/styles/desktop.css');
         assert.match(cssSrc, /\.character-3d-canvas/);
         assert.match(cssSrc, /\.character-3d-slot/);
         assert.match(cssSrc, /\.character-cutout-fade/);
+        assert.match(cssSrc, /\.character-cam-pill/);
         assert.match(cssSrc, /\[data-live-3d='true'\] \.character-idle-breathe/);
         assert.doesNotMatch(cssSrc, /will-change:/);
     });

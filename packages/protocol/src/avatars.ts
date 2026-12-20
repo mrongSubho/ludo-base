@@ -110,6 +110,9 @@ const PILOT_DEFS: readonly AvatarDef[] = [
 
 export const PILOT_AVATAR_IDS: readonly string[] = PILOT_DEFS.map((p) => p.id);
 
+/** Pilot IDs backed by a validated real-time 3D GLB manifest (Milestone 3 rollout source of truth). */
+export const PILOT_3D_READY_IDS: readonly string[] = PILOT_DEFS.filter((p) => Boolean(p.model3d)).map((p) => p.id);
+
 /** Pick a random encoded avatar (`avatar:<id>`) from the 18 custom pilot portraits. */
 export function pickRandomPilotAvatar(): string {
     const count = PILOT_AVATAR_IDS.length;

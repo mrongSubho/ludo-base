@@ -14,7 +14,7 @@ const profilePostSchema = z
     })
     .passthrough();
 import { getClanTagsForWallets } from '@3077/server/clan/clanService';
-import { pickRandomPilotAvatar } from '@3077/protocol/avatars';
+import { pickRandomPilotAvatar, resolveAvatarDef } from '@3077/protocol/avatars';
 
 const SAFE_AVATAR_RE = /^(?:r2:avatars\/[a-zA-Z0-9._/-]+|\/(?:avatars|emotes|api\/media\/avatars)\/[a-zA-Z0-9._/-]+)$/;
 const ALLOWED_AVATAR_HOSTS = new Set([
@@ -29,6 +29,7 @@ const ALLOWED_AVATAR_HOSTS = new Set([
 
 function isSafeAvatarUrl(raw: string): boolean {
     if (!raw || raw.length > 500 || raw.includes('..') || raw.includes('\\')) return false;
+    if (raw.startsWith('avatar:')) return Boolean(resolveAvatarDef(raw));
     if (SAFE_AVATAR_RE.test(raw)) return true;
     try {
         const u = new URL(raw);

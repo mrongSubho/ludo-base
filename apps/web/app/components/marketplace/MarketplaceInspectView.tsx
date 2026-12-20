@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import { MARKET_CURRENCIES, formatMarketAmount, type MarketCurrency } from '@3077/web3/marketplacePrices';
+import { resolveAvatar3DModelUrl, resolveAvatarDef } from '@3077/protocol/avatars';
 import { Button } from '../Button';
 import { HudCornerTicks } from '../HudPrimitives';
 import { ChipsHexIcon } from '../icons';
@@ -15,6 +16,10 @@ import {
     type MarketItem,
     type Mode,
 } from './marketplaceTypes';
+
+const LazyAvatar3DInspectorCanvas = React.lazy(
+    () => import('../desktop/character/three/Avatar3DInspectorCanvas'),
+);
 
 interface MarketplaceInspectViewProps {
     isDesktop?: boolean;
@@ -80,7 +85,9 @@ export function MarketplaceInspectView({
     const liveTheme = marketData.find(i => i.kind === 'theme' && i.equipValue === preferencesTheme);
     const liveDice = marketData.find(i => i.kind === 'dice' && i.equipValue === preferencesDice);
     const liveTokens = marketData.find(i => i.kind === 'tokens' && i.equipValue === preferencesTokens);
-    const canTryOn3d = Boolean(selectedItem.equipValue);
+    const avatarDef = selectedItem.kind === 'avatar' ? resolveAvatarDef(selectedItem.equipValue) : null;
+    const avatarGlbUrl = avatarDef ? resolveAvatar3DModelUrl(avatarDef) : null;
+    const canTryOn3d = Boolean(selectedItem.equipValue) && (selectedItem.kind !== 'avatar' || Boolean(avatarGlbUrl));
     const tokenStandard = normalizeTokenStandard(selectedItem.chainInfo.standard);
 
     const tryOnThemeMode: '3077' | 'retro' | 'light' =
@@ -89,6 +96,8 @@ export function MarketplaceInspectView({
             : preferencesTheme === '3077' || preferencesTheme === 'light' || preferencesTheme === 'retro'
               ? preferencesTheme
               : '3077';
+    const avatarInspectorTheme: '3077' | 'retro' | 'daybreak' =
+        tryOnThemeMode === 'light' ? 'daybreak' : tryOnThemeMode;
     const tryOnDice = selectedItem.kind === 'dice' ? selectedItem : liveDice;
     const tryOnTokens = selectedItem.kind === 'tokens' ? selectedItem : liveTokens;
 
@@ -107,6 +116,11 @@ export function MarketplaceInspectView({
             { label: 'Role', value: 'Your pawns — all four carry it', live: false },
             { label: 'Wearing now', value: liveTokens ? liveTokens.name : '—', live: true },
             { label: 'Ranks', value: 'Chess set evolves Pawn → King with progress', live: false },
+        ];
+        if (selectedItem.kind === 'avatar') return [
+            { label: 'Role', value: 'Live 3D commander on Desktop Command Deck', live: false },
+            { label: 'Rig', value: avatarDef?.model3d?.supportsArkit ? '52 ARKit blendshapes + live gaze' : '2D portrait', live: true },
+            { label: 'License', value: avatarDef?.model3d?.license ?? 'Built-in library portrait', live: false },
         ];
         return [
             { label: 'Role', value: 'Vault relic — prestige, no in-match effect', live: false },
@@ -166,16 +180,36 @@ export function MarketplaceInspectView({
             </div>
 
             <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-4 pb-5">
-                {/* Hero Stage (with live 3D Try-On switch for equippable NFTs) */}
+                {/* Hero Stage (with live 3D Try-On / 3D Orbit Inspector for equippable NFTs & 3D Avatars) */}
                 {canTryOn3d && stageView === 'tryon' ? (
                     <div className="relative mt-3.5">
-                        <LoadoutCompositePreview
-                            themeMode={tryOnThemeMode}
-                            diceItem={tryOnDice}
-                            tokenItem={tryOnTokens}
-                        />
+                        {selectedItem.kind === 'avatar' && avatarGlbUrl ? (
+                            <Suspense
+                                fallback={
+                                    <div className="h-[220px] w-full rounded-2xl border border-line-soft bg-surface-recessed flex items-center justify-center">
+                                        {renderMarketItemPreview(selectedItem, 112)}
+                                    </div>
+                                }
+                            >
+                                <LazyAvatar3DInspectorCanvas
+                                    glbUrl={avatarGlbUrl}
+                                    fallbackSrc={avatarDef?.src}
+                                    label={selectedItem.name}
+                                    defaultTheme={avatarInspectorTheme}
+                                    emissiveMaterials={avatarDef?.model3d?.emissiveMaterials}
+                                    cameraDistance={avatarDef?.model3d?.cameraDistance}
+                                    cameraOffsetY={avatarDef?.model3d?.cameraOffsetY}
+                                />
+                            </Suspense>
+                        ) : (
+                            <LoadoutCompositePreview
+                                themeMode={tryOnThemeMode}
+                                diceItem={tryOnDice}
+                                tokenItem={tryOnTokens}
+                            />
+                        )}
                         <div className="absolute top-2.5 left-2.5 z-20 px-2 py-0.5 rounded-md bg-surface-panel/90 border border-accent/40 text-accent text-ludo-xs font-mono font-bold uppercase tracking-wider backdrop-blur-sm">
-                            3D Try-On
+                            {selectedItem.kind === 'avatar' ? '3D Orbit Rig' : '3D Try-On'}
                         </div>
                         <button
                             type="button"

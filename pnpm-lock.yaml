@@ -279,6 +279,9 @@ importers:
       '@farcaster/miniapp-sdk':
         specifier: ^0.2.3
         version: 0.2.3(bufferutil@4.2.0)(typescript@5.9.3)(utf-8-validate@6.1.0)(zod@4.6.7)
+      '@mediapipe/tasks-vision':
+        specifier: 1.5.0
+        version: 1.5.0
       '@opennextjs/cloudflare':
         specifier: 1.18.0
         version: 1.18.0(next@16.1.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(wrangler@4.149.0(@types/node@20.19.43)(bufferutil@4.2.0)(utf-8-validate@6.1.0))
@@ -2382,6 +2385,9 @@ packages:
 
   '@lit/reactive-element@2.1.2':
     resolution: {integrity: sha512-pbCDiVMnne1lYUIaYNN5wrwQXDtHaYtg7YEFPeW+hws6U47WeFvISGUWekPGKWOP1ygrs0ef0o1VJMk1exos5A==}
+
+  '@mediapipe/tasks-vision@1.5.0':
+    resolution: {integrity: sha512-xO/MMBsBGxJAdFMWOh4B95tPC4sP1p7qIYL3M3Is69r/h7/Vc0dfYAj4+MQRXQDG8TwwPzflgldiH/2FGrX6EQ==}
 
   '@metamask/eth-json-rpc-provider@1.0.1':
     resolution: {integrity: sha512-whiUMPlAOrVGmX8aKYVPvlKyG4CpQXiNNyt74vE1xb5sPvmx5oA7B/kOi/JdBvhGQq97U1/AVdXEdk2zkP8qyA==}
@@ -12162,6 +12168,8 @@ snapshots:
   '@lit/reactive-element@2.1.2':
     dependencies:
       '@lit-labs/ssr-dom-shim': 1.6.0
+
+  '@mediapipe/tasks-vision@1.5.0': {}
 
   '@metamask/eth-json-rpc-provider@1.0.1':
     dependencies:

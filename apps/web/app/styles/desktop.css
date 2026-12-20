@@ -1124,6 +1124,32 @@
     animation-play-state: paused !important;
   }
 
+  .character-cam-pill {
+    pointer-events: auto;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 9999px;
+    border: 1px solid var(--line-soft);
+    background: color-mix(in srgb, var(--surface-panel) 90%, transparent);
+    color: var(--ink-muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    transition: opacity 140ms ease, background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+    cursor: pointer;
+  }
+
+  .character-cam-pill:hover:not(:disabled) {
+    border-color: var(--accent);
+    color: var(--ink-strong);
+  }
+
+  .character-cam-pill[data-live='true'] {
+    border-color: var(--positive);
+    background: color-mix(in srgb, var(--positive) 18%, var(--surface-panel));
+    color: var(--positive);
+  }
+
   /* Pre-blurred rim glow — animated purely via opacity & scale (zero animated filter!) */
   .character-rim-aura {
     position: absolute;

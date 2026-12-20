@@ -8,7 +8,7 @@ import {
     type MarketCurrency,
 } from '@3077/web3/marketplacePrices';
 
-export type MarketTab = 'themes' | 'dices' | 'tokens' | 'items';
+export type MarketTab = 'themes' | 'dices' | 'tokens' | 'avatars' | 'items';
 export type MarketCategoryFilter = 'all' | MarketTab;
 export type MarketViewMode = 'cards' | 'list';
 export type TokenStandardFilter = 'all' | 'ERC-721' | 'ERC-1155' | 'SBT';
@@ -50,9 +50,9 @@ export interface MarketTrait {
 export interface MarketItem {
     id: string;
     type: MarketTab;
-    /** 'theme' | 'dice' | 'tokens' equip to real systems; 'item' is collectible-only */
-    kind: 'theme' | 'dice' | 'tokens' | 'item';
-    /** preference value applied on Equip (themes/dices/tokens only) */
+    /** 'theme' | 'dice' | 'tokens' | 'avatar' equip to real systems; 'item' is collectible-only */
+    kind: 'theme' | 'dice' | 'tokens' | 'avatar' | 'item';
+    /** preference value applied on Equip (themes/dices/tokens) or `avatar:<id>` library ref (avatars) */
     equipValue?: string;
     name: string;
     description: string;
@@ -208,6 +208,16 @@ export const TAB_META: { id: MarketTab; label: string; icon: React.ReactNode }[]
         ),
     },
     {
+        id: 'avatars',
+        label: 'Avatars',
+        icon: (
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+                <circle cx="12" cy="8" r="4" />
+                <path d="M5 20a7 7 0 0 1 14 0" />
+            </svg>
+        ),
+    },
+    {
         id: 'items',
         label: 'Relics',
         icon: (
@@ -244,6 +254,7 @@ export const TAB_SINGULAR: Record<MarketTab, string> = {
     themes: 'Theme',
     dices: 'Dice',
     tokens: 'Token',
+    avatars: 'Avatar',
     items: 'Relic',
 };
 
@@ -356,6 +367,38 @@ export const INITIAL_MARKET_ITEMS: MarketItem[] = [
         traits: [{ trait_type: 'Core', value: 'Arcane', rarity_percent: 25 }],
         activity: [{ event: 'Created', from: 'System', to: 'Market', date: 'Genesis' }],
         chainInfo: { address: '0x777...888', standard: 'ERC-1155', network: 'Base Sepolia' },
+        previewColor: 'bg-surface-recessed',
+    },
+    {
+        id: 'avatar-pilot-aegis', type: 'avatars', kind: 'avatar', equipValue: 'avatar:pilot-aegis',
+        name: 'Aegis (3D)',
+        description: 'Real-time 52-ARKit Titan Android commander with live gaze and expressions.',
+        lore: 'MIT-licensed Rocketbox Male_Adult_01 proof rig wired for Desktop Command Deck 3D rendering.',
+        price: 0, owned: true, rarity: 'legendary', collection: 'Vanguard 3D', creator: 'Rocketbox / Ludo Base',
+        collectionStats: { floor: 0, volume: 0, owners: 1 },
+        stats: [{ label: 'Rig', value: '52 ARKit' }, { label: 'Tris', value: '7,440' }],
+        traits: [
+            { trait_type: 'Blendshapes', value: '52 ARKit', rarity_percent: 10 },
+            { trait_type: 'License', value: 'MIT', rarity_percent: 100 },
+        ],
+        activity: [{ event: 'Created', from: 'System', to: 'Vault', date: 'Milestone 0' }],
+        chainInfo: { address: '0x000...000', standard: 'SBT', network: 'Base Sepolia' },
+        previewColor: 'bg-surface-recessed',
+    },
+    {
+        id: 'avatar-pilot-aria', type: 'avatars', kind: 'avatar', equipValue: 'avatar:pilot-aria',
+        name: 'Aria-7 (3D)',
+        description: 'Real-time 52-ARKit Synth Tactician commander with live gaze and expressions.',
+        lore: 'MIT-licensed Rocketbox Female_Adult_01 proof rig wired for Desktop Command Deck 3D rendering.',
+        price: 0, owned: true, rarity: 'legendary', collection: 'Vanguard 3D', creator: 'Rocketbox / Ludo Base',
+        collectionStats: { floor: 0, volume: 0, owners: 1 },
+        stats: [{ label: 'Rig', value: '52 ARKit' }, { label: 'Tris', value: '8,732' }],
+        traits: [
+            { trait_type: 'Blendshapes', value: '52 ARKit', rarity_percent: 10 },
+            { trait_type: 'License', value: 'MIT', rarity_percent: 100 },
+        ],
+        activity: [{ event: 'Created', from: 'System', to: 'Vault', date: 'Milestone 0' }],
+        chainInfo: { address: '0x000...000', standard: 'SBT', network: 'Base Sepolia' },
         previewColor: 'bg-surface-recessed',
     },
     {

@@ -139,6 +139,7 @@ export function CharacterFlankTotem({
                             isActive={isActive}
                             isWinner={isWinner}
                             isDefeated={isDefeated}
+                            isLocal={isMe}
                             side={side}
                             mirrorCutout={side === 'right'}
                             size="totem"

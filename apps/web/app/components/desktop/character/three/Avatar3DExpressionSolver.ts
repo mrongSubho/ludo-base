@@ -114,6 +114,12 @@ export class Avatar3DExpressionSolver {
     private projectileRemainingSec = 0;
     private projectileTotalSec = 1;
 
+    // Optional live local webcam override (Milestone 5 — strictly gesture-gated)
+    private webcamWeights: Float32Array | null = null;
+    private webcamYaw = 0;
+    private webcamPitch = 0;
+    private webcamRoll = 0;
+
     private readonly out: SolverOutput;
 
     constructor(side: 'left' | 'right', breathePhaseIndex = 0) {
@@ -133,6 +139,17 @@ export class Avatar3DExpressionSolver {
             eyePitch: 0,
             projectileFx: { kind: null, intensity: 0, emissiveMult: 1 },
         };
+    }
+
+    setWebcamOverride(frame: { weights: Float32Array; yaw: number; pitch: number; roll: number } | null): void {
+        if (!frame) {
+            this.webcamWeights = null;
+            return;
+        }
+        this.webcamWeights = frame.weights;
+        this.webcamYaw = frame.yaw;
+        this.webcamPitch = frame.pitch;
+        this.webcamRoll = frame.roll;
     }
 
     setInputs(input: {
@@ -297,46 +314,63 @@ export class Avatar3DExpressionSolver {
             }
         }
 
-        // Apply blink + subtle cheekSquint coupling
-        this.targets[ARKIT_INDEX.eyeBlinkLeft] = Math.max(this.targets[ARKIT_INDEX.eyeBlinkLeft], blinkL);
-        this.targets[ARKIT_INDEX.eyeBlinkRight] = Math.max(this.targets[ARKIT_INDEX.eyeBlinkRight], blinkR);
-        this.targets[ARKIT_INDEX.cheekSquintLeft] = Math.max(
-            this.targets[ARKIT_INDEX.cheekSquintLeft],
-            blinkL * 0.14,
-        );
-        this.targets[ARKIT_INDEX.cheekSquintRight] = Math.max(
-            this.targets[ARKIT_INDEX.cheekSquintRight],
-            blinkR * 0.14,
-        );
+        // Layer 5 (optional Milestone 5): Local webcam override mixed additively with active game reactions
+        const hasWebcam = Boolean(this.webcamWeights);
+        if (this.webcamWeights) {
+            for (let i = 0; i < this.targets.length; i++) {
+                this.targets[i] = Math.max(this.targets[i], this.webcamWeights[i]);
+            }
+        }
+
+        // Apply blink + subtle cheekSquint coupling (skip synthetic blink while live webcam drives real eyelids)
+        if (!hasWebcam) {
+            this.targets[ARKIT_INDEX.eyeBlinkLeft] = Math.max(this.targets[ARKIT_INDEX.eyeBlinkLeft], blinkL);
+            this.targets[ARKIT_INDEX.eyeBlinkRight] = Math.max(this.targets[ARKIT_INDEX.eyeBlinkRight], blinkR);
+            this.targets[ARKIT_INDEX.cheekSquintLeft] = Math.max(
+                this.targets[ARKIT_INDEX.cheekSquintLeft],
+                blinkL * 0.14,
+            );
+            this.targets[ARKIT_INDEX.cheekSquintRight] = Math.max(
+                this.targets[ARKIT_INDEX.cheekSquintRight],
+                blinkR * 0.14,
+            );
+        }
 
         // Layer 2: Dual-spring gaze (eyes snap fast; head/neck trails naturally)
-        let targetGazeYaw = this.pointerX * 0.24 + this.saccadeX;
-        let targetGazePitch = this.pointerY * 0.16 + this.saccadeY;
-        if (gazeOverride === 'center-dice' || this.isRolling) {
-            targetGazeYaw = this.sideDir * 0.22;
-            targetGazePitch = 0.12;
-        } else if (gazeOverride === 'rival-glare') {
-            targetGazeYaw = this.sideDir * 0.28;
-            targetGazePitch = -0.04;
-        } else if (gazeOverride === 'recoil-away') {
-            targetGazeYaw = -this.sideDir * 0.2;
-            targetGazePitch = -0.08;
+        let targetGazeYaw = hasWebcam ? this.webcamYaw : this.pointerX * 0.24 + this.saccadeX;
+        let targetGazePitch = hasWebcam ? this.webcamPitch : this.pointerY * 0.16 + this.saccadeY;
+        if (!hasWebcam) {
+            if (gazeOverride === 'center-dice' || this.isRolling) {
+                targetGazeYaw = this.sideDir * 0.22;
+                targetGazePitch = 0.12;
+            } else if (gazeOverride === 'rival-glare') {
+                targetGazeYaw = this.sideDir * 0.28;
+                targetGazePitch = -0.04;
+            } else if (gazeOverride === 'recoil-away') {
+                targetGazeYaw = -this.sideDir * 0.2;
+                targetGazePitch = -0.08;
+            }
         }
 
         const clampedEyeYaw = clamp(targetGazeYaw, -0.31, 0.31);
         const clampedEyePitch = clamp(targetGazePitch, -0.22, 0.22);
-        const clampedHeadYaw = clamp(targetGazeYaw * 0.62 + impYaw, -0.32, 0.32);
-        const clampedHeadPitch = clamp(
-            targetGazePitch * 0.55 + breathePitch + (this.isDefeated ? 0.15 : 0) + impPitch,
-            -0.28,
-            0.28,
+        const clampedHeadYaw = clamp(
+            (hasWebcam ? this.webcamYaw : targetGazeYaw * 0.62) + impYaw,
+            -0.38,
+            0.38,
         );
+        const clampedHeadPitch = clamp(
+            (hasWebcam ? this.webcamPitch : targetGazePitch * 0.55) + breathePitch + (this.isDefeated ? 0.15 : 0) + impPitch,
+            -0.32,
+            0.32,
+        );
+        const targetHeadRoll = clamp((hasWebcam ? this.webcamRoll : 0) + impRoll, -0.36, 0.36);
 
         [this.eyeYaw, this.eyeYawVel] = stepSpring(this.eyeYaw, this.eyeYawVel, clampedEyeYaw, 220, 26, dt);
         [this.eyePitch, this.eyePitchVel] = stepSpring(this.eyePitch, this.eyePitchVel, clampedEyePitch, 220, 26, dt);
-        [this.headYaw, this.headYawVel] = stepSpring(this.headYaw, this.headYawVel, clampedHeadYaw, 48, 12, dt);
-        [this.headPitch, this.headPitchVel] = stepSpring(this.headPitch, this.headPitchVel, clampedHeadPitch, 48, 12, dt);
-        [this.headRoll, this.headRollVel] = stepSpring(this.headRoll, this.headRollVel, impRoll, 56, 13, dt);
+        [this.headYaw, this.headYawVel] = stepSpring(this.headYaw, this.headYawVel, clampedHeadYaw, hasWebcam ? 120 : 48, hasWebcam ? 18 : 12, dt);
+        [this.headPitch, this.headPitchVel] = stepSpring(this.headPitch, this.headPitchVel, clampedHeadPitch, hasWebcam ? 120 : 48, hasWebcam ? 18 : 12, dt);
+        [this.headRoll, this.headRollVel] = stepSpring(this.headRoll, this.headRollVel, targetHeadRoll, hasWebcam ? 120 : 56, hasWebcam ? 18 : 13, dt);
 
         // Couple eye-look morph targets for rigs without separate eye bones
         const relEyeYaw = this.eyeYaw - this.headYaw * 0.5;

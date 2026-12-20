@@ -358,13 +358,15 @@ function mb(bytes) {
 }
 
 function parseArgs(argv) {
-    const args = { input: null, out: null, pilot: null, version: 1, auditOnly: false, compress: false, json: false };
+    const args = { input: null, out: null, pilot: null, version: 1, auditOnly: false, compress: false, json: false, ktx2Hint: false, manifestOut: null };
     for (let i = 0; i < argv.length; i++) {
         const a = argv[i];
         if (a === '--in' && argv[i + 1]) args.input = argv[++i];
         else if (a === '--out' && argv[i + 1]) args.out = argv[++i];
         else if (a === '--pilot' && argv[i + 1]) args.pilot = argv[++i];
         else if (a === '--version' && argv[i + 1]) args.version = Number(argv[++i]);
+        else if (a === '--manifest-out' && argv[i + 1]) args.manifestOut = argv[++i];
+        else if (a === '--ktx2') args.ktx2Hint = true;
         else if (a === '--audit-only') args.auditOnly = true;
         else if (a === '--compress') args.compress = true;
         else if (a === '--json') args.json = true;
@@ -401,7 +403,7 @@ async function compressWithGltfTransform(inPath, outPath) {
 async function main() {
     const args = parseArgs(process.argv.slice(2));
     if (!args.input) {
-        console.error('Usage: node scripts/optimize-avatar-glb.mjs <input.glb> [--pilot id] [--version 1] [--compress --out out.glb] [--audit-only] [--json]');
+        console.error('Usage: node scripts/optimize-avatar-glb.mjs <input.glb> [--pilot id] [--version 1] [--compress --out out.glb] [--ktx2] [--manifest-out manifest.json] [--audit-only] [--json]');
         process.exit(2);
     }
     const inPath = resolve(args.input);
@@ -420,6 +422,28 @@ async function main() {
     }
 
     const result = auditGlbBytes(bytes, { pilot: args.pilot, version: args.version });
+    if (args.manifestOut && result.ok && result.report.r2Key) {
+        const entry = {
+            pilotId: String(args.pilot).trim().toLowerCase(),
+            model3d: {
+                glbRef: `r2:${result.report.r2Key}`,
+                version: args.version,
+                supportsArkit: result.report.missingCoreArkit.length === 0,
+            },
+            audit: {
+                bytes: result.report.bytes,
+                triangles: result.report.triangles,
+                drawCalls: result.report.drawCalls,
+                arkitMatched: result.report.arkitMatched,
+                hasKtx2: result.report.hasKtx2,
+                estVramMB: Number(mb(result.report.estVramBytes)),
+            },
+        };
+        const mfPath = resolve(args.manifestOut);
+        mkdirSync(dirname(mfPath), { recursive: true });
+        writeFileSync(mfPath, JSON.stringify(entry, null, 2) + '\n', 'utf8');
+    }
+
     if (args.json) {
         console.log(JSON.stringify(result, null, 2));
         process.exit(result.ok ? 0 : 1);
@@ -440,8 +464,13 @@ async function main() {
     if (r.bounds) console.log(`  Bounds:    height=${r.bounds.height}m (min=${r.bounds.min.join(',')} max=${r.bounds.max.join(',')})`);
     if (r.extensionsUsed.length > 0) console.log(`  Ext used:  ${r.extensionsUsed.join(', ')}`);
     if (r.r2Key) console.log(`  R2 key:    ${r.r2Key} (Content-Type: model/gltf-binary, Cache-Control: public, max-age=31536000, immutable)`);
+    if (args.manifestOut && r.r2Key) console.log(`  Manifest:  ${resolve(args.manifestOut)}`);
 
     for (const w of result.warnings) console.warn(`  ! WARN: ${w}`);
+    if ((args.ktx2Hint || !r.hasKtx2) && r.images > 0 && r.estVramBytes > PERFORMANCE_GATES.maxDecodedVramCompressedBytes) {
+        console.warn('  ! KTX2:    To cut decoded VRAM below 12 MB/seat, install Khronos KTX-Software (ktx CLI v4.3.x) and run:');
+        console.warn(`             npx @gltf-transform/cli etc1s "${args.out || args.input}" "${(args.out || args.input).replace(/\.glb$/i, '.ktx2.glb')}" --quality 128`);
+    }
 }
 
 const isDirectCli = process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname);

@@ -246,6 +246,30 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
         };
     }, [isOpen, wallet]);
 
+    const [equippedAvatar, setEquippedAvatar] = useState<string>('');
+
+    useEffect(() => {
+        if (!isOpen || !wallet) return;
+        let cancelled = false;
+        void (async () => {
+            try {
+                const res = await fetch(`/api/profile?walletAddress=${encodeURIComponent(wallet)}`, {
+                    credentials: 'same-origin',
+                });
+                if (!res.ok || cancelled) return;
+                const data = (await res.json()) as { avatar_url?: string | null };
+                if (!cancelled && typeof data.avatar_url === 'string') {
+                    setEquippedAvatar(data.avatar_url);
+                }
+            } catch {
+                /* keep offline fallback */
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [isOpen, wallet]);
+
     const isOwnedId = (id: string) => ownedIds.includes(id);
     const equipKeyFor = (kind: MarketItem['kind']) =>
         kind === 'theme' ? 'ludo-theme' : kind === 'dice' ? 'dice-style' : 'token-style';
@@ -254,10 +278,30 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
         if (item.kind === 'theme') return preferences.theme === item.equipValue;
         if (item.kind === 'dice') return preferences.diceStyle === item.equipValue;
         if (item.kind === 'tokens') return preferences.tokenStyle === item.equipValue;
+        if (item.kind === 'avatar') return equippedAvatar === item.equipValue;
         return false;
     };
     const handleEquip = (item: MarketItem) => {
         if (!item.equipValue) return;
+        if (item.kind === 'avatar') {
+            setEquippedAvatar(item.equipValue);
+            if (!wallet) return;
+            void (async () => {
+                try {
+                    const sessionId = await ensureAppSession({ context: 'marketplace' });
+                    if (!sessionId) return;
+                    await fetch('/api/profile', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        credentials: 'same-origin',
+                        body: JSON.stringify({ walletAddress: wallet, sessionId, avatarUrl: item.equipValue }),
+                    });
+                } catch {
+                    /* optimistic local highlight retained */
+                }
+            })();
+            return;
+        }
         updatePreference(equipKeyFor(item.kind) as 'ludo-theme', item.equipValue);
     };
 
@@ -579,8 +623,9 @@ export default function MarketplacePanel({ isOpen, onClose }: MarketplacePanelPr
             { label: 'Theme', tab: 'themes' as MarketTab, item: find('theme', preferences.theme) },
             { label: 'Dice', tab: 'dices' as MarketTab, item: find('dice', preferences.diceStyle) },
             { label: 'Token', tab: 'tokens' as MarketTab, item: find('tokens', preferences.tokenStyle) },
+            { label: 'Avatar', tab: 'avatars' as MarketTab, item: find('avatar', equippedAvatar) },
         ];
-    }, [marketData, preferences]);
+    }, [marketData, preferences, equippedAvatar]);
 
     const switchMode = (m: Mode) => {
         setMode(m);

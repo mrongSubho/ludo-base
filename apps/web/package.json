@@ -27,6 +27,7 @@
     "@coinbase/cdp-react": "^0.0.126",
     "@farcaster/frame-sdk": "^0.0.64",
     "@farcaster/miniapp-sdk": "^0.2.3",
+    "@mediapipe/tasks-vision": "1.5.0",
     "@opennextjs/cloudflare": "1.18.0",
     "@reown/walletkit": "^1.6.0",
     "@supabase/supabase-js": "^2.98.0",

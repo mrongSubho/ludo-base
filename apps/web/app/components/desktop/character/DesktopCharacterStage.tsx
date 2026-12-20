@@ -302,7 +302,7 @@ export function DesktopCharacterStage({
                 stageRef={stageCanvasRef}
                 enabled={avatar3dEnabled}
                 qualityMode={avatar3dQuality}
-                maxActiveSeats={1}
+                maxActiveSeats={4}
                 theme={visualTheme}
                 pageHidden={pageHidden}
                 isRolling={Boolean(localGameState.isRolling)}

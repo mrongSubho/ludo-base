@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "version": "1.5.0",
+  "files": [
+    {
+      "dest": "wasm/mask_tracker_wasm_internal.js",
+      "bytes": 328672,
+      "sha256": "4a89158a72e0288783f1ed65b020b85ac268987fa56b43292ab837a362705246"
+    },
+    {
+      "dest": "wasm/mask_tracker_wasm_internal.wasm",
+      "bytes": 18425584,
+      "sha256": "835f47606e45648a031585fee1fb3997add63fbb9a28d00809dede64838f7e26"
+    },
+    {
+      "dest": "wasm/mask_tracker_wasm_module_internal.js",
+      "bytes": 328711,
+      "sha256": "6e1208561426fd4871c970c07043f4f1263e5702b51cfa510d0cef8c0c3adb13"
+    },
+    {
+      "dest": "wasm/mask_tracker_wasm_module_internal.wasm",
+      "bytes": 18425594,
+      "sha256": "f7de5771648fd27ab1c8ddfe296605f3a69604797fee86929697e1c067b56b42"
+    },
+    {
+      "dest": "wasm/vision_wasm_internal.js",
+      "bytes": 345233,
+      "sha256": "67b4ad679449712b3711f2979a580f893980e05e6ccec74c89149094387ed8b4"
+    },
+    {
+      "dest": "wasm/vision_wasm_internal.wasm",
+      "bytes": 13793926,
+      "sha256": "19a52123f13011bc106556d5c40f5deda922e01220ebb9acca9b2c7292bd0122"
+    },
+    {
+      "dest": "wasm/vision_wasm_module_internal.js",
+      "bytes": 345266,
+      "sha256": "359a23ccd39f2f4184bc5938d5788c859eff7f0760c36dc29b5facc3522210c8"
+    },
+    {
+      "dest": "wasm/vision_wasm_module_internal.wasm",
+      "bytes": 13793942,
+      "sha256": "9551169cf8ba633aef26ce709ec4fc9084540b119706440f66ce8f967418cf1a"
+    }
+  ]
+}

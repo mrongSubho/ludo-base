@@ -11,6 +11,9 @@ export interface Avatar3DStageContextValue {
     registerSeat: (color: PlayerColor, slotEl: HTMLElement, config: SeatRegistrationConfig) => void;
     updateSeat: (color: PlayerColor, config: SeatRegistrationConfig) => void;
     unregisterSeat: (color: PlayerColor) => void;
+    setWebcamSampleProvider: (
+        provider: (() => { weights: Float32Array; yaw: number; pitch: number; roll: number } | null) | null,
+    ) => void;
 }
 
 const EMPTY_SET: ReadonlySet<PlayerColor> = new Set();
@@ -21,6 +24,7 @@ const DEFAULT_CTX: Avatar3DStageContextValue = {
     registerSeat: () => {},
     updateSeat: () => {},
     unregisterSeat: () => {},
+    setWebcamSampleProvider: () => {},
 };
 
 const Avatar3DStageContext = createContext<Avatar3DStageContextValue>(DEFAULT_CTX);
@@ -33,7 +37,7 @@ export interface Avatar3DStageProviderProps {
     stageRef: React.RefObject<HTMLDivElement | null>;
     enabled: boolean;
     qualityMode: 'auto' | 'high';
-    /** Milestone 1 starts strictly at 1 seat; Milestone 2 bumps to 4. */
+    /** Shared scissored renderer seat cap (4 seats in Milestone 2). */
     maxActiveSeats?: number;
     theme: CharacterVisualTheme;
     pageHidden: boolean;
@@ -51,7 +55,7 @@ export function Avatar3DStageProvider({
     stageRef,
     enabled,
     qualityMode,
-    maxActiveSeats = 1,
+    maxActiveSeats = 4,
     theme,
     pageHidden,
     isRolling,
@@ -61,6 +65,7 @@ export function Avatar3DStageProvider({
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const engineRef = useRef<Avatar3DStageEngine | null>(null);
     const pendingRegsRef = useRef<Map<PlayerColor, { el: HTMLElement; config: SeatRegistrationConfig }>>(new Map());
+    const webcamProviderRef = useRef<(() => { weights: Float32Array; yaw: number; pitch: number; roll: number } | null) | null>(null);
     const [liveColors, setLiveColors] = useState<ReadonlySet<PlayerColor>>(EMPTY_SET);
 
     useEffect(() => {
@@ -93,6 +98,7 @@ export function Avatar3DStageProvider({
             engineRef.current = engine;
             engine.setPageHidden(pageHidden);
             engine.setGlobalState(parallax, isRolling);
+            engine.setWebcamSampleProvider(webcamProviderRef.current);
             for (const [color, reg] of pendingRegsRef.current.entries()) {
                 engine.registerSeat(color, reg.el, reg.config);
             }
@@ -140,9 +146,17 @@ export function Avatar3DStageProvider({
         engineRef.current?.unregisterSeat(color);
     }, []);
 
+    const setWebcamSampleProvider = useCallback(
+        (provider: (() => { weights: Float32Array; yaw: number; pitch: number; roll: number } | null) | null) => {
+            webcamProviderRef.current = provider;
+            engineRef.current?.setWebcamSampleProvider(provider);
+        },
+        [],
+    );
+
     const value = useMemo<Avatar3DStageContextValue>(
-        () => ({ enabled, liveColors, registerSeat, updateSeat, unregisterSeat }),
-        [enabled, liveColors, registerSeat, updateSeat, unregisterSeat],
+        () => ({ enabled, liveColors, registerSeat, updateSeat, unregisterSeat, setWebcamSampleProvider }),
+        [enabled, liveColors, registerSeat, updateSeat, unregisterSeat, setWebcamSampleProvider],
     );
 
     return (

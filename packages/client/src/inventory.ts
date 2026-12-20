@@ -11,6 +11,8 @@ const BASE_OWNED = [
     'dice-classic',
     'tokens-orb',
     'tokens-pawn',
+    'avatar-pilot-aegis',
+    'avatar-pilot-aria',
 ];
 
 const keyFor = (wallet: string | null | undefined) =>

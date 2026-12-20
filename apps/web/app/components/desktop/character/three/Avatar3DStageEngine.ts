@@ -144,6 +144,7 @@ export class Avatar3DStageEngine {
     private isRolling = false;
     private pointerX = 0;
     private pointerY = 0;
+    private webcamSampleProvider: (() => { weights: Float32Array; yaw: number; pitch: number; roll: number } | null) | null = null;
 
     private stageWidth = 0;
     private stageHeight = 0;
@@ -275,6 +276,12 @@ export class Avatar3DStageEngine {
         this.pointerX = pointer.x;
         this.pointerY = pointer.y;
         this.isRolling = isRolling;
+    }
+
+    setWebcamSampleProvider(
+        provider: (() => { weights: Float32Array; yaw: number; pitch: number; roll: number } | null) | null,
+    ): void {
+        this.webcamSampleProvider = provider;
     }
 
     registerSeat(color: PlayerColor, slotEl: HTMLElement, config: SeatRegistrationConfig): void {
@@ -538,6 +545,9 @@ export class Avatar3DStageEngine {
             const glH = Math.min(Math.ceil(slot.height), Math.floor(this.stageHeight - glY));
             if (glW <= 1 || glH <= 1) continue;
 
+            seat.solver.setWebcamOverride(
+                seat.config.isLocal && this.webcamSampleProvider ? this.webcamSampleProvider() : null,
+            );
             seat.solver.setInputs({
                 pointerX: this.pointerX,
                 pointerY: this.pointerY,
