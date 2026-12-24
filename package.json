@@ -16,6 +16,8 @@
     "optimize:avatar-glb": "node scripts/optimize-avatar-glb.mjs",
     "crop:metahuman-busts": "blender -b --python scripts/crop-metahuman-bust.py -- --root $PWD",
     "preview:metahuman-busts": "blender -b --python scripts/render-metahuman-bust-previews.py -- --root $PWD",
+    "build:comfy-pilot-busts": "blender -b --python scripts/build-comfy-pilot-busts.py -- --root $PWD",
+    "preview:comfy-pilot-busts": "blender -b --python scripts/render-comfy-pilot-busts.py -- --root $PWD",
     "sync:mediapipe": "node scripts/sync-mediapipe-assets.mjs",
     "verify:mediapipe": "node scripts/sync-mediapipe-assets.mjs --verify-only",
     "build": "node scripts/check-build-env.mjs && turbo run build",

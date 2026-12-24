@@ -1,0 +1,39 @@
+{
+  "status": "concept-only",
+  "source": "Comfy Cloud 2D pilot portraits",
+  "license": "Generated concept assets; verify final commercial model/source rights before canonical use",
+  "pilots": [
+    {
+      "id": "pilot-aria",
+      "glb": "/avatars/3d/concepts/aria-7/bust.glb",
+      "shapeKeys": "52 generated names; first-pass identity and expression data not yet sculpted"
+    },
+    {
+      "id": "pilot-aegis",
+      "glb": "/avatars/3d/concepts/aegis/bust.glb",
+      "shapeKeys": "52 generated names; first-pass identity and expression data not yet sculpted"
+    },
+    {
+      "id": "pilot-mika",
+      "glb": "/avatars/3d/concepts/mika/bust.glb",
+      "shapeKeys": "52 generated names; first-pass identity and expression data not yet sculpted"
+    },
+    {
+      "id": "pilot-kairo",
+      "glb": "/avatars/3d/concepts/kairo/bust.glb",
+      "shapeKeys": "52 generated names; first-pass identity and expression data not yet sculpted"
+    },
+    {
+      "id": "pilot-elena",
+      "glb": "/avatars/3d/concepts/elena/bust.glb",
+      "shapeKeys": "52 generated names; first-pass identity and expression data not yet sculpted"
+    }
+  ],
+  "limitations": [
+    "Procedural first-pass busts, not custom head sculpts",
+    "Not matched to final 2D portrait likeness",
+    "No production facial retopology",
+    "No model-specific 52-shape deformation data",
+    "No canonical manifest entry"
+  ]
+}
