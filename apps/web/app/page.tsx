@@ -86,8 +86,6 @@ import { Player } from '@/hooks/useGameEngine';
 import { calculateLevel, getProgression } from '@3077/engine/progression';
 import { GuestWallProvider } from '@/hooks/GuestWallContext';
 import { enterGuest } from '@3077/client/guest';
-import { hasOnboarded } from '@3077/client/onboarding';
-import { FirstRunSetupPanel } from './components/FirstRunSetupPanel';
 import { useSpectatorSync } from '@/hooks/useSpectatorSync';
 import { useSpectatorPresence } from '@/hooks/useSpectatorPresence';
 import { useScreenWakeLock } from '@/hooks/useScreenWakeLock';
@@ -188,8 +186,9 @@ function ArenaPageContent() {
   const [boardSeed, setBoardSeed] = useState<{ players: Player[]; colorCorner: any; isBotMatch: boolean } | null>(null);
   const [boardInstanceKey, setBoardInstanceKey] = useState(0);
   const [pendingRematchSearch, setPendingRematchSearch] = useState<PendingRematchSearch | null>(null);
-  // First-run setup (per device): theme + tokens before the lobby.
-  const [onboarded, setOnboarded] = useState<boolean>(() => hasOnboarded());
+  // Appearance and token preferences are device/system-driven and have no
+  // first-run gate. Mobile launch gating only needs connection state.
+  const onboarded = true;
 
   const progression = getProgression(profile?.lxp || 0, profile?.rxp || 0);
   const { level, tier } = progression;
@@ -444,15 +443,6 @@ function ArenaPageContent() {
     setBoardInstanceKey,
     setAppState,
   });
-
-  // REA-16: re-check whenever identity flips — wallet connect, disconnect, OR
-  // guest mode. The old effect fired only on `isConnected`, so a returning guest
-  // (local storage already completed onboarding) was shown the setup again when
-  // the flag for the current identity said otherwise, and a fresh guest never got
-  // it. `isGuest` comes from the same identity source, so both paths re-resolve.
-  useEffect(() => {
-    setOnboarded(hasOnboarded());
-  }, [isConnected, isGuest]);
 
    // REA-24: useCallback so memoized panels receiving these handlers (lobby,
    // arena, board chrome) don't re-render on every unrelated Page render.
@@ -1904,8 +1894,6 @@ function ArenaPageContent() {
         <div className="fixed inset-0 z-40 bg-surface-page/85 backdrop-blur-sm flex items-center justify-center">
           <WalletConnectCard onGuest={() => enterGuest()} />
         </div>
-      ) : !onboarded ? (
-        <FirstRunSetupPanel onDone={() => setOnboarded(true)} />
       ) : (
         <GuestWallProvider>
         <div className={`app-shell dashboard-shell no-scrollbar transition-opacity duration-500 ease-out ${showSplash && !lobbyRevealing ? 'opacity-0' : 'opacity-100'}`}>

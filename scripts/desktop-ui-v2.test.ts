@@ -674,22 +674,17 @@ describe('Desktop Landing Page & Desktop Client v3', () => {
         assert.match(boardCss, /\.mystery-upright\s*\{[\s\S]*?position:\s*absolute;/);
 
         // 4. Canonical theme order: 3077 -> Daybreak ('light') -> Retro ('retro')
-        for (const rel of [
-            'apps/web/app/components/SettingsPanel.tsx',
-            'apps/web/app/components/FirstRunSetupPanel.tsx',
-        ]) {
+        for (const rel of ['apps/web/app/components/SettingsPanel.tsx']) {
             const src = read(rel);
             const i3077 = src.indexOf("value: '3077'");
             const iLight = src.indexOf("value: 'light'");
             const iRetro = src.indexOf("value: 'retro'");
             assert.ok(i3077 >= 0 && iLight > i3077 && iRetro > iLight, `${rel} theme order must be 3077 -> Daybreak -> Retro`);
         }
-        const nudgeSrc = read('apps/web/app/components/ThemeNudge.tsx');
-        assert.ok(
-            nudgeSrc.indexOf('pick("3077")') < nudgeSrc.indexOf('pick("light")') &&
-                nudgeSrc.indexOf('pick("light")') < nudgeSrc.indexOf('pick("retro")'),
-            'ThemeNudge order must be 3077 -> Daybreak -> Retro',
-        );
+        assert.doesNotMatch(pageSrc, /FirstRunSetupPanel|ThemeNudge/);
+        const preferencesSrc = read('apps/web/hooks/usePreferences.ts');
+        assert.match(preferencesSrc, /prefers-color-scheme/);
+        assert.match(preferencesSrc, /getSystemTheme/);
         for (const rel of [
             'apps/web/app/components/desktop/DesktopTopBar.tsx',
             'apps/web/app/components/landing/LandingNavbar.tsx',

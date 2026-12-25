@@ -12,7 +12,6 @@ const QuickMatchPanel = dynamic(() => import('./QuickMatchPanel').then(m => m.Qu
 import { useSoundEffects } from '../hooks/useSoundEffects';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import SecurityLadderChip from './SecurityLadderChip';
-import ThemeNudge from './ThemeNudge';
 import { usePreferences } from '@/hooks/usePreferences';
 import { useChipsBalance } from '@/hooks/useChipsBalance';
 import { formatUnits } from 'viem';
@@ -227,9 +226,6 @@ export default function GameLobby({
                             <div className="flex justify-center w-full mb-1.5 mt-0.5">
                                 <SecurityLadderChip />
                             </div>
-                            <div className="flex justify-center w-full mb-1.5">
-                                <ThemeNudge />
-                            </div>
                             <OrbitalCanopyDeck
                                 themeVariant="3077"
                                 gameMode={gameMode}
@@ -292,9 +288,6 @@ export default function GameLobby({
                             <div className="relative z-50 w-full flex flex-col items-center">
                                 <div className="flex justify-center w-full mb-1.5 mt-0.5">
                                     <SecurityLadderChip />
-                                </div>
-                                <div className="flex justify-center w-full mb-1.5">
-                                    <ThemeNudge />
                                 </div>
                                 <LobbyCommandDeck
                                     themeVariant="retro"
@@ -475,9 +468,6 @@ export default function GameLobby({
                             <div className="relative z-50 w-full flex flex-col items-center">
                                 <div className="flex justify-center w-full mb-1.5 mt-0.5">
                                     <SecurityLadderChip />
-                                </div>
-                                <div className="flex justify-center w-full mb-1.5">
-                                    <ThemeNudge />
                                 </div>
                                 <DaybreakStudioDeck
                                     gameMode={gameMode}

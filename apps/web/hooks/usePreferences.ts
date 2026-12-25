@@ -45,6 +45,17 @@ function parseVolume(raw: string | undefined, fallback: number): number {
 const PREF_CHANGE_EVENT = 'ludo-prefs-change';
 
 const listeners = new Set<() => void>();
+const SYSTEM_THEME_QUERY = '(prefers-color-scheme: dark)';
+let systemThemeMediaQuery: MediaQueryList | null = null;
+
+function getSystemTheme(): '3077' | 'light' {
+    try {
+        systemThemeMediaQuery ??= window.matchMedia(SYSTEM_THEME_QUERY);
+        return systemThemeMediaQuery.matches ? '3077' : 'light';
+    } catch {
+        return '3077';
+    }
+}
 
 function emitChange(): void {
     listeners.forEach(fn => fn());
@@ -59,6 +70,12 @@ function subscribe(onStoreChange: () => void): () => void {
     listeners.add(onStoreChange);
     try {
         window.addEventListener(PREF_CHANGE_EVENT, onStoreChange);
+        systemThemeMediaQuery ??= window.matchMedia(SYSTEM_THEME_QUERY);
+        if (typeof systemThemeMediaQuery.addEventListener === 'function') {
+            systemThemeMediaQuery.addEventListener('change', onStoreChange);
+        } else {
+            systemThemeMediaQuery.addListener(onStoreChange);
+        }
     } catch {
         /* SSR */
     }
@@ -66,6 +83,13 @@ function subscribe(onStoreChange: () => void): () => void {
         listeners.delete(onStoreChange);
         try {
             window.removeEventListener(PREF_CHANGE_EVENT, onStoreChange);
+            if (systemThemeMediaQuery) {
+                if (typeof systemThemeMediaQuery.removeEventListener === 'function') {
+                    systemThemeMediaQuery.removeEventListener('change', onStoreChange);
+                } else {
+                    systemThemeMediaQuery.removeListener(onStoreChange);
+                }
+            }
         } catch {
             /* SSR */
         }
@@ -86,8 +110,9 @@ function snapshot(): Preferences {
         }
     };
 
+    const systemTheme = typeof window === 'undefined' ? '3077' : getSystemTheme();
     const raw = [
-        getVal('ludo-theme', '3077'),
+        getVal('ludo-theme', systemTheme),
         getVal('ludo-sfx', 'on'),
         getVal('ludo-music', 'on'),
         getVal('ludo-haptic', 'on'),
